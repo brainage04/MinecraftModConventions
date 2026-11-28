@@ -315,7 +315,8 @@ public final class InputOverlay {
      * cap with no key), for the first {@code count} caps. Each physical key's queue is consumed once
      * per frame, and every cap bound to the same key ({@code KeyMapping.java:21,34-43} keeps a list of
      * mappings per key) shows that one result, so two caps on one key never take different halves of
-     * a press.
+     * a press. A queued press is consumed only when every cap bound to the key is fully dark, so a
+     * toggle cap (sneak) that is still lit beside a normal one is drawn dark before the press.
      */
     static void framesFor(
             InputOverlayState state,
@@ -335,9 +336,19 @@ public final class InputOverlay {
             if (shared < index) {
                 out[index].copyFrom(out[shared]);
             } else {
-                state.frame(key, progress[index] == 0.0F, out[index]);
+                state.frame(key, everyCapDark(key, keyNames, count, progress), out[index]);
             }
         }
+    }
+
+    /** Whether every cap bound to {@code key} is at 0. */
+    private static boolean everyCapDark(String key, String[] keyNames, int count, float[] progress) {
+        for (int index = 0; index < count; index++) {
+            if (key.equals(keyNames[index]) && progress[index] != 0.0F) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static InputOverlayState.Frame[] newFrames() {
