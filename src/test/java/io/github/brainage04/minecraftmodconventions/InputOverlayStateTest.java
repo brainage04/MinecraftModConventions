@@ -353,11 +353,10 @@ class InputOverlayStateTest {
         InputOverlayState state = new InputOverlayState();
         String[] keys = {LEFT, LEFT};
         boolean[] mappingDown = {false, true};
-        float[] progress = {0.0F, 1.0F};
+        float[] progress = new float[2];
         InputOverlayState.Frame[] out = {new InputOverlayState.Frame(), new InputOverlayState.Frame()};
         state.keyDown(LEFT, 0L);
         InputOverlay.framesFor(state, keys, 2, progress, out);
-        progress[0] = 0.0F;
         progress[1] = 1.0F;
         state.keyUp(LEFT);
         state.keyDown(LEFT, 0L);
