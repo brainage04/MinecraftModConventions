@@ -497,7 +497,7 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
     tile_height = round(TILE_WIDTH * height / width / 2) * 2
     font = find_font()
 
-    video_end_ms = frame_ms[-1] + interval_ms
+    video_end_ms = frame_ms[-1] + interval_ms if frame_ms else 0.0
     jobs = []
     number = 0
     for position, segment in enumerate(segments):
