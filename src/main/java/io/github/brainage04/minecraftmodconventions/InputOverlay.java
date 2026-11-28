@@ -312,7 +312,10 @@ public final class InputOverlay {
 
     /**
      * Fills {@code out[i]} with what the next frame draws for the key {@code keyNames[i]} (null for a
-     * cap with no key), for the first {@code count} caps. A key's queue is consumed once per frame.
+     * cap with no key), for the first {@code count} caps. Each physical key's queue is consumed once
+     * per frame, and every cap bound to the same key ({@code KeyMapping.java:21,34-43} keeps a list of
+     * mappings per key) shows that one result, so two caps on one key never take different halves of
+     * a press.
      */
     static void framesFor(
             InputOverlayState state,
@@ -321,8 +324,18 @@ public final class InputOverlay {
             float[] progress,
             InputOverlayState.Frame[] out) {
         for (int index = 0; index < count; index++) {
-            if (keyNames[index] != null) {
-                state.frame(keyNames[index], progress[index] == 0.0F, out[index]);
+            String key = keyNames[index];
+            if (key == null) {
+                continue;
+            }
+            int shared = 0;
+            while (shared < index && !key.equals(keyNames[shared])) {
+                shared++;
+            }
+            if (shared < index) {
+                out[index].copyFrom(out[shared]);
+            } else {
+                state.frame(key, progress[index] == 0.0F, out[index]);
             }
         }
     }

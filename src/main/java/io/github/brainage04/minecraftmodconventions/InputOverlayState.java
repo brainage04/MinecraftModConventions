@@ -94,12 +94,24 @@ public final class InputOverlayState {
 
     /**
      * Takes one undrawn press or release off the key's queue into {@code into}: the state the next
-     * frame draws for the key.
+     * frame draws for the key. A test presses and releases a key in one phase, before any frame
+     * renders, so sampling {@link #isDown} alone would never draw it. Each press is drawn lit and each
+     * release dark, in the order they arrived, and with none waiting the frame follows the key's real
+     * state.
+     *
+     * <p>{@code dark} is whether the cap has faded to fully dark. A press waits for it, so a release
+     * is always drawn down to dark before the next press lights the cap, however many presses were
+     * queued in one phase. The waiting frame is unlit with {@code queued} set. This changes only what
+     * is drawn, not the input the game received.
      */
     public void frame(String id, boolean dark, Frame into) {
         Deque<Boolean> events = undrawn.get(id);
         if (events == null || events.isEmpty()) {
             into.set(down.contains(id), false, false);
+            return;
+        }
+        if (events.peekFirst() && !dark) {
+            into.set(false, false, true);
             return;
         }
         boolean pressed = events.pollFirst();
