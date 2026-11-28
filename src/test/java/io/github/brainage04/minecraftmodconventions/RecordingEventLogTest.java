@@ -5,10 +5,16 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
-import java.io.Writer;
-import java.io.StringWriter;
+import java.io.ByteArrayOutputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,10 +28,14 @@ class RecordingEventLogTest {
     private static final String LMB = "key.mouse.left";
     private static final String W = "key.keyboard.w";
     private static final int WARM_UP_TICKS = 20_000;
-    private static final int MEASURED_TICKS = 2_000;
+    private static final int MEASURED_TICKS = 4_000;
+    private static final int BUFFERS_CROSSED = 8;
+    private static final int TICKS_PER_SECOND = 20;
+    private static final String UNICODE_CAPTION = "Sword \u00e9\u00e8 | \u2014 \ud83d\ude00 \"quoted\" and a longer second part";
 
-    private final StringWriter out = new StringWriter();
+    private final ByteArrayOutputStream out = new ByteArrayOutputStream();
     private long now = START_MILLIS;
+    private long worldTicks;
 
     private RecordingEventLog open() {
         return new RecordingEventLog(out, "example", now);
@@ -33,12 +43,18 @@ class RecordingEventLogTest {
 
     private void tick(RecordingEventLog log) {
         now += TICK_MILLIS;
-        log.tick(now, 12.5F, -3.0F, "");
+        worldTicks++;
+        log.tick(worldTicks, now, 12.5F, -3.0F, "");
+    }
+
+    private void pausedTick(RecordingEventLog log) {
+        now += TICK_MILLIS;
+        log.tick(worldTicks, now, 12.5F, -3.0F, "");
     }
 
     private List<JsonObject> lines() {
         List<JsonObject> lines = new ArrayList<>();
-        for (String line : out.toString().split("\n")) {
+        for (String line : out.toString(StandardCharsets.UTF_8).split("\n")) {
             if (!line.isBlank()) {
                 lines.add(JsonParser.parseString(line).getAsJsonObject());
             }
@@ -64,7 +80,7 @@ class RecordingEventLogTest {
     @Test
     void theFirstLineIsTheManifestTheCheckerReads() {
         RecordingEventLog log = open();
-        log.close();
+        log.close(now);
 
         JsonObject manifest = lines().getFirst();
         assertEquals("manifest", manifest.get("event").getAsString());
@@ -80,19 +96,41 @@ class RecordingEventLogTest {
         for (int index = 0; index < 5; index++) {
             tick(log);
         }
-        log.close();
+        log.close(now);
 
         List<JsonObject> ticks = ticks();
         assertEquals(5, ticks.size());
         for (int index = 0; index < ticks.size(); index++) {
             JsonObject line = ticks.get(index);
             assertEquals(index + 1, line.get("tick").getAsInt());
+            assertEquals(index + 1, line.get("client_tick").getAsInt());
             assertEquals(START_MILLIS + (index + 1) * TICK_MILLIS, line.get("time_millis").getAsLong());
             assertEquals(12.5, line.get("yaw").getAsDouble(), 0.0);
             assertEquals(-3.0, line.get("pitch").getAsDouble(), 0.0);
             assertEquals(List.of(), names(line, "down"));
         }
         assertEquals(6, lines().size(), "the manifest and one line per tick, nothing else");
+    }
+
+    @Test
+    void aClientTickWithoutAWorldTickIsItsOwnLineAndKeepsTheWorldCount() {
+        RecordingEventLog log = open();
+        tick(log);
+        log.key(LMB, true);
+        pausedTick(log);
+        pausedTick(log);
+        log.key(LMB, false);
+        pausedTick(log);
+        tick(log);
+        log.close(now);
+
+        List<JsonObject> ticks = ticks();
+        assertEquals(5, ticks.size());
+        assertEquals(List.of(1, 1, 1, 1, 2), ticks.stream().map(line -> line.get("tick").getAsInt()).toList());
+        assertEquals(List.of(1, 2, 3, 4, 5), ticks.stream().map(line -> line.get("client_tick").getAsInt()).toList());
+        assertEquals(List.of(LMB), names(ticks.get(1), "press"), "the press keeps its own client tick");
+        assertEquals(List.of(LMB), names(ticks.get(2), "down"));
+        assertEquals(List.of(LMB), names(ticks.get(3), "release"), "and so does the release, two ticks later");
     }
 
     @Test
@@ -105,7 +143,7 @@ class RecordingEventLogTest {
         log.key(LMB, false);
         tick(log);
         tick(log);
-        log.close();
+        log.close(now);
 
         List<JsonObject> ticks = ticks();
         assertEquals(List.of(), names(ticks.get(0), "press"));
@@ -126,7 +164,7 @@ class RecordingEventLogTest {
         tick(log);
         log.key(LMB, true);
         tick(log);
-        log.close();
+        log.close(now);
 
         List<JsonObject> ticks = ticks();
         assertEquals(List.of(LMB), names(ticks.get(0), "press"));
@@ -147,7 +185,7 @@ class RecordingEventLogTest {
         log.key(W, true);
         log.key(W, false);
         tick(log);
-        log.close();
+        log.close(now);
 
         JsonObject line = ticks().getFirst();
         assertEquals(List.of(W, W), names(line, "press"));
@@ -161,7 +199,7 @@ class RecordingEventLogTest {
         RecordingEventLog log = open();
         log.key(W, false);
         tick(log);
-        log.close();
+        log.close(now);
 
         assertEquals(List.of(), names(ticks().getFirst(), "release"));
     }
@@ -174,7 +212,7 @@ class RecordingEventLogTest {
         tick(log);
         log.key(W, false);
         tick(log);
-        log.close();
+        log.close(now);
 
         List<JsonObject> ticks = ticks();
         assertEquals(List.of(W, LMB), names(ticks.get(0), "down"));
@@ -182,24 +220,26 @@ class RecordingEventLogTest {
     }
 
     @Test
-    void stageMarkersAreStageStartAndStageEndLinesWithTheNextTickNumber() {
+    void stageMarkersAreStageStartAndStageEndLinesBetweenTheTicksTheyFellBetween() {
         RecordingEventLog log = open();
         tick(log);
         log.stage(true, now + 10L, "demo.first");
         tick(log);
         log.stage(false, now + 10L, "demo.first");
-        log.close();
+        log.close(now);
 
         List<JsonObject> lines = lines();
         JsonObject start = lines.get(2);
         assertEquals("stage_start", start.get("event").getAsString());
         assertEquals("demo.first", start.get("stage_id").getAsString());
-        assertEquals(2, start.get("tick").getAsInt(), "it falls between tick 1 and tick 2");
+        assertEquals(1, start.get("tick").getAsInt(), "one world tick had happened");
+        assertEquals(2, start.get("client_tick").getAsInt(), "it falls before client tick 2");
         assertEquals(START_MILLIS + TICK_MILLIS + 10L, start.get("time_millis").getAsLong());
         JsonObject end = lines.get(4);
         assertEquals("stage_end", end.get("event").getAsString());
         assertEquals("demo.first", end.get("stage_id").getAsString());
-        assertEquals(3, end.get("tick").getAsInt());
+        assertEquals(2, end.get("tick").getAsInt());
+        assertEquals(3, end.get("client_tick").getAsInt());
     }
 
     @Test
@@ -207,33 +247,34 @@ class RecordingEventLogTest {
         RecordingEventLog log = open();
         tick(log);
         log.chat(now + 5L, "<Alex> say \"hi\"\nsecond line");
-        log.close();
+        log.close(now);
 
         JsonObject chat = lines().get(2);
         assertEquals("chat", chat.get("event").getAsString());
-        assertEquals(2, chat.get("tick").getAsInt());
+        assertEquals(1, chat.get("tick").getAsInt());
+        assertEquals(2, chat.get("client_tick").getAsInt());
         assertEquals("<Alex> say \"hi\"\nsecond line", chat.get("text").getAsString());
     }
 
     @Test
     void theCaptionOnScreenIsOnEveryTickItShowsAndAbsentWhenThereIsNone() {
         RecordingEventLog log = open();
-        log.tick(now + TICK_MILLIS, 0.0F, 0.0F, "");
-        log.tick(now + 2 * TICK_MILLIS, 0.0F, 0.0F, "Door | opens \"slowly\"");
-        log.tick(now + 3 * TICK_MILLIS, 0.0F, 0.0F, "Door | opens \"slowly\"");
-        log.close();
+        log.tick(1, now + TICK_MILLIS, 0.0F, 0.0F, "");
+        log.tick(2, now + 2 * TICK_MILLIS, 0.0F, 0.0F, UNICODE_CAPTION);
+        log.tick(3, now + 3 * TICK_MILLIS, 0.0F, 0.0F, UNICODE_CAPTION);
+        log.close(now);
 
         List<JsonObject> ticks = ticks();
         assertFalse(ticks.get(0).has("caption"));
-        assertEquals("Door | opens \"slowly\"", ticks.get(1).get("caption").getAsString());
-        assertEquals("Door | opens \"slowly\"", ticks.get(2).get("caption").getAsString());
+        assertEquals(UNICODE_CAPTION, ticks.get(1).get("caption").getAsString());
+        assertEquals(UNICODE_CAPTION, ticks.get(2).get("caption").getAsString());
     }
 
     @Test
     void aTickWithNoCameraWritesNullAngles() {
         RecordingEventLog log = open();
-        log.tick(now + TICK_MILLIS, Float.NaN, Float.NaN, "");
-        log.close();
+        log.tick(1, now + TICK_MILLIS, Float.NaN, Float.NaN, "");
+        log.close(now);
 
         JsonObject line = ticks().getFirst();
         assertTrue(line.get("yaw").isJsonNull());
@@ -241,27 +282,100 @@ class RecordingEventLogTest {
     }
 
     @Test
-    void aSteadyStateTickAllocatesNothing() {
+    void inputAfterTheLastTickIsWrittenWhenTheLogCloses() {
+        RecordingEventLog log = open();
+        tick(log);
+        log.key(LMB, true);
+        log.key(LMB, false);
+        log.stage(false, now + 5L, "demo.last");
+        log.close(now + 10L);
+
+        List<JsonObject> lines = lines();
+        assertEquals(1, ticks().size(), "closing invents no client tick");
+        JsonObject last = lines.getLast();
+        assertEquals("input_end", last.get("event").getAsString());
+        assertEquals(List.of(LMB), names(last, "press"));
+        assertEquals(List.of(LMB), names(last, "release"));
+        assertEquals(List.of(), names(last, "down"));
+        assertEquals(1, last.get("tick").getAsInt(), "the last world tick, not a new one");
+        assertEquals(2, last.get("client_tick").getAsInt());
+        assertEquals(START_MILLIS + TICK_MILLIS + 10L, last.get("time_millis").getAsLong());
+    }
+
+    @Test
+    void aKeyStillHeldAtTheEndIsListedInTheClosingRecord() {
+        RecordingEventLog log = open();
+        tick(log);
+        log.key(W, true);
+        log.close(now + 10L);
+
+        JsonObject last = lines().getLast();
+        assertEquals("input_end", last.get("event").getAsString());
+        assertEquals(List.of(W), names(last, "press"));
+        assertEquals(List.of(W), names(last, "down"));
+    }
+
+    @Test
+    void closingWithNothingPendingWritesNoClosingRecord() {
+        RecordingEventLog log = open();
+        tick(log);
+        log.close(now + 10L);
+
+        assertEquals("tick", lines().getLast().get("event").getAsString());
+    }
+
+    @Test
+    void theStreamOnlyEverHoldsWholeLinesAndIsWrittenOutAtLeastOncePerSecond() {
+        RecordingEventLog log = open();
+        for (int index = 0; index < TICKS_PER_SECOND + 5; index++) {
+            tick(log);
+            byte[] written = out.toByteArray();
+            assertTrue(written.length == 0 || written[written.length - 1] == '\n', "a partial line reached the file");
+        }
+
+        int afterAboutASecond = out.size();
+        assertTrue(afterAboutASecond > 0, "25 ticks of 50 ms must have reached the stream before the log closes");
+        assertTrue(lines().size() >= TICKS_PER_SECOND, "at most the last second is still buffered");
+    }
+
+    @Test
+    void aSteadyStateTickAllocatesNothingInTheSerializer() throws IOException {
+        assertEquals(0L, allocatedBy(OutputStream.nullOutputStream()), "bytes allocated by the serializer");
+    }
+
+    @Test
+    void aSteadyStateTickAllocatesNothingThroughTheFileStreamAcrossManyFlushes(@TempDir Path directory)
+            throws IOException {
+        Path file = directory.resolve("events.jsonl");
+        long allocated;
+        try (FileOutputStream stream = new FileOutputStream(file.toFile())) {
+            allocated = allocatedBy(stream);
+        }
+
+        assertTrue(Files.size(file) > RecordingEventLog.BUFFER_BYTES * BUFFERS_CROSSED, "the run must cross the buffer many times");
+        assertEquals(0L, allocated, "bytes allocated by the log and the file write");
+    }
+
+    private static long allocatedBy(OutputStream stream) throws IOException {
         com.sun.management.ThreadMXBean threads =
                 (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
         long thread = Thread.currentThread().threadId();
-        RecordingEventLog log = new RecordingEventLog(Writer.nullWriter(), "example", START_MILLIS);
-        String caption = "A caption | with a subtitle";
+        RecordingEventLog log = new RecordingEventLog(stream, "example", START_MILLIS);
         long millis = START_MILLIS;
+        long world = 0;
         for (int index = 0; index < WARM_UP_TICKS; index++) {
             log.key(LMB, index % 2 == 0);
-            log.tick(millis += TICK_MILLIS, 10.0F + index, 5.0F, caption);
+            log.tick(++world, millis += TICK_MILLIS, 10.0F + index, 5.0F, UNICODE_CAPTION);
         }
         long baseline = threads.getThreadAllocatedBytes(thread);
         baseline = threads.getThreadAllocatedBytes(thread) - baseline;
         long before = threads.getThreadAllocatedBytes(thread);
         for (int index = 0; index < MEASURED_TICKS; index++) {
             log.key(LMB, index % 2 == 0);
-            log.tick(millis += TICK_MILLIS, 10.0F + index, 5.0F, caption);
+            log.tick(++world, millis += TICK_MILLIS, 10.0F + index, 5.0F, UNICODE_CAPTION);
         }
         long allocated = threads.getThreadAllocatedBytes(thread) - before - baseline;
-        log.close();
-
-        assertEquals(0L, allocated, "bytes allocated by " + MEASURED_TICKS + " ticks with a press or release each");
+        log.close(millis);
+        return allocated;
     }
 }
