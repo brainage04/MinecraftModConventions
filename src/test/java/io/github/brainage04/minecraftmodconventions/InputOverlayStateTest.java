@@ -343,4 +343,40 @@ class InputOverlayStateTest {
         assertFalse(out[0].lit());
         assertFalse(out[1].lit());
     }
+
+    @Test
+    void aPressWaitsUntilEveryCapOnTheKeyIsDark() {
+        // A normal mapping and a toggle mapping (sneak) on one key: the toggle cap is still lit from
+        // its mapping when the key is released, so it starts at 1 while the normal cap is at 0. The
+        // next press must wait for both to reach dark, so the toggle cap is drawn dark too.
+        long frame = 33L;
+        InputOverlayState state = new InputOverlayState();
+        String[] keys = {LEFT, LEFT};
+        boolean[] mappingDown = {false, true};
+        float[] progress = {0.0F, 1.0F};
+        InputOverlayState.Frame[] out = {new InputOverlayState.Frame(), new InputOverlayState.Frame()};
+        state.keyDown(LEFT, 0L);
+        InputOverlay.framesFor(state, keys, 2, progress, out);
+        progress[0] = 0.0F;
+        progress[1] = 1.0F;
+        state.keyUp(LEFT);
+        state.keyDown(LEFT, 0L);
+        state.keyUp(LEFT);
+
+        int presses = 0;
+        for (int index = 0; index < 30; index++) {
+            boolean everyCapDark = progress[0] == 0.0F && progress[1] == 0.0F;
+            InputOverlay.framesFor(state, keys, 2, progress, out);
+            if (out[0].instant()) {
+                presses++;
+                assertTrue(everyCapDark, "a press lit the caps before both reached dark");
+            }
+            for (int cap = 0; cap < 2; cap++) {
+                progress[cap] = InputOverlay.progressAfter(
+                        progress[cap], out[cap], mappingDown[cap], TimeUnit.MILLISECONDS.toNanos(frame));
+            }
+        }
+
+        assertEquals(1, presses);
+    }
 }
