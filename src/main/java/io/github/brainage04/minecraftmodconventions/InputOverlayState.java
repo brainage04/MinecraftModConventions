@@ -62,24 +62,48 @@ public final class InputOverlayState {
      * What one frame draws for a key. {@code lit} is whether the cap is lit; {@code instant} is that
      * the press lighting it was already over, so the cap flashes to full; {@code queued} is that more
      * undrawn presses or releases of the key are waiting for later frames, so the cap's own mapping
-     * must not decide this frame.
+     * must not decide this frame. One object is reused for every frame of a cap.
      */
-    public record Frame(boolean lit, boolean instant, boolean queued) {}
+    public static final class Frame {
+        private boolean lit;
+        private boolean instant;
+        private boolean queued;
+
+        public boolean lit() {
+            return lit;
+        }
+
+        public boolean instant() {
+            return instant;
+        }
+
+        public boolean queued() {
+            return queued;
+        }
+
+        void set(boolean newLit, boolean newInstant, boolean newQueued) {
+            lit = newLit;
+            instant = newInstant;
+            queued = newQueued;
+        }
+
+        void copyFrom(Frame other) {
+            set(other.lit, other.instant, other.queued);
+        }
+    }
 
     /**
-     * The state the next frame draws for a key, taking one undrawn press or release off the key's
-     * queue per call. A test presses and releases a key in one phase, before any frame renders, so
-     * sampling {@link #isDown} alone would never draw it. Each press is therefore drawn lit for one
-     * frame and each release dark for one frame, in the order they arrived, and with none waiting the
-     * frame follows the key's real state.
+     * Takes one undrawn press or release off the key's queue into {@code into}: the state the next
+     * frame draws for the key.
      */
-    public Frame frame(String id) {
+    public void frame(String id, boolean dark, Frame into) {
         Deque<Boolean> events = undrawn.get(id);
         if (events == null || events.isEmpty()) {
-            return new Frame(down.contains(id), false, false);
+            into.set(down.contains(id), false, false);
+            return;
         }
         boolean pressed = events.pollFirst();
-        return new Frame(pressed, pressed && !down.contains(id), !events.isEmpty());
+        into.set(pressed, pressed && !down.contains(id), !events.isEmpty());
     }
 
     private void drawLater(String id, boolean pressed) {

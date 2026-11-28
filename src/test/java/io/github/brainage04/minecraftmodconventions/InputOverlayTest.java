@@ -33,9 +33,9 @@ class InputOverlayTest {
         InputOverlay.onKey(W, InputConstants.PRESS);
         InputOverlay.onKey(W, InputConstants.RELEASE);
 
-        assertTrue(InputOverlay.frame(W.getName()).lit());
-        assertFalse(InputOverlay.frame(W.getName()).lit());
-        assertFalse(InputOverlay.frame(W.getName()).lit());
+        assertTrue(draw().lit());
+        assertFalse(draw().lit());
+        assertFalse(draw().lit());
     }
 
     @Test
@@ -44,7 +44,7 @@ class InputOverlayTest {
         InputOverlay.onKey(W, InputConstants.REPEAT);
 
         for (int frame = 0; frame < 10; frame++) {
-            assertTrue(InputOverlay.frame(W.getName()).lit());
+            assertTrue(draw().lit());
         }
     }
 
@@ -55,8 +55,15 @@ class InputOverlayTest {
         InputOverlay.onKey(W, InputConstants.RELEASE);
         InputOverlay.setEnabled(true);
 
-        assertTrue(InputOverlay.frame(W.getName()).lit());
-        assertFalse(InputOverlay.frame(W.getName()).lit());
-        assertFalse(InputOverlay.frame(W.getName()).lit());
+        assertTrue(draw().lit());
+        assertFalse(draw().lit());
+        assertFalse(draw().lit());
+    }
+
+    /** What the next frame draws for W, from a dark cap. */
+    private static InputOverlayState.Frame draw() {
+        InputOverlayState.Frame drawn = new InputOverlayState.Frame();
+        InputOverlay.STATE.frame(W.getName(), true, drawn);
+        return drawn;
     }
 }

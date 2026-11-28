@@ -94,7 +94,7 @@ public final class InputOverlay {
     private static final int CURSOR_FILL_COLOUR = 0xFFFFFFFF;
     private static final int CURSOR_OUTLINE_COLOUR = 0xFF000000;
 
-    private static final InputOverlayState STATE = new InputOverlayState();
+    static final InputOverlayState STATE = new InputOverlayState();
     private static volatile boolean enabled = true;
 
     /**
@@ -105,6 +105,12 @@ public final class InputOverlay {
 
     /** How lit each cap is, 0 to 1, in {@link #caps} order. */
     private static final float[] PROGRESS = new float[CAP_COUNT];
+
+    /** The key each cap shows this frame, null for a cap with no key. */
+    private static final String[] KEY_NAMES = new String[CAP_COUNT];
+
+    /** What this frame draws for each cap, reused every frame. */
+    private static final InputOverlayState.Frame[] FRAMES = newFrames();
 
     private static long lastNanos;
 
@@ -304,9 +310,29 @@ public final class InputOverlay {
         };
     }
 
-    /** What the next frame draws for a key, from the presses and releases the game received. */
-    static InputOverlayState.Frame frame(String id) {
-        return STATE.frame(id);
+    /**
+     * Fills {@code out[i]} with what the next frame draws for the key {@code keyNames[i]} (null for a
+     * cap with no key), for the first {@code count} caps. A key's queue is consumed once per frame.
+     */
+    static void framesFor(
+            InputOverlayState state,
+            String[] keyNames,
+            int count,
+            float[] progress,
+            InputOverlayState.Frame[] out) {
+        for (int index = 0; index < count; index++) {
+            if (keyNames[index] != null) {
+                state.frame(keyNames[index], progress[index] == 0.0F, out[index]);
+            }
+        }
+    }
+
+    private static InputOverlayState.Frame[] newFrames() {
+        InputOverlayState.Frame[] frames = new InputOverlayState.Frame[CAP_COUNT];
+        for (int index = 0; index < frames.length; index++) {
+            frames[index] = new InputOverlayState.Frame();
+        }
+        return frames;
     }
 
     private static void renderCaps(
@@ -321,14 +347,18 @@ public final class InputOverlay {
         lastNanos = nowNanos;
         for (int index = 0; index < caps.size(); index++) {
             Cap cap = caps.get(index);
+            KEY_NAMES[index] = cap.id().equals(CPS_ID) ? null : mapping(client, cap.id()).saveString();
+        }
+        framesFor(STATE, KEY_NAMES, caps.size(), PROGRESS, FRAMES);
+        for (int index = 0; index < caps.size(); index++) {
+            Cap cap = caps.get(index);
             boolean counter = cap.id().equals(CPS_ID);
             // The clicks-per-second row has no key: it never lights, as BrainageHUD's (key null).
             if (counter) {
                 PROGRESS[index] = 0.0F;
             } else {
-                KeyMapping mapping = mapping(client, cap.id());
                 PROGRESS[index] = progressAfter(
-                        PROGRESS[index], frame(mapping.saveString()), mapping.isDown(), elapsed);
+                        PROGRESS[index], FRAMES[index], mapping(client, cap.id()).isDown(), elapsed);
             }
             float progress = PROGRESS[index];
             String label = counter

@@ -201,6 +201,13 @@ class InputOverlayStateTest {
 
     private static final String LEFT = "key.mouse.left";
 
+    /** The next frame's state for the left button, drawn from a dark cap. */
+    private static InputOverlayState.Frame draw(InputOverlayState state) {
+        InputOverlayState.Frame drawn = new InputOverlayState.Frame();
+        state.frame(LEFT, true, drawn);
+        return drawn;
+    }
+
     @Test
     void aRawPressKeyIsDrawnLitThenDarkEvenThoughItIsOverBeforeAFrame() {
         // Fabric's pressKey holds and releases a key in one phase, before the next frame renders.
@@ -208,9 +215,9 @@ class InputOverlayStateTest {
         state.keyDown(LEFT, 1000L);
         state.keyUp(LEFT);
 
-        InputOverlayState.Frame first = state.frame(LEFT);
-        InputOverlayState.Frame second = state.frame(LEFT);
-        InputOverlayState.Frame third = state.frame(LEFT);
+        InputOverlayState.Frame first = draw(state);
+        InputOverlayState.Frame second = draw(state);
+        InputOverlayState.Frame third = draw(state);
 
         assertTrue(first.lit());
         assertTrue(first.instant());
@@ -226,10 +233,10 @@ class InputOverlayStateTest {
         state.keyUp(LEFT);
         state.keyDown(LEFT, 1000L);
 
-        assertTrue(state.frame(LEFT).lit());
-        assertFalse(state.frame(LEFT).lit());
-        assertTrue(state.frame(LEFT).lit());
-        assertTrue(state.frame(LEFT).lit());
+        assertTrue(draw(state).lit());
+        assertFalse(draw(state).lit());
+        assertTrue(draw(state).lit());
+        assertTrue(draw(state).lit());
     }
 
     @Test
@@ -247,8 +254,10 @@ class InputOverlayStateTest {
                 state.keyUp(LEFT);
             }
             float before = progress;
+            InputOverlayState.Frame drawn = new InputOverlayState.Frame();
+            state.frame(LEFT, progress == 0.0F, drawn);
             progress = InputOverlay.progressAfter(
-                    progress, state.frame(LEFT), false, TimeUnit.MILLISECONDS.toNanos(frame));
+                    progress, drawn, false, TimeUnit.MILLISECONDS.toNanos(frame));
             if (progress == 1.0F && before < 1.0F) {
                 if (flashes > 0) {
                     darkBetween &= darkSinceFlash;
@@ -262,5 +271,76 @@ class InputOverlayStateTest {
 
         assertEquals(2, flashes);
         assertTrue(darkBetween, "the cap did not go dark between the two presses");
+    }
+
+    @Test
+    void twoCompletedPressesQueuedBeforeOneDrawHaveADarkFrameBetweenThem() {
+        // Two raw pressKey calls in one phase: press, release, press, release before any frame. Every
+        // release is drawn down to fully dark before the next press lights the cap again.
+        long frame = 33L;
+        InputOverlayState state = new InputOverlayState();
+        state.keyDown(LEFT, 0L);
+        state.keyUp(LEFT);
+        state.keyDown(LEFT, 0L);
+        state.keyUp(LEFT);
+        InputOverlayState.Frame drawn = new InputOverlayState.Frame();
+        float progress = 0.0F;
+        int flashes = 0;
+        boolean darkBetween = false;
+        for (int index = 0; index < 20; index++) {
+            state.frame(LEFT, progress == 0.0F, drawn);
+            progress = InputOverlay.progressAfter(progress, drawn, false, TimeUnit.MILLISECONDS.toNanos(frame));
+            if (progress == 1.0F) {
+                flashes++;
+            } else if (progress == 0.0F && flashes == 1) {
+                darkBetween = true;
+            }
+        }
+
+        assertEquals(2, flashes);
+        assertTrue(darkBetween, "the cap did not reach dark between the two presses");
+    }
+
+    @Test
+    void aPressWaitsForTheCapToBeDarkAfterARelease() {
+        InputOverlayState state = new InputOverlayState();
+        state.keyDown(LEFT, 0L);
+        state.keyUp(LEFT);
+        state.keyDown(LEFT, 0L);
+        InputOverlayState.Frame drawn = new InputOverlayState.Frame();
+
+        state.frame(LEFT, true, drawn);
+        assertTrue(drawn.lit());
+        state.frame(LEFT, false, drawn);
+        assertFalse(drawn.lit());
+        state.frame(LEFT, false, drawn);
+        assertFalse(drawn.lit());
+        assertTrue(drawn.queued(), "the press is still waiting");
+        state.frame(LEFT, true, drawn);
+        assertTrue(drawn.lit());
+    }
+
+    @Test
+    void capsBoundToOneKeyDrawTheSamePressAndRelease() {
+        // Two key mappings bound to one physical key share its press and release: the key's queue is
+        // consumed once per frame, and every cap bound to it shows that frame.
+        InputOverlayState state = new InputOverlayState();
+        state.keyDown(LEFT, 0L);
+        state.keyUp(LEFT);
+        String[] keys = {LEFT, LEFT, null};
+        float[] progress = new float[3];
+        InputOverlayState.Frame[] out = {
+            new InputOverlayState.Frame(), new InputOverlayState.Frame(), new InputOverlayState.Frame()
+        };
+
+        InputOverlay.framesFor(state, keys, 3, progress, out);
+        assertTrue(out[0].lit());
+        assertTrue(out[1].lit());
+        assertTrue(out[0].instant());
+        assertTrue(out[1].instant());
+
+        InputOverlay.framesFor(state, keys, 3, progress, out);
+        assertFalse(out[0].lit());
+        assertFalse(out[1].lit());
     }
 }
