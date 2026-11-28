@@ -69,10 +69,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     /** Environment variable that turns a torn frame left after the repair from a failure into a warning. */
     static final String TEAR_CHECK_ENV = "GTR_RECORDING_TEAR_CHECK";
 
-    /** Environment variable that builds a recording's flipbook once its metadata is written; see {@code scripts/flipbook.py}. */
     static final String FLIPBOOK_ENV = "GTR_RECORDING_FLIPBOOK";
-
-    /** Where the plugin jar holds {@code scripts/flipbook.py}, which {@code processResources} copies in. */
     static final String FLIPBOOK_RESOURCE = "/flipbook/flipbook.py";
 
     /** Environment variable choosing what the recording captures: {@code game} (default) or {@code x11grab}. */
@@ -1069,7 +1066,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
     }
 
-    /** The command that builds a recording's flipbook; {@value #FLIPBOOK_RESOURCE} arrives on its standard input. */
     static List<String> flipbookCommand(File video, File events, File metadata) {
         return List.of("python3", "-", video.getAbsolutePath(), events.getAbsolutePath(), metadata.getAbsolutePath());
     }
