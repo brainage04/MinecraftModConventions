@@ -503,7 +503,7 @@ Every line is one JSON object with `tick`, `time_millis` (epoch milliseconds, th
 - **Caption.** The current step's title and subtitle joined by ` | `, as `showStep` set them.
 - **Numbering.** The first tick line is tick 1, and the numbers count the client ticks that tick the level. A `chat` or stage line falls between two ticks and carries the number of the next one. The presses in a tick line are the ones that arrived since the line before it.
 - **Cost.** A tick line is written through one buffered writer from reused buffers and allocates nothing once they have grown to the longest line and the most keys seen at once (`RecordingEventLogTest.aSteadyStateTickAllocatesNothing`).
-- **Take checker.** The names are those of `tools/take-checks/take_checks.py` (branch `feat/take-checks`, `docs/TAKE-CHECKS.md`), which reads `event` for `type` and `time_millis` for `seconds`, and of TwitchPlaysMinecraft's `events.jsonl`. At `850abca` the checker also requires a `--ticks` CSV of positions and health that MMC does not write, so it has to accept a run without one before it reads this file.
+- **Take checker.** The names are those of the take checker on branch `feat/take-checks`, which reads `event` for `type` and `time_millis` for `seconds`, and of TwitchPlaysMinecraft's `events.jsonl`. At `850abca` the checker also requires a `--ticks` CSV of positions and health that MMC does not write, so it has to accept a run without one before it reads this file.
 
 ### Dedicated-server harness
 
