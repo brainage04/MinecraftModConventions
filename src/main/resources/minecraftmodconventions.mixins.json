@@ -6,6 +6,7 @@
     "ClientAdvancementsMixin",
     "ClientGameTestInputMixin",
     "ClientPacketListenerMixin",
+    "RecordingChatComponentMixin",
     "RecordingGuiGraphicsMixin",
     "RecordingKeyboardHandlerMixin",
     "RecordingMinecraftMixin",

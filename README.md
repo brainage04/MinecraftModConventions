@@ -487,6 +487,24 @@ clientGameTestRecorder {
 - The client always starts with `SDL_VIDEO_DRIVER=x11`: SDL3 otherwise finds a Wayland compositor through `XDG_RUNTIME_DIR` and opens its window there, where the capture cannot see it and where it may appear on someone's screen. A run whose log names another driver fails.
 - When the job runs in a cgroup of its own with a memory limit (a job runner's slot, such as a systemd scope), the recording sets that cgroup's `memory.low` to the limit for the run, so the kernel reclaims sibling jobs first instead of evicting ffmpeg's and the game's files, whose reads from a busy disk stall the capture. A cgroup without a limit is left alone.
 
+### Event log
+
+A recording also writes `<name>-<timestamp>.events.jsonl` beside its `.mp4`: what the player did, as text, so a review reads every tick instead of sampling the video. `recordClientGameTest` passes the path to the client as `CLIENT_GAMETEST_RECORDING_EVENTS` and names the file in the metadata as `events`. The client writes it from `startRecording` to `stopRecording`; a plain client GameTest run, which has no recording, writes nothing.
+
+Every line is one JSON object with `tick`, `time_millis` (epoch milliseconds, the clock of the `STAGE_START` lines) and `event`. The first line is the `manifest`: `streams` (`ticks`, `stage_start`, `stage_end`, `chat`), `take_id` (the recording's name), `schema` (`mmc-events-1`) and `clock`. The other lines are:
+
+| `event` | When | Fields beyond the three every line has |
+| --- | --- | --- |
+| `tick` | once per client tick, before the level ticks | `yaw`, `pitch` (the camera entity's, `null` without one), `down` (the keys and buttons held after this tick's input), `press`, `press_while_down`, `release`, `caption` |
+| `stage_start`, `stage_end` | `markStage` and `endStage`, with the time their `STAGE_START` and `STAGE_END` lines print | `stage_id` |
+| `chat` | a line the chat accepts | `text` |
+
+- **Keys.** `down`, `press` and `release` hold key names such as `key.keyboard.w` and `key.mouse.left`, in the order they arrived. They come from the same call as the [input overlay](#input-overlay)'s press queue (`InputOverlay.onKey`), so a test's presses and a player's look the same. `press` lists every press since the previous tick, and `press_while_down` the ones that found the key already down: `"press":["key.mouse.left"],"press_while_down":["key.mouse.left"]` is a press of a button that was never released. A key repeat is not a press, and a release of a key that is not down is not an event. `press`, `press_while_down`, `release` and `caption` are left out when empty.
+- **Caption.** The current step's title and subtitle joined by ` | `, as `showStep` set them.
+- **Numbering.** The first tick line is tick 1, and the numbers count the client ticks that tick the level. A `chat` or stage line falls between two ticks and carries the number of the next one. The presses in a tick line are the ones that arrived since the line before it.
+- **Cost.** A tick line is written through one buffered writer from reused buffers and allocates nothing once they have grown to the longest line and the most keys seen at once (`RecordingEventLogTest.aSteadyStateTickAllocatesNothing`).
+- **Take checker.** The names are those of `tools/take-checks/take_checks.py` (branch `feat/take-checks`, `docs/TAKE-CHECKS.md`), which reads `event` for `type` and `time_millis` for `seconds`, and of TwitchPlaysMinecraft's `events.jsonl`. At `850abca` the checker also requires a `--ticks` CSV of positions and health that MMC does not write, so it has to accept a run without one before it reads this file.
+
 ### Dedicated-server harness
 
 ```java

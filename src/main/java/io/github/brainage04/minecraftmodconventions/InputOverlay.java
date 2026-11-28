@@ -169,6 +169,7 @@ public final class InputOverlay {
         if (key == null) {
             return;
         }
+        RecordingEvents.key(key.getName(), action);
         long now = Util.getMillis();
         if (action == InputConstants.RELEASE) {
             STATE.keyUp(key.getName());

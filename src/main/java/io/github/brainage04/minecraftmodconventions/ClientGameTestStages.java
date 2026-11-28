@@ -20,12 +20,18 @@ public final class ClientGameTestStages {
 
     /** Starts a filmed stage. */
     public static void markStage(String id) {
-        System.out.println(markerLine(START_MARKER, System.currentTimeMillis(), id));
+        stage(START_MARKER, id);
     }
 
     /** Ends a filmed stage. */
     public static void endStage(String id) {
-        System.out.println(markerLine(END_MARKER, System.currentTimeMillis(), id));
+        stage(END_MARKER, id);
+    }
+
+    private static void stage(String marker, String id) {
+        long millis = System.currentTimeMillis();
+        System.out.println(markerLine(marker, millis, id));
+        RecordingEvents.stage(START_MARKER.equals(marker), millis, id.strip());
     }
 
     /**

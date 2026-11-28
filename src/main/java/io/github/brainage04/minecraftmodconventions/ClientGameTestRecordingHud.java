@@ -39,6 +39,8 @@ public final class ClientGameTestRecordingHud {
     private static final Object LOG_LOCK = new Object();
     private static final ArrayDeque<String> LOG_LINES = new ArrayDeque<>(MAX_LOG_LINES);
     private static volatile Step currentStep;
+    /** The step's title and subtitle as one line, kept so the event log reads a string it need not build every tick. */
+    private static volatile String caption = "";
     private static volatile PerformanceOverlayPlacement overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
     /** This frame's performance panel, {@code x, y, width, height}, or null when it was not drawn. */
     private static volatile int[] performancePanelRect;
@@ -73,6 +75,7 @@ public final class ClientGameTestRecordingHud {
 
         Step step = new Step(clean(id), clean(title), clean(subtitle));
         currentStep = step;
+        caption = step.subtitle().isBlank() ? step.title() : step.title() + " | " + step.subtitle();
         log(step.id().isBlank() ? step.title() : step.id() + " - " + step.title());
     }
 
@@ -120,11 +123,17 @@ public final class ClientGameTestRecordingHud {
 
     public static void clear() {
         currentStep = null;
+        caption = "";
         overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
         performancePanelRect = null;
         synchronized (LOG_LOCK) {
             LOG_LINES.clear();
         }
+    }
+
+    /** The caption on screen, the title and subtitle of the current step joined by {@code " | "}, or empty. */
+    static String caption() {
+        return caption;
     }
 
     private static void render(GuiGraphicsExtractor graphics, net.minecraft.client.DeltaTracker deltaTracker) {

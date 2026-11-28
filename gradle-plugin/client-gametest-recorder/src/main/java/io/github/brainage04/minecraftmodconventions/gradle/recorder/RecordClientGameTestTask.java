@@ -154,6 +154,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         File stopSignal = new File(recordingDir, "." + safeRecordingName + "-" + timestamp + ".stop");
         File completeSignal = new File(recordingDir, "." + safeRecordingName + "-" + timestamp + ".complete");
         File boundaries = new File(recordingDir, safeRecordingName + "-" + timestamp + "-boundaries.properties");
+        File events = new File(recordingDir, safeRecordingName + "-" + timestamp + ".events.jsonl");
         File rawCapture = new File(recordingDir, safeRecordingName + "-" + timestamp + "-raw.mkv");
         File progress = new File(recordingDir, safeRecordingName + "-" + timestamp + "-capture-progress.txt");
         File audioProgress = new File(recordingDir, safeRecordingName + "-" + timestamp + "-audio-packet-times.txt");
@@ -213,6 +214,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         deleteIfExists(stopSignal.toPath());
         deleteIfExists(completeSignal.toPath());
         deleteIfExists(boundaries.toPath());
+        deleteIfExists(events.toPath());
         deleteIfExists(progress.toPath());
         deleteIfExists(captureClock.toPath());
         deleteIfExists(videoPipe.toPath());
@@ -276,6 +278,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             processEnvironment.put("CLIENT_GAMETEST_RECORDING_STOP_SIGNAL", stopSignal.getAbsolutePath());
             processEnvironment.put("CLIENT_GAMETEST_RECORDING_COMPLETE_SIGNAL", completeSignal.getAbsolutePath());
             processEnvironment.put("CLIENT_GAMETEST_RECORDING_BOUNDARIES", boundaries.getAbsolutePath());
+            processEnvironment.put("CLIENT_GAMETEST_RECORDING_EVENTS", events.getAbsolutePath());
             if (gameCapture) {
                 processEnvironment.put("CLIENT_GAMETEST_RECORDING_CAPTURE_CLOCK", captureClock.getAbsolutePath());
                 processEnvironment.put("CLIENT_GAMETEST_RECORDING_CAPTURE_VIDEO", videoPipe.getAbsolutePath());
@@ -593,6 +596,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         metadataModel.put("audioSilencePolicy", "Quiet intervals are permitted; an entirely silent recording requires semantic review, not an automatic sound failure.");
         metadataModel.put("boundaries", boundaryEvidence);
         metadataModel.put("boundaryEvidence", boundaries.getAbsolutePath());
+        metadataModel.put("events", events.isFile() ? events.getAbsolutePath() : null);
         metadataModel.put("rawCapture", rawCapture.getAbsolutePath());
         metadataModel.put("captureProgress", progress.getAbsolutePath());
         metadataModel.put("audioPacketTimestamps", audioProgress.getAbsolutePath());
