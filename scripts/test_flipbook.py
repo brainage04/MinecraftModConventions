@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import math
 import shutil
 import struct
 import subprocess
@@ -56,14 +57,25 @@ class RepeatDetectionTest(unittest.TestCase):
     MIN_CHANGED = 3
 
     def frame(self, **changes):
-        data = bytearray(100)
+        """100 pixels of 3 channels, `p<first>_<count>=value` sets those pixels' three channels to value."""
+        data = bytearray(3 * 100)
         for pixels, value in changes.items():
             first, count = (int(part) for part in pixels[1:].split("_"))
-            data[first:first + count] = bytes([value]) * count
+            data[3 * first:3 * (first + count)] = bytes([value]) * (3 * count)
         return bytes(data)
 
     def run_classify(self, frames, segment_of=None):
         return flipbook.classify(frames, segment_of or [0] * len(frames), self.DELTA, self.MIN_CHANGED)
+
+    def test_a_change_in_one_colour_channel_counts_the_pixel_once(self):
+        base = bytearray(self.frame())
+        other = bytearray(base)
+        for pixel in range(5):
+            other[3 * pixel + 2] = 50
+        other[3] = 40
+        other[4] = 40
+        self.assertEqual(flipbook.changed_pixels(bytes(base), bytes(other), self.DELTA), 5)
+        self.assertEqual([d.kept for d in self.run_classify([bytes(base), bytes(other)])], [True, True])
 
     def test_identical_frames_and_encoder_noise_are_repeats_of_the_last_drawn_frame(self):
         base = self.frame()
@@ -123,12 +135,22 @@ class InputStripTest(unittest.TestCase):
         self.assertGreaterEqual(release.x, press.x + press.w)
         self.assertGreaterEqual(min(press.w, release.w), 1)
 
-    def test_a_pulse_in_the_last_pixels_of_a_cell_stays_inside_the_cell(self):
-        bars, marks = flipbook.input_timeline([tick(99, 1, press=[KEY], release=[KEY])])
-        strip = flipbook.strip_layout([CELL], bars, marks, [KEY])
-        for box in strip.boxes:
-            if box.kind != flipbook.GRID:
-                self.assertLessEqual(box.x + box.w, flipbook.TILE_WIDTH)
+    def test_a_pulse_in_the_last_pixels_of_a_cell_stays_inside_the_cell_with_both_marks_visible(self):
+        for t in (95, 99, 99.9):
+            with self.subTest(t=t):
+                bars, marks = flipbook.input_timeline([tick(t, 1, press=[KEY], release=[KEY])])
+                strip = flipbook.strip_layout([CELL], bars, marks, [KEY])
+                for box in strip.boxes:
+                    if box.kind != flipbook.GRID:
+                        self.assertLessEqual(box.x + box.w, flipbook.TILE_WIDTH)
+                self.assertEqual(len(boxes_of(strip, flipbook.PRESS)), 1)
+                self.assertEqual(len(boxes_of(strip, flipbook.RELEASE)), 1)
+                self.assert_marks_apart(strip)
+
+    def test_a_release_and_press_in_one_tick_of_a_held_key_at_the_edge_of_a_cell_keep_both_marks_visible(self):
+        bars, marks = flipbook.input_timeline([tick(10, 1, down=[KEY], press=[KEY]),
+                                               tick(99, 2, down=[KEY], press=[KEY], release=[KEY])])
+        self.assert_marks_apart(flipbook.strip_layout([CELL], bars, marks, [KEY]))
 
     def test_a_held_key_is_one_bar_from_press_to_release_with_a_mark_at_each_end(self):
         bars, marks = flipbook.input_timeline([tick(10, 1, down=[KEY], press=[KEY]), tick(20, 2, down=[KEY]),
@@ -184,7 +206,43 @@ class InputStripTest(unittest.TestCase):
     def test_a_stretch_without_input_has_one_lane_that_says_so(self):
         strip = flipbook.strip_layout([CELL], {}, [], [])
         self.assertEqual(strip.height, flipbook.LANE_HEIGHT)
-        self.assertEqual([label.text for label in strip.labels], ["no input in this stretch"])
+        self.assertEqual([label.text for label in strip.labels], ["no input under these tiles"])
+
+    def test_two_presses_and_two_releases_of_a_key_in_one_tick_are_four_marks_that_do_not_overlap(self):
+        bars, marks = flipbook.input_timeline([tick(40, 1, press=[KEY, KEY], release=[KEY, KEY])])
+        self.assertEqual(sorted(m.kind for m in marks), [flipbook.PRESS] * 2 + [flipbook.RELEASE] * 2)
+        self.assertEqual(bars[KEY], [flipbook.Bar(KEY, 40, 40)] * 2)
+        strip = flipbook.strip_layout([CELL], bars, marks, [KEY])
+        self.assertEqual(len(boxes_of(strip, flipbook.PRESS)), 2)
+        self.assertEqual(len(boxes_of(strip, flipbook.RELEASE)), 2)
+        self.assert_marks_apart(strip)
+
+    def test_two_presses_while_down_in_one_tick_are_two_red_marks_and_the_bar_stays_unbroken(self):
+        bars, marks = flipbook.input_timeline([
+            tick(10, 1, down=[KEY], press=[KEY]),
+            tick(30, 2, down=[KEY], press=[KEY, KEY], press_while_down=[KEY, KEY]), tick(40, 3, release=[KEY])])
+        self.assertEqual([m.kind for m in marks], [flipbook.PRESS, flipbook.PRESS_WHILE_DOWN,
+                                                    flipbook.PRESS_WHILE_DOWN, flipbook.RELEASE])
+        self.assertEqual(bars[KEY], [flipbook.Bar(KEY, 10, 40)])
+        strip = flipbook.strip_layout([(0, 50)], bars, marks, [KEY])
+        self.assertEqual(len(boxes_of(strip, flipbook.PRESS_WHILE_DOWN)), 2)
+        self.assert_marks_apart(strip)
+
+    def test_a_second_press_of_a_key_that_was_up_keeps_the_first_as_an_ordinary_press(self):
+        bars, marks = flipbook.input_timeline([
+            tick(30, 1, down=[KEY], press=[KEY, KEY], press_while_down=[KEY]), tick(40, 2, release=[KEY])])
+        self.assertEqual([m.kind for m in marks], [flipbook.PRESS, flipbook.PRESS_WHILE_DOWN, flipbook.RELEASE])
+        self.assertEqual(bars[KEY], [flipbook.Bar(KEY, 30, 40)])
+
+    def assert_marks_apart(self, strip):
+        found = [b for b in strip.boxes if b.kind in (flipbook.PRESS, flipbook.RELEASE, flipbook.PRESS_WHILE_DOWN)]
+        for box in found:
+            self.assertGreaterEqual(box.x, 0)
+            self.assertLessEqual(box.x + box.w, flipbook.COLUMNS * flipbook.TILE_WIDTH)
+        for i, a in enumerate(found):
+            for b in found[i + 1:]:
+                if a.y == b.y:
+                    self.assertTrue(a.x + a.w <= b.x or b.x + b.w <= a.x, f"{a} overlaps {b}")
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
@@ -247,6 +305,173 @@ class FlipbookEndToEndTest(unittest.TestCase):
     def test_the_csv_has_a_line_for_every_frame(self):
         lines = (self.out / "changed-pixels.csv").read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(lines), 1 + 40)
+
+
+class ColourAndSizeTest(unittest.TestCase):
+    """Through the real encode, scale and decode path, at the size of a recording. The input overlay's LMB cap is
+    about CAP_WIDTH x CAP_HEIGHT px at CAP_X, CAP_Y in a 1920x1080 frame (measured on frames 173-181 of the 28 Nov
+    Accelerated Damage take)."""
+    CAP_X, CAP_Y, CAP_WIDTH, CAP_HEIGHT = 1722, 807, 86, 57
+    # A caption glyph is about 14 x 22 px (the caption's second line on frame 349 of the same take).
+    DIGIT_X, DIGIT_Y, DIGIT_WIDTH, DIGIT_HEIGHT = 1500, 60, 14, 22
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = Path(tempfile.mkdtemp())
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir)
+
+    def encode(self, name, size, graph):
+        video = self.dir / name
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=gray:s={size}:r=30:d=0.1,{graph}",
+                        "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", str(video)], check=True)
+        return video
+
+    def decisions(self, video):
+        width, height, pts = flipbook.probe(str(video))
+        analysis_height = round(flipbook.ANALYSIS_WIDTH * height / width)
+        frames = list(flipbook.analysis_frames(str(video), flipbook.ANALYSIS_WIDTH, analysis_height))
+        self.assertEqual(len(frames), 3)
+        return [d.kept for d in flipbook.classify(frames, [0, 0, 0])]
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
+    def test_a_one_frame_change_of_colour_with_the_same_brightness_is_drawn(self):
+        video = self.encode("chroma.mp4", "1280x720", "format=yuv420p,geq=lum='128':cb='if(eq(N,1)*lt(X,W/2),200,128)':cr='128'")
+        self.assertEqual(self.decisions(video), [True, True, True])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
+    def test_a_one_frame_change_the_size_of_a_lit_key_cap_is_drawn(self):
+        cap = f"drawbox=x={self.CAP_X}:y={self.CAP_Y}:w={self.CAP_WIDTH}:h={self.CAP_HEIGHT}:color=white:t=fill:enable='eq(n,1)'"
+        video = self.encode("cap.mp4", "1920x1080", cap)
+        self.assertEqual(self.decisions(video), [True, True, True])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
+    def test_a_one_frame_change_the_size_of_one_caption_digit_is_drawn(self):
+        digit = f"drawbox=x={self.DIGIT_X}:y={self.DIGIT_Y}:w={self.DIGIT_WIDTH}:h={self.DIGIT_HEIGHT}:color=white:t=fill:enable='eq(n,1)'"
+        video = self.encode("digit.mp4", "1920x1080", digit)
+        self.assertEqual(self.decisions(video), [True, True, True])
+
+
+class OutputDirectoryTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def test_a_directory_with_other_files_and_no_manifest_is_refused_and_keeps_them(self):
+        (self.dir / "screenshot.png").write_bytes(b"x")
+        with self.assertRaises(SystemExit):
+            flipbook.prepare_out_dir(self.dir)
+        self.assertTrue((self.dir / "screenshot.png").exists())
+
+    def test_a_rerun_removes_the_files_the_manifest_lists_and_no_other_png(self):
+        out = self.dir / "film.flipbook"
+        flipbook.prepare_out_dir(out)
+        (out / "01-a.png").write_bytes(b"x")
+        flipbook.write_manifest(out, ["01-a.png"])
+        (out / "screenshot.png").write_bytes(b"x")
+        flipbook.prepare_out_dir(out)
+        self.assertFalse((out / "01-a.png").exists())
+        self.assertTrue((out / "screenshot.png").exists())
+
+    def test_an_empty_or_missing_directory_is_fine(self):
+        flipbook.prepare_out_dir(self.dir)
+        flipbook.prepare_out_dir(self.dir / "new")
+        self.assertTrue((self.dir / "new").is_dir())
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
+class StaticTailTest(unittest.TestCase):
+    START_MS = 2_000_000
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = Path(tempfile.mkdtemp())
+        video = cls.dir / "still.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=320x180:r=30:d=1",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video)], check=True)
+        events = [tick(cls.START_MS + 33 * n, n) for n in range(30)]
+        events.append(tick(cls.START_MS + 850, 25, down=[KEY], press=[KEY, KEY], press_while_down=[KEY, KEY]))
+        events.sort(key=lambda e: e["time_millis"])
+        (cls.dir / "still.events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+        (cls.dir / "still.json").write_text(json.dumps({"boundaries": {"selectedStartEpochSeconds": cls.START_MS / 1000}}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            flipbook.main([str(video), str(cls.dir / "still.events.jsonl"), str(cls.dir / "still.json")])
+        cls.index = (cls.dir / "still.flipbook" / "index.md").read_text(encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir)
+
+    def test_input_in_a_trailing_run_of_repeats_is_inside_the_last_image(self):
+        self.assertIn("frame 25: 01-unstaged-1.png", self.index)
+        self.assertNotIn("outside the video", self.index)
+
+    def test_two_presses_while_down_in_one_tick_have_an_entry_each(self):
+        self.assertIn("(1 of 2)", self.index)
+        self.assertIn("(2 of 2)", self.index)
+        self.assertNotIn("(3 of", self.index)
+
+
+class RowLanesTest(unittest.TestCase):
+    def test_a_row_draws_only_the_lanes_of_keys_active_under_its_tiles(self):
+        a, b = "key.keyboard.a", "key.keyboard.b"
+        bars, marks = flipbook.input_timeline([tick(10, 1, press=[a], release=[a]), tick(450, 2, press=[b], release=[b])])
+        stretch = flipbook.lanes_in(bars, marks, 0, 500)
+        self.assertEqual(stretch, [a, b])
+        self.assertEqual(flipbook.lanes_for_row(stretch, bars, marks, [(0, 100), (100, 200)]), [a])
+        self.assertEqual(flipbook.lanes_for_row(stretch, bars, marks, [(400, 500)]), [b])
+        self.assertEqual(flipbook.lanes_for_row(stretch, bars, marks, [(200, 300)]), [])
+
+    def test_a_key_held_across_the_row_has_its_lane(self):
+        bars, marks = flipbook.input_timeline([tick(10, 1, down=[KEY], press=[KEY]), tick(900, 2, release=[KEY])])
+        self.assertEqual(flipbook.lanes_for_row([KEY], bars, marks, [(400, 500)]), [KEY])
+
+
+class StretchCellsTest(unittest.TestCase):
+    FRAME_MS = [100 * n for n in range(20)]
+    VIDEO_END = 2000
+
+    def test_the_last_cell_of_the_open_ended_stretch_runs_to_the_end_of_the_video_not_the_last_drawn_frame(self):
+        segment = flipbook.Segment("unstaged-1", -math.inf, math.inf, False)
+        starts, ends = flipbook.stretch_cells([0, 5], self.FRAME_MS, segment, self.VIDEO_END)
+        self.assertEqual((starts, ends), ([0, 500], [500, self.VIDEO_END]))
+
+    def test_a_stage_that_ends_after_the_video_is_cut_at_the_end_of_the_video(self):
+        segment = flipbook.Segment("a", 0, 5000, True)
+        self.assertEqual(flipbook.stretch_cells([0], self.FRAME_MS, segment, self.VIDEO_END), ([0], [self.VIDEO_END]))
+
+    def test_a_stage_that_ends_inside_the_video_ends_there(self):
+        segment = flipbook.Segment("a", 0, 1500, True)
+        self.assertEqual(flipbook.stretch_cells([0, 3], self.FRAME_MS, segment, self.VIDEO_END), ([0, 300], [300, 1500]))
+
+
+class EventIndexTest(unittest.TestCase):
+    IMAGES = [{"file": "01-a.png", "start_ms": 0, "end_ms": 100}]
+    FRAME_MS = [0, 33, 66, 99]
+
+    def test_every_press_while_down_has_its_own_line(self):
+        marks = [flipbook.Mark(flipbook.PRESS_WHILE_DOWN, KEY, 50, 7, 8)] * 2
+        lines = flipbook.down_entries(marks, self.FRAME_MS, self.IMAGES)
+        self.assertEqual(len(lines), 2)
+        self.assertIn("(1 of 2)", lines[0])
+        self.assertIn("(2 of 2)", lines[1])
+        self.assertIn("tick 7 (client tick 8), frame 1: 01-a.png", lines[0])
+
+    def test_a_lone_press_while_down_has_no_count(self):
+        marks = [flipbook.Mark(flipbook.PRESS_WHILE_DOWN, KEY, 50, 7, 8)]
+        self.assertNotIn(" of ", flipbook.down_entries(marks, self.FRAME_MS, self.IMAGES)[0])
+
+    def test_a_tick_with_several_events_of_one_kind_is_listed_with_the_counts(self):
+        _, marks = flipbook.input_timeline([tick(50, 7, press=[KEY, KEY], release=[KEY, KEY])])
+        (line,) = flipbook.repeated_entries(marks, self.FRAME_MS, self.IMAGES)
+        self.assertIn("2 presses, 2 releases", line)
+        self.assertIn("01-a.png", line)
+
+    def test_a_tick_with_one_event_of_each_kind_is_not_listed(self):
+        _, marks = flipbook.input_timeline([tick(50, 7, press=[KEY], release=[KEY])])
+        self.assertEqual(flipbook.repeated_entries(marks, self.FRAME_MS, self.IMAGES), [])
 
 
 if __name__ == "__main__":
