@@ -4,7 +4,10 @@ import org.gradle.api.GradleException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -15,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -309,5 +313,20 @@ class RecordClientGameTestTaskTest {
         assertNull(RecordClientGameTestTask.protectMemory(cgroup));
         assertEquals("0\n", Files.readString(cgroup.resolve("memory.low")));
         assertNull(RecordClientGameTestTask.protectMemory(cgroup.resolve("missing")));
+    }
+
+    @Test
+    void theFlipbookScriptReachesPythonOnStandardInputWithTheThreeFiles() {
+        assertEquals(List.of("python3", "-", "/r/film.mp4", "/r/film.events.jsonl", "/r/film.json"),
+                RecordClientGameTestTask.flipbookCommand(
+                        new File("/r/film.mp4"), new File("/r/film.events.jsonl"), new File("/r/film.json")));
+    }
+
+    @Test
+    void thePluginJarCarriesTheFlipbookScript() throws IOException {
+        try (InputStream script = RecordClientGameTestTask.class.getResourceAsStream(RecordClientGameTestTask.FLIPBOOK_RESOURCE)) {
+            assertNotNull(script, "processResources must copy scripts/flipbook.py into the plugin");
+            assertTrue(new String(script.readAllBytes(), StandardCharsets.UTF_8).startsWith("#!/usr/bin/env python3"));
+        }
     }
 }

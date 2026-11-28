@@ -23,3 +23,9 @@ dependencies {
 	compileOnly "dev.architectury:architectury-loom:${rootProject.architectury_loom_version}"
 	implementation project(':gradle-plugin:production-gametests')
 }
+
+tasks.named("processResources") {
+	from(rootProject.file("scripts/flipbook.py")) {
+		into "flipbook"
+	}
+}

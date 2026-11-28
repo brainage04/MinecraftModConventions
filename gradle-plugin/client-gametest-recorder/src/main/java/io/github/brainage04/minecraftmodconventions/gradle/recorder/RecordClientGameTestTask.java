@@ -15,7 +15,9 @@ import org.gradle.api.tasks.TaskAction;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -66,6 +68,12 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     /** Environment variable that turns a torn frame left after the repair from a failure into a warning. */
     static final String TEAR_CHECK_ENV = "GTR_RECORDING_TEAR_CHECK";
+
+    /** Environment variable that builds a recording's flipbook once its metadata is written; see {@code scripts/flipbook.py}. */
+    static final String FLIPBOOK_ENV = "GTR_RECORDING_FLIPBOOK";
+
+    /** Where the plugin jar holds {@code scripts/flipbook.py}, which {@code processResources} copies in. */
+    static final String FLIPBOOK_RESOURCE = "/flipbook/flipbook.py";
 
     /** Environment variable choosing what the recording captures: {@code game} (default) or {@code x11grab}. */
     static final String CAPTURE_SOURCE_ENV = "GTR_RECORDING_CAPTURE";
@@ -620,6 +628,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             throw new UncheckedIOException("Failed to write recording metadata: " + metadata, exception);
         }
         getLogger().lifecycle("Recording metadata saved: {}", metadata.getAbsolutePath());
+        if (ClientGameTestRecorderPlugin.truthy(env(FLIPBOOK_ENV, "false"))) {
+            buildFlipbook(output, events, metadata, videoSaved);
+        }
 
         if (!recordingFailures.isEmpty()) {
             throw new GradleException(
@@ -1055,6 +1066,43 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         CommandResult result = runCommand(List.of("sh", "-c", "command -v " + name), Map.of(), true);
         if (result.status() != 0) {
             throw new GradleException("Missing required tool: " + name);
+        }
+    }
+
+    /** The command that builds a recording's flipbook; {@value #FLIPBOOK_RESOURCE} arrives on its standard input. */
+    static List<String> flipbookCommand(File video, File events, File metadata) {
+        return List.of("python3", "-", video.getAbsolutePath(), events.getAbsolutePath(), metadata.getAbsolutePath());
+    }
+
+    /** Builds the flipbook beside the video. The recording is already saved, so a failure here is a warning. */
+    private void buildFlipbook(File video, File events, File metadata, boolean videoSaved) {
+        if (!videoSaved || !events.isFile()) {
+            getLogger().warn("No flipbook: {} needs a saved video and its event log.", FLIPBOOK_ENV);
+            return;
+        }
+        try (InputStream script = RecordClientGameTestTask.class.getResourceAsStream(FLIPBOOK_RESOURCE)) {
+            if (script == null) {
+                throw new IOException("the plugin jar has no " + FLIPBOOK_RESOURCE);
+            }
+            ProcessBuilder builder = new ProcessBuilder(flipbookCommand(video, events, metadata));
+            builder.directory(getProjectDirectory().get().getAsFile());
+            builder.redirectErrorStream(true);
+            Process process = builder.start();
+            try (OutputStream stdin = process.getOutputStream()) {
+                script.transferTo(stdin);
+            }
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            int status = process.waitFor();
+            if (status == 0) {
+                getLogger().lifecycle("{}", output);
+            } else {
+                getLogger().warn("Flipbook failed with status {}: {}", status, output);
+            }
+        } catch (IOException exception) {
+            getLogger().warn("Flipbook failed: {}", exception.toString());
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            getLogger().warn("Interrupted while building the flipbook.");
         }
     }
 
