@@ -1,8 +1,14 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
-import java.io.Writer;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.CoderResult;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
@@ -10,22 +16,26 @@ import java.util.List;
  * Writes {@code <film>.events.jsonl}, the text a reviewer reads instead of sampling the video: one
  * {@code tick} line per client tick with the keys and buttons down, the presses and releases since
  * the last tick, the camera angles and the caption on screen, plus {@code chat}, {@code stage_start}
- * and {@code stage_end} lines.
+ * and {@code stage_end} lines, and an {@code input_end} line for input that arrives after the last tick.
  *
  * <p>The shape is TwitchPlaysMinecraft's {@code events.jsonl} and the take checker's event file
  * ({@code tools/take-checks/take_checks.py}): every line has {@code tick}, {@code time_millis} (epoch
  * milliseconds, the clock of the {@code STAGE_START} lines) and {@code event}, the first line is the
- * {@code manifest}, and {@code stage_id} and {@code text} are the checker's field names. A line that is
- * not a tick falls between two ticks and carries the number of the next one, as the presses in a tick
- * line are the ones that arrived since the tick before.
+ * {@code manifest}, and {@code stage_id} and {@code text} are the checker's field names.
  *
- * <p>The class holds no game state, so the format is unit-tested without a client. A tick allocates
- * nothing once the buffers have grown to the longest line and the most keys seen.
+ * <p>{@code tick} is the number of world ticks so far, the number
+ * {@link ClientGameTestRecordingSession} counts as {@code worldTickCount}. {@code client_tick} counts the
+ * lines of the {@code tick} event, one per client tick, so a tick that does not tick the level (a paused
+ * game, a screen with no world) is a line of its own with the same {@code tick}. A line that is not a
+ * {@code tick} line carries the {@code client_tick} of the next one.
+ *
+ * <p>Lines reach the stream whole, in one write, at the latest {@value #FLUSH_INTERVAL_MILLIS} ms after
+ * they were made. The class holds no game state, so the format is unit-tested without a client. A line
+ * allocates nothing once the buffers have grown to the longest line and the most keys seen at once.
  */
-final class RecordingEventLog implements AutoCloseable {
+final class RecordingEventLog {
     static final String SCHEMA = "mmc-events-1";
 
-    /** The manifest's streams: the checker's names for what this log writes ({@code ticks} is the per-tick lines). */
     static final List<String> STREAMS = List.of("ticks", "stage_start", "stage_end", "chat");
 
     static final String EVENT_MANIFEST = "manifest";
@@ -33,27 +43,40 @@ final class RecordingEventLog implements AutoCloseable {
     static final String EVENT_STAGE_START = "stage_start";
     static final String EVENT_STAGE_END = "stage_end";
     static final String EVENT_CHAT = "chat";
+    static final String EVENT_INPUT_END = "input_end";
+
+    static final int BUFFER_BYTES = 16 * 1024;
+    static final long FLUSH_INTERVAL_MILLIS = 1000L;
 
     private static final int INITIAL_KEYS = 16;
     private static final int INITIAL_LINE_CHARS = 512;
     private static final int HEX_RADIX = 16;
     private static final char FIRST_PRINTABLE = ' ';
+    private static final int MAX_UTF8_BYTES_PER_CHAR = 3;
 
-    private final Writer out;
+    private final OutputStream out;
     private final StringBuilder line = new StringBuilder(INITIAL_LINE_CHARS);
+    private final CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder()
+            .onMalformedInput(CodingErrorAction.REPLACE)
+            .onUnmappableCharacter(CodingErrorAction.REPLACE);
     private char[] chars = new char[INITIAL_LINE_CHARS];
+    private CharBuffer charBuffer = CharBuffer.wrap(chars);
+    private byte[] store = new byte[BUFFER_BYTES];
+    private ByteBuffer bytes = ByteBuffer.wrap(store);
     private final Names down = new Names();
     private final Names pressed = new Names();
     private final Names pressedWhileDown = new Names();
     private final Names released = new Names();
-    private long ticks;
+    private long worldTicks;
+    private long clientTicks;
+    private long lastFlushMillis;
     private boolean closed;
 
-    /** Opens the log and writes its manifest at {@code nowMillis}. */
-    RecordingEventLog(Writer out, String takeId, long nowMillis) {
+    RecordingEventLog(OutputStream out, String takeId, long nowMillis) {
         this.out = out;
-        begin(EVENT_MANIFEST, 0L, nowMillis);
-        line.append(",\"streams\":[");
+        lastFlushMillis = nowMillis;
+        line.append("{\"tick\":0,\"client_tick\":0,\"time_millis\":").append(nowMillis)
+                .append(",\"event\":\"").append(EVENT_MANIFEST).append("\",\"streams\":[");
         for (int index = 0; index < STREAMS.size(); index++) {
             if (index > 0) {
                 line.append(',');
@@ -63,7 +86,7 @@ final class RecordingEventLog implements AutoCloseable {
         line.append("],\"take_id\":");
         string(line, takeId);
         line.append(",\"schema\":\"").append(SCHEMA).append("\",\"clock\":\"epoch-millis\"");
-        end();
+        end(nowMillis, true);
     }
 
     /**
@@ -88,20 +111,81 @@ final class RecordingEventLog implements AutoCloseable {
     }
 
     /**
-     * One client tick. The presses and releases since the last tick are written into this line and
-     * forgotten. {@code yaw} and {@code pitch} are NaN when the client has no camera, which writes
-     * {@code null}; an empty {@code caption} writes none.
+     * One client tick. {@code worldTicks} is the number of world ticks so far. The presses and releases
+     * since the last tick are written into this line and forgotten. {@code yaw} and {@code pitch} are
+     * NaN when the client has no camera, which writes {@code null}; an empty {@code caption} writes none.
      */
-    synchronized void tick(long timeMillis, float yaw, float pitch, String caption) {
+    synchronized void tick(long worldTicks, long timeMillis, float yaw, float pitch, String caption) {
         if (closed) {
             return;
         }
-        ticks++;
-        begin(EVENT_TICK, ticks, timeMillis);
+        this.worldTicks = worldTicks;
+        clientTicks++;
+        begin(EVENT_TICK, clientTicks, timeMillis);
         line.append(",\"yaw\":");
         angle(yaw);
         line.append(",\"pitch\":");
         angle(pitch);
+        input();
+        if (!caption.isEmpty()) {
+            line.append(",\"caption\":");
+            string(line, caption);
+        }
+        end(timeMillis, false);
+    }
+
+    synchronized void chat(long timeMillis, String text) {
+        if (closed) {
+            return;
+        }
+        begin(EVENT_CHAT, clientTicks + 1, timeMillis);
+        line.append(",\"text\":");
+        string(line, text);
+        end(timeMillis, false);
+    }
+
+    /** A stage boundary; the stream is flushed here, so a stage's lines are on disk when the stage ends. */
+    synchronized void stage(boolean start, long timeMillis, String stageId) {
+        if (closed) {
+            return;
+        }
+        begin(start ? EVENT_STAGE_START : EVENT_STAGE_END, clientTicks + 1, timeMillis);
+        line.append(",\"stage_id\":");
+        string(line, stageId);
+        end(timeMillis, true);
+    }
+
+    /**
+     * Writes the input that arrived after the last tick, if any, as an {@code input_end} line that
+     * carries the last tick's numbers, then closes the stream. It adds no tick.
+     */
+    synchronized void close(long timeMillis) {
+        if (closed) {
+            return;
+        }
+        if (pressed.count > 0 || released.count > 0) {
+            begin(EVENT_INPUT_END, clientTicks + 1, timeMillis);
+            input();
+            end(timeMillis, true);
+        }
+        flushBuffer(timeMillis);
+        closed = true;
+        try {
+            out.close();
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    private void begin(String event, long clientTick, long timeMillis) {
+        line.setLength(0);
+        line.append("{\"tick\":").append(worldTicks)
+                .append(",\"client_tick\":").append(clientTick)
+                .append(",\"time_millis\":").append(timeMillis)
+                .append(",\"event\":\"").append(event).append('"');
+    }
+
+    private void input() {
         line.append(",\"down\":");
         down.appendTo(line);
         if (pressed.count > 0) {
@@ -119,72 +203,44 @@ final class RecordingEventLog implements AutoCloseable {
         pressed.clear();
         pressedWhileDown.clear();
         released.clear();
-        if (!caption.isEmpty()) {
-            line.append(",\"caption\":");
-            string(line, caption);
-        }
-        end();
     }
 
-    synchronized void chat(long timeMillis, String text) {
-        if (closed) {
-            return;
+    private void end(long timeMillis, boolean flushNow) {
+        line.append('}').append('\n');
+        int length = line.length();
+        if (chars.length < length) {
+            chars = new char[Math.max(length, chars.length * 2)];
+            charBuffer = CharBuffer.wrap(chars);
         }
-        begin(EVENT_CHAT, ticks + 1, timeMillis);
-        line.append(",\"text\":");
-        string(line, text);
-        end();
+        line.getChars(0, length, chars, 0);
+        int worstCase = length * MAX_UTF8_BYTES_PER_CHAR;
+        if (bytes.remaining() < worstCase) {
+            flushBuffer(timeMillis);
+        }
+        if (bytes.remaining() < worstCase) {
+            store = new byte[worstCase];
+            bytes = ByteBuffer.wrap(store);
+        }
+        charBuffer.clear().limit(length);
+        encoder.reset();
+        CoderResult result = encoder.encode(charBuffer, bytes, true);
+        if (!result.isUnderflow()) {
+            throw new IllegalStateException("A line did not fit the space reserved for it: " + result);
+        }
+        if (flushNow || timeMillis - lastFlushMillis >= FLUSH_INTERVAL_MILLIS) {
+            flushBuffer(timeMillis);
+        }
     }
 
-    /** A stage boundary; the log is flushed here, so a stage's lines are on disk when the stage ends. */
-    synchronized void stage(boolean start, long timeMillis, String stageId) {
-        if (closed) {
-            return;
-        }
-        begin(start ? EVENT_STAGE_START : EVENT_STAGE_END, ticks + 1, timeMillis);
-        line.append(",\"stage_id\":");
-        string(line, stageId);
-        end();
+    private void flushBuffer(long timeMillis) {
         try {
+            out.write(store, 0, bytes.position());
             out.flush();
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
-    }
-
-    @Override
-    public synchronized void close() {
-        if (closed) {
-            return;
-        }
-        closed = true;
-        try {
-            out.close();
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
-    }
-
-    private void begin(String event, long tick, long timeMillis) {
-        line.setLength(0);
-        line.append("{\"tick\":").append(tick)
-                .append(",\"time_millis\":").append(timeMillis)
-                .append(",\"event\":\"").append(event).append('"');
-    }
-
-    private void end() {
-        line.append('}');
-        int length = line.length();
-        if (chars.length < length) {
-            chars = new char[Math.max(length, chars.length * 2)];
-        }
-        line.getChars(0, length, chars, 0);
-        try {
-            out.write(chars, 0, length);
-            out.write('\n');
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
-        }
+        bytes.clear();
+        lastFlushMillis = timeMillis;
     }
 
     private void angle(float degrees) {
@@ -195,7 +251,6 @@ final class RecordingEventLog implements AutoCloseable {
         }
     }
 
-    /** Appends {@code value} as a JSON string, escaped in place, so nothing is copied. */
     private static void string(StringBuilder line, String value) {
         line.append('"');
         for (int index = 0; index < value.length(); index++) {
@@ -220,7 +275,6 @@ final class RecordingEventLog implements AutoCloseable {
         line.append('"');
     }
 
-    /** An ordered list of key names that grows to the most seen at once and is then reused. */
     private static final class Names {
         private String[] items = new String[INITIAL_KEYS];
         private int count;

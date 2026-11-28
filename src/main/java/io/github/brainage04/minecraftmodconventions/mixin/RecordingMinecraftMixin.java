@@ -15,6 +15,10 @@ public abstract class RecordingMinecraftMixin {
     @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;tick(Ljava/util/function/BooleanSupplier;)V"))
     private void recordingBeforeWorldTick(CallbackInfo ci) {
         ClientGameTestRecordingSession.beforeWorldTick();
+    }
+
+    @Inject(method = "tick", at = @At("RETURN"))
+    private void recordingClientTick(CallbackInfo ci) {
         RecordingEvents.tick((Minecraft) (Object) this);
     }
 

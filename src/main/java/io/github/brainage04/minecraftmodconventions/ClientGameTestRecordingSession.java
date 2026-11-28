@@ -87,6 +87,10 @@ public final class ClientGameTestRecordingSession {
         System.out.println("[CLIENT_GAMETEST_BOUNDARY] CAPTURE_READY before world entry");
     }
 
+    public static synchronized long worldTickCount() {
+        return tickCount;
+    }
+
     public static synchronized void beforeWorldTick() {
         if (!ENABLED) {
             return;
