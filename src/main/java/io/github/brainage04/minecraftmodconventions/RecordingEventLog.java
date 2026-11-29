@@ -29,9 +29,14 @@ import java.util.List;
  * game, a screen with no world) is a line of its own with the same {@code tick}. A line that is not a
  * {@code tick} line carries the {@code client_tick} of the next one.
  *
- * <p>Lines reach the stream whole, in one write, at the latest {@value #FLUSH_INTERVAL_MILLIS} ms after
- * they were made. The class holds no game state, so the format is unit-tested without a client. A line
- * allocates nothing once the buffers have grown to the longest line and the most keys seen at once.
+ * <p>Lines are written to the stream in batches of whole lines, never a part of one. A batch is written
+ * when the next line would not fit the buffer, at the manifest, a stage line and the closing record, and
+ * by the first line made at least {@value #FLUSH_INTERVAL_MILLIS} ms after the last write; a client that
+ * stalls between two lines writes nothing in the meantime, and a write that is interrupted can end in a
+ * part of a line. The class holds no game state, so the format is unit-tested without a client. A line
+ * allocates nothing once the buffers have grown to the longest line and the most keys seen at once,
+ * except that a batch over {@value #BUFFER_BYTES} bytes, which only a line over a third of that size
+ * makes, is copied to native memory by {@code FileOutputStream} each time it is written.
  */
 final class RecordingEventLog {
     static final String SCHEMA = "mmc-events-1";
@@ -45,20 +50,25 @@ final class RecordingEventLog {
     static final String EVENT_CHAT = "chat";
     static final String EVENT_INPUT_END = "input_end";
 
-    static final int BUFFER_BYTES = 16 * 1024;
+    /**
+     * The buffer's size. {@code FileOutputStream.writeBytes} copies up to 8192 bytes on the stack and
+     * mallocs a buffer for a write of more ({@code io_util.c:58,166-167} in jdk-25.0.1-ga), so a batch
+     * of this size or less allocates nothing.
+     */
+    static final int BUFFER_BYTES = 8192;
     static final long FLUSH_INTERVAL_MILLIS = 1000L;
 
     private static final int INITIAL_KEYS = 16;
     private static final int INITIAL_LINE_CHARS = 512;
     private static final int HEX_RADIX = 16;
     private static final char FIRST_PRINTABLE = ' ';
-    private static final int MAX_UTF8_BYTES_PER_CHAR = 3;
 
     private final OutputStream out;
     private final StringBuilder line = new StringBuilder(INITIAL_LINE_CHARS);
     private final CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder()
             .onMalformedInput(CodingErrorAction.REPLACE)
             .onUnmappableCharacter(CodingErrorAction.REPLACE);
+    private final float maxBytesPerChar = encoder.maxBytesPerChar();
     private char[] chars = new char[INITIAL_LINE_CHARS];
     private CharBuffer charBuffer = CharBuffer.wrap(chars);
     private byte[] store = new byte[BUFFER_BYTES];
@@ -156,22 +166,23 @@ final class RecordingEventLog {
     }
 
     /**
-     * Writes the input that arrived after the last tick, if any, as an {@code input_end} line that
-     * carries the last tick's numbers, then closes the stream. It adds no tick.
+     * Writes the input that arrived after the last tick, if any, as an {@code input_end} line with the
+     * world-tick count so far and the {@code client_tick} of the next tick line, then closes the stream.
+     * It adds no tick. The stream is closed when a write fails; the close failure is then kept beside the
+     * write failure.
      */
     synchronized void close(long timeMillis) {
         if (closed) {
             return;
         }
-        if (pressed.count > 0 || released.count > 0) {
-            begin(EVENT_INPUT_END, clientTicks + 1, timeMillis);
-            input();
-            end(timeMillis, true);
-        }
-        flushBuffer(timeMillis);
         closed = true;
-        try {
-            out.close();
+        try (OutputStream stream = out) {
+            if (pressed.count > 0 || released.count > 0) {
+                begin(EVENT_INPUT_END, clientTicks + 1, timeMillis);
+                input();
+                end(timeMillis, true);
+            }
+            flushBuffer(timeMillis);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
@@ -213,7 +224,7 @@ final class RecordingEventLog {
             charBuffer = CharBuffer.wrap(chars);
         }
         line.getChars(0, length, chars, 0);
-        int worstCase = length * MAX_UTF8_BYTES_PER_CHAR;
+        int worstCase = (int) Math.ceil(length * maxBytesPerChar);
         if (bytes.remaining() < worstCase) {
             flushBuffer(timeMillis);
         }
@@ -234,7 +245,9 @@ final class RecordingEventLog {
 
     private void flushBuffer(long timeMillis) {
         try {
-            out.write(store, 0, bytes.position());
+            if (bytes.position() > 0) {
+                out.write(store, 0, bytes.position());
+            }
             out.flush();
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
