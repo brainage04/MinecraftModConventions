@@ -234,6 +234,35 @@ class InputStripTest(unittest.TestCase):
         self.assertEqual([m.kind for m in marks], [flipbook.PRESS, flipbook.PRESS_WHILE_DOWN, flipbook.RELEASE])
         self.assertEqual(bars[KEY], [flipbook.Bar(KEY, 30, 40)])
 
+    def tile_boxes(self, strip, column):
+        left = column * flipbook.TILE_WIDTH
+        found = [b for b in strip.boxes if b.kind in (flipbook.PRESS, flipbook.RELEASE, flipbook.PRESS_WHILE_DOWN)]
+        for box in found:
+            self.assertGreaterEqual(box.x, left, box)
+            self.assertLessEqual(box.x + box.w, left + flipbook.TILE_WIDTH, box)
+        return found
+
+    def test_49_presses_while_down_in_one_tick_are_counted_and_stay_inside_their_tile(self):
+        bars, marks = flipbook.input_timeline([tick(10, 1, down=[KEY], press=[KEY]),
+                                               tick(30, 2, down=[KEY], press=[KEY] * 49, press_while_down=[KEY] * 49)])
+        strip = flipbook.strip_layout([(0, 20), (20, 40)], bars, marks, [KEY])
+        self.tile_boxes(strip, 0)
+        self.tile_boxes(strip, 1)
+        self.assertIn("t2 x49", [label.text for label in strip.labels])
+
+    def test_33_presses_and_33_releases_at_the_end_of_the_last_tile_are_counted_and_stay_inside_it(self):
+        bars, marks = flipbook.input_timeline([tick(499, 1, press=[KEY] * 33, release=[KEY] * 33)])
+        cells = [(100 * n, 100 * n + 100) for n in range(flipbook.COLUMNS)]
+        strip = flipbook.strip_layout(cells, bars, marks, [KEY])
+        self.tile_boxes(strip, flipbook.COLUMNS - 1)
+        self.assertEqual(sorted(label.text for label in strip.labels if label.text.startswith("x")), ["x33", "x33"])
+
+    def test_a_group_that_fits_in_the_tile_keeps_a_mark_for_every_event(self):
+        bars, marks = flipbook.input_timeline([tick(30, 1, down=[KEY], press=[KEY] * 40, press_while_down=[KEY] * 40)])
+        strip = flipbook.strip_layout([(0, 50)], bars, marks, [KEY])
+        self.assertEqual(len(boxes_of(strip, flipbook.PRESS_WHILE_DOWN)), 40)
+        self.tile_boxes(strip, 0)
+
     def assert_marks_apart(self, strip):
         found = [b for b in strip.boxes if b.kind in (flipbook.PRESS, flipbook.RELEASE, flipbook.PRESS_WHILE_DOWN)]
         for box in found:
@@ -284,23 +313,20 @@ class FlipbookEndToEndTest(unittest.TestCase):
         header = (self.out / name).read_bytes()[:24]
         return struct.unpack(">II", header[16:24])
 
-    def test_a_stage_with_21_drawn_frames_makes_two_images_and_the_other_one(self):
+    def test_two_short_stages_and_the_start_of_a_longer_one_share_a_sheet_and_the_rest_is_the_next(self):
         self.assertEqual(self.exit, 0)
-        self.assertEqual(sorted(p.name for p in self.out.glob("*.png")),
-                         ["01-a.png", "02-b-1of2.png", "02-b-2of2.png"])
+        self.assertEqual(sorted(p.name for p in self.out.glob("*.png")), ["01-a-to-b.png", "02-b.png"])
 
-    def test_images_are_five_tiles_wide_with_a_strip_under_every_row(self):
-        tile_height = 216
-        self.assertEqual(self.png_size("01-a.png"), (5 * flipbook.TILE_WIDTH, tile_height + flipbook.LANE_HEIGHT))
-        self.assertEqual(self.png_size("02-b-1of2.png"),
-                         (5 * flipbook.TILE_WIDTH, 4 * (tile_height + flipbook.LANE_HEIGHT)))
-        self.assertEqual(self.png_size("02-b-2of2.png"), (5 * flipbook.TILE_WIDTH, tile_height + flipbook.LANE_HEIGHT))
+    def test_sheets_are_five_tiles_wide_with_a_header_where_a_stage_starts_and_a_strip_under_every_row(self):
+        row = 216 + flipbook.LANE_HEIGHT
+        self.assertEqual(self.png_size("01-a-to-b.png"), (5 * flipbook.TILE_WIDTH, 4 * row + 2 * flipbook.HEADER_HEIGHT))
+        self.assertEqual(self.png_size("02-b.png"), (5 * flipbook.TILE_WIDTH, 2 * row + flipbook.HEADER_HEIGHT))
 
     def test_the_index_lists_the_repeats_and_the_press_while_down(self):
         index = (self.out / "index.md").read_text(encoding="utf-8")
         self.assertIn("Repeats: 1-9 (of 0), 11-14 (of 10).", index)
         self.assertIn("Repeats: 16-19 (of 15).", index)
-        self.assertIn("- key.mouse.left at tick 101 (client tick 101), frame 21: 02-b-1of2.png", index)
+        self.assertIn("- key.mouse.left at tick 101 (client tick 101), frame 21: 01-a-to-b.png", index)
 
     def test_the_csv_has_a_line_for_every_frame(self):
         lines = (self.out / "changed-pixels.csv").read_text(encoding="utf-8").splitlines()
@@ -359,25 +385,46 @@ class OutputDirectoryTest(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir)
 
+    def claim(self, out, planned):
+        flipbook.claim_out_dir(out, flipbook.owned_files(out), planned)
+
     def test_a_directory_with_other_files_and_no_manifest_is_refused_and_keeps_them(self):
         (self.dir / "screenshot.png").write_bytes(b"x")
         with self.assertRaises(SystemExit):
-            flipbook.prepare_out_dir(self.dir)
+            flipbook.owned_files(self.dir)
         self.assertTrue((self.dir / "screenshot.png").exists())
 
     def test_a_rerun_removes_the_files_the_manifest_lists_and_no_other_png(self):
         out = self.dir / "film.flipbook"
-        flipbook.prepare_out_dir(out)
+        self.claim(out, ["01-a.png"])
         (out / "01-a.png").write_bytes(b"x")
-        flipbook.write_manifest(out, ["01-a.png"])
         (out / "screenshot.png").write_bytes(b"x")
-        flipbook.prepare_out_dir(out)
+        self.claim(out, ["02-b.png"])
         self.assertFalse((out / "01-a.png").exists())
         self.assertTrue((out / "screenshot.png").exists())
+        self.assertIn("02-b.png", json.loads((out / flipbook.MANIFEST).read_text())["files"])
+
+    def test_a_planned_name_held_by_a_file_the_manifest_does_not_list_is_refused_and_nothing_is_touched(self):
+        out = self.dir / "film.flipbook"
+        self.claim(out, ["01-old.png"])
+        (out / "01-old.png").write_bytes(b"ours")
+        (out / "01-new.png").write_bytes(b"theirs")
+        with self.assertRaises(SystemExit):
+            self.claim(out, ["01-new.png"])
+        self.assertEqual((out / "01-new.png").read_bytes(), b"theirs")
+        self.assertEqual((out / "01-old.png").read_bytes(), b"ours")
+        self.assertEqual(json.loads((out / flipbook.MANIFEST).read_text())["files"], ["01-old.png"])
+
+    def test_a_planned_name_the_manifest_lists_is_replaced(self):
+        out = self.dir / "film.flipbook"
+        self.claim(out, ["01-a.png"])
+        (out / "01-a.png").write_bytes(b"old")
+        self.claim(out, ["01-a.png"])
+        self.assertFalse((out / "01-a.png").exists())
 
     def test_an_empty_or_missing_directory_is_fine(self):
-        flipbook.prepare_out_dir(self.dir)
-        flipbook.prepare_out_dir(self.dir / "new")
+        self.claim(self.dir, [])
+        self.claim(self.dir / "new", [])
         self.assertTrue((self.dir / "new").is_dir())
 
 
@@ -472,6 +519,61 @@ class EventIndexTest(unittest.TestCase):
     def test_a_tick_with_one_event_of_each_kind_is_not_listed(self):
         _, marks = flipbook.input_timeline([tick(50, 7, press=[KEY], release=[KEY])])
         self.assertEqual(flipbook.repeated_entries(marks, self.FRAME_MS, self.IMAGES), [])
+
+
+class PackingTest(unittest.TestCase):
+    @staticmethod
+    def stretch(name, tiles, staged=True):
+        return flipbook.Stretch(name, staged, [], [(n, n * 10, n * 10 + 10) for n in range(tiles)])
+
+    def test_short_stages_share_a_sheet_and_no_row_holds_two_stages(self):
+        sheets = flipbook.pack([self.stretch("a", 2), self.stretch("b", 6), self.stretch("c", 1)])
+        self.assertEqual([[row.name for row in sheet] for sheet in sheets], [["a", "b", "b", "c"]])
+        self.assertEqual([len(row.tiles) for row in sheets[0]], [2, 5, 1, 1])
+
+    def test_a_stage_that_runs_on_flags_its_later_rows_as_continued(self):
+        (sheet,) = flipbook.pack([self.stretch("a", 2), self.stretch("b", 6)])
+        self.assertEqual([row.continued for row in sheet], [False, False, True])
+
+    def test_a_sheet_holds_at_most_four_rows_and_so_twenty_tiles(self):
+        sheets = flipbook.pack([self.stretch("a", 21)])
+        self.assertEqual([len(sheet) for sheet in sheets], [4, 1])
+        self.assertEqual(sum(len(row.tiles) for row in sheets[0]), flipbook.TILES_PER_IMAGE)
+
+    def test_five_rows_of_short_stages_make_two_sheets(self):
+        sheets = flipbook.pack([self.stretch(n, 1) for n in "abcde"])
+        self.assertEqual([len(sheet) for sheet in sheets], [4, 1])
+
+    def test_every_stage_start_and_the_top_of_every_sheet_has_a_header_naming_the_stage(self):
+        sheets = flipbook.pack([self.stretch("a", 2), self.stretch("b", 25)])
+        self.assertEqual(flipbook.headers_of(sheets[0]), ["a", "b", None, None])
+        self.assertEqual(flipbook.headers_of(sheets[1]), ["b (continued)", None])
+
+    def test_a_sheet_is_named_after_its_first_and_last_stretch(self):
+        sheets = flipbook.pack([self.stretch("a", 2), self.stretch("b", 6)])
+        self.assertEqual(flipbook.sheet_name(3, sheets[0]), "03-a-to-b")
+        self.assertEqual(flipbook.sheet_name(4, flipbook.pack([self.stretch("showcase.x", 1)])[0]), "04-showcase.x")
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
+class CollisionTest(unittest.TestCase):
+    def test_a_file_the_run_did_not_write_survives_even_when_a_stage_is_named_after_it(self):
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory)
+        video = directory / "still.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=320x180:r=30:d=0.5",
+                        "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video)], check=True)
+        (directory / "still.events.jsonl").write_text(json.dumps(tick(3_000_000, 1)) + "\n", encoding="utf-8")
+        (directory / "still.json").write_text(json.dumps({"boundaries": {"selectedStartEpochSeconds": 3000}}))
+        out = directory / "still.flipbook"
+        out.mkdir()
+        (out / flipbook.MANIFEST).write_text(json.dumps({"files": ["01-earlier.png"]}))
+        (out / "01-earlier.png").write_bytes(b"ours")
+        (out / "01-unstaged-1.png").write_bytes(b"theirs")
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+            flipbook.main([str(video), str(directory / "still.events.jsonl"), str(directory / "still.json")])
+        self.assertEqual((out / "01-unstaged-1.png").read_bytes(), b"theirs")
+        self.assertEqual((out / "01-earlier.png").read_bytes(), b"ours")
 
 
 if __name__ == "__main__":
