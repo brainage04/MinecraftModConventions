@@ -1273,6 +1273,8 @@ def check_b4(take: Take, config: Config) -> Result:
     for previous, current in zip(take.ticks, take.ticks[1:]):
         if current.health < previous.health:
             return result("B4", "PASS", f"before take loses health at {current.seconds:.2f}s", take)
+    if not take.ticks:
+        return missing(take, f"{NO_TICKS_REASON}: no harm event, and a health drop needs samples")
     return result("B4", "FAIL", "before take shows no damage, death, stall, failure or wrong result", take)
 
 
@@ -1302,6 +1304,8 @@ def check_b5(take: Take, config: Config) -> Result:
     for position, count in landings.items():
         if count > maximum:
             return result("B5", "FAIL", f"after take lands {count} times at {position}, maximum {maximum}", take)
+    if not take.ticks:
+        return missing(take, f"{NO_TICKS_REASON}: no retry or repeated landing, and the final fall needs samples")
     for last in [group[-1] for group in stage_tick_groups(take) if group] or [take.ticks[-1]]:
         if (not last.on_ground and not last.in_water
                 and (last.fall_distance > 0.0 or (last.vy < 0.0 and not last.swimming and not last.on_climbable))):
@@ -1388,7 +1392,7 @@ CHECKS = {
 }
 
 
-TICK_SAMPLE_CHECKS = frozenset({"P1", "P4", "P5", "C4", "M5", "M1", "M2", "M3", "Path", "N3", "B4", "B5"})
+TICK_SAMPLE_CHECKS = frozenset({"P1", "P4", "P5", "C4", "M5", "M1", "M2", "M3", "Path", "N3"})
 NO_TICKS_REASON = "no per-tick sample file (--ticks)"
 
 

@@ -13,7 +13,7 @@ The checker prints one `PASS`, `FAIL` or `NOT EVALUATED` line for every check, f
 
 A check with missing data never passes. The event file's `manifest` declares which streams exist. A declared but empty stream also produces `NOT EVALUATED` when the check needs samples, such as HUD rectangles or frame events. A declared stream with no relevant event can pass: a take with no `failure` events passes P2, and a take with no `goal_reached` events passes P3.
 
-`--ticks` is optional. Without it, the checks that read tick samples print `NOT EVALUATED`: P1, P4, P5, C4, M5, M1, M2, M3, Path, N3, B4 and B5. The other checks run from the event file alone. Use this for an event file that has no per-tick position, velocity or health, such as MMC's `events.jsonl`.
+`--ticks` is optional. Without it, the checks that read tick samples print `NOT EVALUATED`: P1, P4, P5, C4, M5, M1, M2, M3, Path and N3. B4 and B5 read their event evidence first. A harm event still passes B4, and a retry or repeated landings still fail B5. B4 with no harm event and B5 with no retry or repeated landing print `NOT EVALUATED`, because a health drop or a final fall needs samples. The other checks run from the event file alone. Use this for an event file that has no per-tick position, velocity or health, such as MMC's `events.jsonl`.
 
 ## Configuration
 
