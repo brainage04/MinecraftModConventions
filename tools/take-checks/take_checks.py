@@ -429,12 +429,15 @@ def build_stages(events: list[Event], take_end: float) -> list[Stage]:
     return stages
 
 
-def load_take(ticks_path: Path, events_path: Path) -> Take:
+def load_take(ticks_path: Path | None, events_path: Path) -> Take:
     events = load_events(events_path)
     origin = event_origin(events)
-    ticks, tick_hazards = load_ticks(ticks_path, origin)
-    if not ticks:
-        raise InputError(f"{ticks_path}: tick stream is empty")
+    ticks: list[Tick] = []
+    tick_hazards = False
+    if ticks_path is not None:
+        ticks, tick_hazards = load_ticks(ticks_path, origin)
+        if not ticks:
+            raise InputError(f"{ticks_path}: tick stream is empty")
     if not events:
         raise InputError(f"{events_path}: event stream is empty")
     manifests = [event for event in events if event.type == "manifest"]
@@ -456,8 +459,8 @@ def load_take(ticks_path: Path, events_path: Path) -> Take:
         pair_id = manifest.get("pair_id")
         if role not in (None, "before", "after"):
             raise InputError(f"{events_path}: manifest role must be before or after")
-    start_seconds = min([ticks[0].seconds, events[0].seconds])
-    end_seconds = max([ticks[-1].seconds, events[-1].seconds])
+    start_seconds = min([tick.seconds for tick in ticks[:1]] + [events[0].seconds])
+    end_seconds = max([tick.seconds for tick in ticks[-1:]] + [events[-1].seconds])
     stages = build_stages(events, end_seconds)
     return Take(ticks, events, stages, streams, role, take_id, pair_id,
                 start_seconds, end_seconds, tick_hazards)
@@ -514,8 +517,8 @@ def visible_change_times(take: Take) -> list[float]:
     changes: list[float] = []
     previous = None
     last_event_signatures: dict[tuple[str, str], str] = {}
-    sent_commands = {text for text in (str(event.get("command", "")).strip()
-                                       for event in take.events_of("command_sent")) if text}
+    sent_commands = [(event.seconds, str(event.get("command", "")).strip())
+                     for event in take.events_of("command_sent")]
     for tick in take.ticks:
         signature = tick_signature(tick)
         if previous is not None and signature != previous:
@@ -542,9 +545,10 @@ def visible_change_times(take: Take) -> list[float]:
     return sorted(set(changes))
 
 
-def is_command_echo(event: Event, sent_commands: set[str]) -> bool:
+def is_command_echo(event: Event, sent_commands: list[tuple[float, str]]) -> bool:
     text = str(event.get("text", "")).strip()
-    return text.startswith("/") or text in sent_commands
+    return text.startswith("/") or any(command and text == command and sent <= event.seconds
+                                       for sent, command in sent_commands)
 
 
 def pause_intervals(take: Take) -> list[tuple[float, float, str]]:
@@ -937,15 +941,16 @@ def sign_flip(series: list[tuple[int, float]], window_ticks: int, deadband: floa
     return None
 
 
-def stage_tick_groups(take: Take) -> list[list[Tick]]:
+def stage_tick_groups(take: Take, *, shared_boundary: bool = False) -> list[list[Tick]]:
     if not take.stages:
         return [take.ticks]
     groups: list[list[Tick]] = [[] for _ in take.stages]
     for tick in take.ticks:
-        index = next((position for position, stage in enumerate(take.stages)
-                      if stage.start.seconds <= tick.seconds <= stage.end_seconds), None)
-        if index is not None:
-            groups[index].append(tick)
+        for position, stage in enumerate(take.stages):
+            if stage.start.seconds <= tick.seconds <= stage.end_seconds:
+                groups[position].append(tick)
+                if not shared_boundary:
+                    break
     return groups
 
 
@@ -953,8 +958,9 @@ def check_m1(take: Take, config: Config) -> Result:
     window = int(config.value("M1"))
     deadband = config.value("M1", "deadband")
     flips: list[tuple[int, float]] = []
-    for ticks in stage_tick_groups(take):
-        # The first sample's delta spans the cut from the previous stage or the take start, so it is not a turn.
+    for ticks in stage_tick_groups(take, shared_boundary=True):
+        # A sample on a shared boundary is in both stages, so the later stage keeps the first delta that lies
+        # inside it. The sample that opens a group has a delta from before the stage began, so it is not a turn.
         yaw = [(tick.tick, tick.yaw_delta) for tick in ticks[1:]]
         pitch = [(tick.tick, tick.pitch_delta) for tick in ticks[1:]]
         speed = [(current.tick, current.speed - previous.speed)
@@ -1382,13 +1388,18 @@ CHECKS = {
 }
 
 
+TICK_SAMPLE_CHECKS = frozenset({"P1", "P4", "P5", "C4", "M5", "M1", "M2", "M3", "Path", "N3", "B4", "B5"})
+NO_TICKS_REASON = "no per-tick sample file (--ticks)"
+
+
 def evaluate(take: Take, config: Config) -> list[Result]:
-    return [CHECKS[check_id](take, config) for check_id in CHECK_ORDER]
+    return [missing(take, NO_TICKS_REASON) if check_id in TICK_SAMPLE_CHECKS and not take.ticks
+            else CHECKS[check_id](take, config) for check_id in CHECK_ORDER]
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ticks", required=True, type=Path, help="per-tick CSV")
+    parser.add_argument("--ticks", type=Path, help="per-tick CSV; without it, checks that read tick samples are NOT EVALUATED")
     parser.add_argument("--events", required=True, type=Path, help="event JSON lines")
     parser.add_argument("--config", type=Path, default=Path(__file__).with_name("take-checks.toml"))
     return parser.parse_args(argv)
