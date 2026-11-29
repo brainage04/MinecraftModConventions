@@ -121,21 +121,20 @@ class TakeChecksTest(unittest.TestCase):
             ticks_path = root / "ticks.csv"
             events_path = root / "events.jsonl"
             config_path = root / "take-checks.toml"
-            extras = sorted({key for row in rows for key in row} - set(BASE_FIELDS))
-            base_fields = [field for field in BASE_FIELDS
-                           if field == "tick" or any(field in row for row in rows)]
-            with ticks_path.open("w", newline="", encoding="utf-8") as output:
-                writer = csv.DictWriter(output, fieldnames=[*base_fields, *extras])
-                writer.writeheader()
-                writer.writerows(rows)
+            command = [sys.executable, str(SCRIPT), "--events", str(events_path), "--config", str(config_path)]
+            if rows is not None:
+                extras = sorted({key for row in rows for key in row} - set(BASE_FIELDS))
+                base_fields = [field for field in BASE_FIELDS
+                               if field == "tick" or any(field in row for row in rows)]
+                with ticks_path.open("w", newline="", encoding="utf-8") as output:
+                    writer = csv.DictWriter(output, fieldnames=[*base_fields, *extras])
+                    writer.writeheader()
+                    writer.writerows(rows)
+                command += ["--ticks", str(ticks_path)]
             events_path.write_text("".join(json.dumps(item) + "\n" for item in all_events), encoding="utf-8")
             config_path.write_text(config_text if config_text is not None else CONFIG.read_text(encoding="utf-8"),
                                    encoding="utf-8")
-            completed = subprocess.run(
-                [sys.executable, str(SCRIPT), "--ticks", str(ticks_path), "--events", str(events_path),
-                 "--config", str(config_path)],
-                text=True, capture_output=True, check=False,
-            )
+            completed = subprocess.run(command, text=True, capture_output=True, check=False)
         verdicts = {}
         for check_id in CHECK_IDS:
             for line in completed.stdout.splitlines():
@@ -798,6 +797,48 @@ class TakeChecksTest(unittest.TestCase):
                   event("stage_start", 2, 0.5, stage_id="two"),
                   event("stage_end", 8, 2.0, stage_id="two")]
         self.assert_verdict(self.run_case(rows, events)[1], "M1", "PASS")
+
+    def test_m1_turn_right_after_a_shared_stage_boundary_is_a_flip(self):
+        rows = steady_rows()
+        rows[3]["yaw"] = 10.0
+        events = [event("stage_start", 0, 0.0, stage_id="one"),
+                  event("stage_end", 2, 0.5, stage_id="one"),
+                  event("stage_start", 2, 0.5, stage_id="two"),
+                  event("stage_end", 8, 2.0, stage_id="two")]
+        self.assert_verdict(self.run_case(rows, events)[1], "M1", "FAIL")
+
+    def test_m1_speed_flip_across_a_shared_stage_boundary_is_found(self):
+        rows = steady_rows()
+        rows[3]["vel_x"] = 1.0
+        events = [event("stage_start", 0, 0.0, stage_id="one"),
+                  event("stage_end", 2, 0.5, stage_id="one"),
+                  event("stage_start", 2, 0.5, stage_id="two"),
+                  event("stage_end", 8, 2.0, stage_id="two")]
+        self.assert_verdict(self.run_case(rows, events)[1], "M1", "FAIL")
+
+    def test_p4_later_command_does_not_hide_earlier_chat(self):
+        events = [event("stage_start", 0, 0.0, stage_id="one"),
+                  event("chat", 16, 4.0, stage_id="one", text="help"),
+                  event("stage_end", 32, 8.0, stage_id="one"),
+                  event("stage_start", 32, 8.0, stage_id="two"),
+                  event("command_sent", 40, 10.0, stage_id="two", command_id="c", command="help", source="hud"),
+                  event("stage_end", 42, 10.5, stage_id="two")]
+        self.assert_verdict(self.run_case(steady_rows(10.5), events)[1], "P4", "PASS")
+
+    def test_p4_chat_echo_of_an_earlier_command_is_not_a_change(self):
+        events = [event("stage_start", 0, 0.0, stage_id="one"),
+                  event("command_sent", 16, 4.0, stage_id="one", command_id="c", command="help", source="hud"),
+                  event("chat", 16, 4.0, stage_id="one", text="help"),
+                  event("stage_end", 32, 8.0, stage_id="one")]
+        self.assert_verdict(self.run_case(steady_rows(8.0), events)[1], "P4", "FAIL")
+
+    def test_without_ticks_sample_checks_are_not_evaluated(self):
+        events = [*boundaries(), event("chat", 1, 0.25, text="hello")]
+        completed, verdicts = self.run_case(None, events, role="before")
+        self.assertNotIn("Traceback", completed.stderr)
+        for check_id in ("P1", "P4", "P5", "C4", "M5", "M1", "M2", "M3", "Path", "N3", "B4", "B5"):
+            self.assert_verdict(verdicts, check_id, "NOT EVALUATED")
+        self.assert_verdict(verdicts, "P2", "PASS")
 
     def test_p5_hash_and_dot_command_echoes_are_not_effects(self):
         for command_text in ("#goto 1 2 3", ".goto 1 2 3"):
