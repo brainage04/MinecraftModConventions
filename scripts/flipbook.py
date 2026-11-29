@@ -4,9 +4,11 @@ each row of tiles the player's input drawn from the event log.
 
 usage: flipbook.py VIDEO.mp4 EVENTS.jsonl META.json [--out DIR]
 
-DIR defaults to VIDEO.flipbook beside the video. It holds one PNG per stretch of at most TILES_PER_IMAGE changed
-frames, `index.md` (the images, the stages, the repeated frames and every press while down) and
-`changed-pixels.csv` (the measurement behind every keep or drop). Needs ffmpeg, ffprobe and Python 3.
+DIR defaults to VIDEO.flipbook beside the video. It holds the sheets (PNG), `index.md` (the sheets, the stages, the
+repeated frames and every press while down) and `changed-pixels.csv` (the measurement behind every keep or drop).
+A sheet has up to ROWS rows of COLUMNS tiles, so at most TILES_PER_IMAGE changed frames. A row holds the tiles of one
+stretch, the rows of consecutive stretches follow each other down the sheets, and a band naming the stretch stands
+above its first row and above the first row of every sheet. Needs ffmpeg, ffprobe and Python 3.
 
 Stages. The event log's `stage_start` and `stage_end` lines cut the film into stages. The frames before the first
 stage, between two stages and after the last one are stretches of their own, named `unstaged-N`, so every frame of
@@ -62,7 +64,9 @@ MARK_GAP = 2
 PRESS_WHILE_DOWN_WIDTH = 6
 LANE_LABEL_SIZE = 14
 TICK_LABEL_WIDTH = 40
+COUNT_LABEL_WIDTH = 100
 TILE_LABEL_SIZE = 16
+HEADER_HEIGHT = 24
 
 DOWN = "down"
 PRESS = "press"
@@ -70,8 +74,9 @@ RELEASE = "release"
 PRESS_WHILE_DOWN = "press_while_down"
 BACKGROUND = "background"
 GRID = "grid"
+HEADER = "header"
 COLORS = {BACKGROUND: "0x202020", GRID: "0x555555", DOWN: "0x4aa3ff", PRESS: "0x2ecc40",
-          RELEASE: "0xffa500", PRESS_WHILE_DOWN: "0xff0000"}
+          RELEASE: "0xffa500", PRESS_WHILE_DOWN: "0xff0000", HEADER: "0x2b3a67"}
 INPUT_EVENTS = ("tick", "input_end")
 MANIFEST = "flipbook-manifest.json"
 
@@ -336,16 +341,21 @@ def strip_layout(cells, bars, marks, lanes) -> Strip:
         placed = {}
         for (key, time_ms), group in groups.items():
             if t0 <= time_ms < t1:
-                total = sum(mark_width(m) for m in group) + MARK_GAP * (len(group) - 1)
-                placed[key, time_ms] = (min(cell_x(time_ms, (t0, t1), column), left + TILE_WIDTH - total), total)
+                width = group_width(group)
+                counted = width > TILE_WIDTH
+                if counted:
+                    width = counted_width(group)
+                x = min(cell_x(time_ms, (t0, t1), column), left + TILE_WIDTH - width)
+                placed[key, time_ms] = (x, 2 * MARK_WIDTH if counted else width, counted)
         for key in lanes:
             top = row[key] * LANE_HEIGHT
             for bar in bars.get(key, []):
                 if bar.start_ms == bar.end_ms:
                     if not t0 <= bar.start_ms < t1:
                         continue
-                    x, width = placed.get((key, bar.start_ms)) or (
-                        min(cell_x(bar.start_ms, (t0, t1), column), left + TILE_WIDTH - 2 * MARK_WIDTH), 2 * MARK_WIDTH)
+                    x, width, _ = placed.get((key, bar.start_ms)) or (
+                        min(cell_x(bar.start_ms, (t0, t1), column), left + TILE_WIDTH - 2 * MARK_WIDTH),
+                        2 * MARK_WIDTH, False)
                     boxes.append(Box(x, top + (LANE_HEIGHT - BAR_HEIGHT) // 2, width, BAR_HEIGHT, DOWN))
                     continue
                 start, end = max(bar.start_ms, t0), min(bar.end_ms, t1)
@@ -353,12 +363,21 @@ def strip_layout(cells, bars, marks, lanes) -> Strip:
                     continue
                 x0, x1 = cell_x(start, (t0, t1), column), cell_x(end, (t0, t1), column)
                 boxes.append(Box(x0, top + (LANE_HEIGHT - BAR_HEIGHT) // 2, max(1, x1 - x0), BAR_HEIGHT, DOWN))
-        for (key, time_ms), (x, _) in placed.items():
+        for (key, time_ms), (x, _, counted) in placed.items():
             top = row[key] * LANE_HEIGHT
-            for mark in groups[key, time_ms]:
+            group = groups[key, time_ms]
+            if counted:
+                for kind, same in kinds_of(group).items():
+                    boxes.append(Box(x, top + 1, mark_width(same[0]), LANE_HEIGHT - 2, kind))
+                    count = f"x{len(same)}"
+                    text = f"t{same[0].tick} {count}" if kind == PRESS_WHILE_DOWN else count
+                    labels.append(Label(x + mark_width(same[0]) + MARK_GAP, top + 2, text, kind))
+                    x += mark_width(same[0]) + MARK_GAP + COUNT_LABEL_WIDTH
+                continue
+            for mark in group:
                 boxes.append(Box(x, top + 1, mark_width(mark), LANE_HEIGHT - 2, mark.kind))
                 x += mark_width(mark) + MARK_GAP
-            down = next((m for m in groups[key, time_ms] if m.kind == PRESS_WHILE_DOWN), None)
+            down = next((m for m in group if m.kind == PRESS_WHILE_DOWN), None)
             if down:
                 label_x = min(x, left + TILE_WIDTH - TICK_LABEL_WIDTH)
                 labels.append(Label(label_x, top + 2, f"t{down.tick}", PRESS_WHILE_DOWN))
@@ -367,6 +386,23 @@ def strip_layout(cells, bars, marks, lanes) -> Strip:
 
 def mark_width(mark) -> int:
     return PRESS_WHILE_DOWN_WIDTH if mark.kind == PRESS_WHILE_DOWN else MARK_WIDTH
+
+
+def group_width(group) -> int:
+    return sum(mark_width(m) for m in group) + MARK_GAP * (len(group) - 1)
+
+
+def kinds_of(group) -> dict:
+    """A tick's marks of one key by kind, in order of first appearance."""
+    kinds = {}
+    for mark in group:
+        kinds.setdefault(mark.kind, []).append(mark)
+    return kinds
+
+
+def counted_width(group) -> int:
+    """Width of a group drawn as one mark and a count for each kind: used when the marks do not fit in a tile."""
+    return sum(mark_width(same[0]) + MARK_GAP + COUNT_LABEL_WIDTH for same in kinds_of(group).values())
 
 
 def drawtext(text, x, y, size, color, font, enable=None) -> str:
@@ -379,14 +415,22 @@ def drawtext(text, x, y, size, color, font, enable=None) -> str:
     return "drawtext=" + ":".join(parts)
 
 
-def image_graph(rows, strips, tile_height, font) -> str:
+def image_graph(rows, strips, headers, tile_height, font) -> str:
     """The filter graph of one image. `rows` holds, per row of tiles, (frame number counted from the first frame the
-    input yields, label) for each tile; `strips` the matching Strip. Rows are stacked, each followed by its strip."""
+    input yields, label) for each tile; `strips` the matching Strip and `headers` the name band above the row or None.
+    Rows are stacked, each preceded by its header and followed by its strip."""
     chains = []
     splits = "".join(f"[s{r}]" for r in range(len(rows)))
     chains.append(f"[0:v]split={len(rows)}{splits}" if len(rows) > 1 else "[0:v]null[s0]")
     stacked = ""
-    for r, (row, strip) in enumerate(zip(rows, strips)):
+    inputs = 0
+    for r, (row, strip, header) in enumerate(zip(rows, strips, headers)):
+        if header:
+            name = re.sub(r"[^A-Za-z0-9._() -]", "_", header)
+            chains.append(f"color=c={COLORS[HEADER]}:s={COLUMNS * TILE_WIDTH}x{HEADER_HEIGHT}:r=1:d=1,"
+                          + drawtext(name, 4, 3, TILE_LABEL_SIZE, "white", font) + f"[h{r}]")
+            stacked += f"[h{r}]"
+            inputs += 1
         select = "+".join(f"eq(n,{n})" for n, _ in row)
         text = ",".join(drawtext(label, 4, 4, TILE_LABEL_SIZE, "white", font, enable=k)
                         for k, (_, label) in enumerate(row))
@@ -398,7 +442,8 @@ def image_graph(rows, strips, tile_height, font) -> str:
         chains.append(f"color=c={COLORS[BACKGROUND]}:s={COLUMNS * TILE_WIDTH}x{strip.height}:r=1:d=1,"
                       + ",".join(draw) + f"[b{r}]")
         stacked += f"[t{r}][b{r}]"
-    chains.append(f"{stacked}vstack=inputs={2 * len(rows)}[out]")
+        inputs += 2
+    chains.append(f"{stacked}vstack=inputs={inputs}[out]")
     return ";\n".join(chains) + "\n"
 
 
@@ -447,24 +492,66 @@ def stretch_cells(kept, frame_ms, segment, video_end_ms):
     return starts, ends
 
 
-def prepare_out_dir(out_dir):
-    """Creates `out_dir` and removes the files an earlier run listed in its manifest. A directory that holds files
+def owned_files(out_dir) -> set:
+    """Creates `out_dir` and returns the names an earlier run listed in its manifest. A directory that holds files
     and no manifest is not ours: refuse it and touch nothing."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest = out_dir / MANIFEST
     if manifest.exists():
-        for name in json.loads(manifest.read_text(encoding="utf-8"))["files"]:
-            if Path(name).name == name:
-                (out_dir / name).unlink(missing_ok=True)
-        manifest.unlink()
-    elif any(out_dir.iterdir()):
+        names = json.loads(manifest.read_text(encoding="utf-8"))["files"]
+        return {name for name in names if Path(name).name == name} | {MANIFEST}
+    if any(out_dir.iterdir()):
         raise SystemExit(f"{out_dir} holds files and no {MANIFEST}, so this script did not write them: "
                          f"use an empty or new --out directory")
+    return set()
 
 
-def write_manifest(out_dir, names):
-    (Path(out_dir) / MANIFEST).write_text(json.dumps({"files": names}), encoding="utf-8")
+def claim_out_dir(out_dir, owned, planned):
+    """Writes a manifest of `planned` after removing the `owned` files. A planned name held by a file that is not
+    owned is refused first, with nothing removed or written."""
+    out_dir = Path(out_dir)
+    held = sorted(name for name in planned if name not in owned and (out_dir / name).exists())
+    if held:
+        raise SystemExit(f"{out_dir} already holds {', '.join(held)}, which this script did not write: "
+                         f"use an empty or new --out directory")
+    for name in owned:
+        (out_dir / name).unlink(missing_ok=True)
+    (out_dir / MANIFEST).write_text(json.dumps({"files": planned}), encoding="utf-8")
+
+
+class Stretch(NamedTuple):
+    name: str
+    staged: bool
+    lanes: list
+    tiles: list
+
+
+class Row(NamedTuple):
+    name: str
+    staged: bool
+    lanes: list
+    tiles: list
+    continued: bool
+
+
+def pack(stretches) -> list:
+    """Sheets of up to ROWS rows. A row holds up to COLUMNS tiles of one stretch, so an input strip never spans two
+    stretches, and the rows of the stretches follow each other down the sheets."""
+    rows = [Row(s.name, s.staged, s.lanes, tiles, index > 0)
+            for s in stretches for index, tiles in enumerate(pages(s.tiles, COLUMNS))]
+    return pages(rows, ROWS)
+
+
+def headers_of(sheet) -> list:
+    """The name band above each row of a sheet: above a stretch's first row and the sheet's first row, else None."""
+    return [row.name + (" (continued)" if row.continued else "") if not row.continued or index == 0 else None
+            for index, row in enumerate(sheet)]
+
+
+def sheet_name(number, sheet) -> str:
+    first, last = sheet[0].name, sheet[-1].name
+    return f"{number:02d}-{safe(first)}" + (f"-to-{safe(last)}" if last != first else "")
 
 
 def tick_at(ticks, t_ms):
@@ -482,7 +569,7 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
     except (KeyError, TypeError):
         raise SystemExit(f"{meta_path} has no boundaries.selectedStartEpochSeconds")
     out_dir = Path(out_dir)
-    prepare_out_dir(out_dir)
+    owned = owned_files(out_dir)
     width, height, pts = probe(video)
     frame_ms = [start_ms + p * 1000.0 for p in pts]
     interval_ms = statistics.median(b - a for a, b in zip(frame_ms, frame_ms[1:])) if len(frame_ms) > 1 else 0.0
@@ -498,41 +585,39 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
     font = find_font()
 
     video_end_ms = frame_ms[-1] + interval_ms if frame_ms else 0.0
-    jobs = []
-    number = 0
+    stretches = []
     for position, segment in enumerate(segments):
         kept = [i for i, d in enumerate(decisions) if segment_of[i] == position and d.kept]
         if not kept:
             continue
-        number += 1
         starts, ends = stretch_cells(kept, frame_ms, segment, video_end_ms)
         lanes = lanes_in(bars, marks, starts[0], ends[-1])
-        chunks = pages(list(zip(kept, starts, ends)))
-        for part, chunk in enumerate(chunks, start=1):
-            name = f"{number:02d}-{safe(segment.name)}" + (f"-{part}of{len(chunks)}" if len(chunks) > 1 else "")
-            jobs.append((name, segment, lanes, chunk))
-    write_manifest(out_dir, [f"{name}.png" for name, _, _, _ in jobs] + ["index.md", "changed-pixels.csv"])
+        stretches.append(Stretch(segment.name, segment.staged, lanes, list(zip(kept, starts, ends))))
+    sheets = pack(stretches)
+    names = [sheet_name(number, sheet) for number, sheet in enumerate(sheets, start=1)]
+    claim_out_dir(out_dir, owned, [f"{name}.png" for name in names] + [f".{name}.graph" for name in names]
+                  + ["index.md", "changed-pixels.csv"])
     images = []
-    for name, segment, lanes, chunk in jobs:
-        first = chunk[0][0]
+    for name, sheet in zip(names, sheets):
+        first = sheet[0].tiles[0][0]
         rows, strips = [], []
-        for row_start in range(0, len(chunk), COLUMNS):
-            row = chunk[row_start:row_start + COLUMNS]
-            cells = [(s, e) for _, s, e in row]
+        for row in sheet:
+            cells = [(s, e) for _, s, e in row.tiles]
             rows.append([(frame - first, "f%d tick %d (client %d)" % ((frame,) + tick_at(ticks, frame_ms[frame])))
-                         for frame, _, _ in row])
-            strips.append(strip_layout(cells, bars, marks, lanes_for_row(lanes, bars, marks, cells)))
+                         for frame, _, _ in row.tiles])
+            strips.append(strip_layout(cells, bars, marks, lanes_for_row(row.lanes, bars, marks, cells)))
         seek = max(0.0, pts[first] - (pts[first] - pts[first - 1]) / 2) if first else 0.0
         script = out_dir / f".{name}.graph"
-        script.write_text(image_graph(rows, strips, tile_height, font), encoding="utf-8")
+        script.write_text(image_graph(rows, strips, headers_of(sheet), tile_height, font), encoding="utf-8")
         try:
             run(["ffmpeg", "-v", "error", "-y", "-ss", f"{seek:.6f}", "-i", video, "-filter_complex_script",
                  str(script), "-map", "[out]", "-fps_mode", "passthrough", "-frames:v", "1",
                  str(out_dir / f"{name}.png")])
         finally:
             script.unlink()
-        images.append({"file": f"{name}.png", "segment": segment.name, "frames": [f for f, _, _ in chunk],
-                       "start_ms": chunk[0][1], "end_ms": chunk[-1][2]})
+        images.append({"file": f"{name}.png", "rows": [
+            {"segment": row.name, "frames": [f for f, _, _ in row.tiles],
+             "start_ms": row.tiles[0][1], "end_ms": row.tiles[-1][2]} for row in sheet]})
     (out_dir / "changed-pixels.csv").write_text(
         "frame,segment,kept,reference,changed_pixels\n" + "".join(
             f"{i},{segments[segment_of[i]].name},{int(d.kept)},{d.reference},{d.changed}\n"
@@ -543,8 +628,9 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
 
 
 def image_of(images, t_ms):
-    """The image whose strip covers t_ms, or None."""
-    return next((image["file"] for image in images if image["start_ms"] <= t_ms < image["end_ms"]), None)
+    """The sheet with a row whose strip covers t_ms, or None."""
+    return next((image["file"] for image in images
+                 if any(row["start_ms"] <= t_ms < row["end_ms"] for row in image["rows"])), None)
 
 
 def frame_at(frame_ms, t_ms) -> int:
@@ -593,9 +679,10 @@ def write_index(out_dir, video, segments, segment_of, decisions, images, marks, 
              f"{total - kept_total} dropped as repeats.", "",
              f"A frame is a repeat when fewer than {min_changed} of the pixels of its {ANALYSIS_WIDTH}-wide colour "
              f"picture have a channel more than {pixel_delta} levels away from the last drawn frame of its stretch. "
-             f"Tiles are {COLUMNS} across, {ROWS} down, {TILE_WIDTH} px wide, labelled `f<frame> tick <world tick> "
-             f"(client <client tick>)`. Frames count from 0, `changed-pixels.csv` has the count behind every "
-             f"decision.", "",
+             f"A sheet holds up to {ROWS} rows of {COLUMNS} tiles, {TILE_WIDTH} px wide, labelled `f<frame> tick "
+             f"<world tick> (client <client tick>)`. A band with the stretch's name starts every stretch and every "
+             f"sheet, and a row never holds tiles of two stretches. Frames count from 0, `changed-pixels.csv` has "
+             f"the count behind every decision.", "",
              "Under each row of tiles is that row's input strip: one lane per key active under those tiles, a blue "
              "bar while down, a green mark at a press, an orange mark at a release, a red mark and `t<tick>` at a "
              "press while the key was already down. Column c of the strip covers the time from tile c's frame to "
@@ -607,8 +694,11 @@ def write_index(out_dir, video, segments, segment_of, decisions, images, marks, 
     lines += repeated_entries(marks, frame_ms, images) or ["None."]
     lines += ["", "## Images", "", "| File | Stretch | Frames drawn | First | Last |", "| --- | --- | --- | --- | --- |"]
     for image in images:
-        lines.append(f"| {image['file']} | {image['segment']} | {len(image['frames'])} | {image['frames'][0]} "
-                     f"| {image['frames'][-1]} |")
+        by_stretch = {}
+        for row in image["rows"]:
+            by_stretch.setdefault(row["segment"], []).extend(row["frames"])
+        for segment, frames in by_stretch.items():
+            lines.append(f"| {image['file']} | {segment} | {len(frames)} | {frames[0]} | {frames[-1]} |")
     lines += ["", "## Stretches and repeated frames", ""]
     ranges = repeat_ranges(decisions)
     for position, segment in enumerate(segments):

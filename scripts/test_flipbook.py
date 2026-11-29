@@ -236,10 +236,10 @@ class InputStripTest(unittest.TestCase):
 
     def tile_boxes(self, strip, column):
         left = column * flipbook.TILE_WIDTH
-        found = [b for b in strip.boxes if b.kind in (flipbook.PRESS, flipbook.RELEASE, flipbook.PRESS_WHILE_DOWN)]
+        found = [b for b in strip.boxes if b.kind in (flipbook.PRESS, flipbook.RELEASE, flipbook.PRESS_WHILE_DOWN)
+                 and left <= b.x + b.w - 1 < left + flipbook.TILE_WIDTH]
         for box in found:
             self.assertGreaterEqual(box.x, left, box)
-            self.assertLessEqual(box.x + box.w, left + flipbook.TILE_WIDTH, box)
         return found
 
     def test_49_presses_while_down_in_one_tick_are_counted_and_stay_inside_their_tile(self):
@@ -495,8 +495,13 @@ class StretchCellsTest(unittest.TestCase):
 
 
 class EventIndexTest(unittest.TestCase):
-    IMAGES = [{"file": "01-a.png", "start_ms": 0, "end_ms": 100}]
+    IMAGES = [{"file": "01-a.png", "rows": [{"start_ms": 0, "end_ms": 100}]}]
     FRAME_MS = [0, 33, 66, 99]
+
+    def test_a_time_in_any_row_of_a_sheet_finds_the_sheet_and_a_time_between_its_rows_does_not(self):
+        images = [{"file": "01.png", "rows": [{"start_ms": 0, "end_ms": 100}, {"start_ms": 500, "end_ms": 600}]}]
+        self.assertEqual(flipbook.image_of(images, 550), "01.png")
+        self.assertIsNone(flipbook.image_of(images, 300))
 
     def test_every_press_while_down_has_its_own_line(self):
         marks = [flipbook.Mark(flipbook.PRESS_WHILE_DOWN, KEY, 50, 7, 8)] * 2
