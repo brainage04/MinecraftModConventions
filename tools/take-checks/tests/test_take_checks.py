@@ -840,6 +840,23 @@ class TakeChecksTest(unittest.TestCase):
             self.assert_verdict(verdicts, check_id, "NOT EVALUATED")
         self.assert_verdict(verdicts, "P2", "PASS")
 
+    def test_without_ticks_events_that_prove_b5_failure_still_fail(self):
+        retry = event("retry", 1, 0.25, reason="again")
+        landings = [event("landing", 1, 0.25, x=0, y=-60, z=0),
+                    event("landing", 2, 0.5, x=0, y=-60, z=0)]
+        self.assert_verdict(self.run_case(None, [*boundaries(), retry], role="after")[1], "B5", "FAIL")
+        self.assert_verdict(self.run_case(None, [*boundaries(), *landings], role="after")[1], "B5", "FAIL")
+
+    def test_without_ticks_b5_without_a_retry_or_repeat_is_not_evaluated(self):
+        landing = event("landing", 1, 0.25, x=0, y=-60, z=0)
+        self.assert_verdict(self.run_case(None, boundaries(), role="after")[1], "B5", "NOT EVALUATED")
+        self.assert_verdict(self.run_case(None, [*boundaries(), landing], role="after")[1], "B5", "NOT EVALUATED")
+
+    def test_without_ticks_harm_events_still_pass_b4(self):
+        damage = event("damage", 1, 0.25, amount=2.0)
+        self.assert_verdict(self.run_case(None, [*boundaries(), damage], role="before")[1], "B4", "PASS")
+        self.assert_verdict(self.run_case(None, boundaries(), role="before")[1], "B4", "NOT EVALUATED")
+
     def test_p5_hash_and_dot_command_echoes_are_not_effects(self):
         for command_text in ("#goto 1 2 3", ".goto 1 2 3"):
             sent = event("command_sent", 8, 2.0, command_id="c", command=command_text, source="hud")
