@@ -159,7 +159,7 @@ note = "Checklist S2 and 18nov A-1416: audio has no level jump at a cut."
 [checks.R1]
 value = 1
 unit = "rule"
-note = "A-3211 item 5: every scripted press reaches the server on its planned tick. The harness judges it at each stage's end marker (MMC StageChecks) and writes a rule_check line."
+note = "A-3211 item 5: every scripted press reaches the server on its planned tick. The harness judges it at each stage's end marker, or at the end of each caption span in a film with no stage markers (MMC StageChecks), and writes a rule_check line. Each ended stage occurrence needs its own verdict."
 
 [checks.R2]
 value = 1

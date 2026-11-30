@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import collections
 import csv
 import json
 import math
@@ -32,7 +33,7 @@ EVENT_STREAMS = {
     "goal_reached", "failure", "inventory", "screen_step", "setting_change",
     "action_intent", "action", "damage", "retry", "landing", "death", "stall",
     "wrong_result", "movement_cause", "work_plan", "planned_path", "frame", "audio",
-    "rule_check", "hold",
+    "rule_check", "hold", "span",
 }
 REQUIRED_TICK_COLUMNS = {
     "tick", "pos_x", "pos_y", "pos_z", "vel_x", "vel_y", "vel_z", "yaw",
@@ -1360,20 +1361,28 @@ def check_s1(take: Take, config: Config) -> Result:
 
 
 def check_runtime_rule(take: Take, rule: str) -> Result:
-    """R1, R2 and R4: the harness's own verdict on every stage that ended, from its `rule_check` lines."""
+    """R1, R2 and R4: the harness's own verdict on every stage occurrence that ended, from its `rule_check` lines.
+    A film with no stage markers has one `span` line per caption, and each is an ended occurrence. A marked stage
+    with no end marker fails every rule. A stage id that occurs N times needs N verdicts for each rule."""
     if not take.has_streams("rule_check"):
         return missing(take, "missing stream rule_check")
-    ended = [stage for stage in take.stages if stage.end is not None]
+    unclosed = [stage.stage_id for stage in take.stages if stage.end is None]
+    ended = [stage.stage_id for stage in take.stages if stage.end is not None]
+    ended += [str(event.get("stage_id", "")) for event in take.events_of("span")]
+    if unclosed:
+        return result(rule, "FAIL", "stage " + ", ".join(unclosed) + " has no end marker", take)
     if not ended:
         return missing(take, "no stage ended, so there is no verdict to read")
     verdicts = [event for event in take.events_of("rule_check") if event.get("rule") == rule]
     for event in verdicts:
         if event.get("ok") is not True:
             return result(rule, "FAIL", str(event.get("text") or f"{rule} failed in stage {event.get('stage_id')}"), take)
-    judged = {event.get("stage_id") for event in verdicts}
-    for stage in ended:
-        if stage.stage_id not in judged:
-            return result(rule, "FAIL", f"stage has no {rule} verdict: {stage.stage_id}", take)
+    judged = collections.Counter(event.get("stage_id") for event in verdicts)
+    occurrences = collections.Counter(ended)
+    lacking = [f"stage {stage_id} has no {rule} verdict for occurrence {number} of {count}"
+               for stage_id, count in occurrences.items() for number in range(judged[stage_id] + 1, count + 1)]
+    if lacking:
+        return result(rule, "FAIL", ", ".join(lacking), take)
     return result(rule, "PASS", f"{len(verdicts)} verdicts over {len(ended)} stages", take)
 
 

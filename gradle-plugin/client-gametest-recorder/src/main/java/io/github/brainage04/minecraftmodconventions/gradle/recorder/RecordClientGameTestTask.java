@@ -1079,17 +1079,43 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     }
 
     /**
-     * Builds the flipbook beside the video and returns the rules R2 and R3 it found broken, which fail the take.
-     * The recording is already saved, so any other failure here is a warning.
+     * The take's failures from the flipbook checker's exit status and output: none for status 0, its rule lines
+     * for status 3, and a failure naming the status and the output's last line for any other status or for status 3
+     * with no rule line, since a take whose R2 and R3 were not judged is not checked.
+     */
+    static List<String> flipbookFailures(int status, String output) {
+        if (status == 0) {
+            return List.of();
+        }
+        if (status == FLIPBOOK_RULE_FAILURE_STATUS) {
+            List<String> rules = flipbookRuleFailures(output);
+            if (!rules.isEmpty()) {
+                return rules;
+            }
+        }
+        String lastLine = output.lines().reduce((first, second) -> second).orElse("(no output)");
+        return List.of(flipbookNotRun("the checker exited with status " + status + ": " + lastLine));
+    }
+
+    static String flipbookNotRun(String reason) {
+        return "Flipbook checks R2 and R3 did not run to a clean result (" + reason + "). Set " + FLIPBOOK_ENV
+                + "=false to record without them.";
+    }
+
+    /**
+     * Builds the flipbook beside the video and returns the failures it found: the rules R2 and R3 it found broken,
+     * or the reason it could not judge them. A take is accepted only when the checker ran to a clean result.
      */
     private List<String> buildFlipbook(File video, File events, File metadata, boolean videoSaved) {
-        if (!videoSaved || !events.isFile()) {
-            getLogger().warn("No flipbook: {} needs a saved video and its event log.", FLIPBOOK_ENV);
-            return List.of();
+        if (!videoSaved || !video.isFile()) {
+            return List.of(flipbookNotRun("the video was not saved"));
+        }
+        if (!events.isFile()) {
+            return List.of(flipbookNotRun("the event log " + events.getAbsolutePath() + " is missing"));
         }
         try (InputStream script = RecordClientGameTestTask.class.getResourceAsStream(FLIPBOOK_RESOURCE)) {
             if (script == null) {
-                throw new IOException("the plugin jar has no " + FLIPBOOK_RESOURCE);
+                return List.of(flipbookNotRun("the plugin jar has no " + FLIPBOOK_RESOURCE));
             }
             ProcessBuilder builder = new ProcessBuilder(flipbookCommand(video, events, metadata));
             builder.directory(getProjectDirectory().get().getAsFile());
@@ -1100,21 +1126,14 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             }
             String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
             int status = process.waitFor();
-            if (status == 0) {
-                getLogger().lifecycle("{}", output);
-            } else if (status == FLIPBOOK_RULE_FAILURE_STATUS) {
-                getLogger().lifecycle("{}", output);
-                return flipbookRuleFailures(output);
-            } else {
-                getLogger().warn("Flipbook failed with status {}: {}", status, output);
-            }
+            getLogger().lifecycle("{}", output);
+            return flipbookFailures(status, output);
         } catch (IOException exception) {
-            getLogger().warn("Flipbook failed: {}", exception.toString());
+            return List.of(flipbookNotRun(exception.toString()));
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            getLogger().warn("Interrupted while building the flipbook.");
+            return List.of(flipbookNotRun("interrupted while it ran"));
         }
-        return List.of();
     }
 
     private CommandResult runCommand(List<String> command) {

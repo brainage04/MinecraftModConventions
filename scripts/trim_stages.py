@@ -12,6 +12,7 @@ The video starts at the recorder's selected start, which the metadata records as
 """
 import json
 import re
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -66,7 +67,8 @@ def merge(windows: list) -> list:
 
 def cut_failures(windows: list, source_seconds: float, cut_seconds: float) -> list:
     """R2 after the cut: every stage, the last included, must still be in the film through its end marker and the
-    TRAIL after it. The source must hold that tail, and the cut must be as long as its windows add up to."""
+    TRAIL after it. The source's video must hold that tail, and the cut's video must be as long as its windows add up
+    to. Both lengths are where the video stream ends (`video_end_seconds`), not the container's duration."""
     failures = [f"R2 FAIL stage {stage}: the recording ends at {source_seconds:.2f} s, before its end marker plus "
                 f"the {TRAIL:.2f} s tail ({finish:.2f} s)"
                 for begin, finish, stage in sorted(windows) if finish > source_seconds]
@@ -85,11 +87,23 @@ def frame_count(video):
     ], check=True, capture_output=True, text=True).stdout.strip())
 
 
-def duration(video) -> float:
+def video_end_seconds(video) -> float:
+    """The end of the video stream: the largest `pts_time + duration_time` over its packets, so audio that runs past
+    the last picture does not count. A packet with no duration lasts one frame interval, the median gap between the
+    stream's presentation times."""
     probe = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
-        check=True, capture_output=True, text=True)
-    return float(probe.stdout.strip())
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,duration_time",
+         "-of", "csv=p=0", str(video)], check=True, capture_output=True, text=True)
+    packets = []
+    for line in probe.stdout.splitlines():
+        fields = line.strip().strip(",").split(",")
+        if fields and fields[0] not in ("", "N/A"):
+            packets.append((float(fields[0]), float(fields[1]) if len(fields) > 1 and fields[1] != "N/A" else None))
+    if not packets:
+        return 0.0
+    times = sorted(pts for pts, _ in packets)
+    interval = statistics.median(b - a for a, b in zip(times, times[1:])) if len(times) > 1 else 0.0
+    return max(pts + (interval if length is None else length) for pts, length in packets)
 
 
 def main(argv) -> int:
@@ -135,7 +149,7 @@ def main(argv) -> int:
         part.unlink()
     listing.unlink()
     print("wrote", out_path)
-    failures = cut_failures(windows, duration(video_path), duration(out_path))
+    failures = cut_failures(windows, video_end_seconds(video_path), video_end_seconds(out_path))
     for failure in failures:
         print(failure)
     return RULE_FAILURE_STATUS if failures else 0

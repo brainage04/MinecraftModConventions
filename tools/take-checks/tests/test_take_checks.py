@@ -96,6 +96,10 @@ def boundaries(end: float = 2.0, stage_id: str = "stage") -> list[dict[str, obje
     ]
 
 
+def span(stage_id: str, start: float, end: float) -> dict[str, object]:
+    return event("span", round(end * 4), end, stage_id=stage_id, start_millis=round(start * 1000))
+
+
 def hud(number: int = 0, seconds: float = 0.0, **changes) -> dict[str, object]:
     fields = {
         "element": "panel",
@@ -479,8 +483,54 @@ class TakeChecksTest(unittest.TestCase):
         self.assertIn("stage has no R2 verdict", verdicts["R2"][1])
         self.assert_verdict(verdicts, "R1", "PASS")
 
+    def test_a_stage_with_a_start_and_no_end_fails_every_rule_even_when_the_other_stages_pass(self):
+        streams = BASE_STREAMS | {"rule_check"}
+        events = [*boundaries(1.0, "done"), event("stage_start", 5, 1.25, stage_id="open"),
+                  *(rule_check(name, "done") for name in RULES), *(rule_check(name, "open") for name in RULES)]
+        verdicts = self.run_case(steady_rows(), events, streams=streams)[1]
+        for rule in RULES:
+            self.assert_verdict(verdicts, rule, "FAIL")
+            self.assertIn("stage open has no end marker", verdicts[rule][1])
+
+    def test_a_second_occurrence_of_a_stage_id_with_no_verdict_fails_naming_the_occurrence(self):
+        streams = BASE_STREAMS | {"rule_check"}
+        events = [event("stage_start", 0, 0.0, stage_id="again"), event("stage_end", 2, 0.5, stage_id="again"),
+                  event("stage_start", 4, 1.0, stage_id="again"), event("stage_end", 6, 1.5, stage_id="again"),
+                  *(rule_check(name, "again") for name in RULES)]
+        verdicts = self.run_case(steady_rows(), events, streams=streams)[1]
+        for rule in RULES:
+            self.assert_verdict(verdicts, rule, "FAIL")
+            self.assertIn(f"stage again has no {rule} verdict for occurrence 2 of 2", verdicts[rule][1])
+
+    def test_two_occurrences_of_a_stage_id_with_a_verdict_each_pass(self):
+        streams = BASE_STREAMS | {"rule_check"}
+        events = [event("stage_start", 0, 0.0, stage_id="again"), event("stage_end", 2, 0.5, stage_id="again"),
+                  event("stage_start", 4, 1.0, stage_id="again"), event("stage_end", 6, 1.5, stage_id="again"),
+                  *(rule_check(name, "again") for name in RULES), *(rule_check(name, "again") for name in RULES)]
+        verdicts = self.run_case(steady_rows(), events, streams=streams)[1]
+        for rule in RULES:
+            self.assert_verdict(verdicts, rule, "PASS")
+
+    def test_a_caption_only_log_is_evaluated_from_its_spans_and_a_span_with_no_verdict_fails(self):
+        streams = BASE_STREAMS | {"rule_check", "span"}
+        events = [span("one", 0.0, 0.5), span("two", 0.5, 1.0),
+                  *(rule_check(name, "one") for name in RULES), rule_check("R1", "two"), rule_check("R4", "two")]
+        verdicts = self.run_case(steady_rows(), events, streams=streams)[1]
+        self.assert_verdict(verdicts, "R1", "PASS")
+        self.assert_verdict(verdicts, "R4", "PASS")
+        self.assert_verdict(verdicts, "R2", "FAIL")
+        self.assertIn("stage two has no R2 verdict for occurrence 1 of 1", verdicts["R2"][1])
+
+    def test_a_caption_only_log_with_every_verdict_passes(self):
+        streams = BASE_STREAMS | {"rule_check", "span"}
+        events = [span("one", 0.0, 0.5), span("one", 0.5, 1.0),
+                  *(rule_check(name, "one") for name in RULES), *(rule_check(name, "one") for name in RULES)]
+        verdicts = self.run_case(steady_rows(), events, streams=streams)[1]
+        for rule in RULES:
+            self.assert_verdict(verdicts, rule, "PASS")
+
     def test_the_event_log_streams_rule_check_and_hold_are_known(self):
-        streams = {"ticks", "stage_start", "stage_end", "chat", "rule_check", "hold"}
+        streams = {"ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span"}
         completed, _ = self.run_case(steady_rows(), boundaries(), streams=streams)
         self.assertNotEqual(2, completed.returncode, completed.stderr)
 

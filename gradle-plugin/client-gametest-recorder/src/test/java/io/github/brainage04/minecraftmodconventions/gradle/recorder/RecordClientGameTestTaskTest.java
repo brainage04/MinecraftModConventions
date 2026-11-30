@@ -336,6 +336,55 @@ class RecordClientGameTestTaskTest {
     }
 
     @Test
+    void aFlipbookCheckerThatExitsCleanLeavesTheTakeAccepted() {
+        assertEquals(List.of(), RecordClientGameTestTask.flipbookFailures(0, "flipbook: 3 images, index /r/index.md"));
+    }
+
+    @Test
+    void aFlipbookCheckerThatExitsWithAnotherStatusFailsTheTakeNamingTheStatusAndItsLastLine() {
+        List<String> failures = RecordClientGameTestTask.flipbookFailures(1, "Traceback (most recent call last):\nFileNotFoundError: ffprobe");
+
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0).contains("status 1"), failures.get(0));
+        assertTrue(failures.get(0).contains("FileNotFoundError: ffprobe"), failures.get(0));
+        assertTrue(failures.get(0).contains(RecordClientGameTestTask.FLIPBOOK_ENV), failures.get(0));
+    }
+
+    @Test
+    void aFlipbookCheckerThatExitsWithNoOutputStillFailsTheTake() {
+        List<String> failures = RecordClientGameTestTask.flipbookFailures(127, "");
+
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0).contains("status 127"), failures.get(0));
+    }
+
+    @Test
+    void aFlipbookRuleFailureStatusWithNoRecognisedRuleLineFailsTheTakeNamingStatusThree() {
+        List<String> failures = RecordClientGameTestTask.flipbookFailures(
+                RecordClientGameTestTask.FLIPBOOK_RULE_FAILURE_STATUS, "flipbook: 3 images, index /r/index.md");
+
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0).contains("status 3"), failures.get(0));
+    }
+
+    @Test
+    void aFlipbookRuleFailureStatusWithRuleLinesFailsTheTakeWithThoseLines() {
+        String rule = "R2 FAIL stage b: the film ends at 1.33 s, 0.00 s after its end marker, it needs 0.20 s";
+
+        assertEquals(List.of(rule), RecordClientGameTestTask.flipbookFailures(
+                RecordClientGameTestTask.FLIPBOOK_RULE_FAILURE_STATUS, "flipbook: 3 images\n" + rule));
+    }
+
+    @Test
+    void aFlipbookThatCouldNotRunFailsTheTakeNamingTheReasonAndTheOptOut() {
+        String message = RecordClientGameTestTask.flipbookNotRun("the video was not saved");
+
+        assertTrue(message.contains("the video was not saved"), message);
+        assertTrue(message.contains("R2 and R3"), message);
+        assertTrue(message.contains(RecordClientGameTestTask.FLIPBOOK_ENV + "=false"), message);
+    }
+
+    @Test
     void thePluginJarCarriesTheFlipbookScript() throws IOException {
         try (InputStream script = RecordClientGameTestTask.class.getResourceAsStream(RecordClientGameTestTask.FLIPBOOK_RESOURCE)) {
             assertNotNull(script, "processResources must copy scripts/flipbook.py into the plugin");

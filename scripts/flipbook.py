@@ -13,9 +13,11 @@ above its first row and above the first row of every sheet. Needs ffmpeg, ffprob
 
 Stages. The event log's `stage_start` and `stage_end` lines cut the film into stages. The frames before the first
 stage, between two stages and after the last one are stretches of their own, named `unstaged-N`, so every frame of
-the video is in exactly one stretch. A film that marks no stage has each caption's time on screen as a stage (the ticks'
-`caption`), so the rules run on every film. A stretch's first frame is always drawn. A frame's time is the metadata's
-`boundaries.selectedStartEpochSeconds` plus its presentation time in the video, the same clock as `time_millis`.
+the video is in exactly one stretch. A film that marks no stage has each caption's time on screen as a stage (the
+`span` lines the game wrote, or for an older log the ticks' `caption`), so the rules R2 and R3 run on every film.
+R2 fails a stage whose end marker and STAGE_TAIL_MS tail lie beyond the video's last frame. A stretch's first frame
+is always drawn. A frame's time is the metadata's `boundaries.selectedStartEpochSeconds` plus its presentation time
+in the video, the same clock as `time_millis`.
 
 Repeats. ffmpeg reduces every frame to an ANALYSIS_WIDTH-wide RGB picture. A frame is a repeat when fewer than
 CHANGED_PIXELS of its pixels have a colour channel that differs by more than PIXEL_DELTA levels from the last frame
@@ -254,9 +256,16 @@ def caption_spans_from(events) -> list:
     return spans
 
 
+def spans_from(events) -> list:
+    """The caption spans the game persisted, one `span` line each, ending at its `time_millis`."""
+    return sorted((Stage(e["stage_id"], e["start_millis"], e["time_millis"]) for e in events if e["event"] == "span"),
+                  key=lambda s: s.start_ms)
+
+
 def film_stages_from(events) -> list:
-    """The stages R3 judges: the ones the film marked, or its caption spans when it marked none."""
-    return stages_from(events) or caption_spans_from(events)
+    """The stages R2 and R3 judge: the ones the film marked, else the spans the game persisted, else the caption
+    spans inferred from the ticks (a log written before spans were persisted)."""
+    return stages_from(events) or spans_from(events) or caption_spans_from(events)
 
 
 def segments_from(stages) -> list:
@@ -1125,7 +1134,7 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
              "-fps_mode", "passthrough", "-frames:v", "1", str(out_dir / crop.name)])
     repeats = [span for span in flag_runs(repeat_flags(numbers)) if span[1] > span[0]]
     rule_failures = frozen_failures(numbers, segments, segment_of, frame_ms, holds_from(events)) \
-        + unfinished_failures(stages_from(events), frame_ms, interval_ms)
+        + unfinished_failures(film_stages_from(events), frame_ms, interval_ms)
     (out_dir / FLAGS_FILE).write_text(
         flags_md(video, len(pts), event_log_lines(segments, segment_of, bars, frame_ms), repeats, flags,
                  [[crop.name for crop in group] for group in crops_of], rule_failures), encoding="utf-8")

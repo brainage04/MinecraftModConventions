@@ -92,7 +92,7 @@ class RecordingEventLogTest {
         assertEquals(0, manifest.get("tick").getAsInt());
         assertEquals(START_MILLIS, manifest.get("time_millis").getAsLong());
         assertEquals("example", manifest.get("take_id").getAsString());
-        assertEquals(List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold"), names(manifest, "streams"));
+        assertEquals(List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span"), names(manifest, "streams"));
     }
 
     @Test

@@ -27,6 +27,11 @@ def tick(t, tick_number, down=(), press=(), release=(), press_while_down=(), cap
     return line
 
 
+def span(stage_id, start_ms, end_ms):
+    return {"tick": 0, "client_tick": 0, "time_millis": end_ms, "event": "span", "stage_id": stage_id,
+            "start_millis": start_ms}
+
+
 def boxes_of(strip, kind):
     return [box for box in strip.boxes if box.kind == kind]
 
@@ -1069,6 +1074,26 @@ class FrozenFilmTest(unittest.TestCase):
 
         self.assertEqual(status, 0, printed)
 
+    def test_a_caption_only_film_whose_last_span_ends_after_the_video_fails_r2_naming_the_span(self):
+        video_end_ms = self.START_MS + self.FRAMES * self.FRAME_MS
+        persisted = [span("Spawn | A command", self.START_MS, video_end_ms + 5 * self.FRAME_MS)]
+
+        status, printed = self.run_caption_only_flipbook("captionsunfinished", persisted)
+
+        self.assertEqual(status, flipbook.RULE_FAILURE_STATUS, printed)
+        self.assertIn("R2 FAIL stage Spawn | A command", printed)
+
+    def test_a_caption_only_film_whose_spans_end_inside_the_video_passes_r2(self):
+        hold = [{"tick": 0, "client_tick": 1, "time_millis": self.START_MS + self.FROZEN_FIRST * self.FRAME_MS,
+                 "event": "hold_start"},
+                {"tick": 0, "client_tick": 1, "time_millis": self.START_MS + (self.FROZEN_LAST + 1) * self.FRAME_MS,
+                 "event": "hold_end", "ticks": 20}]
+        persisted = [span("Spawn | A command", self.START_MS, self.START_MS + 40 * self.FRAME_MS)]
+
+        status, printed = self.run_caption_only_flipbook("captionsfinished", hold + persisted)
+
+        self.assertEqual(status, 0, printed)
+
 
 class CaptionSpanTest(unittest.TestCase):
     def test_a_log_with_no_stage_lines_is_cut_into_one_span_per_caption(self):
@@ -1094,11 +1119,23 @@ class CaptionSpanTest(unittest.TestCase):
 
         self.assertEqual(flipbook.film_stages_from(events), [flipbook.Stage("a", 0, 100)])
 
-    def test_the_unfinished_check_reads_only_the_stages_a_film_marked(self):
+    def test_a_log_with_span_lines_and_no_stage_lines_has_those_spans_not_the_caption_inference(self):
+        events = [span("A", 0, 100), span("A", 200, 300), tick(0, 0, caption="B"), tick(50, 1)]
+
+        self.assertEqual(flipbook.film_stages_from(events), [flipbook.Stage("A", 0, 100), flipbook.Stage("A", 200, 300)])
+
+    def test_a_log_with_no_stage_or_span_lines_falls_back_to_the_caption_inference(self):
         events = [tick(0, 0, caption="A"), tick(50, 1)]
 
         self.assertEqual(flipbook.stages_from(events), [])
         self.assertEqual(flipbook.film_stages_from(events), flipbook.caption_spans_from(events))
+
+    def test_marked_stages_win_over_span_lines(self):
+        events = [{"tick": 0, "client_tick": 1, "time_millis": 0, "event": "stage_start", "stage_id": "a"},
+                  {"tick": 0, "client_tick": 1, "time_millis": 100, "event": "stage_end", "stage_id": "a"},
+                  span("A", 0, 100)]
+
+        self.assertEqual(flipbook.film_stages_from(events), [flipbook.Stage("a", 0, 100)])
 
 
 class FrozenRunTest(unittest.TestCase):
