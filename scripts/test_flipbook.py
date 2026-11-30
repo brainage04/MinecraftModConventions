@@ -436,6 +436,31 @@ class OutputDirectoryTest(unittest.TestCase):
         self.assertEqual((out / "01-old.png").read_bytes(), b"ours")
         self.assertEqual((out / flipbook.MANIFEST).read_bytes(), manifest)
 
+    def test_a_subdirectory_the_manifest_lists_is_made_and_removed_with_its_files(self):
+        out = self.dir / "film.flipbook"
+        self.claim(out, ["crops/", "crops/f00001-frame.png"])
+        self.assertTrue((out / "crops").is_dir())
+        (out / "crops" / "f00001-frame.png").write_bytes(b"ours")
+        self.claim(out, [])
+        self.assertFalse((out / "crops").exists())
+
+    def test_a_subdirectory_or_symlink_at_a_planned_directory_name_is_refused(self):
+        out = self.dir / "film.flipbook"
+        self.claim(out, ["01-old.png"])
+        (out / "crops").symlink_to(self.dir)
+        with self.assertRaises(SystemExit):
+            self.claim(out, ["crops/", "crops/f00001-frame.png"])
+        self.assertTrue((out / "crops").is_symlink())
+        self.assertFalse((self.dir / "f00001-frame.png").exists())
+
+    def test_a_manifest_name_that_leaves_the_directory_is_not_removed(self):
+        out = self.dir / "film.flipbook"
+        self.claim(out, ["01-old.png"])
+        (self.dir / "outside.txt").write_bytes(b"keep")
+        (out / flipbook.MANIFEST).write_text(json.dumps({"files": ["../outside.txt", "01-old.png"]}), encoding="utf-8")
+        self.claim(out, [])
+        self.assertEqual((self.dir / "outside.txt").read_bytes(), b"keep")
+
     def test_an_empty_or_missing_directory_is_fine(self):
         self.claim(self.dir, [])
         self.claim(self.dir / "new", [])
