@@ -53,6 +53,7 @@ public final class RuntimeChecks {
     private static volatile boolean captionSpanOpen;
     private static volatile long captionSpanStartMillis;
     private static volatile UUID filmingPlayer;
+    private static volatile AssertionError failureAtWorldClear;
     private static int lastAirAttackClientTick = NOT_SET;
     private static boolean registered;
 
@@ -93,6 +94,7 @@ public final class RuntimeChecks {
         checks = new StageChecks();
         explicitSeen = false;
         captionSpanOpen = false;
+        failureAtWorldClear = null;
         lastAirAttackClientTick = NOT_SET;
         clientSeenServerTick = serverTick;
         active = true;
@@ -107,7 +109,12 @@ public final class RuntimeChecks {
             return;
         }
         try {
+            AssertionError found = failureAtWorldClear;
+            failureAtWorldClear = null;
             closeCaptionSpan();
+            if (found != null) {
+                throw found;
+            }
             if (checks.isOpen()) {
                 String id = checks.stage();
                 String failure = "R2 FAIL stage " + id + ": the film ended before its end marker";
@@ -117,6 +124,23 @@ public final class RuntimeChecks {
             }
         } finally {
             active = false;
+        }
+    }
+
+    /**
+     * The client left its world, called from {@code RecordingMinecraftMixin}. The last caption span ends here, with
+     * the last of the film's content: {@code stopRecording} runs after the disconnect, and a span ended there would
+     * end after the picture does. A rule the span broke fails the film at {@link #endFilm}, since a failure thrown from
+     * the disconnect would leave the client half torn down. A marked stage is left to its own end marker.
+     */
+    public static void worldCleared() {
+        if (!active || !captionSpanOpen) {
+            return;
+        }
+        try {
+            closeCaptionSpan();
+        } catch (AssertionError failure) {
+            failureAtWorldClear = failure;
         }
     }
 
@@ -136,6 +160,7 @@ public final class RuntimeChecks {
         explicitSeen = false;
         captionSpanOpen = false;
         filmingPlayer = null;
+        failureAtWorldClear = null;
         lastAirAttackClientTick = NOT_SET;
     }
 
