@@ -65,8 +65,11 @@ final class StageChecks {
     static final int NO_SERVER_TICK = -1;
     private static final int NOT_SET = -1;
 
-    /** The rules' verdict at an end marker: a message for each broken rule, or null for a rule that held. */
-    record Verdict(String r1, String r2, String r4) {
+    /**
+     * The rules' verdict at an end marker: a message for each broken rule, or null for a rule that held, and how many
+     * presses R1 judged, so a pass that judged none can be told from one that judged some.
+     */
+    record Verdict(String r1, String r2, String r4, int presses) {
         boolean ok() {
             return r1 == null && r2 == null && r4 == null;
         }
@@ -243,11 +246,11 @@ final class StageChecks {
     /** Ends the stage at client tick {@code clientTick} and returns what each rule found. */
     synchronized Verdict close(String id, int clientTick) {
         if (!open) {
-            return new Verdict(null, "R2 FAIL stage " + id + ": its end marker came with no stage open", null);
+            return new Verdict(null, "R2 FAIL stage " + id + ": its end marker came with no stage open", null, 0);
         }
         if (!id.equals(stage)) {
             return new Verdict(null,
-                    "R2 FAIL stage " + id + ": its end marker came while stage " + stage + " was open", null);
+                    "R2 FAIL stage " + id + ": its end marker came while stage " + stage + " was open", null, 0);
         }
         String r1 = judgePresses();
         String r2 = pendingFailure != null ? pendingFailure : openFailure;
@@ -261,7 +264,7 @@ final class StageChecks {
                     "R2 FAIL stage %s: its last caption changed %d ticks before the end marker, it needs %d on screen",
                     stage, clientTick - lastCaptionChange, STAGE_TAIL_TICKS);
         }
-        Verdict verdict = new Verdict(r1, r2, captionFailure);
+        Verdict verdict = new Verdict(r1, r2, captionFailure, judgedPresses());
         open = false;
         Arrays.fill(pressKeys, 0, presses, null);
         Arrays.fill(pressKinds, 0, presses, null);
@@ -332,6 +335,16 @@ final class StageChecks {
             }
         }
         return null;
+    }
+
+    private int judgedPresses() {
+        int judged = 0;
+        for (int press = 0; press < presses; press++) {
+            if (pressPlanned[press] != NO_SERVER_TICK && isChecked(press)) {
+                judged++;
+            }
+        }
+        return judged;
     }
 
     private boolean isChecked(int press) {

@@ -178,9 +178,9 @@ public final class RuntimeChecks {
 
     /** The stage's verdict as the one line the run's log keeps, so a pass is as visible as a failure. */
     static String verdictLine(String id, StageChecks.Verdict verdict) {
-        return String.format(Locale.ROOT, "[RUNTIME_CHECKS] stage=%s R1=%s R2=%s R4=%s", id,
+        return String.format(Locale.ROOT, "[RUNTIME_CHECKS] stage=%s R1=%s R2=%s R4=%s presses=%d", id,
                 verdict.r1() == null ? "pass" : "FAIL", verdict.r2() == null ? "pass" : "FAIL",
-                verdict.r4() == null ? "pass" : "FAIL");
+                verdict.r4() == null ? "pass" : "FAIL", verdict.presses());
     }
 
     /**
