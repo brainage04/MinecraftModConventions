@@ -422,6 +422,20 @@ class OutputDirectoryTest(unittest.TestCase):
         self.claim(out, ["01-a.png"])
         self.assertFalse((out / "01-a.png").exists())
 
+    def test_a_dangling_symlink_at_a_planned_name_is_refused_and_nothing_is_created_or_removed(self):
+        out = self.dir / "film.flipbook"
+        self.claim(out, ["01-old.png"])
+        (out / "01-old.png").write_bytes(b"ours")
+        target = self.dir / "elsewhere.txt"
+        (out / ".01-new.graph").symlink_to(target)
+        manifest = (out / flipbook.MANIFEST).read_bytes()
+        with self.assertRaises(SystemExit):
+            self.claim(out, ["01-new.png", ".01-new.graph"])
+        self.assertTrue((out / ".01-new.graph").is_symlink())
+        self.assertFalse(target.exists())
+        self.assertEqual((out / "01-old.png").read_bytes(), b"ours")
+        self.assertEqual((out / flipbook.MANIFEST).read_bytes(), manifest)
+
     def test_an_empty_or_missing_directory_is_fine(self):
         self.claim(self.dir, [])
         self.claim(self.dir / "new", [])
