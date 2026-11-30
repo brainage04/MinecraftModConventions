@@ -36,6 +36,7 @@ removes those files and no others. A directory with files and no manifest is ref
 import argparse
 import bisect
 import collections
+import contextlib
 import json
 import math
 import operator
@@ -494,13 +495,13 @@ def stretch_cells(kept, frame_ms, segment, video_end_ms):
 
 def owned_files(out_dir) -> set:
     """Creates `out_dir` and returns the names an earlier run listed in its manifest. A directory that holds files
-    and no manifest is not ours: refuse it and touch nothing."""
+    and no manifest is not ours: refuse it and touch nothing. A name ending in a slash is a directory the run made."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest = out_dir / MANIFEST
     if manifest.exists():
         names = json.loads(manifest.read_text(encoding="utf-8"))["files"]
-        return {name for name in names if Path(name).name == name} | {MANIFEST}
+        return {name for name in names if not Path(name).is_absolute() and ".." not in Path(name).parts} | {MANIFEST}
     if any(out_dir.iterdir()):
         raise SystemExit(f"{out_dir} holds files and no {MANIFEST}, so this script did not write them: "
                          f"use an empty or new --out directory")
@@ -508,15 +509,23 @@ def owned_files(out_dir) -> set:
 
 
 def claim_out_dir(out_dir, owned, planned):
-    """Writes a manifest of `planned` after removing the `owned` files. A planned name held by a file that is not
-    owned is refused first, with nothing removed or written."""
+    """Writes a manifest of `planned` after removing the `owned` files and directories. A planned name taken by a
+    file, directory or symlink that is not owned is refused first, with nothing removed or written."""
     out_dir = Path(out_dir)
-    held = sorted(name for name in planned if name not in owned and (out_dir / name).exists())
+    held = sorted(name for name in planned
+                  if name not in owned and ((out_dir / name).exists() or (out_dir / name).is_symlink()))
     if held:
         raise SystemExit(f"{out_dir} already holds {', '.join(held)}, which this script did not write: "
                          f"use an empty or new --out directory")
-    for name in owned:
-        (out_dir / name).unlink(missing_ok=True)
+    for name in sorted(owned, key=lambda n: -len(Path(n).parts)):
+        if name.endswith("/"):
+            with contextlib.suppress(OSError):
+                (out_dir / name).rmdir()
+        else:
+            (out_dir / name).unlink(missing_ok=True)
+    for name in planned:
+        if name.endswith("/"):
+            (out_dir / name).mkdir(parents=True, exist_ok=True)
     (out_dir / MANIFEST).write_text(json.dumps({"files": planned}), encoding="utf-8")
 
 
