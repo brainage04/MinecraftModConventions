@@ -81,6 +81,54 @@ class ClientGameTestStagesTest {
                 () -> ClientGameTestStages.endStage(context, "iceskates.spawn", -1));
     }
 
+    @Test
+    void holdWaitsItsTicks() {
+        RecordingTestContext context = new RecordingTestContext();
+
+        ClientGameTestStages.hold(context, 12);
+
+        assertEquals(12, context.waitedTicks());
+    }
+
+    @Test
+    void aHoldOfNoTicksIsRejected() {
+        RecordingTestContext context = new RecordingTestContext();
+
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestStages.hold(context, 0));
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestStages.hold(context, -1));
+    }
+
+    @Test
+    void aStageEndedByTheMarkerBeforeItsDeclaredLengthFailsTheTakeNamingR2() {
+        RuntimeChecks.reset();
+        RuntimeChecks.setActive(true);
+        try {
+            capture(() -> ClientGameTestStages.markStage("iceskates.spawn", StageOptions.atLeast(40)));
+
+            AssertionError failure = assertThrows(AssertionError.class, () -> capture(() -> ClientGameTestStages.endStage("iceskates.spawn")));
+
+            assertTrue(failure.getMessage().startsWith("R2 FAIL stage iceskates.spawn:"), failure.getMessage());
+        } finally {
+            RuntimeChecks.reset();
+        }
+    }
+
+    @Test
+    void aMarkerPairKeepsItsPrintedLinesWhateverTheRulesSay() {
+        RuntimeChecks.reset();
+        RuntimeChecks.setActive(true);
+        try {
+            String printed = capture(() -> {
+                ClientGameTestStages.markStage("iceskates.spawn");
+                ClientGameTestStages.endStage("iceskates.spawn");
+            });
+
+            assertTrue(printed.matches("STAGE_START \\d{13} iceskates\\.spawn\\RSTAGE_END \\d{13} iceskates\\.spawn\\R"), printed);
+        } finally {
+            RuntimeChecks.reset();
+        }
+    }
+
     private static String capture(Runnable marker) {
         PrintStream original = System.out;
         ByteArrayOutputStream out = new ByteArrayOutputStream();

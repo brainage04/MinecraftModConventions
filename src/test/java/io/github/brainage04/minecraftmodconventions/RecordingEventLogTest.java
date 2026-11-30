@@ -92,7 +92,53 @@ class RecordingEventLogTest {
         assertEquals(0, manifest.get("tick").getAsInt());
         assertEquals(START_MILLIS, manifest.get("time_millis").getAsLong());
         assertEquals("example", manifest.get("take_id").getAsString());
-        assertEquals(List.of("ticks", "stage_start", "stage_end", "chat"), names(manifest, "streams"));
+        assertEquals(List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold"), names(manifest, "streams"));
+    }
+
+    @Test
+    void aTickLineCarriesTheServerTickItWasPairedWithAndNoneWhenThereIsNoServer() {
+        RecordingEventLog log = open();
+        log.serverTick(120);
+        tick(log);
+        log.serverTick(RecordingEventLog.NO_SERVER_TICK);
+        tick(log);
+        log.close(now);
+
+        List<JsonObject> ticks = ticks();
+        assertEquals(120, ticks.get(0).get("server_tick").getAsInt());
+        assertFalse(ticks.get(1).has("server_tick"));
+    }
+
+    @Test
+    void aRuleCheckLineNamesTheRuleTheStageAndTheVerdict() {
+        RecordingEventLog log = open();
+        log.ruleCheck(now, "R1", "showcase.sword", null);
+        log.ruleCheck(now, "R4", "showcase.sword", "R4 FAIL stage showcase.sword: the caption changed");
+        log.close(now);
+
+        List<JsonObject> checks = lines().stream().filter(line -> "rule_check".equals(line.get("event").getAsString())).toList();
+        assertEquals(2, checks.size());
+        assertEquals("R1", checks.get(0).get("rule").getAsString());
+        assertEquals("showcase.sword", checks.get(0).get("stage_id").getAsString());
+        assertTrue(checks.get(0).get("ok").getAsBoolean());
+        assertFalse(checks.get(0).has("text"));
+        assertFalse(checks.get(1).get("ok").getAsBoolean());
+        assertEquals("R4 FAIL stage showcase.sword: the caption changed", checks.get(1).get("text").getAsString());
+    }
+
+    @Test
+    void aHoldIsAStartAndAnEndLineWithItsLengthInTicks() {
+        RecordingEventLog log = open();
+        tick(log);
+        log.hold(now, true, 30);
+        tick(log);
+        log.hold(now, false, 30);
+        log.close(now);
+
+        List<JsonObject> holds = lines().stream().filter(line -> line.get("event").getAsString().startsWith("hold_")).toList();
+        assertEquals(List.of("hold_start", "hold_end"), holds.stream().map(line -> line.get("event").getAsString()).toList());
+        assertEquals(30, holds.get(0).get("ticks").getAsInt());
+        assertEquals(2, holds.get(0).get("client_tick").getAsInt(), "the client tick of the next tick line");
     }
 
     @Test

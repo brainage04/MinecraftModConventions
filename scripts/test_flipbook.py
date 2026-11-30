@@ -960,5 +960,89 @@ class FrameNumbersFilmTest(unittest.TestCase):
             self.assertIn(name, self.flags)
 
 
+FRAME_MS = 1000.0 / 30
+
+
+def numbers(diffs):
+    """FrameNumbers rows whose mean change from the frame before is each of `diffs`."""
+    return [flipbook.FrameNumbers(100.0, d, {"LMB": 0, "RMB": 0}, 0.0) for d in diffs]
+
+
+class FrozenRunTest(unittest.TestCase):
+    STAGES = [flipbook.Stage("a", 0, 100 * FRAME_MS)]
+
+    def check(self, diffs, stages=None, holds=(), frames=None):
+        rows = numbers(diffs)
+        frame_ms = [i * FRAME_MS for i in range(len(rows))]
+        segments = flipbook.segments_from(stages or self.STAGES)
+        return flipbook.frozen_failures(rows, segments, flipbook.segment_of_frames(frame_ms, segments), frame_ms,
+                                        list(holds))
+
+    def run_of(self, length, before=10, after=5):
+        """A film that changes every frame, except for `length` identical frames starting at frame `before`."""
+        return [1.0] * before + [1.0] + [0.0] * (length - 1) + [1.0] * after
+
+    def test_a_still_run_of_thirty_frames_with_no_hold_fails_naming_the_rule_the_stage_and_the_frames(self):
+        failures = self.check(self.run_of(30))
+        self.assertEqual(failures, ["R3 FAIL stage a: frames 10-39 identical (30 frames, limit "
+                                    f"{flipbook.MAX_FROZEN_FRAMES}), not covered by a declared hold"])
+
+    def test_a_run_of_the_limit_passes_and_one_more_frame_fails(self):
+        self.assertEqual(self.check(self.run_of(flipbook.MAX_FROZEN_FRAMES)), [])
+        self.assertEqual(len(self.check(self.run_of(flipbook.MAX_FROZEN_FRAMES + 1))), 1)
+
+    def test_a_run_inside_a_declared_hold_passes(self):
+        hold = (10 * FRAME_MS, 40 * FRAME_MS)
+        self.assertEqual(self.check(self.run_of(30), holds=[hold]), [])
+
+    def test_a_hold_excuses_its_slack_frames_and_no_more(self):
+        hold = (12 * FRAME_MS, 30 * FRAME_MS)
+        self.assertEqual(self.check(self.run_of(30), holds=[hold]), [])
+        short = (12 * FRAME_MS, 20 * FRAME_MS)
+        failures = self.check(self.run_of(30), holds=[short])
+        self.assertEqual(len(failures), 1)
+        self.assertEqual(failures, ["R3 FAIL stage a: frames 23-39 identical (17 frames, limit "
+                                    f"{flipbook.MAX_FROZEN_FRAMES}), not covered by a declared hold"])
+
+    def test_a_run_between_stages_is_not_judged(self):
+        stages = [flipbook.Stage("a", 0, 5 * FRAME_MS), flipbook.Stage("b", 80 * FRAME_MS, 100 * FRAME_MS)]
+        self.assertEqual(self.check(self.run_of(30), stages=stages), [])
+
+    def test_only_the_part_of_a_run_inside_a_stage_counts(self):
+        stages = [flipbook.Stage("a", 0, (10 + flipbook.MAX_FROZEN_FRAMES) * FRAME_MS)]
+        self.assertEqual(self.check(self.run_of(40), stages=stages), [])
+
+    def test_a_film_that_always_changes_passes(self):
+        self.assertEqual(self.check([1.0] * 60), [])
+
+    def test_holds_pair_each_start_with_the_next_end(self):
+        events = [{"event": "hold_start", "time_millis": 10, "ticks": 20}, {"event": "hold_end", "time_millis": 1010},
+                  {"event": "hold_start", "time_millis": 2000, "ticks": 5}, {"event": "hold_end", "time_millis": 2250}]
+        self.assertEqual(flipbook.holds_from(events), [(10, 1010), (2000, 2250)])
+
+
+class StageTailTest(unittest.TestCase):
+    def check(self, stages, frame_count):
+        frame_ms = [i * FRAME_MS for i in range(frame_count)]
+        return flipbook.unfinished_failures(stages, frame_ms, FRAME_MS)
+
+    def test_a_film_that_ends_before_the_last_end_marker_and_its_tail_fails_naming_the_stage(self):
+        stages = [flipbook.Stage("first", 0, 500), flipbook.Stage("last", 600, 1000)]
+        failures = self.check(stages, 30)
+        self.assertEqual(len(failures), 1)
+        self.assertTrue(failures[0].startswith("R2 FAIL stage last: the film ends"), failures[0])
+
+    def test_a_film_that_holds_every_stage_through_its_tail_passes(self):
+        stages = [flipbook.Stage("first", 0, 500), flipbook.Stage("last", 600, 1000)]
+        self.assertEqual(self.check(stages, 50), [])
+
+    def test_the_tail_is_kept_after_the_end_marker(self):
+        stages = [flipbook.Stage("last", 0, 1000)]
+        film_end = 1000 + FRAME_MS
+        frames = int(film_end / FRAME_MS)
+        self.assertEqual(len(self.check(stages, frames)), 1, "no room for the tail")
+        self.assertEqual(self.check(stages, frames + math.ceil(flipbook.STAGE_TAIL_MS / FRAME_MS)), [])
+
+
 if __name__ == "__main__":
     unittest.main()
