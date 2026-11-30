@@ -66,6 +66,81 @@ class CutKeepsEveryStageTest(unittest.TestCase):
         self.assertTrue(any(f.startswith("R2 FAIL stage b:") for f in failures), failures)
 
 
+FPS = 30
+FRAME_S = 1.0 / FPS
+# The caption is pushed on the first tick after the stage's start marker (the game logs a tick every 50 ms).
+PUSH_MS = VIDEO_START_MS + 10_005
+PUSHES = [(VIDEO_START_MS + 9_000, "old"), (PUSH_MS, "new")]
+# The first frame at or after the push is frame 301 (10.005 s at 30 fps); the screen shows the caption one frame later.
+CAPTION_FRAME = 302
+
+
+class CaptionShownTest(unittest.TestCase):
+    def kept(self):
+        return trim_stages.windows_from(LOG, VIDEO_START_MS, FRAME_S, PUSHES)
+
+    def test_a_stage_is_kept_from_the_frame_that_shows_its_caption_to_a_tail_after_its_end(self):
+        first, last = self.kept()
+        self.assertAlmostEqual(first[0], CAPTION_FRAME / FPS)
+        self.assertAlmostEqual(first[1], 20.0 + trim_stages.TRAIL)
+        self.assertEqual(first[2], "first")
+        # No caption push inside the last stage: it is kept from the frame after its start marker.
+        self.assertAlmostEqual(last[0], (30.0 * FPS + trim_stages.CAPTION_LAG_FRAMES) / FPS)
+
+    def test_a_cut_that_starts_where_the_windows_say_has_no_frame_before_its_caption(self):
+        self.assertEqual(trim_stages.caption_failures(self.kept(), LOG, VIDEO_START_MS, FRAME_S, PUSHES), [])
+
+    def test_a_clip_that_keeps_lead_frames_before_its_caption_shows_fails_r5_naming_the_stage_and_frames(self):
+        lead = 0.10
+        early = [[10.0 - lead, 20.0 + trim_stages.TRAIL, "first"]]
+
+        failures = trim_stages.caption_failures(early, LOG, VIDEO_START_MS, FRAME_S, PUSHES)
+
+        self.assertEqual(failures, [f"R5 FAIL stage first: frames 297-{CAPTION_FRAME - 1} of the recording are kept "
+                                    f"before the stage's caption shows on frame {CAPTION_FRAME}"])
+
+
+class CutStartsAtItsCaptionTest(unittest.TestCase):
+    """A recording whose frames are blue until the caption shows and red from then on."""
+    START_MS = 1_000_000
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = Path(tempfile.mkdtemp())
+        cls.video = cls.dir / "film.mp4"
+        # Pushed 3.005 s in: the first frame at or after is frame 91, so the caption shows from frame 92.
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-filter_complex",
+                        "color=c=blue:s=64x64:r=30,trim=end_frame=92[b];color=c=red:s=64x64:r=30,trim=end_frame=89[r];"
+                        "[b][r]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                        "-crf", "10", str(cls.video)], check=True)
+        cls.meta = cls.dir / "film.json"
+        cls.events = cls.dir / "film.events.jsonl"
+        cls.events.write_text("".join(json.dumps({"event": "tick", "time_millis": cls.START_MS + ms, "caption": text})
+                                      + "\n" for ms, text in [(2900, "old"), (2950, "old"), (3005, "new"),
+                                                              (3055, "new")]))
+        cls.meta.write_text(json.dumps({"boundaries": {"selectedStartEpochSeconds": cls.START_MS / 1000},
+                                        "events": str(cls.events)}))
+        cls.log = cls.dir / "film.log"
+        cls.log.write_text(f"STAGE_START {cls.START_MS + 3000} a\nSTAGE_END {cls.START_MS + 5000} a\n")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir)
+
+    def first_frame_is_red(self, cut):
+        pixel = subprocess.run(["ffmpeg", "-v", "error", "-i", str(cut), "-frames:v", "1", "-vf", "scale=1:1",
+                                "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], check=True, capture_output=True).stdout
+        return pixel[0] > 200 and pixel[2] < 60
+
+    def test_the_first_frame_of_the_cut_shows_the_new_caption(self):
+        cut = self.dir / "cut.mp4"
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            status = trim_stages.main(["trim_stages.py", str(self.log), str(self.video), str(cut), str(self.meta)])
+
+        self.assertEqual(status, 0, printed.getvalue())
+        self.assertTrue(self.first_frame_is_red(cut), "the cut opens on a frame from before the caption")
+
+
 class VideoStreamEndTest(unittest.TestCase):
     """A real recording whose audio runs past its video: the container is longer than the picture."""
     VIDEO_SECONDS = 6
