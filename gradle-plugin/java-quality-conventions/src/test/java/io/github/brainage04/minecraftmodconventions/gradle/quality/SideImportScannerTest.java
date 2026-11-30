@@ -105,6 +105,28 @@ class SideImportScannerTest {
     }
 
     @Test
+    void aClientPackageDeclarationSplitByWhitespaceOrACommentIsStillClientCode() {
+        SideImportScanner.Result result = scan("""
+                package io.github.brainage04.fixture . client.gui;
+                import net.minecraft.client.Minecraft;
+                """);
+
+        assertEquals("io.github.brainage04.fixture.client.gui", result.packageName());
+        assertEquals(List.of(), result.findings());
+        assertEquals(List.of(), hitLines("""
+                package io.github.brainage04.fixture./* client */client;
+                import net.minecraft.client.Minecraft;
+                """));
+    }
+
+    @Test
+    void aDefaultPackageFileAfterALongCommentIsScanned() {
+        String comment = "// padding\n".repeat(5000);
+
+        assertEquals(List.of(5001), hitLines(comment + "import net.minecraft.client.Minecraft;\nclass Shared {}\n"));
+    }
+
+    @Test
     void aPackageThatOnlyContainsTheWordClientIsNotClientCode() {
         assertEquals(List.of(2), hitLines("""
                 package io.github.brainage04.fixture.clients;

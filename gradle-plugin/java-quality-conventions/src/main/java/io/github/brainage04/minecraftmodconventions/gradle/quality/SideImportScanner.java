@@ -27,8 +27,8 @@ public final class SideImportScanner {
     private static final String CLIENT_SEGMENT = "client";
     private static final String DOT = "\\s*\\.\\s*";
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
-    private static final Pattern PACKAGE_DECLARATION =
-            Pattern.compile("^\\s*package\\s+([\\w.]+)\\s*;", Pattern.MULTILINE);
+    private static final Pattern PACKAGE_DECLARATION = Pattern.compile(
+            "^[ \\t]*package\\s+([\\w$]+(?:" + DOT + "[\\w$]+)*)\\s*;", Pattern.MULTILINE);
     private static final Pattern CLIENT_PACKAGE_OF_FILE = Pattern.compile("(?:^|\\.)" + CLIENT_SEGMENT + "(?:\\.|$)");
 
     private final Pattern clientReference;
@@ -55,7 +55,6 @@ public final class SideImportScanner {
         this.clientReference = Pattern.compile("(?<![\\w.])(?:" + alternatives + ")");
     }
 
-    /** A dotted name as a regex that allows whitespace around each dot; a trailing dot is kept. */
     private static String qualifiedName(String dotted) {
         String[] segments = dotted.split("\\.");
         StringBuilder pattern = new StringBuilder();
@@ -78,7 +77,7 @@ public final class SideImportScanner {
             code.append(lexer.code()).append('\n');
         }
         Matcher declaration = PACKAGE_DECLARATION.matcher(code);
-        String packageName = declaration.find() ? declaration.group(1) : "";
+        String packageName = declaration.find() ? WHITESPACE.matcher(declaration.group(1)).replaceAll("") : "";
         List<Finding> findings = new ArrayList<>();
         if (isClientPackage(packageName)) {
             return new Result(packageName, findings);
@@ -96,7 +95,6 @@ public final class SideImportScanner {
         return new Result(packageName, findings);
     }
 
-    /** The 0-based line that holds the character at {@code offset}. */
     private static int lineOf(int[] lineStarts, int offset) {
         int index = Arrays.binarySearch(lineStarts, offset);
         return index >= 0 ? index : -index - 2;
