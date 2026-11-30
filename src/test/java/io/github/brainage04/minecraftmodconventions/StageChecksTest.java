@@ -140,6 +140,38 @@ class StageChecksTest {
     }
 
     @Test
+    void r1AFirstPressWhoseSendingClientTickStartsTwoServerTicksOnIsPlannedForThatTick() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        server++;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, server);
+        ticks(GAP - 1);
+        attack(0);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertTrue(verdict.ok(), verdict.failures());
+    }
+
+    @Test
+    void r1AFirstPressThatArrivesAfterTheServerTickItsSendingClientTickStartedOnFails() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        server++;
+        tick();
+        int sentOn = server;
+        checks.arrival(StageChecks.Kind.ATTACK, sentOn + 1);
+        ticks(GAP - 1);
+        attack(0);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("planned for server tick " + sentOn), verdict.r1());
+    }
+
+    @Test
     void r1AStageWithNoScriptedPressIsNotJudgedOnItsServerTicks() {
         open(StageOptions.DEFAULT);
         ticks(2);

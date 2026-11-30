@@ -94,21 +94,40 @@ public final class ClientGameTestServers {
         Objects.requireNonNull(test, "test");
 
         ClientGameTestRecorder.startRecording(context);
-        try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties)) {
-            server.runOnServer(RecordingPerformance::trackServer);
-            beforeJoin.accept(server);
-            try {
-                connectToDedicatedServer(context, server, serverName);
-                assertClientWorldAndPlayerAvailable(context);
-                test.accept(server);
-            } finally {
-                disconnectFromDedicatedServer(context);
+        runThenStop(() -> {
+            try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties)) {
+                server.runOnServer(RecordingPerformance::trackServer);
+                beforeJoin.accept(server);
+                try {
+                    connectToDedicatedServer(context, server, serverName);
+                    assertClientWorldAndPlayerAvailable(context);
+                    test.accept(server);
+                } finally {
+                    disconnectFromDedicatedServer(context);
+                }
             }
-        }
-        finally {
+        }, () -> {
             RecordingPerformance.untrackServer();
             ClientGameTestRecorder.stopRecording(context);
+        });
+    }
+
+    /**
+     * Runs {@code film}, then {@code stop}. When the film failed, a failure of {@code stop} (a runtime rule that
+     * judges the unfinished film) is kept as suppressed and the film's own failure is thrown.
+     */
+    static void runThenStop(Runnable film, Runnable stop) {
+        try {
+            film.run();
+        } catch (RuntimeException | Error failure) {
+            try {
+                stop.run();
+            } catch (RuntimeException | Error stopFailure) {
+                failure.addSuppressed(stopFailure);
+            }
+            throw failure;
         }
+        stop.run();
     }
 
     public static void connectToDedicatedServer(ClientGameTestContext context, TestDedicatedServerContext server) {

@@ -196,6 +196,9 @@ final class StageChecks {
         for (int press = presses - 1; press >= 0 && pressClientTicks[press] >= clientTick; press--) {
             if (pressClientTicks[press] == clientTick) {
                 pressSendServerTicks[press] = serverTick;
+                if (serverTick != NO_SERVER_TICK && pressPlanned[press] != NO_SERVER_TICK) {
+                    pressPlanned[press] = serverTick + (pressKinds[press] == Kind.HOTBAR ? HOTBAR_DELAY_TICKS : 0);
+                }
             }
         }
         pairedClientTick = clientTick;
