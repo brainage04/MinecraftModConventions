@@ -900,7 +900,8 @@ def unfinished_failures(stages, frame_ms, interval_ms, tail_ms=STAGE_TAIL_MS) ->
     """R2: every stage, the last included, must have its end marker and `tail_ms` after it inside the film."""
     film_end = (frame_ms[-1] + interval_ms) if frame_ms else 0.0
     return [f"R2 FAIL stage {stage.id}: the film ends at {film_end / 1000.0:.2f} s, "
-            f"{max(0.0, film_end - stage.end_ms) / 1000.0:.2f} s after its end marker, it needs {tail_ms / 1000.0:.2f} s"
+            f"{abs(film_end - stage.end_ms) / 1000.0:.2f} s {'after' if film_end >= stage.end_ms else 'before'} "
+            f"its end marker, it needs {tail_ms / 1000.0:.2f} s after it"
             for stage in stages if stage.end_ms + tail_ms > film_end]
 
 

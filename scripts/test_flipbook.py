@@ -1202,6 +1202,16 @@ class StageTailTest(unittest.TestCase):
         self.assertEqual(len(failures), 1)
         self.assertTrue(failures[0].startswith("R2 FAIL stage last: the film ends"), failures[0])
 
+    def test_a_film_that_ends_before_the_marker_says_how_long_before(self):
+        stages = [flipbook.Stage("last", 600, 2000)]
+        failures = self.check(stages, 30)
+        self.assertIn("1.00 s before its end marker", failures[0])
+
+    def test_a_film_that_ends_after_the_marker_but_short_of_the_tail_says_how_long_after(self):
+        stages = [flipbook.Stage("last", 600, 1000)]
+        failures = self.check(stages, 33)
+        self.assertIn("0.10 s after its end marker", failures[0])
+
     def test_a_film_that_holds_every_stage_through_its_tail_passes(self):
         stages = [flipbook.Stage("first", 0, 500), flipbook.Stage("last", 600, 1000)]
         self.assertEqual(self.check(stages, 50), [])
