@@ -11,15 +11,18 @@ import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RecordingEventLogTest {
@@ -30,6 +33,8 @@ class RecordingEventLogTest {
     private static final int WARM_UP_TICKS = 20_000;
     private static final int MEASURED_TICKS = 4_000;
     private static final int BUFFERS_CROSSED = 8;
+    /** {@code FileOutputStream.writeBytes} copies up to this many bytes on the stack and mallocs for more ({@code io_util.c:58,166-167}, jdk-25.0.1-ga). */
+    private static final int FILE_STREAM_STACK_BUFFER_BYTES = 8192;
     private static final int TICKS_PER_SECOND = 20;
     private static final String UNICODE_CAPTION = "Sword \u00e9\u00e8 | \u2014 \ud83d\ude00 \"quoted\" and a longer second part";
 
@@ -325,7 +330,7 @@ class RecordingEventLogTest {
     }
 
     @Test
-    void theStreamOnlyEverHoldsWholeLinesAndIsWrittenOutAtLeastOncePerSecond() {
+    void theStreamOnlyEverHoldsWholeLinesAndTheFirstTickAfterASecondWritesThemOut() {
         RecordingEventLog log = open();
         for (int index = 0; index < TICKS_PER_SECOND + 5; index++) {
             tick(log);
@@ -336,6 +341,80 @@ class RecordingEventLogTest {
         int afterAboutASecond = out.size();
         assertTrue(afterAboutASecond > 0, "25 ticks of 50 ms must have reached the stream before the log closes");
         assertTrue(lines().size() >= TICKS_PER_SECOND, "at most the last second is still buffered");
+    }
+
+    @Test
+    void everyWriteToTheStreamIsWholeLinesAndSmallEnoughForTheJdksStackBuffer() throws IOException {
+        WriteLog stream = new WriteLog();
+        RecordingEventLog log = new RecordingEventLog(stream, "example", START_MILLIS);
+        long millis = START_MILLIS;
+        for (int index = 0; index < MEASURED_TICKS; index++) {
+            log.key(LMB, index % 2 == 0);
+            log.tick(index + 1, millis += TICK_MILLIS, 10.0F + index, 5.0F, UNICODE_CAPTION);
+        }
+        log.close(millis);
+
+        assertTrue(stream.writes.size() > BUFFERS_CROSSED, "the run must flush many times");
+        for (byte[] write : stream.writes) {
+            assertTrue(write.length <= FILE_STREAM_STACK_BUFFER_BYTES, "a write of " + write.length + " bytes");
+            assertEquals('\n', write[write.length - 1], "a write that ends inside a line");
+        }
+    }
+
+    @Test
+    void aFailedFinalWriteStillClosesTheStreamAndKeepsTheWriteFailure() {
+        WriteLog stream = new WriteLog();
+        RecordingEventLog log = new RecordingEventLog(stream, "example", START_MILLIS);
+        tick(log);
+        log.key(LMB, true);
+        stream.failWrites = true;
+        stream.failClose = true;
+
+        UncheckedIOException thrown = assertThrows(UncheckedIOException.class, () -> log.close(now + 10L));
+
+        assertTrue(stream.closed, "the stream was left open");
+        assertEquals("write failed", thrown.getCause().getMessage());
+        assertEquals(1, thrown.getSuppressed().length, "the close failure is kept beside the write failure");
+    }
+
+    @Test
+    void aFailedFinalWriteWithoutPendingInputStillClosesTheStream() {
+        WriteLog stream = new WriteLog();
+        RecordingEventLog log = new RecordingEventLog(stream, "example", START_MILLIS);
+        tick(log);
+        stream.failWrites = true;
+
+        assertThrows(UncheckedIOException.class, () -> log.close(now + 10L));
+
+        assertTrue(stream.closed, "the stream was left open");
+    }
+
+    private static final class WriteLog extends OutputStream {
+        final List<byte[]> writes = new ArrayList<>();
+        boolean failWrites;
+        boolean failClose;
+        boolean closed;
+
+        @Override
+        public void write(int value) throws IOException {
+            write(new byte[] {(byte) value}, 0, 1);
+        }
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) throws IOException {
+            if (failWrites) {
+                throw new IOException("write failed");
+            }
+            writes.add(Arrays.copyOfRange(bytes, offset, offset + length));
+        }
+
+        @Override
+        public void close() throws IOException {
+            closed = true;
+            if (failClose) {
+                throw new IOException("close failed");
+            }
+        }
     }
 
     @Test
