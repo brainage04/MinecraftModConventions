@@ -711,6 +711,19 @@ class FrameNumbers(NamedTuple):
     cdiff: float
 
 
+def caption_box_of(frame, layout) -> bytes:
+    """The grey pixels of the caption box of one analysis frame, row after row."""
+    view = memoryview(frame)
+    x0, y0, x1, y1 = layout.caption
+    return b"".join(view[y * layout.width + x0:y * layout.width + x1] for y in range(y0, y1))
+
+
+def caption_change(box, previous_box) -> float:
+    """The mean change, in grey levels, between two caption boxes; `CAPTION_SPIKE` is where the flipbook counts a
+    change as a caption."""
+    return sum(map(abs, map(operator.sub, box, previous_box))) / len(box)
+
+
 def frame_numbers(frames, layout):
     """Per frame: the mean brightness, the mean brightness change from the previous frame, for each flagged cap how
     many levels its strip is above the median of the unpressed caps' strips, and the mean change inside the caption
@@ -719,18 +732,16 @@ def frame_numbers(frames, layout):
     names = [name for name, _ in layout.patches]
     reference = [i for i, name in enumerate(names) if name not in LIT_CAPS]
     flagged = [(cap, names.index(cap)) for cap in FLAGGED_CAPS]
-    x0, y0, x1, y1 = layout.caption
-    caption_rows = [(y * layout.width + x0, y * layout.width + x1) for y in range(y0, y1)]
     previous = None
     previous_view = previous_caption = None
     for frame in frames:
         view = memoryview(frame)
-        caption = b"".join(view[a:b] for a, b in caption_rows)
+        caption = caption_box_of(frame, layout)
         if previous is None or frame == previous:
             diff = cdiff = 0.0
         else:
             diff = sum(map(abs, map(operator.sub, view[:area], previous_view[:area]))) / area
-            cdiff = sum(map(abs, map(operator.sub, caption, previous_caption))) / len(caption)
+            cdiff = caption_change(caption, previous_caption)
         strips = view[area:area + len(names)]
         base = statistics.median(strips[i] for i in reference)
         yield FrameNumbers(sum(view[:area]) / area, diff, {cap: strips[i] - base for cap, i in flagged}, cdiff)

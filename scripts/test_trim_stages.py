@@ -28,6 +28,20 @@ def caption_box():
     return flipbook.overlay_geometry(WIDTH, HEIGHT, "showcase").caption
 
 
+# Each frame's top-left corner has a grey level that steps by MARKER_STEP with the frame number, so a frame of the
+# source can be told from its neighbours after the encoder's noise.
+MARKER_SIZE = 50
+MARKER_STEP = 4
+MARKER_SPAN = 216
+MARKER_BASE = 16
+
+
+def marker_of(video, index):
+    return subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf",
+                           f"select=eq(n\\,{index}),crop={MARKER_SIZE}:{MARKER_SIZE}:0:0,scale=1:1",
+                           "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                          check=True, capture_output=True).stdout[0]
+
 def make_video(path, fps, caption_frame, audio_seconds=0):
     """A black picture whose caption box is white from `caption_frame` on."""
     x, y, w, h = caption_box()
@@ -35,7 +49,9 @@ def make_video(path, fps, caption_frame, audio_seconds=0):
                f"color=c=black:s={WIDTH}x{HEIGHT}:r={fps}:d={FILM_SECONDS}"]
     if audio_seconds:
         command += ["-f", "lavfi", "-i", f"sine=d={audio_seconds}"]
-    command += ["-vf", f"drawbox=x={x}:y={y}:w={w}:h={h}:color=white:t=fill:enable='gte(n,{caption_frame})'",
+    command += ["-vf", f"geq=lum='if(lt(X,{MARKER_SIZE})*lt(Y,{MARKER_SIZE}),mod(N*{MARKER_STEP},{MARKER_SPAN})"
+                       f"+{MARKER_BASE},lum(X,Y))':cb=128:cr=128,"
+                       f"drawbox=x={x}:y={y}:w={w}:h={h}:color=white:t=fill:enable='gte(n,{caption_frame})'",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "10"]
     if audio_seconds:
         command += ["-c:a", "aac"]
@@ -99,6 +115,12 @@ class Fixture:
                                check=True, capture_output=True).stdout
         return pixel[0] > 200
 
+    def first_frame_is(self, index):
+        """Whether the cut's first frame is source frame `index`, by the frame-number marker in its corner."""
+        cut = marker_of(self.cut, 0)
+        return abs(cut - marker_of(self.video, index)) < min(
+            abs(cut - marker_of(self.video, index - 1)), abs(cut - marker_of(self.video, index + 1)))
+
 
 def windows(begin_s=10.0, finish_s=20.0 + trim_stages.TRAIL, stage="first", first_frame=300, last_frame=603):
     return [[begin_s, finish_s, stage, first_frame, last_frame]]
@@ -160,14 +182,13 @@ class FirstCaptionFrameTest(unittest.TestCase):
     """The cut keeps a stage from the first frame whose caption box shows its caption, whatever the render delay."""
 
     def check(self, fps, lag):
-        fixture = Fixture(self, fps=fps, caption_frame=frame_at_or_after(PUSH_S, fps) + lag)
         shown = frame_at_or_after(PUSH_S, fps) + lag
+        fixture = Fixture(self, fps=fps, caption_frame=shown)
         status, printed = fixture.trim()
 
         self.assertEqual(status, 0, printed)
         self.assertTrue(fixture.first_frame_box_is_white(), f"the cut opens before the caption shows ({printed})")
-        self.assertEqual(fixture.cut_frames(), math.ceil((STAGE_END_S + trim_stages.TRAIL) * fps) - shown,
-                         "the cut lost frames after the one that first shows the caption")
+        self.assertTrue(fixture.first_frame_is(shown), "the cut opens on a later frame than the first to show the caption")
 
     def test_a_caption_one_frame_late_at_30_fps(self):
         self.check(30, 1)
@@ -192,8 +213,7 @@ class FirstCaptionFrameTest(unittest.TestCase):
         status, printed = fixture.trim()
 
         self.assertEqual(status, 0, printed)
-        self.assertEqual(fixture.cut_frames(), math.ceil((STAGE_END_S + trim_stages.TRAIL) * 30)
-                         - frame_at_or_after(STAGE_START_S, 30))
+        self.assertTrue(fixture.first_frame_is(frame_at_or_after(STAGE_START_S, 30)))
 
     def test_a_caption_the_event_log_pushes_but_the_picture_never_shows_fails_r5_naming_the_stage(self):
         fixture = Fixture(self)
@@ -216,7 +236,7 @@ class CutIsCheckedAgainstTheSourceTest(unittest.TestCase):
             status, printed = fixture.trim()
 
         self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
-        self.assertRegex(printed, r"R5 FAIL stage a: frame \d+ of the cut .* source frame \d+")
+        self.assertRegex(printed, r"R5 FAIL stage a: frame \d+ of the cut,.*source frame \d+")
 
 
 class EventLogFailsClosedTest(unittest.TestCase):
