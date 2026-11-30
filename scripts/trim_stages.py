@@ -5,36 +5,45 @@ usage: trim_stages.py LOG VIDEO.mp4 OUT.mp4 META.json
 
 The test logs `STAGE_START <epoch ms> <id>` and `STAGE_END <epoch ms> <id>` around everything that is meant to be on
 screen; the join, the dimension change, chunk loading and the off-camera rehearsal sit between the markers and are cut.
+A stage is kept from the frame that shows its caption, found in the recording's event log, to `TRAIL` after its end.
 Stages that touch or overlap are kept as one continuous clip, so nothing is repeated or dropped between them.
 
 The video starts at the recorder's selected start, which the metadata records as
 `boundaries.selectedStartEpochSeconds`; a stage whose id repeats is paired with the first end that follows its start.
 """
 import json
+import math
 import re
 import statistics
 import subprocess
 import sys
+from fractions import Fraction
 from pathlib import Path
 
-LEAD = 0.10
 TRAIL = 0.12
+# The screen shows a caption pushed in a game tick this many video frames after the first frame at or after that
+# tick's time in the event log. Measured on the Accelerated Damage take client-gametest-20261130-174225: the caption
+# box changed on the frame after the stage's start frame for 30 of its 31 stages (the 31st changed too little to
+# register), and it is `SCREEN_LAG_FRAMES` in `flipbook.py`, whose test asserts the two agree.
+CAPTION_LAG_FRAMES = 1
+# A float rounding of a frame's time is not a frame.
+FRAME_TIME_EPSILON = 1e-6
 # The cut may be shorter than its windows by this much (a frame at 30 fps, and the rounding of the encoder's last
 # packet) before the cut counts as having lost the end of a stage.
 CUT_TOLERANCE_S = 0.1
 RULE_FAILURE_STATUS = 3
 
 
-def windows_from(log: str, video_start_ms: float) -> list:
-    """[begin, finish, stage] in seconds of the video for each stage: a LEAD before its start and a TRAIL after its
-    end. A start is paired with the first end of its id that follows it."""
+def stage_spans(log: str) -> list:
+    """[start ms, end ms, stage] for each stage in the order it starts. A start is paired with the first end of its id
+    that follows it."""
     starts = [(int(m.group(1)), m.group(2)) for m in re.finditer(r"STAGE_START (\d+) (\S+)", log)]
     ends = [(int(m.group(1)), m.group(2)) for m in re.finditer(r"STAGE_END (\d+) (\S+)", log)]
     if not starts:
         raise SystemExit("no STAGE_START markers in the log")
     used = [False] * len(ends)
     unmatched = []
-    windows = []
+    spans = []
     for start_ms, stage in starts:
         finish_ms = None
         for index, (end_ms, end_stage) in enumerate(ends):
@@ -45,12 +54,64 @@ def windows_from(log: str, video_start_ms: float) -> list:
         if finish_ms is None:
             unmatched.append(stage)
             continue
-        begin = max(0.0, (start_ms - video_start_ms) / 1000.0 - LEAD)
-        finish = (finish_ms - video_start_ms) / 1000.0 + TRAIL
-        windows.append([begin, finish, stage])
+        spans.append([start_ms, finish_ms, stage])
     if unmatched:
         raise SystemExit("STAGE_START without a following STAGE_END: " + ", ".join(unmatched))
-    return windows
+    return spans
+
+
+def caption_pushes(events: str) -> list:
+    """[epoch ms, caption] for every tick of the event log whose caption differs from the tick before."""
+    pushes = []
+    current = None
+    for line in events.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get("event") == "tick" and "caption" in event and event["caption"] != current:
+            current = event["caption"]
+            pushes.append([float(event["time_millis"]), current])
+    return pushes
+
+
+def caption_frame(start_ms: float, finish_ms: float, pushes: list, video_start_ms: float, frame_s: float) -> int:
+    """The video frame that first shows the stage's caption: `CAPTION_LAG_FRAMES` after the first frame at or after the
+    first caption push inside the stage. A stage with no push of its own (no event log, or the same caption as the stage
+    before) counts from its start marker."""
+    push_ms = next((ms for ms, _ in pushes if start_ms <= ms <= finish_ms), start_ms)
+    return math.ceil((push_ms - video_start_ms) / 1000.0 / frame_s - FRAME_TIME_EPSILON) + CAPTION_LAG_FRAMES
+
+
+def windows_from(log: str, video_start_ms: float, frame_s: float, pushes: list = ()) -> list:
+    """[begin, finish, stage] in seconds of the video for each stage: from the frame that shows its caption to `TRAIL`
+    after its end."""
+    return [[max(0.0, caption_frame(start_ms, finish_ms, pushes, video_start_ms, frame_s) * frame_s),
+             (finish_ms - video_start_ms) / 1000.0 + TRAIL, stage]
+            for start_ms, finish_ms, stage in stage_spans(log)]
+
+
+def caption_failures(windows: list, log: str, video_start_ms: float, frame_s: float, pushes: list = ()) -> list:
+    """R5, from the event log alone: every frame a window keeps lies between the frame that shows its stage's caption
+    and the stage's end plus `TRAIL`, so no kept frame shows the caption of the stage before or after. Frames are
+    counted from 0 in the recording."""
+    spans = {}
+    for start_ms, finish_ms, stage in stage_spans(log):
+        spans.setdefault(stage, []).append((start_ms, finish_ms))
+    failures = []
+    for begin, finish, stage in windows:
+        start_ms, finish_ms = spans[stage].pop(0)
+        shown = caption_frame(start_ms, finish_ms, pushes, video_start_ms, frame_s)
+        first_kept = math.floor(begin / frame_s + FRAME_TIME_EPSILON)
+        if first_kept < shown:
+            failures.append(f"R5 FAIL stage {stage}: frames {first_kept}-{shown - 1} of the recording are kept before "
+                            f"the stage's caption shows on frame {shown}")
+        last_allowed = (finish_ms - video_start_ms) / 1000.0 + TRAIL
+        if finish > last_allowed + frame_s * FRAME_TIME_EPSILON:
+            failures.append(f"R5 FAIL stage {stage}: frames {math.ceil(last_allowed / frame_s)}-"
+                            f"{math.ceil(finish / frame_s) - 1} of the recording are kept after the stage's end plus "
+                            f"its {TRAIL:.2f} s tail")
+    return failures
 
 
 def merge(windows: list) -> list:
@@ -78,6 +139,13 @@ def cut_failures(windows: list, source_seconds: float, cut_seconds: float) -> li
         failures.append(f"R2 FAIL stage {last}: the cut film is {cut_seconds:.2f} s, its stage windows add up to "
                         f"{expected:.2f} s, so the end of its last stage is cut short")
     return failures
+
+
+def frame_seconds(video) -> float:
+    """The duration of one frame of the video stream, from its frame rate."""
+    rate = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+                           "-of", "csv=p=0", str(video)], check=True, capture_output=True, text=True).stdout.strip()
+    return float(1 / Fraction(rate))
 
 
 def frame_count(video):
@@ -113,7 +181,18 @@ def main(argv) -> int:
     meta_path = Path(argv[4])
     meta = json.loads(meta_path.read_text())
     video_start_ms = float(meta["boundaries"]["selectedStartEpochSeconds"]) * 1000.0
-    windows = windows_from(log_path.read_text(errors="replace"), video_start_ms)
+    log = log_path.read_text(errors="replace")
+    frame_s = frame_seconds(video_path)
+    events_path = Path(meta["events"]) if meta.get("events") else meta_path.with_suffix(".events.jsonl")
+    if not events_path.exists():
+        events_path = meta_path.with_suffix(".events.jsonl")
+    if events_path.exists():
+        pushes = caption_pushes(events_path.read_text(errors="replace"))
+    else:
+        pushes = []
+        print("R5 not judged on caption pushes: no event log beside the metadata, so each stage is kept from the "
+              "frame after its start marker")
+    windows = windows_from(log, video_start_ms, frame_s, pushes)
     merged = merge(windows)
 
     parts = []
@@ -150,6 +229,7 @@ def main(argv) -> int:
     listing.unlink()
     print("wrote", out_path)
     failures = cut_failures(windows, video_end_seconds(video_path), video_end_seconds(out_path))
+    failures += caption_failures(windows, log, video_start_ms, frame_s, pushes)
     for failure in failures:
         print(failure)
     return RULE_FAILURE_STATUS if failures else 0

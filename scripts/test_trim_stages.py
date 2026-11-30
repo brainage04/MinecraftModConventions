@@ -20,18 +20,13 @@ STAGE_END 1040000 last
 
 
 def windows():
-    return trim_stages.windows_from(LOG, VIDEO_START_MS)
+    return trim_stages.windows_from(LOG, VIDEO_START_MS, 1.0 / 30)
 
 
 class WindowsTest(unittest.TestCase):
-    def test_a_stage_is_kept_from_a_lead_before_its_start_to_a_tail_after_its_end(self):
-        first, last = windows()
-        self.assertEqual(first, [10.0 - trim_stages.LEAD, 20.0 + trim_stages.TRAIL, "first"])
-        self.assertEqual(last, [30.0 - trim_stages.LEAD, 40.0 + trim_stages.TRAIL, "last"])
-
     def test_a_start_with_no_end_is_refused(self):
         with self.assertRaises(SystemExit):
-            trim_stages.windows_from("STAGE_START 1010000 a\n", VIDEO_START_MS)
+            trim_stages.windows_from("STAGE_START 1010000 a\n", VIDEO_START_MS, 1.0 / 30)
 
 
 class CutKeepsEveryStageTest(unittest.TestCase):
@@ -60,7 +55,7 @@ class CutKeepsEveryStageTest(unittest.TestCase):
 
     def test_overlapping_stages_are_one_clip_and_the_check_names_the_stage_that_ends_it(self):
         log = "STAGE_START 1010000 a\nSTAGE_START 1015000 b\nSTAGE_END 1020000 a\nSTAGE_END 1030000 b\n"
-        raw = trim_stages.windows_from(log, VIDEO_START_MS)
+        raw = trim_stages.windows_from(log, VIDEO_START_MS, 1.0 / 30)
         self.assertEqual(len(trim_stages.merge(raw)), 1)
         failures = trim_stages.cut_failures(raw, 30.0, 25.0)
         self.assertTrue(any(f.startswith("R2 FAIL stage b:") for f in failures), failures)
@@ -98,6 +93,19 @@ class CaptionShownTest(unittest.TestCase):
 
         self.assertEqual(failures, [f"R5 FAIL stage first: frames 297-{CAPTION_FRAME - 1} of the recording are kept "
                                     f"before the stage's caption shows on frame {CAPTION_FRAME}"])
+
+    def test_a_clip_that_keeps_frames_after_its_stage_tail_fails_r5_naming_the_stage_and_frames(self):
+        late = [[CAPTION_FRAME / FPS, 20.0 + trim_stages.TRAIL + 0.5, "first"]]
+
+        failures = trim_stages.caption_failures(late, LOG, VIDEO_START_MS, FRAME_S, PUSHES)
+
+        self.assertEqual(len(failures), 1, failures)
+        self.assertTrue(failures[0].startswith("R5 FAIL stage first: frames 604-618 "), failures[0])
+
+    def test_the_caption_lag_is_the_flipbooks_screen_lag(self):
+        import flipbook
+
+        self.assertEqual(trim_stages.CAPTION_LAG_FRAMES, flipbook.SCREEN_LAG_FRAMES)
 
 
 class CutStartsAtItsCaptionTest(unittest.TestCase):
