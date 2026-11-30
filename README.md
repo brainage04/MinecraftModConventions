@@ -527,6 +527,20 @@ Every line is one JSON object with `tick`, `client_tick`, `time_millis` (epoch m
 - **Output directory.** A run writes `flipbook-manifest.json` with the names of its files, and the next run into the same directory removes those files and no others. A directory that holds files and no manifest is refused before the video is read and before anything is deleted. A file, directory or symlink (even a dangling one) that the manifest does not list is never overwritten or written through: if a sheet, `index.md`, `changed-pixels.csv`, `frames.tsv`, `flags.md`, `crops/` or a temporary `.graph` file would take its name, the run stops before it removes or writes anything. It stops the same way when `crops/`, or any directory on the way to a file the manifest lists, has become a symlink, so nothing is removed or written outside the output directory.
 - **After each recording.** `GTR_RECORDING_FLIPBOOK=true` makes `recordClientGameTest` run the script, which the plugin jar carries, on the recording host once the metadata is written. It is off by default, and a failure is a warning: the recording is already saved.
 
+### Take checks before keeping a recording
+
+`tools/take-checks/take_checks.py` reads a take's per-tick CSV and event JSON lines. A `FAIL` rejects the take, so the helper fixes the scenario before recording again.
+
+```shell
+python3 tools/take-checks/take_checks.py --ticks samples.csv --events events.jsonl
+```
+
+Thresholds live in `tools/take-checks/take-checks.toml`. Each check has one named entry with its value, unit and source note. A missing stream prints `NOT EVALUATED` with its reason and never passes silently. The [take-check format and coverage](docs/TAKE-CHECKS.md) describes the event types, TPM mapping, Baritone mapping and instrumentation gaps.
+
+```shell
+python3 -m unittest discover -s tools/take-checks/tests -v
+```
+
 ### Dedicated-server harness
 
 ```java
