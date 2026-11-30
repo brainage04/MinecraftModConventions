@@ -32,6 +32,11 @@ def span(stage_id, start_ms, end_ms):
             "start_millis": start_ms}
 
 
+def span_start(stage_id, start_ms):
+    return {"tick": 0, "client_tick": 0, "time_millis": start_ms, "event": "span_start", "stage_id": stage_id,
+            "start_millis": start_ms}
+
+
 def boxes_of(strip, kind):
     return [box for box in strip.boxes if box.kind == kind]
 
@@ -1123,6 +1128,16 @@ class CaptionSpanTest(unittest.TestCase):
         events = [span("A", 0, 100), span("A", 200, 300), tick(0, 0, caption="B"), tick(50, 1)]
 
         self.assertEqual(flipbook.film_stages_from(events), [flipbook.Stage("A", 0, 100), flipbook.Stage("A", 200, 300)])
+
+    def test_a_caption_span_open_at_the_end_of_the_log_is_a_stage_to_the_last_tick(self):
+        events = [span_start("A", 0), span("A", 0, 100), span_start("B", 100), tick(120, 1), tick(180, 2)]
+
+        self.assertEqual(flipbook.film_stages_from(events), [flipbook.Stage("A", 0, 100), flipbook.Stage("B", 100, 180)])
+
+    def test_spans_that_open_and_close_are_not_repeated_as_open_ones(self):
+        events = [span_start("A", 0), span("A", 0, 100), span_start("A", 100), span("A", 100, 200), tick(200, 1)]
+
+        self.assertEqual(flipbook.film_stages_from(events), [flipbook.Stage("A", 0, 100), flipbook.Stage("A", 100, 200)])
 
     def test_a_log_with_no_stage_or_span_lines_falls_back_to_the_caption_inference(self):
         events = [tick(0, 0, caption="A"), tick(50, 1)]

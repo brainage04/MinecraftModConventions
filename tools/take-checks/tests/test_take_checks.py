@@ -100,6 +100,10 @@ def span(stage_id: str, start: float, end: float) -> dict[str, object]:
     return event("span", round(end * 4), end, stage_id=stage_id, start_millis=round(start * 1000))
 
 
+def span_start(stage_id: str, start: float) -> dict[str, object]:
+    return event("span_start", round(start * 4), start, stage_id=stage_id, start_millis=round(start * 1000))
+
+
 def hud(number: int = 0, seconds: float = 0.0, **changes) -> dict[str, object]:
     fields = {
         "element": "panel",
@@ -524,6 +528,23 @@ class TakeChecksTest(unittest.TestCase):
     def test_a_caption_only_log_with_every_verdict_passes(self):
         streams = BASE_STREAMS | {"rule_check", "span"}
         events = [span("one", 0.0, 0.5), span("one", 0.5, 1.0),
+                  *(rule_check(name, "one") for name in RULES), *(rule_check(name, "one") for name in RULES)]
+        verdicts = self.run_case(steady_rows(), events, streams=streams)[1]
+        for rule in RULES:
+            self.assert_verdict(verdicts, rule, "PASS")
+
+    def test_a_caption_only_log_that_ends_while_a_caption_span_is_open_fails_every_runtime_rule(self):
+        streams = BASE_STREAMS | {"rule_check", "span"}
+        events = [span_start("one", 0.0), span("one", 0.0, 0.5), span_start("two", 0.5),
+                  *(rule_check(name, "one") for name in RULES)]
+        verdicts = self.run_case(steady_rows(), events, streams=streams)[1]
+        for rule in RULES:
+            self.assert_verdict(verdicts, rule, "FAIL")
+            self.assertIn("caption span two has no close and no verdicts", verdicts[rule][1])
+
+    def test_a_caption_only_log_whose_every_span_opens_and_closes_passes(self):
+        streams = BASE_STREAMS | {"rule_check", "span"}
+        events = [span_start("one", 0.0), span("one", 0.0, 0.5), span_start("one", 0.5), span("one", 0.5, 1.0),
                   *(rule_check(name, "one") for name in RULES), *(rule_check(name, "one") for name in RULES)]
         verdicts = self.run_case(steady_rows(), events, streams=streams)[1]
         for rule in RULES:
