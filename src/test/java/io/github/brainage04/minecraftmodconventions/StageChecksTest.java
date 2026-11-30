@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.management.ManagementFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -205,6 +206,82 @@ class StageChecksTest {
         checks.pairTick(client, StageChecks.NO_SERVER_TICK);
 
         assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    /** A press of {@code kind} made between two client ticks, reaching the server {@code arrivalOffset} ticks from its plan. */
+    private void pressOf(StageChecks.Kind kind, String key, int arrivalOffset) {
+        checks.press(kind, key, true);
+        int planned = server + 1;
+        tick();
+        checks.arrival(kind, planned + arrivalOffset);
+    }
+
+    @Test
+    void r1AMovementPressOnItsPlannedTickPasses() {
+        open(StageOptions.DEFAULT);
+        pressOf(StageChecks.Kind.MOVE, "key.keyboard.w", 0);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AMovementPressThatReachesTheServerOneTickLateNamesTheKey() {
+        open(StageOptions.DEFAULT);
+        int planned = server + 1;
+        pressOf(StageChecks.Kind.MOVE, "key.keyboard.w", 1);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("key.keyboard.w press #1"), verdict.r1());
+        assertTrue(verdict.r1().contains("planned for server tick " + planned), verdict.r1());
+        assertTrue(verdict.r1().contains("reached the server on tick " + (planned + 1)), verdict.r1());
+    }
+
+    @Test
+    void r1AHotbarPressThatNeverArrivesFailsTheStageAsEndingBeforeItsWorkWasDone() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r2());
+        assertTrue(verdict.r2().contains("key.keyboard.2 press #1"), verdict.r2());
+    }
+
+    @Test
+    void anAttackArrivalDoesNotAnswerAMovementPress() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.w", true);
+        int planned = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, planned);
+        ticks(GAP);
+
+        assertNotNull(checks.close(STAGE, client).r2());
+    }
+
+    @Test
+    void anOpenStageCanBeAbandonedWithNoVerdictAndTheNextOneStartsClean() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.w", true);
+
+        checks.abandon();
+
+        assertFalse(checks.isOpen());
+        assertNull(checks.open("next", StageOptions.DEFAULT, client), "no stage is open, so none is cut off");
+        assertTrue(checks.close("next", client).ok(), "the abandoned stage's press is not carried over");
+    }
+
+    @Test
+    void theCurrentCaptionIsTheLatestPushed() {
+        assertEquals("", checks.currentCaption());
+        checks.caption("Sword", client);
+
+        assertEquals("Sword", checks.currentCaption());
     }
 
     // R2

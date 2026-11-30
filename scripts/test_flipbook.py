@@ -17,8 +17,10 @@ KEY = "key.mouse.left"
 CELL = (0, 100)
 
 
-def tick(t, tick_number, down=(), press=(), release=(), press_while_down=()):
+def tick(t, tick_number, down=(), press=(), release=(), press_while_down=(), caption=""):
     line = {"tick": tick_number, "client_tick": tick_number, "time_millis": t, "event": "tick", "down": list(down)}
+    if caption:
+        line["caption"] = caption
     for name, value in (("press", press), ("release", release), ("press_while_down", press_while_down)):
         if value:
             line[name] = list(value)
@@ -1034,6 +1036,69 @@ class FrozenFilmTest(unittest.TestCase):
 
         self.assertEqual(status, 0, printed)
         self.assertIn("R2 and R3 pass.", flags)
+
+    def run_caption_only_flipbook(self, name, extra_events=()):
+        """The same video from a film with no stage lines: one caption on screen from its first frame to its last tick."""
+        end_ms = self.START_MS + (self.FRAMES - self.TAIL_FRAMES) * self.FRAME_MS
+        events = [{"tick": 0, "client_tick": 0, "time_millis": self.START_MS, "event": "manifest"}]
+        events += [tick(self.START_MS + 50 * n, n, caption="Spawn | A command") for n in range(40)]
+        events.append(tick(end_ms, 40))
+        events += list(extra_events)
+        events.sort(key=lambda e: e["time_millis"])
+        (self.dir / f"{name}.events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+        (self.dir / f"{name}.json").write_text(
+            json.dumps({"boundaries": {"selectedStartEpochSeconds": self.START_MS / 1000}}))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            status = flipbook.main([str(self.video), str(self.dir / f"{name}.events.jsonl"),
+                                    str(self.dir / f"{name}.json"), "--out", str(self.dir / f"{name}.flipbook")])
+        return status, printed.getvalue()
+
+    def test_a_film_with_no_stage_lines_fails_r3_in_its_caption_span_naming_the_caption(self):
+        status, printed = self.run_caption_only_flipbook("captionsfrozen")
+
+        self.assertEqual(status, flipbook.RULE_FAILURE_STATUS, printed)
+        self.assertIn("R3 FAIL stage Spawn | A command: frames", printed)
+
+    def test_a_film_with_no_stage_lines_passes_when_its_caption_span_declares_the_hold(self):
+        hold = [{"tick": 0, "client_tick": 1, "time_millis": self.START_MS + self.FROZEN_FIRST * self.FRAME_MS,
+                 "event": "hold_start"},
+                {"tick": 0, "client_tick": 1, "time_millis": self.START_MS + (self.FROZEN_LAST + 1) * self.FRAME_MS,
+                 "event": "hold_end", "ticks": 20}]
+
+        status, printed = self.run_caption_only_flipbook("captionshold", hold)
+
+        self.assertEqual(status, 0, printed)
+
+
+class CaptionSpanTest(unittest.TestCase):
+    def test_a_log_with_no_stage_lines_is_cut_into_one_span_per_caption(self):
+        events = [tick(0, 0, caption="A"), tick(50, 1, caption="A"), tick(100, 2, caption="B"), tick(150, 3, caption="B"),
+                  tick(200, 4)]
+
+        self.assertEqual(flipbook.caption_spans_from(events), [flipbook.Stage("A", 0, 100), flipbook.Stage("B", 100, 200)])
+
+    def test_a_tick_with_no_caption_ends_the_span_before_it(self):
+        events = [tick(0, 0, caption="A"), tick(50, 1), tick(100, 2, caption="A")]
+
+        self.assertEqual(flipbook.caption_spans_from(events), [flipbook.Stage("A", 0, 50), flipbook.Stage("A", 100, 100)])
+
+    def test_a_long_caption_names_its_span_by_its_first_characters(self):
+        events = [tick(0, 0, caption="x" * 200)]
+
+        self.assertEqual(len(flipbook.caption_spans_from(events)[0].id), flipbook.SPAN_NAME_CHARS)
+
+    def test_a_log_with_stage_lines_has_stages_and_no_caption_spans(self):
+        events = [{"tick": 0, "client_tick": 1, "time_millis": 0, "event": "stage_start", "stage_id": "a"},
+                  {"tick": 0, "client_tick": 1, "time_millis": 100, "event": "stage_end", "stage_id": "a"},
+                  tick(0, 0, caption="A")]
+
+        self.assertEqual(flipbook.film_stages_from(events), [flipbook.Stage("a", 0, 100)])
+
+    def test_the_unfinished_check_reads_only_the_stages_a_film_marked(self):
+        events = [tick(0, 0, caption="A"), tick(50, 1)]
+
+        self.assertEqual(flipbook.stages_from(events), [])
+        self.assertEqual(flipbook.film_stages_from(events), flipbook.caption_spans_from(events))
 
 
 class FrozenRunTest(unittest.TestCase):
