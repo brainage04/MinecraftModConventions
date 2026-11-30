@@ -461,6 +461,35 @@ class OutputDirectoryTest(unittest.TestCase):
         self.claim(out, [])
         self.assertEqual((self.dir / "outside.txt").read_bytes(), b"keep")
 
+    def test_an_owned_directory_replaced_by_a_symlink_is_refused_and_nothing_outside_is_touched(self):
+        out = self.dir / "film.flipbook"
+        planned = ["01-a.png", "crops/", "crops/f00001-frame.png"]
+        self.claim(out, planned)
+        (out / "01-a.png").write_bytes(b"ours")
+        shutil.rmtree(out / "crops")
+        outside = self.dir / "outside"
+        outside.mkdir()
+        (outside / "f00001-frame.png").write_bytes(b"theirs")
+        (out / "crops").symlink_to(outside)
+        manifest = (out / flipbook.MANIFEST).read_bytes()
+        with self.assertRaises(SystemExit):
+            self.claim(out, planned)
+        self.assertEqual((outside / "f00001-frame.png").read_bytes(), b"theirs")
+        self.assertEqual(sorted(path.name for path in outside.iterdir()), ["f00001-frame.png"])
+        self.assertTrue((out / "crops").is_symlink())
+        self.assertEqual((out / "01-a.png").read_bytes(), b"ours")
+        self.assertEqual((out / flipbook.MANIFEST).read_bytes(), manifest)
+
+    def test_an_owned_file_replaced_by_a_symlink_is_only_unlinked_not_followed(self):
+        out = self.dir / "film.flipbook"
+        self.claim(out, ["01-a.png"])
+        target = self.dir / "target.txt"
+        target.write_bytes(b"theirs")
+        (out / "01-a.png").symlink_to(target)
+        self.claim(out, [])
+        self.assertEqual(target.read_bytes(), b"theirs")
+        self.assertFalse((out / "01-a.png").is_symlink())
+
     def test_an_empty_or_missing_directory_is_fine(self):
         self.claim(self.dir, [])
         self.claim(self.dir / "new", [])
@@ -628,11 +657,21 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual(geometry.caps["RMB"], (1812, 807, 93, 60))
         self.assertEqual(geometry.caption, (801, 15, 1104, 117))
 
-    def test_another_profile_uses_gui_scale_2_and_the_taller_diagnostic_caption(self):
-        geometry = flipbook.overlay_geometry(1920, 1080, "diagnostic")
+    def test_a_smoke_profile_recording_has_the_recorders_gui_scale_and_the_taller_caption_box(self):
+        geometry = flipbook.overlay_geometry(1920, 1080, "smoke")
+        self.assertEqual(geometry.gui_scale, 3)
+        self.assertEqual(geometry.caps["LMB"], (1713, 807, 93, 60))
+        self.assertEqual(geometry.caption, (801, 15, 1104, 116 * 3))
+
+    def test_minecraft_lowers_the_gui_scale_where_the_gui_would_fall_under_320_by_240(self):
+        self.assertEqual(flipbook.effective_gui_scale(1920, 1080), 3)
+        self.assertEqual(flipbook.effective_gui_scale(1280, 720), 3)
+        self.assertEqual(flipbook.effective_gui_scale(1280, 600), 2)
+        self.assertEqual(flipbook.effective_gui_scale(854, 480), 2)
+        self.assertEqual(flipbook.effective_gui_scale(320, 240), 1)
+        geometry = flipbook.overlay_geometry(1280, 600, "showcase")
         self.assertEqual(geometry.gui_scale, 2)
-        self.assertEqual(geometry.caps["LMB"], (1782, 898, 62, 40))
-        self.assertEqual(geometry.caption[3], 116 * 2)
+        self.assertEqual(geometry.caps["LMB"], (1142, 418, 62, 40))
 
     def test_options_replace_what_the_layout_gives(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "showcase", gui_scale=2, caps={"LMB": (1, 2, 3, 4)},
@@ -726,11 +765,16 @@ class FlagsTest(unittest.TestCase):
         self.assertEqual(flipbook.raise_flags(rows, {"LMB": {9, 10, 11, 12}}), [])
         self.assertEqual(self.kinds(flipbook.raise_flags(rows, {"RMB": {10, 11, 12}})), [("cap", 10)])
 
-    def test_a_cap_at_the_threshold_is_not_lit_and_a_one_frame_gap_does_not_split_a_run(self):
+    def test_a_cap_at_the_threshold_is_not_lit(self):
         self.assertEqual(flipbook.raise_flags(series(30, {10: lit(flipbook.LIT_EXCESS)}), {}), [])
-        rows = series(30, {10: {"to": 11, **lit(80.0)}, 13: lit(80.0)})
-        (flag,) = flipbook.raise_flags(rows, {})
-        self.assertIn("frames 10-13", flag.text)
+
+    def test_two_flashes_one_unlit_frame_apart_are_two_flags_and_both_get_crops(self):
+        rows = series(30, {10: {"to": 11, **lit(80.0)}, 13: {"to": 14, **lit(80.0)}})
+        flags = flipbook.raise_flags(rows, {})
+        self.assertEqual([(flag.kind, flag.frame) for flag in flags], [("cap", 10), ("cap", 13)])
+        geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
+        crops = flipbook.flag_crops(flags, geometry, 1920, 1080, 30)
+        self.assertEqual([crop.frame for crop in crops], [10, 11, 13, 14])
 
     def test_an_almost_black_run_is_flagged_and_a_quarter_of_the_usual_brightness_is_not(self):
         (flag,) = flipbook.raise_flags(series(30, {20: {"to": 22, "luma": 5.0}}), {})
@@ -767,6 +811,14 @@ class FlagsTest(unittest.TestCase):
         rows = series(40, {20: {"to": 22, "luma": 5.0}, 21: {"to": 22, "cdiff": 9.0}})
         self.assertEqual([flag.kind for flag in flipbook.raise_flags(rows, {})], ["dark"])
 
+    def test_the_dark_window_hides_caption_flags_from_the_frame_before_it_to_four_after_and_no_further(self):
+        dark = 20
+        for first, hidden in ((dark - flipbook.DARK_WINDOW_LEAD, True), (dark - flipbook.DARK_WINDOW_LEAD - 1, False),
+                              (dark + flipbook.DARK_WINDOW_TRAIL, True), (dark + flipbook.DARK_WINDOW_TRAIL + 1, False)):
+            rows = series(40, {dark: {"luma": 5.0}, first: {"to": first + 1, "cdiff": 9.0}})
+            kinds = [flag.kind for flag in flipbook.raise_flags(rows, {})]
+            self.assertEqual(kinds, ["dark"] if hidden else ["dark", "caption"], first)
+
 
 class LoggedFramesTest(unittest.TestCase):
     FRAME_MS = [n * 1000 / 30 for n in range(60)]
@@ -784,6 +836,34 @@ class LoggedFramesTest(unittest.TestCase):
         frames = flipbook.logged_frames(bars, self.FRAME_MS)["RMB"]
         self.assertTrue(set(range(10 + flipbook.SCREEN_LAG_FRAMES, 20 + flipbook.SCREEN_LAG_FRAMES)) <= frames)
         self.assertNotIn(9 + flipbook.SCREEN_LAG_FRAMES - flipbook.LOG_LEAD_FRAMES, frames)
+
+    def test_presses_queued_in_one_tick_wait_for_the_cap_to_fade_so_the_second_is_explained_later(self):
+        key = "key.mouse.left"
+        bars, _ = flipbook.input_timeline([tick(self.FRAME_MS[10], 1, press=[key, key], release=[key, key])])
+        fade = math.ceil(flipbook.OVERLAY_TRANSITION_MS * 30 / 1000)
+        shown = 10 + flipbook.SCREEN_LAG_FRAMES
+        second = shown + fade + 1
+        self.assertEqual(flipbook.logged_frames(bars, self.FRAME_MS)["LMB"],
+                         set(range(shown - flipbook.LOG_LEAD_FRAMES, second + flipbook.LOG_TRAIL_FRAMES + 1)))
+
+    def test_a_press_released_long_before_the_film_does_not_explain_a_flash_at_its_start(self):
+        film_ms = [1000 + ms for ms in self.FRAME_MS]
+        bars, _ = flipbook.input_timeline([tick(0, 1, press=["key.mouse.left"], release=["key.mouse.left"])])
+        logged = flipbook.logged_frames(bars, film_ms)
+        self.assertEqual(logged["LMB"], set())
+        (flag,) = flipbook.raise_flags(series(30, {0: {"to": 1, **lit(80.0)}}), logged)
+        self.assertEqual((flag.kind, flag.frame), ("cap", 0))
+
+    def test_a_press_released_one_frame_before_the_film_still_explains_the_fade_at_its_start(self):
+        film_ms = [1000 + ms for ms in self.FRAME_MS]
+        bars, _ = flipbook.input_timeline([tick(film_ms[0] - 1000 / 30, 1, press=["key.mouse.left"],
+                                                release=["key.mouse.left"])])
+        self.assertIn(0, flipbook.logged_frames(bars, film_ms)["LMB"])
+
+    def test_a_press_after_the_film_ends_explains_no_frame(self):
+        bars, _ = flipbook.input_timeline([tick(self.FRAME_MS[-1] + 5000, 1, press=["key.mouse.left"],
+                                                release=["key.mouse.left"])])
+        self.assertEqual(flipbook.logged_frames(bars, self.FRAME_MS)["LMB"], set())
 
 
 class CropsAndTextTest(unittest.TestCase):
