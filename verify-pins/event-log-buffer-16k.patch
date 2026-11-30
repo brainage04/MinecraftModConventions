@@ -1,0 +1,12 @@
+diff --git a/src/main/java/io/github/brainage04/minecraftmodconventions/RecordingEventLog.java b/src/main/java/io/github/brainage04/minecraftmodconventions/RecordingEventLog.java
+--- a/src/main/java/io/github/brainage04/minecraftmodconventions/RecordingEventLog.java
++++ b/src/main/java/io/github/brainage04/minecraftmodconventions/RecordingEventLog.java
+@@ -55,7 +55,7 @@
+      * mallocs a buffer for a write of more ({@code io_util.c:58,166-167} in jdk-25.0.1-ga), so a batch
+      * of this size or less allocates nothing.
+      */
+-    static final int BUFFER_BYTES = 8192;
++    static final int BUFFER_BYTES = 16384;
+     static final long FLUSH_INTERVAL_MILLIS = 1000L;
+ 
+     private static final int INITIAL_KEYS = 16;

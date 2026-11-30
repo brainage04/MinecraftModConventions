@@ -362,6 +362,26 @@ class RecordingEventLogTest {
     }
 
     @Test
+    void aFullBufferWritesAtMostTheJdksStackBufferWhenNoTimeFlushIsDue() throws IOException {
+        WriteLog stream = new WriteLog();
+        RecordingEventLog log = new RecordingEventLog(stream, "example", START_MILLIS);
+        for (int index = 0; index < MEASURED_TICKS; index++) {
+            log.key(LMB, index % 2 == 0);
+            log.tick(index + 1, START_MILLIS, 10.0F + index, 5.0F, UNICODE_CAPTION);
+        }
+
+        assertTrue(stream.writes.size() > BUFFERS_CROSSED, "only a full buffer can write while the clock stands still");
+        int largest = 0;
+        for (byte[] write : stream.writes) {
+            largest = Math.max(largest, write.length);
+            assertTrue(write.length <= FILE_STREAM_STACK_BUFFER_BYTES, "a write of " + write.length + " bytes");
+            assertEquals('\n', write[write.length - 1], "a write that ends inside a line");
+        }
+        assertTrue(largest > FILE_STREAM_STACK_BUFFER_BYTES / 2, "the writes must come from a full buffer, the largest was " + largest);
+        log.close(START_MILLIS);
+    }
+
+    @Test
     void aFailedFinalWriteStillClosesTheStreamAndKeepsTheWriteFailure() {
         WriteLog stream = new WriteLog();
         RecordingEventLog log = new RecordingEventLog(stream, "example", START_MILLIS);
