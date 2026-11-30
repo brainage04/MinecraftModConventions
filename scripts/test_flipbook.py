@@ -972,6 +972,70 @@ def numbers(diffs):
     return [flipbook.FrameNumbers(100.0, d, {"LMB": 0, "RMB": 0}, 0.0) for d in diffs]
 
 
+class FrozenFilmTest(unittest.TestCase):
+    """A film with 30 identical frames inside its only stage, run through the whole flipbook."""
+    START_MS = 1_000_000
+    FRAME_MS = 1000 / 30
+    FRAMES = 70
+    FROZEN_FIRST = 10
+    FROZEN_LAST = 39
+    TAIL_FRAMES = 8
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = Path(tempfile.mkdtemp())
+        video = cls.dir / "film.mp4"
+        fill = "drawbox=x=0:y=0:w=iw:h=ih:t=fill:color={}:enable='{}'"
+        changing = f"(lt(n,{cls.FROZEN_FIRST})+gt(n,{cls.FROZEN_LAST}))"
+        graph = ",".join([f"color=c=red:s=320x180:r=30:d={cls.FRAMES / 30}",
+                          fill.format("blue", f"between(n,{cls.FROZEN_FIRST},{cls.FROZEN_LAST})"),
+                          fill.format("white", f"{changing}*eq(mod(n,2),0)"),
+                          fill.format("black", f"{changing}*eq(mod(n,2),1)"), "format=yuv420p"])
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", graph, "-c:v", "libx264", "-crf", "12",
+                        str(video)], check=True)
+        cls.video = video
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir)
+
+    def run_flipbook(self, name, extra_events=()):
+        end_ms = self.START_MS + (self.FRAMES - self.TAIL_FRAMES) * self.FRAME_MS
+        events = [{"tick": 0, "client_tick": 0, "time_millis": self.START_MS, "event": "manifest"},
+                  {"tick": 0, "client_tick": 1, "time_millis": self.START_MS, "event": "stage_start", "stage_id": "a"},
+                  {"tick": 0, "client_tick": 1, "time_millis": end_ms, "event": "stage_end", "stage_id": "a"}]
+        events += [tick(self.START_MS + 50 * n, n) for n in range(40)]
+        events += list(extra_events)
+        events.sort(key=lambda e: e["time_millis"])
+        (self.dir / f"{name}.events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+        (self.dir / f"{name}.json").write_text(
+            json.dumps({"boundaries": {"selectedStartEpochSeconds": self.START_MS / 1000}}))
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            status = flipbook.main([str(self.video), str(self.dir / f"{name}.events.jsonl"),
+                                    str(self.dir / f"{name}.json"), "--out", str(self.dir / f"{name}.flipbook")])
+        return status, printed.getvalue(), (self.dir / f"{name}.flipbook" / "flags.md").read_text(encoding="utf-8")
+
+    def test_thirty_identical_frames_in_a_stage_with_no_hold_fail_r3_naming_the_stage_and_the_frames(self):
+        status, printed, flags = self.run_flipbook("nohold")
+
+        self.assertEqual(status, flipbook.RULE_FAILURE_STATUS)
+        expected = (f"R3 FAIL stage a: frames {self.FROZEN_FIRST}-{self.FROZEN_LAST} identical (30 frames, limit "
+                    f"{flipbook.MAX_FROZEN_FRAMES}), not covered by a declared hold")
+        self.assertIn(expected, printed)
+        self.assertIn(expected, flags)
+
+    def test_the_same_film_passes_when_the_stage_declares_a_hold_over_the_frames(self):
+        hold = [{"tick": 0, "client_tick": 1, "time_millis": self.START_MS + self.FROZEN_FIRST * self.FRAME_MS,
+                 "event": "hold_start", "ticks": 20},
+                {"tick": 0, "client_tick": 1, "time_millis": self.START_MS + (self.FROZEN_LAST + 1) * self.FRAME_MS,
+                 "event": "hold_end", "ticks": 20}]
+
+        status, printed, flags = self.run_flipbook("hold", hold)
+
+        self.assertEqual(status, 0, printed)
+        self.assertIn("R2 and R3 pass.", flags)
+
+
 class FrozenRunTest(unittest.TestCase):
     STAGES = [flipbook.Stage("a", 0, 100 * FRAME_MS)]
 

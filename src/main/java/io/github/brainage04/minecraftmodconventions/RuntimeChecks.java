@@ -152,9 +152,17 @@ final class RuntimeChecks {
         RecordingEvents.ruleCheck(id, "R1", verdict.r1());
         RecordingEvents.ruleCheck(id, "R2", verdict.r2());
         RecordingEvents.ruleCheck(id, "R4", verdict.r4());
+        System.out.println(verdictLine(id, verdict));
         if (!verdict.ok()) {
             throw new AssertionError(verdict.failures());
         }
+    }
+
+    /** The stage's verdict as the one line the run's log keeps, so a pass is as visible as a failure. */
+    static String verdictLine(String id, StageChecks.Verdict verdict) {
+        return String.format(Locale.ROOT, "[RUNTIME_CHECKS] stage=%s R1=%s R2=%s R4=%s", id,
+                verdict.r1() == null ? "pass" : "FAIL", verdict.r2() == null ? "pass" : "FAIL",
+                verdict.r4() == null ? "pass" : "FAIL");
     }
 
     static void caption(String text) {
