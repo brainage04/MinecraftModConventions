@@ -437,6 +437,91 @@ class FabricModConventionsPluginTest {
                 optedOut.getOutput());
     }
 
+    @Test
+    void sideImportsCheckFailsOnClientCodeInMainAndPassesTheClientSourceSet() throws IOException {
+        writeFixture("25", false, """
+                plugins {
+                    id '%s'
+                }
+
+                tasks.register('verifySideImportsWiring') {
+                    doLast {
+                        assert tasks.check.taskDependencies.getDependencies(tasks.check)*.name.contains('checkSideImports')
+                    }
+                }
+                """.formatted(BASE_PLUGIN_ID));
+        // Held: the split client source set, a client package in main, and a mixin that main's config loads on the client.
+        write("src/client/java/example/FixtureClient.java", """
+                package example;
+                import net.minecraft.client.Minecraft;
+                final class FixtureClient {
+                    Minecraft minecraft;
+                }
+                """);
+        write("src/main/java/io/github/brainage04/fixturemod/client/ClientHelper.java", """
+                package io.github.brainage04.fixturemod.client;
+                import com.mojang.blaze3d.vertex.PoseStack;
+                final class ClientHelper {
+                    PoseStack stack;
+                }
+                """);
+        write("src/main/java/example/mixin/ScreenMixin.java", """
+                package example.mixin;
+                import net.minecraft.client.gui.screens.Screen;
+                abstract class ScreenMixin {
+                    Screen screen;
+                }
+                """);
+        write("src/main/resources/fixturemod.mixins.json", """
+                {"package": "example.mixin", "mixins": [], "client": ["ScreenMixin"]}
+                """);
+        // Broken: server-loaded code that names client code.
+        write("src/main/java/example/ServerEntrypoint.java", """
+                package example;
+                import io.github.brainage04.fixturemod.client.ClientHelper;
+                final class ServerEntrypoint {
+                    Object minecraft() {
+                        return net.minecraft.client.Minecraft.getInstance();
+                    }
+                }
+                """);
+
+        BuildResult failed = runGradleAndFail("checkSideImports");
+
+        String output = failed.getOutput();
+        assertEquals(TaskOutcome.FAILED, failed.task(":checkSideImports").getOutcome(), output);
+        assertTrue(output.contains("src/main/java/example/ServerEntrypoint.java:2: "
+                + "import io.github.brainage04.fixturemod.client.ClientHelper;"), output);
+        assertTrue(output.contains("src/main/java/example/ServerEntrypoint.java:5: "
+                + "return net.minecraft.client.Minecraft.getInstance();"), output);
+        assertTrue(output.contains("Move each reported class into client code"), output);
+        assertFalse(output.contains("FixtureClient"), output);
+        assertFalse(output.contains("ClientHelper.java"), output);
+        assertFalse(output.contains("ScreenMixin.java"), output);
+
+        write("src/main/java/example/ServerEntrypoint.java", """
+                package example;
+                final class ServerEntrypoint {
+                }
+                """);
+        BuildResult held = runGradle("checkSideImports", "verifySideImportsWiring");
+        assertEquals(TaskOutcome.SUCCESS, held.task(":checkSideImports").getOutcome(), held.getOutput());
+        assertEquals(TaskOutcome.SUCCESS, held.task(":verifySideImportsWiring").getOutcome(), held.getOutput());
+
+        // A mod that is client code from end to end, and the strict switch, skip the check.
+        write("src/main/java/example/ServerEntrypoint.java", """
+                package example;
+                import net.minecraft.client.Minecraft;
+                final class ServerEntrypoint {
+                    Minecraft minecraft;
+                }
+                """);
+        BuildResult clientMod = runGradle("checkSideImports", "-Pmod_side=client");
+        assertEquals(TaskOutcome.SKIPPED, clientMod.task(":checkSideImports").getOutcome(), clientMod.getOutput());
+        BuildResult optedOut = runGradle("checkSideImports", "-PstrictQuality=false");
+        assertEquals(TaskOutcome.SKIPPED, optedOut.task(":checkSideImports").getOutcome(), optedOut.getOutput());
+    }
+
     private BuildResult runGradleAndFail(String... arguments) {
         return GradleRunner.create()
                 .withProjectDir(projectDir.toFile())

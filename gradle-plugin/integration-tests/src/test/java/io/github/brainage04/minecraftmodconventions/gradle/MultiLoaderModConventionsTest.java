@@ -340,6 +340,116 @@ class MultiLoaderModConventionsTest {
     }
 
     @Test
+    void sideImportsCheckFailsOnClientCodeInSharedSourcesAndPassesClientCode() throws IOException {
+        writeFixture("both", """
+                tasks.register('verifySideImportsWiring') {
+                    doLast {
+                        ['common', 'fabric', 'neoforge'].each { path ->
+                            def check = project(":$path").tasks.check
+                            assert check.taskDependencies.getDependencies(check)*.name.contains('checkSideImports')
+                        }
+                    }
+                }
+                """);
+        // Held: a client package, a mixin that a loader's config lists under "client", and Fabric's client sources.
+        write("common/src/main/java/io/github/brainage04/fixture/client/ClientOnly.java", """
+                package io.github.brainage04.fixture.client;
+                import net.minecraft.client.Minecraft;
+                public final class ClientOnly {
+                    public static Object minecraft() {
+                        return Minecraft.getInstance();
+                    }
+                }
+                """);
+        write("common/src/main/java/io/github/brainage04/fixture/mixin/ScreenMixin.java", """
+                package io.github.brainage04.fixture.mixin;
+                import net.minecraft.client.gui.screens.Screen;
+                public abstract class ScreenMixin {
+                    Screen screen;
+                }
+                """);
+        write("fabric/src/main/resources/fixturemod.mixins.json", """
+                {"package": "io.github.brainage04.fixture.mixin", "mixins": [], "client": ["ScreenMixin"]}
+                """);
+        write("fabric/src/client/java/io/github/brainage04/fixture/fabric/FixtureFabricClient.java", """
+                package io.github.brainage04.fixture.fabric;
+                import net.minecraft.client.Minecraft;
+                public final class FixtureFabricClient {
+                    Minecraft minecraft;
+                }
+                """);
+        // Broken: shared and server classes that name client code.
+        write("common/src/main/java/io/github/brainage04/fixture/ServerSupportUser.java", """
+                package io.github.brainage04.fixture;
+                import io.github.brainage04.fixture.client.ClientOnly;
+                public final class ServerSupportUser {
+                    static Object value() {
+                        return ClientOnly.minecraft();
+                    }
+                }
+                """);
+        write("neoforge/src/main/java/io/github/brainage04/fixture/neoforge/NeoForgePlatform.java", """
+                package io.github.brainage04.fixture.neoforge;
+                public final class NeoForgePlatform {
+                    static Object minecraft() {
+                        return net.minecraft.client.Minecraft.getInstance();
+                    }
+                }
+                """);
+
+        BuildResult failed = runner(":common:checkSideImports", ":fabric:checkSideImports",
+                ":neoforge:checkSideImports", "--continue").buildAndFail();
+
+        String output = failed.getOutput();
+        assertEquals(TaskOutcome.FAILED, failed.task(":common:checkSideImports").getOutcome(), output);
+        assertEquals(TaskOutcome.SUCCESS, failed.task(":fabric:checkSideImports").getOutcome(), output);
+        assertEquals(TaskOutcome.FAILED, failed.task(":neoforge:checkSideImports").getOutcome(), output);
+        assertTrue(output.contains(
+                "common/src/main/java/io/github/brainage04/fixture/ServerSupportUser.java:2: "
+                        + "import io.github.brainage04.fixture.client.ClientOnly;"), output);
+        assertTrue(output.contains(
+                "neoforge/src/main/java/io/github/brainage04/fixture/neoforge/NeoForgePlatform.java:4: "
+                        + "return net.minecraft.client.Minecraft.getInstance();"), output);
+        assertTrue(output.contains("Move each reported class into client code"), output);
+        assertFalse(output.contains("ClientOnly.java"), output);
+        assertFalse(output.contains("ScreenMixin.java"), output);
+        assertFalse(output.contains("FixtureFabricClient"), output);
+
+        write("common/src/main/java/io/github/brainage04/fixture/ServerSupportUser.java", """
+                package io.github.brainage04.fixture;
+                public final class ServerSupportUser {
+                }
+                """);
+        write("neoforge/src/main/java/io/github/brainage04/fixture/neoforge/NeoForgePlatform.java", """
+                package io.github.brainage04.fixture.neoforge;
+                public final class NeoForgePlatform {
+                }
+                """);
+        BuildResult held = runGradle(":common:checkSideImports", ":fabric:checkSideImports",
+                ":neoforge:checkSideImports", "verifySideImportsWiring");
+        for (String module : new String[] {"common", "fabric", "neoforge"}) {
+            assertEquals(TaskOutcome.SUCCESS, held.task(":" + module + ":checkSideImports").getOutcome(),
+                    held.getOutput());
+        }
+        assertEquals(TaskOutcome.SUCCESS, held.task(":verifySideImportsWiring").getOutcome(), held.getOutput());
+
+        // The opt-outs: the strict switch, and a mod that is client code from end to end.
+        write("common/src/main/java/io/github/brainage04/fixture/ServerSupportUser.java", """
+                package io.github.brainage04.fixture;
+                import net.minecraft.client.Minecraft;
+                public final class ServerSupportUser {
+                    Minecraft minecraft;
+                }
+                """);
+        BuildResult optedOut = runGradle(":common:checkSideImports", "-PstrictQuality=false");
+        assertEquals(TaskOutcome.SKIPPED, optedOut.task(":common:checkSideImports").getOutcome(), optedOut.getOutput());
+        BuildResult clientMod = runGradle(":common:checkSideImports", "-Pmod_side=client");
+        assertEquals(TaskOutcome.SKIPPED, clientMod.task(":common:checkSideImports").getOutcome(), clientMod.getOutput());
+        BuildResult serverMod = runner(":common:checkSideImports", "-Pmod_side=server").buildAndFail();
+        assertEquals(TaskOutcome.FAILED, serverMod.task(":common:checkSideImports").getOutcome(), serverMod.getOutput());
+    }
+
+    @Test
     void recordingSourcesCompileAgainstTheModsOwnMainAndClientClasses() throws IOException {
         // The film compiles against the GameTest classpath, which the recorder's runtime helper is part
         // of; a consumer resolves the published jar, so the fixture serves a stub of it.

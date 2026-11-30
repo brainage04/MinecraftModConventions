@@ -12,8 +12,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 | Plugin (`io.github.brainage04.…`) | Apply to | Purpose |
 | --- | --- | --- |
-| `multiloader-mod-conventions` | root of a `common`/`fabric` mod, optionally with `neoforge` | **The standard entry point.** Configures the included modules with Architectury Loom and applies every plugin below except `fabric-mod-conventions` and `maven-central-publishing`. Adds the [vanilla dimension identity](#vanilla-dimension-identity-check), [tag identity](#vanilla-tag-identity-check) and [world height](#hardcoded-world-height-check) checks, and the [deprecated GameTest API](#deprecated-gametest-api-check) check, to every module. |
-| `fabric-mod-conventions` | single-loader Fabric project | Fabric Loom, project identity, standard dependencies and repositories, Java settings, side-aware source layout, access widener, sources JAR, `fabric.mod.json` expansion, license in the JAR, and the [vanilla dimension identity](#vanilla-dimension-identity-check), [tag identity](#vanilla-tag-identity-check) and [world height](#hardcoded-world-height-check) checks, plus the [deprecated GameTest API](#deprecated-gametest-api-check) check. |
+| `multiloader-mod-conventions` | root of a `common`/`fabric` mod, optionally with `neoforge` | **The standard entry point.** Configures the included modules with Architectury Loom and applies every plugin below except `fabric-mod-conventions` and `maven-central-publishing`. Adds the [vanilla dimension identity](#vanilla-dimension-identity-check), [tag identity](#vanilla-tag-identity-check) and [world height](#hardcoded-world-height-check) checks, the [deprecated GameTest API](#deprecated-gametest-api-check) check and the [client-only import](#client-only-import-check) check, to every module. |
+| `fabric-mod-conventions` | single-loader Fabric project | Fabric Loom, project identity, standard dependencies and repositories, Java settings, side-aware source layout, access widener, sources JAR, `fabric.mod.json` expansion, license in the JAR, and the [vanilla dimension identity](#vanilla-dimension-identity-check), [tag identity](#vanilla-tag-identity-check) and [world height](#hardcoded-world-height-check) checks, plus the [deprecated GameTest API](#deprecated-gametest-api-check) and [client-only import](#client-only-import-check) checks. |
 | `client-gametest-recorder` | Fabric project | `recordClientGameTest`: records client GameTests to MP4 in an isolated Xvfb display, from the game's own picture and sound or from a screen grab and an audio sink. Adds the runtime helpers to the `gametest` source set. |
 | `production-gametests` | Fabric project | Creates the `gametest` source set, the film-only [`recording`](#film-only-code-in-the-recording-source-set) source set, and runs GameTests against the packaged mod through Loom's production client and server. |
 | `integration-gametests` | Fabric or NeoForge Loom project with a `gametest` source set | Named GameTest suites that run with extra mods (Maven artifacts or pinned Git commits) loaded, in their own source set and runs. |
@@ -233,13 +233,29 @@ A `@SuppressWarnings("removal")` or `@SuppressWarnings("deprecation")`, on a met
 
 `GameTestHelper#makeMockServerPlayer(GameType)` (`GameTestHelper.java:372`) builds the same server player without joining it to the level, so it is not in the player list: chat, permissions and player-list lookups do not see it. A test that needs a joined player joins one through a supported API; BrainageLib's `testSupport` source set has `GameTestPlayer`, which joins a real player and keeps the clientbound packets.
 
+## Client-only import check
+
+`fabric-mod-conventions` and `multiloader-mod-conventions` (in `common`, `fabric` and `neoforge`) register `checkSideImports` under `check` over the `main` source set. It **fails** the build on an import of, or a fully qualified reference to, client-only code in a class that a dedicated server loads:
+
+- `net.minecraft.client.*` and `com.mojang.blaze3d.*`, which the 26.3 server sources do not contain (`net/minecraft/client` and `com/mojang/blaze3d` exist only in the client tree),
+- `net.fabricmc.fabric.api.client.*`, Fabric API's client modules,
+- the mod's own classes under a `client` package: a package below `maven_group` with a `client` segment, such as `io.github.brainage04.magic_carpet.client`.
+
+A file is client code, and is never reported, when its `package` has a `client` segment (`...client`, `...mixin.client.gui`), or when it is a mixin that a mixin config loads only on the client: a class in the config's `"client"` array, or in `"mixins"` of a config with `"environment": "client"`. Every `*mixin*.json` under any project's `src/*/resources` counts, so a mixin in `common` that `fabric`'s config lists under `"client"` is client code. `src/client` of a split Fabric project, GameTest and recording sources are not scanned.
+
+A NeoForge `@Mod(dist = Dist.CLIENT)` class lives in `neoforge/src/main`, which is not split, so it belongs in a `client` package (`<base>.neoforge.client`) to count as client code.
+
+The message names each `file:line` and says to move the class into client code (a `client` package, or the `"client"` array of its mixin config) and a call into a client entrypoint (a `ClientModInitializer` on Fabric, a `@Mod(dist = Dist.CLIENT)` class on NeoForge), so shared and server initialization never reaches it. A comment or a string literal that names client code is not a reference.
+
+The check belongs to the strict policy: `-PstrictQuality=false` skips it, `-PstrictUnchecked=false` does not. Every mod that applies either plugin gets it by default, whatever its `mod_side`, except `mod_side=client` mods, where the whole mod is client code and the task is skipped. `mod_side=server` mods get it too, so a client mixin in `common` fails there until it moves to a `client` package or a client config.
+
 ## Java quality switches
 
-Strict quality is on by default: `spotlessCheck`, Checkstyle, the [deprecated GameTest API check](#deprecated-gametest-api-check), and `-Werror` on the three javac lints this library enables, so a deprecated API call, an unchecked cast and a raw type each fail the build.
+Strict quality is on by default: `spotlessCheck`, Checkstyle, the [deprecated GameTest API check](#deprecated-gametest-api-check), the [client-only import check](#client-only-import-check), and `-Werror` on the three javac lints this library enables, so a deprecated API call, an unchecked cast and a raw type each fail the build.
 
 | Property | Default | What it controls |
 | --- | --- | --- |
-| `strictQuality` | `true` | The whole policy: `spotlessCheck`, Checkstyle, `checkDeprecatedGameTestApis` and `-Xlint:deprecation`, `-Xlint:unchecked` and `-Xlint:rawtypes` as errors. `false` turns all of it off and leaves the three lints as warnings. |
+| `strictQuality` | `true` | The whole policy: `spotlessCheck`, Checkstyle, `checkDeprecatedGameTestApis`, `checkSideImports` and `-Xlint:deprecation`, `-Xlint:unchecked` and `-Xlint:rawtypes` as errors. `false` turns all of it off and leaves the three lints as warnings. |
 | `strictUnchecked` | `true` while strict quality is on | The unchecked and rawtypes lints as errors. `false` keeps formatting, Checkstyle and the deprecation group, and does not enable the unchecked and rawtypes lints at all, so nothing is reported for them. |
 
 ```shell
