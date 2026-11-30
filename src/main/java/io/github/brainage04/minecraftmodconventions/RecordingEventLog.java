@@ -154,7 +154,6 @@ final class RecordingEventLog {
         end(timeMillis, false);
     }
 
-    /** A stage boundary; the stream is flushed here, so a stage's lines are on disk when the stage ends. */
     synchronized void stage(boolean start, long timeMillis, String stageId) {
         if (closed) {
             return;

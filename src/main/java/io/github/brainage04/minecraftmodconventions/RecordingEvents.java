@@ -38,7 +38,6 @@ public final class RecordingEvents {
         }
     }
 
-    /** A key repeat is not a press. */
     static void key(String id, int action) {
         RecordingEventLog active = log;
         if (active == null) {
