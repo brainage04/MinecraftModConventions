@@ -21,7 +21,6 @@ STAGE_END_S = 6.0
 PUSH_S = 3.005
 TICK_S = 0.05
 FILM_SECONDS = 8
-MAX_LAG = trim_stages.MAX_CAPTION_LAG_FRAMES
 
 
 def caption_box():
@@ -179,7 +178,7 @@ class CaptionPushesTest(unittest.TestCase):
 
 
 class FirstCaptionFrameTest(unittest.TestCase):
-    """The cut keeps a stage from the first frame whose caption box shows its caption, whatever the render delay."""
+    """The cut keeps a stage from the first frame whose caption box shows its caption."""
 
     def check(self, fps, lag):
         shown = frame_at_or_after(PUSH_S, fps) + lag
