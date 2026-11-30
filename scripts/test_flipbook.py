@@ -595,5 +595,264 @@ class CollisionTest(unittest.TestCase):
         self.assertEqual((out / "01-earlier.png").read_bytes(), b"ours")
 
 
+class GeometryTest(unittest.TestCase):
+    def test_the_showcase_overlay_and_caption_box_follow_the_recorders_layout(self):
+        geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
+        self.assertEqual(geometry.gui_scale, 3)
+        self.assertEqual(geometry.caps["LMB"], (1713, 807, 93, 60))
+        self.assertEqual(geometry.caps["RMB"], (1812, 807, 93, 60))
+        self.assertEqual(geometry.caption, (801, 15, 1104, 117))
+
+    def test_another_profile_uses_gui_scale_2_and_the_taller_diagnostic_caption(self):
+        geometry = flipbook.overlay_geometry(1920, 1080, "diagnostic")
+        self.assertEqual(geometry.gui_scale, 2)
+        self.assertEqual(geometry.caps["LMB"], (1782, 898, 62, 40))
+        self.assertEqual(geometry.caption[3], 116 * 2)
+
+    def test_options_replace_what_the_layout_gives(self):
+        geometry = flipbook.overlay_geometry(1920, 1080, "showcase", gui_scale=2, caps={"LMB": (1, 2, 3, 4)},
+                                             caption=(5, 6, 7, 8))
+        self.assertEqual(geometry.gui_scale, 2)
+        self.assertEqual(geometry.caps["LMB"], (1, 2, 3, 4))
+        self.assertEqual(geometry.caps["RMB"][2:], (62, 40))
+        self.assertEqual(geometry.caption, (5, 6, 7, 8))
+
+    def test_the_patch_of_a_cap_lies_inside_it_above_its_label(self):
+        geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
+        for name, (x, y, w, h) in flipbook.g_layout(geometry, 1920, 1080).patches:
+            cx, cy, cw, ch = geometry.caps[name]
+            self.assertTrue(cx <= x and x + w <= cx + cw and cy <= y and y + h <= cy + 6 * geometry.gui_scale, name)
+
+    def test_a_rectangle_option_is_four_comma_separated_numbers(self):
+        self.assertEqual(flipbook.parse_rect("1,2,3,4"), (1, 2, 3, 4))
+        for bad in ("1,2,3", "a,b,c,d", "1,2,0,4"):
+            with self.assertRaises(SystemExit):
+                flipbook.parse_rect(bad)
+
+
+def g_frame(layout, luma=100, caps=None, caption=None, outside=None):
+    """A synthetic analysis frame: the small grey picture and, in the row under it, one pixel for each cap patch."""
+    data = bytearray([luma]) * (layout.width * layout.height)
+    if outside is not None:
+        data[:layout.width] = bytes([outside]) * layout.width
+    x0, y0, x1, y1 = layout.caption
+    if caption is not None:
+        for y in range(y0, y1):
+            data[y * layout.width + x0:y * layout.width + x1] = bytes([caption]) * (x1 - x0)
+    row = bytearray([luma]) * layout.width
+    for index, (name, _) in enumerate(layout.patches):
+        if caps and name in caps:
+            row[index] = caps[name]
+    return bytes(data + row)
+
+
+class FrameNumbersTest(unittest.TestCase):
+    def setUp(self):
+        self.layout = flipbook.g_layout(flipbook.overlay_geometry(1920, 1080, "showcase"), 1920, 1080)
+
+    def numbers(self, *frames):
+        return list(flipbook.frame_numbers(iter(frames), self.layout))
+
+    def test_luma_is_the_mean_and_the_first_frame_has_no_change(self):
+        first, second = self.numbers(g_frame(self.layout, 100), g_frame(self.layout, 110))
+        self.assertEqual((first.luma, first.diff), (100.0, 0.0))
+        self.assertEqual((second.luma, second.diff), (110.0, 10.0))
+
+    def test_identical_frames_have_no_change(self):
+        _, same = self.numbers(g_frame(self.layout, 100), g_frame(self.layout, 100))
+        self.assertEqual((same.diff, same.cdiff), (0.0, 0.0))
+
+    def test_a_lit_cap_is_how_much_brighter_it_is_than_the_unpressed_caps(self):
+        (row,) = self.numbers(g_frame(self.layout, 100, caps={"LMB": 200, "W": 250}))
+        self.assertEqual(row.exc, {"LMB": 100.0, "RMB": 0.0})
+
+    def test_the_caption_change_counts_only_inside_the_caption_box(self):
+        _, inside, outside = self.numbers(g_frame(self.layout, 100), g_frame(self.layout, 100, caption=110),
+                                          g_frame(self.layout, 100, outside=130))
+        self.assertEqual(inside.cdiff, 10.0)
+        self.assertEqual(outside.cdiff, 0.0)
+        self.assertGreater(outside.diff, 0.0)
+
+
+def series(count, changes):
+    base = flipbook.FrameNumbers(100.0, 1.0, {"LMB": 0.0, "RMB": 0.0}, 0.0)
+    rows = [base] * count
+    for frame, fields in changes.items():
+        for index in range(frame, fields.pop("to", frame) + 1):
+            rows[index] = rows[index]._replace(**fields)
+    return rows
+
+
+def lit(value, key="LMB"):
+    return {"exc": {"LMB": 0.0, "RMB": 0.0, key: value}}
+
+
+class FlagsTest(unittest.TestCase):
+    def kinds(self, flags):
+        return [(flag.kind, flag.frame) for flag in flags]
+
+    def test_a_cap_lit_with_no_logged_press_is_flagged_at_its_first_frame(self):
+        (flag,) = flipbook.raise_flags(series(30, {10: {"to": 12, **lit(80.0)}}), {})
+        self.assertEqual((flag.kind, flag.frame), ("cap", 10))
+        self.assertEqual(flag.text, "LMB cap lit at frames 10-12 but the log has no LMB press there")
+
+    def test_a_logged_press_of_that_key_explains_the_lit_cap_and_another_keys_press_does_not(self):
+        rows = series(30, {10: {"to": 12, **lit(80.0)}})
+        self.assertEqual(flipbook.raise_flags(rows, {"LMB": {9, 10, 11, 12}}), [])
+        self.assertEqual(self.kinds(flipbook.raise_flags(rows, {"RMB": {10, 11, 12}})), [("cap", 10)])
+
+    def test_a_cap_at_the_threshold_is_not_lit_and_a_one_frame_gap_does_not_split_a_run(self):
+        self.assertEqual(flipbook.raise_flags(series(30, {10: lit(flipbook.LIT_EXCESS)}), {}), [])
+        rows = series(30, {10: {"to": 11, **lit(80.0)}, 13: lit(80.0)})
+        (flag,) = flipbook.raise_flags(rows, {})
+        self.assertIn("frames 10-13", flag.text)
+
+    def test_an_almost_black_run_is_flagged_and_a_quarter_of_the_usual_brightness_is_not(self):
+        (flag,) = flipbook.raise_flags(series(30, {20: {"to": 22, "luma": 5.0}}), {})
+        self.assertEqual((flag.kind, flag.frame, flag.text), ("dark", 20, "picture almost black at frames 20-22"))
+        self.assertEqual(flipbook.raise_flags(series(30, {20: {"luma": 100.0 * flipbook.DARK_FRACTION}}), {}), [])
+
+    def test_three_identical_frames_are_flagged_at_the_frame_before_them_and_two_are_not(self):
+        (flag,) = flipbook.raise_flags(series(40, {30: {"to": 34, "diff": 0.0}}), {})
+        self.assertEqual((flag.kind, flag.frame), ("still", 29))
+        self.assertEqual(flag.text, "picture identical to the frame before for frames 30-34 (5 frames)")
+        self.assertEqual(flipbook.raise_flags(series(40, {30: {"to": 31, "diff": 0.0}}), {}), [])
+        self.assertEqual(self.kinds(flipbook.raise_flags(series(40, {30: {"to": 32, "diff": 0.0}}), {})), [("still", 29)])
+
+    def test_the_first_frame_never_counts_as_identical_and_only_the_longest_runs_are_flagged(self):
+        changes = {0: {"to": 2, "diff": 0.0}}
+        for n in range(9):
+            changes[10 + 10 * n] = {"to": 10 + 10 * n + 2 + n, "diff": 0.0}
+        flags = flipbook.raise_flags(series(120, changes), {})
+        self.assertEqual(len(flags), flipbook.STILL_FLAG_MAX)
+        self.assertEqual(flags[0].frame, 89)
+        self.assertNotIn(0, [flag.frame for flag in flags])
+
+    def test_a_caption_that_changes_and_changes_back_is_flagged(self):
+        (flag,) = flipbook.raise_flags(series(40, {20: {"to": 21, "cdiff": 9.0}}), {})
+        self.assertEqual((flag.kind, flag.frame), ("caption", 20))
+        self.assertEqual(flag.text, "caption box changes at frame 20 and changes again at frame 21")
+
+    def test_one_change_of_the_caption_or_three_in_a_row_are_not_flagged(self):
+        self.assertEqual(flipbook.raise_flags(series(40, {20: {"cdiff": 9.0}}), {}), [])
+        self.assertEqual(flipbook.raise_flags(series(40, {20: {"to": 22, "cdiff": 9.0}}), {}), [])
+
+    def test_a_caption_change_inside_a_black_run_is_not_flagged_again(self):
+        rows = series(40, {20: {"to": 22, "luma": 5.0}, 21: {"to": 22, "cdiff": 9.0}})
+        self.assertEqual([flag.kind for flag in flipbook.raise_flags(rows, {})], ["dark"])
+
+
+class LoggedFramesTest(unittest.TestCase):
+    FRAME_MS = [n * 1000 / 30 for n in range(60)]
+
+    def test_a_pulse_explains_the_frames_it_lights_allowing_for_the_screen_lag_and_the_fade(self):
+        bars, _ = flipbook.input_timeline([tick(self.FRAME_MS[10], 1, press=["key.mouse.left"],
+                                                release=["key.mouse.left"])])
+        first = 10 + flipbook.SCREEN_LAG_FRAMES - flipbook.LOG_LEAD_FRAMES
+        last = 10 + flipbook.SCREEN_LAG_FRAMES + flipbook.LOG_TRAIL_FRAMES
+        self.assertEqual(flipbook.logged_frames(bars, self.FRAME_MS), {"LMB": set(range(first, last + 1)), "RMB": set()})
+
+    def test_a_held_key_explains_every_frame_it_is_down(self):
+        bars, _ = flipbook.input_timeline([tick(self.FRAME_MS[10], 1, down=["key.mouse.right"], press=["key.mouse.right"]),
+                                           tick(self.FRAME_MS[20], 2, release=["key.mouse.right"])])
+        frames = flipbook.logged_frames(bars, self.FRAME_MS)["RMB"]
+        self.assertTrue(set(range(10 + flipbook.SCREEN_LAG_FRAMES, 20 + flipbook.SCREEN_LAG_FRAMES)) <= frames)
+        self.assertNotIn(9 + flipbook.SCREEN_LAG_FRAMES - flipbook.LOG_LEAD_FRAMES, frames)
+
+
+class CropsAndTextTest(unittest.TestCase):
+    def setUp(self):
+        self.geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
+
+    def crops(self, kind, frame, text="LMB cap lit", count=60):
+        return flipbook.flag_crops([flipbook.Flag(kind, frame, text)], self.geometry, 1920, 1080, count)
+
+    def test_a_cap_flag_has_the_cap_at_its_first_two_frames_zoomed(self):
+        crops = self.crops("cap", 12)
+        self.assertEqual([c.name for c in crops], ["crops/f00012-cap-LMB.png", "crops/f00013-cap-LMB.png"])
+        self.assertEqual([c.frame for c in crops], [12, 13])
+        margin = flipbook.CROP_MARGIN
+        self.assertIn(f"crop={93 + 2 * margin}:{60 + 2 * margin}:{1713 - margin}:{807 - margin}", crops[0].filter)
+        self.assertIn(f"scale=iw*{flipbook.CAP_ZOOM}", crops[0].filter)
+
+    def test_a_caption_flag_has_the_box_at_the_frame_before_it_and_the_one_after(self):
+        crops = self.crops("caption", 20)
+        self.assertEqual([c.frame for c in crops], [19, 20, 21])
+        self.assertIn("crop=1104:117:801:15", crops[0].filter)
+
+    def test_a_dark_or_still_flag_has_the_whole_frame_at_the_width_of_the_numbers(self):
+        for kind in ("dark", "still"):
+            (crop,) = self.crops(kind, 40)
+            self.assertEqual((crop.name, crop.frame), ("crops/f00040-frame.png", 40))
+            self.assertIn(f"scale={flipbook.G_WIDTH}:-2", crop.filter)
+
+    def test_a_crop_beyond_the_film_is_left_out(self):
+        self.assertEqual([c.frame for c in self.crops("cap", 59)], [59])
+        self.assertEqual([c.frame for c in self.crops("caption", 0)], [0, 1])
+
+    def test_the_frame_table_has_a_row_for_every_frame_with_the_numbers_scaled_for_reading(self):
+        rows = [flipbook.FrameNumbers(100.4, 0.26, {"LMB": 80.4, "RMB": -3.0}, 0.94)] * 2
+        self.assertEqual(flipbook.frames_tsv(rows).splitlines(), ["f\tluma\tchg\tLMB\tRMB\tcap", "0\t100\t3\t80\t0\t9",
+                                                                  "1\t100\t3\t80\t0\t9"])
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
+class FrameNumbersFilmTest(unittest.TestCase):
+    """A 1080p film with one fault of each kind, through the real scale, crop and decode path."""
+    START_MS = 4_000_000
+    FRAMES = 60
+
+    @classmethod
+    def setUpClass(cls):
+        cls.dir = Path(tempfile.mkdtemp())
+        geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
+        layout = flipbook.g_layout(geometry, 1920, 1080)
+        patch = dict(layout.patches)["LMB"]
+        lit = "drawbox=x={}:y={}:w={}:h={}:color=white:t=fill:enable='{}'".format(*patch, "between(n,10,11)+between(n,30,31)")
+        black = "drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill:enable='between(n,40,42)'"
+        box = geometry.caption
+        caption = f"drawbox=x={box[0] + 100}:y={box[1] + 10}:w=600:h=80:color=white:t=fill:enable='eq(n,20)'"
+        graph = ("color=c=gray:s=1920x1080:r=30:d=2[bg];color=c=white:s=100x100:r=30[bar];"
+                 "[bg][bar]overlay=x='if(between(n,50,54),980,20*n)':y=400:eval=frame,"
+                 f"{lit},{black},{caption},format=yuv420p")
+        video = cls.dir / "film.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", graph, "-frames:v", str(cls.FRAMES), "-c:v",
+                        "libx264", "-crf", "12", str(video)], check=True)
+        frame_ms = 1000 / 30
+        events = [tick(cls.START_MS + frame_ms * n, n) for n in range(cls.FRAMES)]
+        events.append(tick(cls.START_MS + frame_ms * 30, 100, press=["key.mouse.left"], release=["key.mouse.left"]))
+        events.sort(key=lambda e: e["time_millis"])
+        (cls.dir / "film.events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+        (cls.dir / "film.json").write_text(json.dumps({"profile": "showcase",
+                                                       "boundaries": {"selectedStartEpochSeconds": cls.START_MS / 1000}}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            flipbook.main([str(video), str(cls.dir / "film.events.jsonl"), str(cls.dir / "film.json")])
+        cls.out = cls.dir / "film.flipbook"
+        cls.flags = (cls.out / "flags.md").read_text(encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir)
+
+    def test_a_lit_cap_with_no_press_in_the_log_is_flagged_and_one_with_a_press_is_not(self):
+        self.assertIn("LMB cap lit at frames 10-11 but the log has no LMB press there", self.flags)
+        self.assertNotIn("frames 30-31", self.flags)
+
+    def test_a_black_run_a_still_run_and_a_caption_blink_are_flagged(self):
+        self.assertIn("picture almost black at frames 40-42", self.flags)
+        self.assertIn("picture identical to the frame before for frames 50-54 (5 frames)", self.flags)
+        self.assertIn("caption box changes at frame 20 and changes again at frame 21", self.flags)
+
+    def test_the_frame_table_has_a_row_for_every_frame(self):
+        lines = (self.out / "frames.tsv").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 1 + self.FRAMES)
+        self.assertEqual(lines[0], "f\tluma\tchg\tLMB\tRMB\tcap")
+
+    def test_every_flagged_frame_has_a_crop_named_in_the_flag_list(self):
+        for name in ("crops/f00010-cap-LMB.png", "crops/f00040-frame.png", "crops/f00020-caption.png"):
+            self.assertTrue((self.out / name).is_file(), name)
+            self.assertIn(name, self.flags)
+
+
 if __name__ == "__main__":
     unittest.main()
