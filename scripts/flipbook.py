@@ -98,7 +98,8 @@ REPEAT_DIFF = 0.04
 STILL_MIN_RUN = 3
 STILL_FLAG_MAX = 8
 CAPTION_SPIKE = 5.0
-CAP_RUN_GAP = 1
+DARK_WINDOW_LEAD = 1
+DARK_WINDOW_TRAIL = 4
 CHANGE_SCALE = 10
 SCREEN_LAG_FRAMES = 1
 LOG_LEAD_FRAMES = 1
@@ -115,8 +116,11 @@ CROPS_DIR = "crops/"
 # The recorder's overlay layout in GUI pixels (InputOverlay.caps and panelOrigin, ClientGameTestRecordingHud.panelWidth
 # and panelHeight, ClientGameTestOptions.options). The recording's metadata holds none of it, so a run derives it here.
 SHOWCASE_PROFILE = "showcase"
-SHOWCASE_GUI_SCALE = 3
-TEST_GUI_SCALE = 2
+RECORDING_GUI_SCALE = 3
+MIN_GUI_WIDTH = 320
+MIN_GUI_HEIGHT = 240
+OVERLAY_TRANSITION_MS = 100
+INTERVAL_RATIO_DIGITS = 3
 KEY_SIZE = 20
 KEY_GAP = 2
 KEY_STEP = KEY_SIZE + KEY_GAP
@@ -563,14 +567,27 @@ def parse_rect(text) -> tuple:
     return rect
 
 
+def effective_gui_scale(width, height, requested=RECORDING_GUI_SCALE) -> int:
+    """The GUI scale Minecraft uses in a window of this size: `Window.calculateScale`, which lowers the requested
+    scale until the GUI is at least `MIN_GUI_WIDTH` by `MIN_GUI_HEIGHT`. A recording writes no `forceUnicodeFont`, so
+    the even-scale rule of that option does not apply."""
+    scale = 1
+    while (scale != requested and scale < width and scale < height
+           and width // (scale + 1) >= MIN_GUI_WIDTH and height // (scale + 1) >= MIN_GUI_HEIGHT):
+        scale += 1
+    return scale
+
+
 def overlay_geometry(width, height, profile, gui_scale=None, caps=None, caption=None) -> Geometry:
-    """Where the input overlay's caps and the caption panel are in the video, in pixels. The recorder fixes the GUI
-    scale by profile and lays both out from the GUI size (`InputOverlay.panelOrigin`, `ClientGameTestRecordingHud`),
-    but writes none of it to the metadata, so this follows the same rules. The caption box is the panel at its widest
-    and tallest for the profile. `gui_scale`, `caps` (name to rectangle) and `caption` replace what the layout gives,
-    for a test that moves the overlay or runs a font whose labels widen the caps."""
+    """Where the input overlay's caps and the caption panel are in the video, in pixels. Every recording runs with the
+    recorder's options, whatever its profile, so its GUI scale is `RECORDING_GUI_SCALE` as `effective_gui_scale`
+    lowers it for the window. Both are laid out from the GUI size (`InputOverlay.panelOrigin`,
+    `ClientGameTestRecordingHud`), and the metadata holds neither, so this follows the same rules. The profile only
+    sets the caption box, the panel at its widest and tallest for that profile. `gui_scale`, `caps` (name to
+    rectangle) and `caption` replace what the layout gives, for a test that moves the overlay or runs a font whose
+    labels widen the caps."""
     showcase = profile == SHOWCASE_PROFILE
-    scale = gui_scale or (SHOWCASE_GUI_SCALE if showcase else TEST_GUI_SCALE)
+    scale = gui_scale or effective_gui_scale(width, height)
     gui_width, gui_height = -(-width // scale), -(-height // scale)
     origin_x = gui_width - OVERLAY_SPAN - SCREEN_MARGIN
     origin_y = gui_height - OVERLAY_HEIGHT - SCREEN_MARGIN - HOTBAR_HEIGHT
@@ -672,17 +689,40 @@ def frame_numbers(frames, layout):
         previous, previous_view, previous_caption = frame, view, caption
 
 
+def frame_index(frame_ms, interval_ms, t_ms, strict=False) -> int:
+    """The last frame at (or, with `strict`, before) `t_ms`. Past either end of the film the frames go on at
+    `interval_ms`, so a time outside the film has an index below 0 or from `len(frame_ms)` up."""
+    if frame_ms[0] <= t_ms <= frame_ms[-1]:
+        return (bisect.bisect_left if strict else bisect.bisect_right)(frame_ms, t_ms) - 1
+    anchor, base = (frame_ms[0], 0) if t_ms < frame_ms[0] else (frame_ms[-1], len(frame_ms) - 1)
+    steps = (t_ms - anchor) / interval_ms
+    return base + (math.ceil(steps) - 1 if strict else math.floor(steps))
+
+
 def logged_frames(bars, frame_ms) -> dict:
-    """For each flagged cap, the frames its logged presses can explain: from `LOG_LEAD_FRAMES` before the screen shows
-    the press to `LOG_TRAIL_FRAMES` after the last frame it is down, with the screen `SCREEN_LAG_FRAMES` behind the
-    log."""
+    """For each flagged cap, the frames its logged presses can explain. The screen is `SCREEN_LAG_FRAMES` behind the
+    log, and a bar explains the frames from `LOG_LEAD_FRAMES` before its cap lights to `LOG_TRAIL_FRAMES` after the
+    release is drawn. The overlay draws one queued press or release a frame, and a queued press waits until the cap
+    before it has faded to dark (`InputOverlayState.frame`, `OVERLAY_TRANSITION_MS`), so presses logged in one tick
+    light the cap one after another and each explains its own frames. A bar outside the film explains only the
+    frames its window reaches."""
     frames = {cap: set() for cap in FLAGGED_CAPS}
+    if len(frame_ms) < 2:
+        return frames
+    interval_ms = statistics.median(b - a for a, b in zip(frame_ms, frame_ms[1:]))
+    if interval_ms <= 0:
+        return frames
+    fade = math.ceil(round(OVERLAY_TRANSITION_MS / interval_ms, INTERVAL_RATIO_DIGITS))
     for cap in FLAGGED_CAPS:
-        for bar in bars.get(CAP_KEYS[cap], []):
-            first = frame_at(frame_ms, bar.start_ms)
-            last = max(first, bisect.bisect_left(frame_ms, bar.end_ms) - 1)
-            frames[cap].update(range(first + SCREEN_LAG_FRAMES - LOG_LEAD_FRAMES,
-                                     last + SCREEN_LAG_FRAMES + LOG_TRAIL_FRAMES + 1))
+        free = -math.inf
+        for bar in sorted(bars.get(CAP_KEYS[cap], []), key=lambda b: (b.start_ms, b.end_ms)):
+            first = frame_index(frame_ms, interval_ms, bar.start_ms)
+            down_until = max(first, frame_index(frame_ms, interval_ms, bar.end_ms, strict=True))
+            lit = max(first + SCREEN_LAG_FRAMES, free)
+            off = max(lit, down_until + SCREEN_LAG_FRAMES)
+            free = off + fade + 1
+            low, high = max(lit - LOG_LEAD_FRAMES, 0), min(off + LOG_TRAIL_FRAMES, len(frame_ms) - 1)
+            frames[cap].update(range(low, high + 1))
     return frames
 
 
@@ -693,14 +733,14 @@ class Flag(NamedTuple):
     key: str = ""
 
 
-def flag_runs(values, gap) -> list:
-    """(first, last) of each run of true values, where up to `gap` false values between two true ones do not split a
-    run."""
+def flag_runs(values) -> list:
+    """(first, last) of each run of true values. A run ends at the first false value: two runs one false value apart
+    stay two runs, as `runs` in the comparison's `lib.py` leaves them."""
     runs = []
     for index, value in enumerate(values):
         if not value:
             continue
-        if runs and index - runs[-1][1] - 1 <= gap:
+        if runs and runs[-1][1] == index - 1:
             runs[-1][1] = index
         else:
             runs.append([index, index])
@@ -720,18 +760,18 @@ def raise_flags(rows, logged) -> list:
         explained = logged.get(cap, ())
         lit = [row.exc[cap] > LIT_EXCESS and i not in explained for i, row in enumerate(rows)]
         flags += [Flag("cap", a, f"{cap} cap lit at {frames_of(a, b)} but the log has no {cap} press there", cap)
-                  for a, b in flag_runs(lit, CAP_RUN_GAP)]
+                  for a, b in flag_runs(lit)]
     usual = statistics.median(row.luma for row in rows) if rows else 0.0
     flags += [Flag("dark", a, f"picture almost black at {frames_of(a, b)}")
-              for a, b in flag_runs([row.luma < DARK_FRACTION * usual for row in rows], 0)]
-    stills = [run for run in flag_runs(repeat_flags(rows), 0) if run[1] - run[0] + 1 >= STILL_MIN_RUN]
+              for a, b in flag_runs([row.luma < DARK_FRACTION * usual for row in rows])]
+    stills = [run for run in flag_runs(repeat_flags(rows)) if run[1] - run[0] + 1 >= STILL_MIN_RUN]
     flags += [Flag("still", a - 1, f"picture identical to the frame before for frames {a}-{b} ({b - a + 1} frames)")
               for a, b in sorted(stills, key=lambda run: run[0] - run[1])[:STILL_FLAG_MAX]]
     spikes = [row.cdiff > CAPTION_SPIKE for row in rows]
     dark = [flag.frame for flag in flags if flag.kind == "dark"]
     for i in range(1, len(rows) - 1):
         if spikes[i] and spikes[i + 1] and not spikes[i - 1] and not (i + 2 < len(rows) and spikes[i + 2]) \
-                and not any(f - 1 <= i <= f + 4 for f in dark):
+                and not any(f - DARK_WINDOW_LEAD <= i <= f + DARK_WINDOW_TRAIL for f in dark):
             flags.append(Flag("caption", i, f"caption box changes at frame {i} and changes again at frame {i + 1}"))
     return flags
 
@@ -840,10 +880,28 @@ def owned_files(out_dir) -> set:
     return set()
 
 
+def symlinked(out_dir, names) -> list:
+    """The names that are, or sit under, a symlink inside `out_dir`: every directory on the way to a file, and a
+    directory name (a trailing slash) itself. A file name that is a symlink is not listed: removing it unlinks the
+    link and writing it is refused as a taken name."""
+    found = []
+    for name in names:
+        parts = Path(name).parts
+        directories = parts if name.endswith("/") else parts[:-1]
+        if any(out_dir.joinpath(*parts[:end]).is_symlink() for end in range(1, len(directories) + 1)):
+            found.append(name)
+    return sorted(found)
+
+
 def claim_out_dir(out_dir, owned, planned):
     """Writes a manifest of `planned` after removing the `owned` files and directories. A planned name taken by a
-    file, directory or symlink that is not owned is refused first, with nothing removed or written."""
+    file, directory or symlink that is not owned is refused first, with nothing removed or written, and so is any
+    owned or planned name under a symlinked directory, even one the manifest lists."""
     out_dir = Path(out_dir)
+    linked = symlinked(out_dir, {*owned, *planned})
+    if linked:
+        raise SystemExit(f"{out_dir}: {', '.join(linked)} is or is inside a symlink, so nothing is removed or written "
+                         f"outside the directory: use an empty or new --out directory")
     held = sorted(name for name in planned
                   if name not in owned and ((out_dir / name).exists() or (out_dir / name).is_symlink()))
     if held:
