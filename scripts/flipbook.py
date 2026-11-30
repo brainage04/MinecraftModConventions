@@ -13,7 +13,8 @@ above its first row and above the first row of every sheet. Needs ffmpeg, ffprob
 
 Stages. The event log's `stage_start` and `stage_end` lines cut the film into stages. The frames before the first
 stage, between two stages and after the last one are stretches of their own, named `unstaged-N`, so every frame of
-the video is in exactly one stretch. A stretch's first frame is always drawn. A frame's time is the metadata's
+the video is in exactly one stretch. A film that marks no stage has each caption's time on screen as a stage (the ticks'
+`caption`), so the rules run on every film. A stretch's first frame is always drawn. A frame's time is the metadata's
 `boundaries.selectedStartEpochSeconds` plus its presentation time in the video, the same clock as `time_millis`.
 
 Repeats. ffmpeg reduces every frame to an ANALYSIS_WIDTH-wide RGB picture. A frame is a repeat when fewer than
@@ -115,6 +116,8 @@ RULE_FAILURE_STATUS = 3
 MAX_FROZEN_FRAMES = 15
 HOLD_SLACK_FRAMES = 2
 STAGE_TAIL_MS = 200
+# A film that marks no stage has each caption's time on screen as a stage, named by the caption's first characters.
+SPAN_NAME_CHARS = 40
 FLAGGED_CAPS = ("LMB", "RMB")
 CAP_KEYS = {"LMB": "key.mouse.left", "RMB": "key.mouse.right"}
 LIT_CAPS = ("LMB", "RMB", "W")
@@ -227,6 +230,33 @@ def stages_from(events) -> list:
                 break
         stages.append(Stage(e["stage_id"], e["time_millis"], end))
     return sorted(stages, key=lambda s: s.start_ms)
+
+
+def caption_spans_from(events) -> list:
+    """One stage per run of ticks with the same caption on screen, from its first tick to the first tick with another
+    caption or none, or to the last tick. Ticks with no caption are in no span."""
+    spans = []
+    caption = ""
+    start = 0
+    last_ms = 0
+    for e in events:
+        if e["event"] != "tick":
+            continue
+        now = e.get("caption", "")
+        if now != caption:
+            if caption:
+                spans.append(Stage(caption[:SPAN_NAME_CHARS], start, e["time_millis"]))
+            caption = now
+            start = e["time_millis"]
+        last_ms = e["time_millis"]
+    if caption:
+        spans.append(Stage(caption[:SPAN_NAME_CHARS], start, last_ms))
+    return spans
+
+
+def film_stages_from(events) -> list:
+    """The stages R3 judges: the ones the film marked, or its caption spans when it marked none."""
+    return stages_from(events) or caption_spans_from(events)
 
 
 def segments_from(stages) -> list:
@@ -1030,7 +1060,7 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
     width, height, pts = probe(video)
     frame_ms = [start_ms + p * 1000.0 for p in pts]
     interval_ms = statistics.median(b - a for a, b in zip(frame_ms, frame_ms[1:])) if len(frame_ms) > 1 else 0.0
-    segments = segments_from(stages_from(events))
+    segments = segments_from(film_stages_from(events))
     segment_of = segment_of_frames(frame_ms, segments)
     analysis_height = round(ANALYSIS_WIDTH * height / width)
     decisions = classify(analysis_frames(video, ANALYSIS_WIDTH, analysis_height), segment_of, pixel_delta, min_changed)

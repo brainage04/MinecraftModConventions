@@ -52,6 +52,7 @@ public final class ClientGameTestRecorder {
 
     public static void stopRecording(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
+        RuntimeChecks.finishCaptionSpans();
         context.runOnClient(client -> {
             if (ClientGameTestRecordingSession.isEnabled() && client.level != null) {
                 throw new IllegalStateException("Stop recording after disconnecting from the world.");
@@ -70,7 +71,10 @@ public final class ClientGameTestRecorder {
         context.runOnClient(_ -> ClientGameTestRecordingHud.showStep(id, title, subtitle));
     }
 
-    /** Shows a step and keeps it on screen for {@code holdTicks}, the length of its shot. */
+    /**
+     * Shows a step and keeps it on screen for {@code holdTicks}, the length of its shot. The shot is a declared hold:
+     * R3 lets the picture stand still through it ({@link ClientGameTestStages#hold}).
+     */
     public static void showStepAndHold(
             ClientGameTestContext context, String id, String title, String subtitle, int holdTicks) {
         Objects.requireNonNull(context, "context");
@@ -78,7 +82,9 @@ public final class ClientGameTestRecorder {
             throw new IllegalArgumentException("holdTicks must not be negative: " + holdTicks);
         }
         showStep(context, id, title, subtitle);
-        context.waitTicks(holdTicks);
+        if (holdTicks > 0) {
+            ClientGameTestStages.hold(context, holdTicks);
+        }
     }
 
     public static void log(ClientGameTestContext context, String message) {

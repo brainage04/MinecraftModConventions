@@ -224,7 +224,7 @@ public final class ClientGameTestPlayerActions {
     public static void useOnBlock(ClientGameTestContext context, BlockPos pos) {
         Objects.requireNonNull(pos, "pos");
         requireLookingAtBlock(context, pos);
-        RuntimeChecks.checked(() -> context.getInput().pressKey(options -> options.keyUse));
+        context.getInput().pressKey(options -> options.keyUse);
     }
 
     /**
@@ -237,7 +237,7 @@ public final class ClientGameTestPlayerActions {
      */
     public static void attackEntity(ClientGameTestContext context, int entityId) {
         requireLookingAtEntity(context, entityId);
-        RuntimeChecks.checked(() -> context.getInput().pressKey(options -> options.keyAttack));
+        context.getInput().pressKey(options -> options.keyAttack);
     }
 
     /**

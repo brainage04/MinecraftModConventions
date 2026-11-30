@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.HitResult;
 
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -34,7 +35,7 @@ import java.util.concurrent.TimeUnit;
  * <p>Everything here does nothing until {@link #initialize} runs, so a unit test and a client with no film see no
  * rule.
  */
-final class RuntimeChecks {
+public final class RuntimeChecks {
     /** How long a client tick waits for the server to start its tick before the take fails. */
     static final long GUARD_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
 
@@ -44,8 +45,14 @@ final class RuntimeChecks {
     private static volatile int serverTick = StageChecks.NO_SERVER_TICK;
     private static volatile int clientSeenServerTick = StageChecks.NO_SERVER_TICK;
     private static volatile long guardTimeoutNanos = GUARD_TIMEOUT_NANOS;
-    private static volatile boolean checkNextPress;
+    private static volatile boolean explicitSeen;
+    private static volatile boolean captionSpanOpen;
     private static boolean registered;
+
+    /** The keys a press of which the server may answer, by what each key does. */
+    enum Role {
+        ATTACK, USE, MOVE, HOTBAR, OTHER
+    }
 
     private RuntimeChecks() {
     }
@@ -78,7 +85,8 @@ final class RuntimeChecks {
         serverTick = StageChecks.NO_SERVER_TICK;
         clientSeenServerTick = StageChecks.NO_SERVER_TICK;
         guardTimeoutNanos = GUARD_TIMEOUT_NANOS;
-        checkNextPress = false;
+        explicitSeen = false;
+        captionSpanOpen = false;
     }
 
     static void setGuardTimeoutNanos(long nanos) {
@@ -141,6 +149,11 @@ final class RuntimeChecks {
         if (!active) {
             return;
         }
+        explicitSeen = true;
+        if (captionSpanOpen) {
+            captionSpanOpen = false;
+            checks.abandon();
+        }
         clientSeenServerTick = serverTick;
         String failure = checks.open(id, options, clientTick);
         if (failure != null) {
@@ -170,13 +183,39 @@ final class RuntimeChecks {
                 verdict.r4() == null ? "pass" : "FAIL");
     }
 
-    static void caption(String text) {
+    /**
+     * The caption now on screen, shown by the step {@code id}. A film that marks no stage has its captions as
+     * stages: each new caption ends the span of the one before and starts its own, and the end of the recording ends
+     * the last ({@link #finishCaptionSpans}). A film that marks a stage uses its markers instead, from the first
+     * {@code markStage} on, and a caption pushed while its stage runs is checked by R4.
+     */
+    static void caption(String id, String text) {
         if (!active) {
             return;
+        }
+        if (!explicitSeen && !text.equals(checks.currentCaption())) {
+            closeCaptionSpan();
+            clientSeenServerTick = serverTick;
+            checks.open(id, StageOptions.DEFAULT, clientTick);
+            captionSpanOpen = true;
         }
         String failure = checks.caption(text, clientTick);
         if (failure != null) {
             throw new AssertionError(failure);
+        }
+    }
+
+    /** Ends the last caption span at the end of the recording, and fails the take when it broke a rule. */
+    static void finishCaptionSpans() {
+        if (active) {
+            closeCaptionSpan();
+        }
+    }
+
+    private static void closeCaptionSpan() {
+        if (captionSpanOpen) {
+            captionSpanOpen = false;
+            close(checks.stage());
         }
     }
 
@@ -188,25 +227,131 @@ final class RuntimeChecks {
 
     // The input.
 
-    /** Runs {@code press}, a click helper's press of an attack or use key, and checks that the server gets it. */
-    static void checked(Runnable press) {
-        checkNextPress = true;
-        try {
-            press.run();
-        } finally {
-            checkNextPress = false;
+    /** A press that the game sends to the server, made while a stage is open. */
+    static void press(StageChecks.Kind kind, String key) {
+        if (active) {
+            checks.press(kind, key, true);
         }
     }
 
-    /** A key or button the client received, from {@link InputOverlay#onKey}. */
+    /**
+     * A key or button the client received, from {@link InputOverlay#onKey}. Every press of a key the server answers
+     * is judged by R1, whoever made it: a film's click helper, its {@code TestInput} or a player.
+     */
     static void key(String name, int action) {
         if (!active || action != InputConstants.PRESS || !checks.isOpen()) {
             return;
         }
         Minecraft client = Minecraft.getInstance();
-        StageChecks.Kind kind = client == null ? null : kindOf(client.options, name);
+        if (client == null || client.player == null || client.gui == null) {
+            return;
+        }
+        Options options = client.options;
+        KeyMapping mapping = mappingOf(options, name);
+        if (mapping == null) {
+            return;
+        }
+        int slot = hotbarSlot(options, name);
+        HitResult target = client.hitResult;
+        StageChecks.Kind kind = expectedKind(roleOf(options, name, slot), client.gui.screen() != null,
+                target != null && target.getType() != HitResult.Type.MISS,
+                !client.player.getMainHandItem().isEmpty() || !client.player.getOffhandItem().isEmpty(),
+                mapping.isDown(), slot == client.player.getInventory().getSelectedSlot());
         if (kind != null) {
-            checks.press(kind, name, checkNextPress);
+            press(kind, name);
+        }
+    }
+
+    /**
+     * What the server receives for a press, or null when it receives nothing. With a screen open the press goes to the
+     * screen ({@code KeyboardHandler.java:568-570} in 26.3). An attack that targets nothing sends only a punch packet
+     * ({@code Minecraft.java:1672-1685}), and a use with no target and empty hands sends nothing
+     * ({@code Minecraft.java:1745} uses an item only when the stack is not empty). A key already down changes no
+     * input, and the game sends the player's input only when it changes ({@code LocalPlayer.java:265-267}); the
+     * selected slot is sent only when it changes ({@code MultiPlayerGameMode.java:310-316}).
+     */
+    static StageChecks.Kind expectedKind(Role role, boolean screenOpen, boolean targetsSomething,
+            boolean holdsAnItem, boolean keyAlreadyDown, boolean slotAlreadySelected) {
+        if (screenOpen) {
+            return null;
+        }
+        return switch (role) {
+            case ATTACK -> targetsSomething ? StageChecks.Kind.ATTACK : null;
+            case USE -> targetsSomething || holdsAnItem ? StageChecks.Kind.USE : null;
+            case MOVE -> keyAlreadyDown ? null : StageChecks.Kind.MOVE;
+            case HOTBAR -> slotAlreadySelected ? null : StageChecks.Kind.HOTBAR;
+            case OTHER -> null;
+        };
+    }
+
+    private static Role roleOf(Options options, String name, int hotbarSlot) {
+        if (hotbarSlot >= 0) {
+            return Role.HOTBAR;
+        }
+        if (name.equals(options.keyAttack.saveString())) {
+            return Role.ATTACK;
+        }
+        return name.equals(options.keyUse.saveString()) ? Role.USE : Role.MOVE;
+    }
+
+    /** The mapping of a key the server may answer (attack, use, movement, jump, sneak, sprint, hotbar), or null. */
+    private static KeyMapping mappingOf(Options options, String name) {
+        if (name.equals(options.keyAttack.saveString())) {
+            return options.keyAttack;
+        }
+        if (name.equals(options.keyUse.saveString())) {
+            return options.keyUse;
+        }
+        if (name.equals(options.keyUp.saveString())) {
+            return options.keyUp;
+        }
+        if (name.equals(options.keyDown.saveString())) {
+            return options.keyDown;
+        }
+        if (name.equals(options.keyLeft.saveString())) {
+            return options.keyLeft;
+        }
+        if (name.equals(options.keyRight.saveString())) {
+            return options.keyRight;
+        }
+        if (name.equals(options.keyJump.saveString())) {
+            return options.keyJump;
+        }
+        if (name.equals(options.keyShift.saveString())) {
+            return options.keyShift;
+        }
+        if (name.equals(options.keySprint.saveString())) {
+            return options.keySprint;
+        }
+        int slot = hotbarSlot(options, name);
+        return slot < 0 ? null : options.keyHotbarSlots[slot];
+    }
+
+    private static int hotbarSlot(Options options, String name) {
+        for (int slot = 0; slot < options.keyHotbarSlots.length; slot++) {
+            if (name.equals(options.keyHotbarSlots[slot].saveString())) {
+                return slot;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * The server handled a player-input packet on its main thread, called by
+     * {@code ServerGamePacketListenerImplMixin}. Like an attack or use, it is counted on the tick the server is
+     * on while it handles packets: they are handled before {@code START_SERVER_TICK} fires
+     * ({@code MinecraftServer.java:985-993}).
+     */
+    public static void inputPacketArrived() {
+        if (active) {
+            checks.arrival(StageChecks.Kind.MOVE, serverTick);
+        }
+    }
+
+    /** The server handled a set-carried-item packet on its main thread; see {@link #inputPacketArrived}. */
+    public static void carriedItemPacketArrived() {
+        if (active) {
+            checks.arrival(StageChecks.Kind.HOTBAR, serverTick);
         }
     }
 

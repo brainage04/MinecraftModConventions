@@ -1,6 +1,5 @@
 package io.github.brainage04.minecraftmodconventions;
 
-import net.minecraft.world.entity.player.Input;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -181,41 +180,34 @@ class RuntimeChecksTest {
         assertNull(expected(RuntimeChecks.Role.OTHER, false, true, true, false, false));
     }
 
-    // Movement and hotbar presses, seen by their effect on the server's player.
+    // Movement and hotbar presses, answered by the packets the server handles.
 
-    private static final Input FORWARD = new Input(true, false, false, false, false, false, false);
-    private static final Input STILL = new Input(false, false, false, false, false, false, false);
-
-    @Test
-    void aMovementPressThatTheServersPlayerAnswersOnItsPlannedTickPasses() {
-        Object player = new Object();
+    /** A press made after client tick N, whose packet the server handles before it starts tick N + 2 (N + 3 for a hotbar key). */
+    private static void pressWith(StageChecks.Kind kind, String key, Runnable packetHandled) {
+        int delay = kind == StageChecks.Kind.HOTBAR ? StageChecks.HOTBAR_DELAY_TICKS : 0;
         RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK);
         RuntimeChecks.startClientTick();
-        RuntimeChecks.sampleServerPlayer(player, STILL, 0);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        RuntimeChecks.press(StageChecks.Kind.MOVE, "key.keyboard.w");
-        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.press(kind, key);
+        for (int tick = 1; tick <= 1 + delay; tick++) {
+            RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + tick);
+            RuntimeChecks.startClientTick();
+        }
+        packetHandled.run();
+        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 2 + delay);
         RuntimeChecks.startClientTick();
-        RuntimeChecks.sampleServerPlayer(player, FORWARD, 0);
-        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 2);
-        RuntimeChecks.startClientTick();
+    }
+
+    @Test
+    void aMovementPressAnsweredByAnInputPacketOnItsPlannedTickPasses() {
+        pressWith(StageChecks.Kind.MOVE, "key.keyboard.w", RuntimeChecks::inputPacketArrived);
 
         RuntimeChecks.close(STAGE);
     }
 
     @Test
-    void aMovementPressThatTheServersPlayerNeverAnswersFailsTheStage() {
-        Object player = new Object();
-        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK);
-        RuntimeChecks.startClientTick();
-        RuntimeChecks.sampleServerPlayer(player, STILL, 0);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        RuntimeChecks.press(StageChecks.Kind.MOVE, "key.keyboard.w");
-        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 1);
-        RuntimeChecks.startClientTick();
-        RuntimeChecks.sampleServerPlayer(player, STILL, 0);
-        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 2);
-        RuntimeChecks.startClientTick();
+    void aMovementPressWithNoInputPacketFailsTheStage() {
+        pressWith(StageChecks.Kind.MOVE, "key.keyboard.w", () -> { });
 
         AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
 
@@ -223,36 +215,25 @@ class RuntimeChecksTest {
     }
 
     @Test
-    void aHotbarChangeAtTheServerAnswersAHotbarPress() {
-        Object player = new Object();
-        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK);
-        RuntimeChecks.startClientTick();
-        RuntimeChecks.sampleServerPlayer(player, STILL, 0);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        RuntimeChecks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2");
-        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 1);
-        RuntimeChecks.startClientTick();
-        RuntimeChecks.sampleServerPlayer(player, STILL, 1);
-        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 2);
-        RuntimeChecks.startClientTick();
+    void aHotbarPressAnsweredByACarriedItemPacketPasses() {
+        pressWith(StageChecks.Kind.HOTBAR, "key.keyboard.2", RuntimeChecks::carriedItemPacketArrived);
 
         RuntimeChecks.close(STAGE);
     }
 
     @Test
-    void aDifferentPlayerStartsANewBaselineAndIsNotAnArrival() {
-        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK);
-        RuntimeChecks.startClientTick();
-        RuntimeChecks.sampleServerPlayer(new Object(), STILL, 0);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        RuntimeChecks.press(StageChecks.Kind.MOVE, "key.keyboard.w");
-        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 1);
-        RuntimeChecks.startClientTick();
-        RuntimeChecks.sampleServerPlayer(new Object(), FORWARD, 0);
-        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 2);
-        RuntimeChecks.startClientTick();
+    void aCarriedItemPacketDoesNotAnswerAMovementPress() {
+        pressWith(StageChecks.Kind.MOVE, "key.keyboard.w", RuntimeChecks::carriedItemPacketArrived);
 
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void anInactiveRuntimeChecksCountsNoPacket() {
+        RuntimeChecks.setActive(false);
+
+        RuntimeChecks.inputPacketArrived();
+        RuntimeChecks.carriedItemPacketArrived();
     }
 
     // A film with no stage markers: each caption is the start of a span, and the next caption ends it.

@@ -10,7 +10,7 @@ import java.util.Locale;
  * <li><b>R1</b>: every scripted press reaches the server on its planned tick. A client tick that opens
  * while the stage runs is paired with a server tick ({@link #pairTick}); the planned tick of a press is the
  * server tick of the client tick after it, since the game sends the press in that tick. The server reports
- * every attack and use it receives ({@link #arrival}). At the end marker each checked press needs an
+ * every attack, use, movement input change and hotbar change it receives ({@link #arrival}). At the end marker each checked press needs an
  * arrival of its kind on its planned tick, no client tick between the first and the last checked press may
  * have advanced the server by more or less than one tick (the harness's test thread can take longer than a
  * server tick between two client ticks, which the film's presses must not straddle), and a key declared with
@@ -27,9 +27,13 @@ import java.util.Locale;
  * outgrows an array fails R1 at its end marker.
  */
 final class StageChecks {
-    /** What a press makes the server receive: an attack on an entity or a block, or the use of an item, block or entity. */
+    /**
+     * What a press makes the server receive: an attack on an entity or a block, the use of an item, block or entity,
+     * a change to the player's movement input (a movement, jump, sneak or sprint key), or a change of the selected
+     * hotbar slot.
+     */
     enum Kind {
-        ATTACK, USE
+        ATTACK, USE, MOVE, HOTBAR
     }
 
     /**
@@ -41,6 +45,14 @@ final class StageChecks {
 
     /** The client ticks after a stage's start marker in which its own caption may still arrive. */
     static final int CAPTION_SETTLE_TICKS = 2;
+
+    /**
+     * The extra client ticks a hotbar press takes to reach the server. The slot changes in the tick after the
+     * press, in {@code handleKeybinds}, and the game sends it from {@code MultiPlayerGameMode.tick}, which runs
+     * before {@code handleKeybinds} in {@code Minecraft.tick} ({@code Minecraft.java:1775} and {@code :1789};
+     * {@code MultiPlayerGameMode.java:297}, {@code :310-316}), so the packet leaves one tick later than an attack's.
+     */
+    static final int HOTBAR_DELAY_TICKS = 1;
 
     /** How far from its planned tick an arrival is still named as that press's, late or early. */
     static final int ARRIVAL_WINDOW_TICKS = 3;
@@ -109,6 +121,21 @@ final class StageChecks {
         return stage;
     }
 
+    /** The caption now on screen, or an empty text when none has been pushed. */
+    synchronized String currentCaption() {
+        return caption;
+    }
+
+    /** Drops the open stage with no verdict, and with it the presses and arrivals it collected. */
+    synchronized void abandon() {
+        open = false;
+        Arrays.fill(pressKeys, 0, presses, null);
+        Arrays.fill(pressKinds, 0, presses, null);
+        Arrays.fill(arrivalKinds, 0, arrivals, null);
+        presses = 0;
+        arrivals = 0;
+    }
+
     /** Starts a stage. Returns the R2 failure when another stage is still open, which the new stage then replaces. */
     synchronized String open(String id, StageOptions stageOptions, int clientTick) {
         String failure = open
@@ -146,9 +173,9 @@ final class StageChecks {
     }
 
     /**
-     * A press of an attack or use key during the stage. {@code checked} presses (made by a click helper that
-     * expects the server to receive them) and presses of a key declared with {@link #cadence} must arrive on the
-     * tick planned for them.
+     * A press of a key the server answers (attack, use, movement or hotbar) during the stage. {@code checked}
+     * presses (the ones the game sends to the server, which the caller decides) and presses of a key declared with
+     * {@link #cadence} must arrive on the tick planned for them.
      */
     synchronized void press(Kind kind, String key, boolean checked) {
         if (!open) {
@@ -161,7 +188,8 @@ final class StageChecks {
         pressKinds[presses] = kind;
         pressKeys[presses] = key;
         pressClientTicks[presses] = pairedClientTick + 1;
-        pressPlanned[presses] = pairedServerTick == NO_SERVER_TICK ? NO_SERVER_TICK : pairedServerTick + 1;
+        pressPlanned[presses] = pairedServerTick == NO_SERVER_TICK ? NO_SERVER_TICK
+                : pairedServerTick + 1 + (kind == Kind.HOTBAR ? HOTBAR_DELAY_TICKS : 0);
         pressChecked[presses] = checked;
         presses++;
     }

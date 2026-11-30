@@ -241,6 +241,18 @@ class StageChecksTest {
     }
 
     @Test
+    void r1AHotbarPressIsPlannedOneTickLaterThanAnAttackBecauseItsPacketLeavesAtTheNextTick() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true);
+        int planned = server + 1 + StageChecks.HOTBAR_DELAY_TICKS;
+        ticks(StageChecks.HOTBAR_DELAY_TICKS + 1);
+        checks.arrival(StageChecks.Kind.HOTBAR, planned);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
     void r1AHotbarPressThatNeverArrivesFailsTheStageAsEndingBeforeItsWorkWasDone() {
         open(StageOptions.DEFAULT);
         checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true);
