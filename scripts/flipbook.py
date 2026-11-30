@@ -2,7 +2,8 @@
 """Turns a recording into a flipbook a reviewer can read in full: tiles of the frames that changed, and under
 each row of tiles the player's input drawn from the event log.
 
-usage: flipbook.py VIDEO.mp4 EVENTS.jsonl META.json [--out DIR]
+usage: flipbook.py VIDEO.mp4 EVENTS.jsonl META.json [--out DIR] [--gui-scale N] [--cap NAME=X,Y,W,H]
+                   [--caption-box X,Y,W,H]
 
 DIR defaults to VIDEO.flipbook beside the video. It holds the sheets (PNG), `index.md` (the sheets, the stages, the
 repeated frames and every press while down) and `changed-pixels.csv` (the measurement behind every keep or drop).
@@ -30,8 +31,16 @@ in the log is a mark of its own, side by side when a tick has several, in an ord
 A press and release in one client tick has no bar to show, so it gets a short bar. The strip is drawn from `tick`
 and `input_end` lines only, never from pixels.
 
+Frame numbers and flags (format G). A second pass writes `frames.tsv` (one row of numbers for every frame),
+`flags.md` (the log as frames, the runs of identical frames, and the flags) and `crops/` (a full-detail picture of
+each flagged frame). The flags are a cap lit with no logged press, an almost black picture, STILL_MIN_RUN or more
+identical frames, and a caption box that changes and changes back. The metadata does not say where the input
+overlay's caps and the caption panel are in the video, so `overlay_geometry` derives them from the recorder's layout
+rules and the options replace what it derives.
+
 Output directory. A run writes `flipbook-manifest.json` listing its files, and the next run into the same directory
-removes those files and no others. A directory with files and no manifest is refused.
+removes those files and no others. A directory with files and no manifest is refused, and so is a name taken by a
+file, directory or symlink the manifest does not list.
 """
 import argparse
 import bisect
@@ -120,8 +129,14 @@ CAP_CELLS = {"W": (KEY_STEP, 0, KEY_SIZE), "A": (0, KEY_STEP, KEY_SIZE), "S": (K
              "D": (2 * KEY_STEP, KEY_STEP, KEY_SIZE), "Space": (0, 2 * KEY_STEP, OVERLAY_SPAN),
              "LMB": (0, 3 * KEY_STEP, OVERLAY_BUTTON), "RMB": (OVERLAY_SPAN - OVERLAY_BUTTON, 3 * KEY_STEP, OVERLAY_BUTTON),
              "Shift": (0, 5 * KEY_STEP, OVERLAY_BUTTON), "CTRL": (OVERLAY_SPAN - OVERLAY_BUTTON, 5 * KEY_STEP, OVERLAY_BUTTON)}
-PATCH_INSET = 2
-PATCH_HEIGHT = 3
+# The part of each cap without its label, as (dx, dy, w, h) in video pixels from the cap's top left corner at GUI scale
+# PATCH_SCALE. They are the strips the frame-format comparison measured (lib.py PATCH) written as offsets from the caps
+# the layout gives, and its thresholds were chosen against them: the caps are translucent, so what a strip reads
+# depends on where it is.
+PATCH_SCALE = 3
+PATCH_OFFSETS = {"W": (3, 10, 40, 8), "A": (4, 10, 30, 8), "S": (4, 10, 30, 8), "D": (5, 10, 30, 8),
+                 "Space": (5, 9, 80, 8), "LMB": (5, 5, 80, 8), "RMB": (5, 5, 80, 8), "Shift": (5, 6, 80, 8),
+                 "CTRL": (5, 6, 80, 8)}
 CAPTION_TEXT_WIDTH = 360
 CAPTION_PADDING = 4
 CAPTION_LINE = 11
@@ -583,11 +598,14 @@ class GLayout(NamedTuple):
 
 def g_layout(geometry, width, height) -> GLayout:
     """The analysis picture: `G_WIDTH` wide, with one strip of each cap measured in the full-size frame. `patches`
-    holds (name, rectangle in video pixels) in `CAP_CELLS` order, `caption` the caption box in picture pixels."""
+    holds (name, rectangle in video pixels) in `CAP_CELLS` order: each strip sits at `PATCH_OFFSETS` from its cap, the
+    offsets scaled from `PATCH_SCALE` to the GUI scale. `caption` is the caption box in picture pixels."""
     scale = geometry.gui_scale
-    patches = [(name, clamp_rect((x + PATCH_INSET * scale, y + PATCH_INSET * scale, w - 2 * PATCH_INSET * scale,
-                                  PATCH_HEIGHT * scale), width, height))
-               for name in CAP_CELLS for x, y, w, _ in [geometry.caps[name]]]
+    patches = []
+    for name in CAP_CELLS:
+        x, y = geometry.caps[name][:2]
+        dx, dy, w, h = (max(1, round(v * scale / PATCH_SCALE)) for v in PATCH_OFFSETS[name])
+        patches.append((name, clamp_rect((x + dx, y + dy, w, h), width, height)))
     small_height = round(G_WIDTH * height / width)
     ratio = G_WIDTH / width
     x, y, w, h = clamp_rect(geometry.caption, width, height)
@@ -598,13 +616,12 @@ def g_layout(geometry, width, height) -> GLayout:
 
 def g_graph(layout, width, height) -> str:
     """The ffmpeg graph for one analysis frame: the grey picture with, as one extra row under it, the mean of each
-    cap's strip in the first pixels. Grey is expanded to full range, as a picture converted to RGB is."""
-    expand = "flags=area:out_range=pc"
+    cap's strip in the first pixels. Grey is taken from the RGB picture, as the frame-format comparison did."""
     branches = len(layout.patches) + 1
-    parts = [f"[0:v]split={branches}" + "".join(f"[s{i}]" for i in range(branches)),
-             f"[s0]scale={layout.width}:{layout.height}:{expand},format=gray[picture]"]
+    parts = [f"[0:v]format=rgb24,format=gray,split={branches}" + "".join(f"[s{i}]" for i in range(branches)),
+             f"[s0]scale={layout.width}:{layout.height}:flags=area,format=gray[picture]"]
     for index, (_, (x, y, w, h)) in enumerate(layout.patches):
-        parts.append(f"[s{index + 1}]crop={w}:{h}:{x}:{y},scale=1:1:{expand},format=gray[p{index}]")
+        parts.append(f"[s{index + 1}]crop={w}:{h}:{x}:{y},scale=1:1:flags=area,format=gray[p{index}]")
     parts.append("".join(f"[p{i}]" for i in range(len(layout.patches))) + f"hstack=inputs={len(layout.patches)},"
                  f"pad={layout.width}:1:0:0:color=black,format=gray[strips]")
     parts.append("[picture][strips]vstack=inputs=2,format=gray[out]")
