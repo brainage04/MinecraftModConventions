@@ -4,6 +4,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -19,11 +20,14 @@ class RuntimeChecksTest {
     private static final long SHORT_TIMEOUT_NANOS = TimeUnit.MILLISECONDS.toNanos(50);
     private static final long LONG_WAIT_SECONDS = 5;
     private static final int FIRST_SERVER_TICK = 100;
+    private static final UUID PLAYER = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final UUID OTHER_PLAYER = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
     @BeforeEach
     void activate() {
         RuntimeChecks.reset();
-        RuntimeChecks.setActive(true);
+        RuntimeChecks.beginFilm();
+        RuntimeChecks.setFilmingPlayer(PLAYER);
     }
 
     @AfterEach
@@ -126,8 +130,8 @@ class RuntimeChecksTest {
     }
 
     @Test
-    void anInactiveRuntimeChecksTakesNoPartInAMarker() {
-        RuntimeChecks.setActive(false);
+    void aClientTestThatNeverBeganAFilmTakesNoPartInAMarker() {
+        RuntimeChecks.reset();
 
         RuntimeChecks.open(STAGE, StageOptions.atLeast(40));
         RuntimeChecks.close(STAGE);
@@ -139,13 +143,13 @@ class RuntimeChecksTest {
     private static StageChecks.Kind expected(RuntimeChecks.Role role, boolean screenOpen, boolean targetsSomething,
             boolean holdsAnItem, boolean keyAlreadyDown, boolean slotAlreadySelected) {
         return RuntimeChecks.expectedKind(role, screenOpen, targetsSomething, holdsAnItem, keyAlreadyDown,
-                slotAlreadySelected);
+                slotAlreadySelected, false);
     }
 
     @Test
-    void anAttackOnATargetReachesTheServerButAnAttackOnAirDoesNot() {
+    void anAttackReachesTheServerWhetherItTargetsSomethingOrAir() {
         assertEquals(StageChecks.Kind.ATTACK, expected(RuntimeChecks.Role.ATTACK, false, true, false, false, false));
-        assertNull(expected(RuntimeChecks.Role.ATTACK, false, false, true, false, false));
+        assertEquals(StageChecks.Kind.ATTACK, expected(RuntimeChecks.Role.ATTACK, false, false, true, false, false));
     }
 
     @Test
@@ -153,6 +157,18 @@ class RuntimeChecksTest {
         assertEquals(StageChecks.Kind.USE, expected(RuntimeChecks.Role.USE, false, true, false, false, false));
         assertEquals(StageChecks.Kind.USE, expected(RuntimeChecks.Role.USE, false, false, true, false, false));
         assertNull(expected(RuntimeChecks.Role.USE, false, false, false, false, false));
+    }
+
+    @Test
+    void anAttackOrUseWhileAnItemIsInUseSendsNothing() {
+        assertNull(RuntimeChecks.expectedKind(RuntimeChecks.Role.ATTACK, false, true, true, false, false, true));
+        assertNull(RuntimeChecks.expectedKind(RuntimeChecks.Role.USE, false, true, true, false, false, true));
+    }
+
+    @Test
+    void aDropAndASwapOfTheOffhandAlwaysReachTheServer() {
+        assertEquals(StageChecks.Kind.DROP, expected(RuntimeChecks.Role.DROP, false, false, false, false, false));
+        assertEquals(StageChecks.Kind.SWAP, expected(RuntimeChecks.Role.SWAP, false, false, false, false, false));
     }
 
     @Test
@@ -169,8 +185,7 @@ class RuntimeChecksTest {
 
     @Test
     void aPressWithAScreenOpenNeverReachesTheGameSoNothingIsExpected() {
-        for (RuntimeChecks.Role role : new RuntimeChecks.Role[] {RuntimeChecks.Role.ATTACK, RuntimeChecks.Role.USE,
-                RuntimeChecks.Role.MOVE, RuntimeChecks.Role.HOTBAR}) {
+        for (RuntimeChecks.Role role : RuntimeChecks.Role.values()) {
             assertNull(expected(role, true, true, true, false, false), role.name());
         }
     }
@@ -180,15 +195,15 @@ class RuntimeChecksTest {
         assertNull(expected(RuntimeChecks.Role.OTHER, false, true, true, false, false));
     }
 
-    // Movement and hotbar presses, answered by the packets the server handles.
+    // Movement, hotbar, punch, drop and swap presses, answered by the packets the server handles.
 
-    /** A press made after client tick N, whose packet the server handles before it starts tick N + 2 (N + 3 for a hotbar key). */
-    private static void pressWith(StageChecks.Kind kind, String key, Runnable packetHandled) {
+    /** A press made after client tick N, whose packet the server handles before it starts tick N + 2 (N + 3 for a lone hotbar key). */
+    private static void pressWith(StageChecks.Kind kind, String key, int payload, Runnable packetHandled) {
         int delay = kind == StageChecks.Kind.HOTBAR ? StageChecks.HOTBAR_DELAY_TICKS : 0;
         RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK);
         RuntimeChecks.startClientTick();
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        RuntimeChecks.press(kind, key);
+        RuntimeChecks.press(kind, key, payload);
         for (int tick = 1; tick <= 1 + delay; tick++) {
             RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + tick);
             RuntimeChecks.startClientTick();
@@ -198,16 +213,19 @@ class RuntimeChecksTest {
         RuntimeChecks.startClientTick();
     }
 
+    private static final int FORWARD = StageChecks.INPUT_FORWARD;
+    private static final int LEFT = StageChecks.INPUT_LEFT;
+
     @Test
-    void aMovementPressAnsweredByAnInputPacketOnItsPlannedTickPasses() {
-        pressWith(StageChecks.Kind.MOVE, "key.keyboard.w", RuntimeChecks::inputPacketArrived);
+    void aMovementPressAnsweredByAnInputPacketCarryingItsKeyPasses() {
+        pressWith(StageChecks.Kind.MOVE, "key.keyboard.w", FORWARD, () -> RuntimeChecks.inputPacketArrived(PLAYER, FORWARD));
 
         RuntimeChecks.close(STAGE);
     }
 
     @Test
-    void aMovementPressWithNoInputPacketFailsTheStage() {
-        pressWith(StageChecks.Kind.MOVE, "key.keyboard.w", () -> { });
+    void anInputPacketWithoutTheKeyDoesNotAnswerItsPress() {
+        pressWith(StageChecks.Kind.MOVE, "key.keyboard.w", FORWARD, () -> RuntimeChecks.inputPacketArrived(PLAYER, LEFT));
 
         AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
 
@@ -215,25 +233,136 @@ class RuntimeChecksTest {
     }
 
     @Test
-    void aHotbarPressAnsweredByACarriedItemPacketPasses() {
-        pressWith(StageChecks.Kind.HOTBAR, "key.keyboard.2", RuntimeChecks::carriedItemPacketArrived);
-
-        RuntimeChecks.close(STAGE);
-    }
-
-    @Test
-    void aCarriedItemPacketDoesNotAnswerAMovementPress() {
-        pressWith(StageChecks.Kind.MOVE, "key.keyboard.w", RuntimeChecks::carriedItemPacketArrived);
+    void aMovementPressWithNoInputPacketFailsTheStage() {
+        pressWith(StageChecks.Kind.MOVE, "key.keyboard.w", FORWARD, () -> { });
 
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
     }
 
     @Test
-    void anInactiveRuntimeChecksCountsNoPacket() {
-        RuntimeChecks.setActive(false);
+    void aHotbarPressAnsweredByACarriedItemPacketForItsSlotPasses() {
+        pressWith(StageChecks.Kind.HOTBAR, "key.keyboard.2", 1, () -> RuntimeChecks.carriedItemPacketArrived(PLAYER, 1));
 
-        RuntimeChecks.inputPacketArrived();
-        RuntimeChecks.carriedItemPacketArrived();
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aCarriedItemPacketForAnotherSlotDoesNotAnswerAHotbarPress() {
+        pressWith(StageChecks.Kind.HOTBAR, "key.keyboard.2", 1, () -> RuntimeChecks.carriedItemPacketArrived(PLAYER, 4));
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void anAttackAtAirIsAnsweredByThePunchPacket() {
+        pressWith(StageChecks.Kind.ATTACK, "key.mouse.left", StageChecks.NO_PAYLOAD,
+                () -> RuntimeChecks.punchPacketArrived(PLAYER));
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aDropAndASwapAreAnsweredByTheirPlayerActionPackets() {
+        pressWith(StageChecks.Kind.DROP, "key.keyboard.q", StageChecks.NO_PAYLOAD,
+                () -> RuntimeChecks.dropPacketArrived(PLAYER));
+        RuntimeChecks.close(STAGE);
+        RuntimeChecks.reset();
+        RuntimeChecks.beginFilm();
+        RuntimeChecks.setFilmingPlayer(PLAYER);
+
+        pressWith(StageChecks.Kind.SWAP, "key.keyboard.f", StageChecks.NO_PAYLOAD,
+                () -> RuntimeChecks.swapPacketArrived(PLAYER));
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aDropThatNeverReachesTheServerFailsTheStage() {
+        pressWith(StageChecks.Kind.DROP, "key.keyboard.q", StageChecks.NO_PAYLOAD, () -> { });
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void aPacketFromAnotherPlayerAnswersNothing() {
+        pressWith(StageChecks.Kind.ATTACK, "key.mouse.left", StageChecks.NO_PAYLOAD,
+                () -> RuntimeChecks.punchPacketArrived(OTHER_PLAYER));
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void aUseCallbackForAnotherPlayerAnswersNothing() {
+        pressWith(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD,
+                () -> RuntimeChecks.useArrived(OTHER_PLAYER));
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void aUseCallbackForTheFilmingPlayerAnswersAUsePress() {
+        pressWith(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD,
+                () -> RuntimeChecks.useArrived(PLAYER));
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aClientTestThatNeverBeganAFilmCountsNoPacket() {
+        RuntimeChecks.reset();
+
+        RuntimeChecks.inputPacketArrived(PLAYER, FORWARD);
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, 1);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+    }
+
+    // The film's lifecycle: checks run only between beginFilm and endFilm, and each film starts clean.
+
+    @Test
+    void captionsOutsideAFilmAreNotChecked() {
+        RuntimeChecks.reset();
+
+        RuntimeChecks.caption("a", "First");
+        RuntimeChecks.caption("b", "Second");
+
+        assertFalse(RuntimeChecks.isStageOpen());
+    }
+
+    @Test
+    void aSecondFilmInTheSameProcessGetsItsCaptionSpansAfterAFilmWithStages() {
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        ticks(StageChecks.STAGE_TAIL_TICKS);
+        RuntimeChecks.close(STAGE);
+        RuntimeChecks.endFilm();
+
+        RuntimeChecks.beginFilm();
+        RuntimeChecks.caption("spawn.first", "First");
+        ticks(StageChecks.STAGE_TAIL_TICKS - 1);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.caption("spawn.second", "Second"));
+
+        assertTrue(failure.getMessage().startsWith("R2 FAIL stage spawn.first:"), failure.getMessage());
+    }
+
+    @Test
+    void endingAFilmWithAnExplicitStageStillOpenFailsR2NamingTheStage() {
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        ticks(StageChecks.STAGE_TAIL_TICKS);
+
+        AssertionError failure = assertThrows(AssertionError.class, RuntimeChecks::endFilm);
+
+        assertTrue(failure.getMessage().startsWith("R2 FAIL stage " + STAGE + ":"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("end marker"), failure.getMessage());
+        assertFalse(RuntimeChecks.isStageOpen());
+    }
+
+    @Test
+    void endingAFilmTurnsTheChecksOff() {
+        RuntimeChecks.endFilm();
+
+        RuntimeChecks.caption("a", "First");
+        RuntimeChecks.caption("b", "Second");
+
+        assertFalse(RuntimeChecks.isStageOpen());
     }
 
     // A film with no stage markers: each caption is the start of a span, and the next caption ends it.
@@ -265,19 +394,19 @@ class RuntimeChecksTest {
     }
 
     @Test
-    void finishingTheRecordingEndsTheLastSpan() {
+    void endingTheFilmEndsTheLastSpan() {
         RuntimeChecks.caption("spawn.last", "Last");
         ticks(StageChecks.STAGE_TAIL_TICKS - 1);
 
-        AssertionError failure = assertThrows(AssertionError.class, RuntimeChecks::finishCaptionSpans);
+        AssertionError failure = assertThrows(AssertionError.class, RuntimeChecks::endFilm);
 
         assertTrue(failure.getMessage().startsWith("R2 FAIL stage spawn.last:"), failure.getMessage());
         assertFalse(RuntimeChecks.isStageOpen());
     }
 
     @Test
-    void finishingWithNoSpanOpenDoesNothing() {
-        RuntimeChecks.finishCaptionSpans();
+    void endingAFilmWithNoSpanOpenDoesNothing() {
+        RuntimeChecks.endFilm();
     }
 
     @Test
@@ -300,6 +429,6 @@ class RuntimeChecksTest {
         RuntimeChecks.caption("spawn.first", "First");
         ticks(StageChecks.STAGE_TAIL_TICKS);
 
-        RuntimeChecks.finishCaptionSpans();
+        RuntimeChecks.endFilm();
     }
 }

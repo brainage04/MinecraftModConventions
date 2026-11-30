@@ -120,7 +120,7 @@ class ClientGameTestStagesTest {
     @Test
     void aStageEndedByTheMarkerBeforeItsDeclaredLengthFailsTheTakeNamingR2() {
         RuntimeChecks.reset();
-        RuntimeChecks.setActive(true);
+        RuntimeChecks.beginFilm();
         try {
             capture(() -> ClientGameTestStages.markStage("iceskates.spawn", StageOptions.atLeast(40)));
 
@@ -135,7 +135,7 @@ class ClientGameTestStagesTest {
     @Test
     void aMarkerPairKeepsItsPrintedLinesWhateverTheRulesSay() {
         RuntimeChecks.reset();
-        RuntimeChecks.setActive(true);
+        RuntimeChecks.beginFilm();
         try {
             String printed = capture(() -> {
                 ClientGameTestStages.markStage("iceskates.spawn");

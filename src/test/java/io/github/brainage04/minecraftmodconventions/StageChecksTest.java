@@ -264,6 +264,135 @@ class StageChecksTest {
         assertTrue(verdict.r2().contains("key.keyboard.2 press #1"), verdict.r2());
     }
 
+    // One arrival answers one press.
+
+    @Test
+    void r1TwoAttackPressesOnOnePlannedTickWithOneArrivalFail() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        int planned = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, planned);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertFalse(verdict.ok(), "the second attack has no arrival of its own");
+    }
+
+    @Test
+    void r1TwoAttackPressesOnOnePlannedTickWithTwoArrivalsPass() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        int planned = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, planned);
+        checks.arrival(StageChecks.Kind.ATTACK, planned);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1ALateArrivalAnswersItsOwnPressAndNotALaterOne() {
+        open(StageOptions.DEFAULT);
+        attack(1);
+        ticks(GAP);
+        attack(0);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("press #1"), verdict.r1());
+    }
+
+    @Test
+    void r1ACombinedMovementPacketCarryingBothPressedKeysAnswersBothPresses() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.w", true, StageChecks.INPUT_FORWARD);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.a", true, StageChecks.INPUT_LEFT);
+        int planned = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.MOVE, planned, StageChecks.INPUT_FORWARD | StageChecks.INPUT_LEFT);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AMovementPacketMissingOneOfTwoPressedKeysFailsTheMissingOne() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.w", true, StageChecks.INPUT_FORWARD);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.a", true, StageChecks.INPUT_LEFT);
+        int planned = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.MOVE, planned, StageChecks.INPUT_FORWARD);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertFalse(verdict.ok());
+        assertTrue((verdict.r1() + verdict.r2()).contains("key.keyboard.a press #1"), verdict.failures());
+    }
+
+    // The hotbar's packet leaves at the next tick, or at once when an action in the same tick sends it first.
+
+    @Test
+    void r1AHotbarPressWithNoActionInItsTickFailsWhenItsPacketComesAtOnce() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
+        int immediate = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.HOTBAR, immediate, 1);
+        ticks(GAP);
+
+        assertNotNull(checks.close(STAGE, client).r1());
+    }
+
+    @Test
+    void r1AHotbarPressFollowedByAUseInTheSameTickAcceptsTheImmediatePacket() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int immediate = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.HOTBAR, immediate, 1);
+        checks.arrival(StageChecks.Kind.USE, immediate);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AHotbarPressFollowedByAUseInTheSameTickAlsoAcceptsTheNextTickPacket() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int immediate = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.USE, immediate);
+        tick();
+        checks.arrival(StageChecks.Kind.HOTBAR, immediate + StageChecks.HOTBAR_DELAY_TICKS, 1);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AHotbarPacketForAnotherSlotDoesNotAnswerThePress() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
+        int planned = server + 1 + StageChecks.HOTBAR_DELAY_TICKS;
+        ticks(StageChecks.HOTBAR_DELAY_TICKS + 1);
+        checks.arrival(StageChecks.Kind.HOTBAR, planned, 5);
+        ticks(GAP);
+
+        assertFalse(checks.close(STAGE, client).ok());
+    }
+
     @Test
     void anAttackArrivalDoesNotAnswerAMovementPress() {
         open(StageOptions.DEFAULT);
