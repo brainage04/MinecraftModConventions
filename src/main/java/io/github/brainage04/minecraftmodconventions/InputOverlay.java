@@ -106,6 +106,9 @@ public final class InputOverlay {
     /** How lit each cap is, 0 to 1, in {@link #caps} order. */
     private static final float[] PROGRESS = new float[CAP_COUNT];
 
+    /** The frames each cap has been drawn lit, even faintly, since the run began. Never reset. */
+    private static final int[] LIT_FRAMES = new int[CAP_COUNT];
+
     /** The key each cap shows this frame, null for a cap with no key. */
     private static final String[] KEY_NAMES = new String[CAP_COUNT];
 
@@ -403,6 +406,41 @@ public final class InputOverlay {
                     textColour(progress),
                     textShadow(progress));
         }
+        countLitFrames(LIT_FRAMES, PROGRESS, caps.size());
+    }
+
+    /** Adds one frame to the count of every cap in {@code progress} drawn at all lit. */
+    static void countLitFrames(int[] counts, float[] progress, int capCount) {
+        for (int index = 0; index < capCount; index++) {
+            if (progress[index] > 0.0F) {
+                counts[index]++;
+            }
+        }
+    }
+
+    /**
+     * The frames the cap {@code capId} ({@code "attack"}, {@code "use"}, {@code "forward"}, ...) has been drawn
+     * lit since the run began. A film reads it before and after a click and asserts it grew, which shows the cap
+     * lit in a frame a viewer sees; a snapshot of the cap's brightness at one instant misses the press, which fades.
+     * Zero for an unknown cap, and before the first frame draws.
+     */
+    public static int litFrames(String capId) {
+        List<Cap> caps = layout;
+        return caps == null ? 0 : litFramesOf(caps, LIT_FRAMES, capId);
+    }
+
+    static int litFramesOf(List<Cap> caps, int[] counts, String capId) {
+        int index = capIndex(caps, capId);
+        return index < 0 ? 0 : counts[index];
+    }
+
+    static int capIndex(List<Cap> caps, String capId) {
+        for (int index = 0; index < caps.size(); index++) {
+            if (caps.get(index).id().equals(capId)) {
+                return index;
+            }
+        }
+        return -1;
     }
 
     /**

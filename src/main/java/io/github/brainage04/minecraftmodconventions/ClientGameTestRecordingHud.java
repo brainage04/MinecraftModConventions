@@ -69,14 +69,15 @@ public final class ClientGameTestRecordingHud {
     public static void showStep(String id, String title, String subtitle) {
         CaptionWording.requireDescribesTheMod(title);
         CaptionWording.requireDescribesTheMod(subtitle);
-        RuntimeChecks.caption(id, captionOf(title, subtitle));
+        String text = captionOf(title, subtitle);
+        RuntimeChecks.caption(id, text);
         if (!isEnabledForEnvironment()) {
             return;
         }
 
         Step step = new Step(clean(id), clean(title), clean(subtitle));
         currentStep = step;
-        caption = captionOf(step.title(), step.subtitle());
+        caption = text;
         log(step.id().isBlank() ? step.title() : step.id() + " - " + step.title());
     }
 

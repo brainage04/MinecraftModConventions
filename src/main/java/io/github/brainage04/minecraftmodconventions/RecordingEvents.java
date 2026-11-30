@@ -75,6 +75,14 @@ public final class RecordingEvents {
         }
     }
 
+    /** A caption span that ends now, which started at {@code startMillis}. */
+    static void span(long startMillis, String stageId) {
+        RecordingEventLog active = log;
+        if (active != null) {
+            active.span(startMillis, System.currentTimeMillis(), stageId);
+        }
+    }
+
     /** A stage's verdict on a rule, written at its end marker. */
     static void ruleCheck(String stageId, String rule, String failure) {
         RecordingEventLog active = log;

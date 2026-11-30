@@ -19,6 +19,7 @@ public final class ClientGameTestRecorder {
             }
             ClientGameTestRecordingHud.clear();
             InputOverlay.clear();
+            RuntimeChecks.beginFilm();
         });
         ClientGameTestRecordingSession.start(context::waitTick, windowRect(context));
     }
@@ -52,13 +53,16 @@ public final class ClientGameTestRecorder {
 
     public static void stopRecording(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
-        RuntimeChecks.finishCaptionSpans();
-        context.runOnClient(client -> {
-            if (ClientGameTestRecordingSession.isEnabled() && client.level != null) {
-                throw new IllegalStateException("Stop recording after disconnecting from the world.");
-            }
-        });
-        ClientGameTestRecordingSession.finish(context::waitTick);
+        try {
+            RuntimeChecks.endFilm();
+        } finally {
+            context.runOnClient(client -> {
+                if (ClientGameTestRecordingSession.isEnabled() && client.level != null) {
+                    throw new IllegalStateException("Stop recording after disconnecting from the world.");
+                }
+            });
+            ClientGameTestRecordingSession.finish(context::waitTick);
+        }
     }
 
     public static void showStep(ClientGameTestContext context, String id, String title, String subtitle) {

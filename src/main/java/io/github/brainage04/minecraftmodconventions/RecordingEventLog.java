@@ -41,7 +41,7 @@ import java.util.List;
 final class RecordingEventLog {
     static final String SCHEMA = "mmc-events-1";
 
-    static final List<String> STREAMS = List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold");
+    static final List<String> STREAMS = List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";
@@ -50,6 +50,7 @@ final class RecordingEventLog {
     static final String EVENT_CHAT = "chat";
     static final String EVENT_INPUT_END = "input_end";
     static final String EVENT_RULE_CHECK = "rule_check";
+    static final String EVENT_SPAN = "span";
     static final String EVENT_HOLD_START = "hold_start";
     static final String EVENT_HOLD_END = "hold_end";
     /** The {@code server_tick} of a client tick that has no server to pair with: the field is left out. */
@@ -177,6 +178,21 @@ final class RecordingEventLog {
         begin(start ? EVENT_STAGE_START : EVENT_STAGE_END, clientTicks + 1, timeMillis);
         line.append(",\"stage_id\":");
         string(line, stageId);
+        end(timeMillis, true);
+    }
+
+    /**
+     * A caption span of a film with no stage markers, written once when it ends: {@code startMillis} is when its
+     * caption came, {@code timeMillis} when the next one replaced it or the recording stopped. Flushed at once.
+     */
+    synchronized void span(long startMillis, long timeMillis, String stageId) {
+        if (closed) {
+            return;
+        }
+        begin(EVENT_SPAN, clientTicks + 1, timeMillis);
+        line.append(",\"stage_id\":");
+        string(line, stageId);
+        line.append(",\"start_millis\":").append(startMillis);
         end(timeMillis, true);
     }
 

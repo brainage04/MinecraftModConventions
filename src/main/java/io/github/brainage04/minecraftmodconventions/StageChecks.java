@@ -29,17 +29,32 @@ import java.util.Locale;
 final class StageChecks {
     /**
      * What a press makes the server receive: an attack on an entity or a block, the use of an item, block or entity,
-     * a change to the player's movement input (a movement, jump, sneak or sprint key), or a change of the selected
-     * hotbar slot.
+     * a change to the player's movement input (a movement, jump, sneak or sprint key), a change of the selected
+     * hotbar slot, a drop of the held item, or a swap with the offhand.
      */
     enum Kind {
-        ATTACK, USE, MOVE, HOTBAR
+        ATTACK, USE, MOVE, HOTBAR, DROP, SWAP
     }
+
+    /** A press or arrival that carries no payload: it matches any payload of its kind. */
+    static final int NO_PAYLOAD = -1;
+
+    /**
+     * The bits of a movement packet's input state, in the order {@code Input.STREAM_CODEC} writes them: forward,
+     * backward, left, right, jump, shift, sprint. One {@code ServerboundPlayerInputPacket} can carry several.
+     */
+    static final int INPUT_FORWARD = 1;
+    static final int INPUT_BACKWARD = 2;
+    static final int INPUT_LEFT = 4;
+    static final int INPUT_RIGHT = 8;
+    static final int INPUT_JUMP = 16;
+    static final int INPUT_SHIFT = 32;
+    static final int INPUT_SPRINT = 64;
 
     /**
      * A caption that changed less than this many client ticks before the end marker may never be drawn: the cut
      * keeps a stage up to its marker, so a caption pushed on the marker's own tick is lost. It is the 4 ticks
-     * Accelerated Damage's film used, 200 ms, ten frames of a 30 fps recording.
+     * Accelerated Damage's film used, 200 ms, six frames of a 30 fps recording.
      */
     static final int STAGE_TAIL_TICKS = 4;
 
@@ -47,10 +62,13 @@ final class StageChecks {
     static final int CAPTION_SETTLE_TICKS = 2;
 
     /**
-     * The extra client ticks a hotbar press takes to reach the server. The slot changes in the tick after the
-     * press, in {@code handleKeybinds}, and the game sends it from {@code MultiPlayerGameMode.tick}, which runs
+     * The extra client ticks a lone hotbar press takes to reach the server. The slot changes in the tick after
+     * the press, in {@code handleKeybinds}, and the game sends it from {@code MultiPlayerGameMode.tick}, which runs
      * before {@code handleKeybinds} in {@code Minecraft.tick} ({@code Minecraft.java:1775} and {@code :1789};
      * {@code MultiPlayerGameMode.java:297}, {@code :310-316}), so the packet leaves one tick later than an attack's.
+     * When an attack, use or drop follows the slot change in the same tick, that action sends the slot first
+     * ({@code MultiPlayerGameMode.java:383-388}, {@code :433-435}, {@code :586}), so the packet may come at the
+     * press's own tick.
      */
     static final int HOTBAR_DELAY_TICKS = 1;
 
@@ -103,9 +121,13 @@ final class StageChecks {
     private final int[] pressClientTicks = new int[MAX_PRESSES];
     private final int[] pressPlanned = new int[MAX_PRESSES];
     private final boolean[] pressChecked = new boolean[MAX_PRESSES];
+    private final int[] pressPayloads = new int[MAX_PRESSES];
+    private final int[] pressSendServerTicks = new int[MAX_PRESSES];
     private int presses;
     private final Kind[] arrivalKinds = new Kind[MAX_ARRIVALS];
     private final int[] arrivalTicks = new int[MAX_ARRIVALS];
+    private final int[] arrivalPayloads = new int[MAX_ARRIVALS];
+    private final boolean[] arrivalConsumed = new boolean[MAX_ARRIVALS];
     private int arrivals;
     private boolean overflow;
     private final String[] cadenceKeys = new String[MAX_CADENCES];
@@ -171,6 +193,11 @@ final class StageChecks {
             slipDeltas[slips] = serverTick - pairedServerTick;
             slips++;
         }
+        for (int press = presses - 1; press >= 0 && pressClientTicks[press] >= clientTick; press--) {
+            if (pressClientTicks[press] == clientTick) {
+                pressSendServerTicks[press] = serverTick;
+            }
+        }
         pairedClientTick = clientTick;
         pairedServerTick = serverTick;
     }
@@ -181,6 +208,14 @@ final class StageChecks {
      * {@link #cadence} must arrive on the tick planned for them.
      */
     synchronized void press(Kind kind, String key, boolean checked) {
+        press(kind, key, checked, NO_PAYLOAD);
+    }
+
+    /**
+     * As {@link #press(Kind, String, boolean)}, with the payload its packet must carry: the slot for a hotbar
+     * press, the {@code INPUT_} bit for a movement press.
+     */
+    synchronized void press(Kind kind, String key, boolean checked, int payload) {
         if (!open) {
             return;
         }
@@ -194,11 +229,18 @@ final class StageChecks {
         pressPlanned[presses] = pairedServerTick == NO_SERVER_TICK ? NO_SERVER_TICK
                 : pairedServerTick + 1 + (kind == Kind.HOTBAR ? HOTBAR_DELAY_TICKS : 0);
         pressChecked[presses] = checked;
+        pressPayloads[presses] = payload;
+        pressSendServerTicks[presses] = NO_SERVER_TICK;
         presses++;
     }
 
-    /** The server received an attack or use, on server tick {@code serverTick}. */
+    /** The server received a packet of {@code kind} on server tick {@code serverTick}, carrying no payload. */
     synchronized void arrival(Kind kind, int serverTick) {
+        arrival(kind, serverTick, NO_PAYLOAD);
+    }
+
+    /** The server received a packet of {@code kind} on server tick {@code serverTick}, carrying {@code payload}. */
+    synchronized void arrival(Kind kind, int serverTick, int payload) {
         if (!open) {
             return;
         }
@@ -208,6 +250,8 @@ final class StageChecks {
         }
         arrivalKinds[arrivals] = kind;
         arrivalTicks[arrivals] = serverTick;
+        arrivalPayloads[arrivals] = payload;
+        arrivalConsumed[arrivals] = false;
         arrivals++;
     }
 
@@ -301,7 +345,8 @@ final class StageChecks {
             if (pressPlanned[press] == NO_SERVER_TICK || !isChecked(press)) {
                 continue;
             }
-            int nearest = nearestArrival(pressKinds[press], pressPlanned[press]);
+            int arrival = answeringArrival(press);
+            int nearest = arrival == NOT_SET ? NOT_SET : arrivalTicks[arrival];
             if (nearest == NOT_SET) {
                 if (pendingFailure == null) {
                     pendingFailure = String.format(Locale.ROOT,
@@ -309,11 +354,15 @@ final class StageChecks {
                                     + " server",
                             stage, pressKeys[press], ordinal(press), pressPlanned[press]);
                 }
-            } else if (nearest != pressPlanned[press]) {
+            } else if (nearest != pressPlanned[press] && nearest != immediateTick(press)) {
+                String sentOn = pressSendServerTicks[press] == NO_SERVER_TICK ? ""
+                        : String.format(Locale.ROOT, " (the client tick that sent it started on server tick %d)",
+                                pressSendServerTicks[press]);
                 return String.format(Locale.ROOT,
                         "R1 FAIL stage %s: %s press #%d (client tick %d) was planned for server tick %d and reached the"
-                                + " server on tick %d",
-                        stage, pressKeys[press], ordinal(press), pressClientTicks[press], pressPlanned[press], nearest);
+                                + " server on tick %d%s",
+                        stage, pressKeys[press], ordinal(press), pressClientTicks[press], pressPlanned[press], nearest,
+                        sentOn);
             }
         }
         for (int declared = 0; declared < cadences; declared++) {
@@ -359,22 +408,58 @@ final class StageChecks {
         return false;
     }
 
-    /** The arrival tick of {@code kind} nearest to {@code planned} within the window, or NOT_SET. An exact one wins. */
-    private int nearestArrival(Kind kind, int planned) {
+    /**
+     * The arrival that answers {@code press}, or NOT_SET. An arrival on a planned tick wins, else the nearest one
+     * within the window. A packet that answers one press (everything but movement) is used up, so a second press
+     * needs an arrival of its own. A movement packet carries every key that is down, so it may answer several.
+     */
+    private int answeringArrival(int press) {
+        Kind kind = pressKinds[press];
         int best = NOT_SET;
+        int bestDistance = Integer.MAX_VALUE;
         for (int arrival = 0; arrival < arrivals; arrival++) {
-            if (arrivalKinds[arrival] != kind) {
+            if (arrivalKinds[arrival] != kind || kind != Kind.MOVE && arrivalConsumed[arrival]
+                    || !payloadAnswers(press, arrival)) {
                 continue;
             }
-            int distance = Math.abs(arrivalTicks[arrival] - planned);
-            if (distance == 0) {
-                return planned;
-            }
-            if (distance <= ARRIVAL_WINDOW_TICKS && (best == NOT_SET || distance < Math.abs(best - planned))) {
-                best = arrivalTicks[arrival];
+            int distance = Math.min(Math.abs(arrivalTicks[arrival] - pressPlanned[press]),
+                    Math.abs(arrivalTicks[arrival] - immediateTick(press)));
+            if (distance <= ARRIVAL_WINDOW_TICKS && distance < bestDistance) {
+                best = arrival;
+                bestDistance = distance;
             }
         }
+        if (best != NOT_SET && kind != Kind.MOVE) {
+            arrivalConsumed[best] = true;
+        }
         return best;
+    }
+
+    private boolean payloadAnswers(int press, int arrival) {
+        int wanted = pressPayloads[press];
+        int carried = arrivalPayloads[arrival];
+        if (wanted == NO_PAYLOAD || carried == NO_PAYLOAD) {
+            return true;
+        }
+        return pressKinds[press] == Kind.MOVE ? (carried & wanted) != 0 : carried == wanted;
+    }
+
+    /**
+     * The tick a hotbar press's packet may also arrive on when an attack, use or drop shares its client tick,
+     * which sends the slot at once. Any other press has only its planned tick.
+     */
+    private int immediateTick(int press) {
+        if (pressKinds[press] != Kind.HOTBAR) {
+            return pressPlanned[press];
+        }
+        for (int other = 0; other < presses; other++) {
+            if (pressClientTicks[other] == pressClientTicks[press] && isChecked(other)
+                    && (pressKinds[other] == Kind.ATTACK || pressKinds[other] == Kind.USE
+                    || pressKinds[other] == Kind.DROP)) {
+                return pressPlanned[press] - HOTBAR_DELAY_TICKS;
+            }
+        }
+        return pressPlanned[press];
     }
 
     /** The position of a press among the presses of its own key in this stage, from 1. */
