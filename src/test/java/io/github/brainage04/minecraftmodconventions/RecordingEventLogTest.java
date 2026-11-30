@@ -142,6 +142,19 @@ class RecordingEventLogTest {
     }
 
     @Test
+    void aHoldWhoseLengthIsNotKnownAtItsStartLeavesTheTicksOut() {
+        RecordingEventLog log = open();
+        log.hold(now, true, RecordingEventLog.NO_TICKS);
+        tick(log);
+        log.hold(now, false, 18);
+        log.close(now);
+
+        List<JsonObject> holds = lines().stream().filter(line -> line.get("event").getAsString().startsWith("hold_")).toList();
+        assertFalse(holds.get(0).has("ticks"));
+        assertEquals(18, holds.get(1).get("ticks").getAsInt());
+    }
+
+    @Test
     void everyClientTickIsOneLineInOrder() {
         RecordingEventLog log = open();
         for (int index = 0; index < 5; index++) {

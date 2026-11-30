@@ -75,9 +75,25 @@ public final class ClientGameTestStages {
         if (ticks < 1) {
             throw new IllegalArgumentException("ticks must be at least 1: " + ticks);
         }
-        RecordingEvents.hold(true, ticks);
-        context.waitTicks(ticks);
-        RecordingEvents.hold(false, ticks);
+        hold(() -> context.waitTicks(ticks), ticks);
+    }
+
+    /**
+     * {@link #hold(ClientGameTestContext, int)} for a still that the film times itself, such as a wait on the
+     * clock: runs {@code still}, which must keep the picture still, and marks it as a hold.
+     */
+    public static void hold(Runnable still) {
+        hold(Objects.requireNonNull(still, "still"), RecordingEventLog.NO_TICKS);
+    }
+
+    private static void hold(Runnable still, int plannedTicks) {
+        RecordingEvents.hold(true, plannedTicks);
+        int from = RuntimeChecks.clientTicks();
+        try {
+            still.run();
+        } finally {
+            RecordingEvents.hold(false, RuntimeChecks.clientTicks() - from);
+        }
     }
 
     private static void stage(String marker, String id) {

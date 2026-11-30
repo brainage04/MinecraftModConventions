@@ -54,6 +54,8 @@ final class RecordingEventLog {
     static final String EVENT_HOLD_END = "hold_end";
     /** The {@code server_tick} of a client tick that has no server to pair with: the field is left out. */
     static final int NO_SERVER_TICK = -1;
+    /** The {@code ticks} of a hold whose length its film does not know: the field is left out. */
+    static final int NO_TICKS = -1;
 
     /**
      * The buffer's size. {@code FileOutputStream.writeBytes} copies up to 8192 bytes on the stack and
@@ -199,13 +201,18 @@ final class RecordingEventLog {
         end(timeMillis, true);
     }
 
-    /** The start or end of a hold the film declared: the picture may stand still for {@code ticks} client ticks. */
+    /**
+     * The start or end of a hold the film declared: the picture may stand still. {@code ticks} is the length in
+     * client ticks, or {@link #NO_TICKS} for a start whose length the film does not know, which leaves the field out.
+     */
     synchronized void hold(long timeMillis, boolean start, int ticks) {
         if (closed) {
             return;
         }
         begin(start ? EVENT_HOLD_START : EVENT_HOLD_END, clientTicks + 1, timeMillis);
-        line.append(",\"ticks\":").append(ticks);
+        if (ticks != NO_TICKS) {
+            line.append(",\"ticks\":").append(ticks);
+        }
         end(timeMillis, true);
     }
 

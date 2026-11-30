@@ -91,6 +91,25 @@ class ClientGameTestStagesTest {
     }
 
     @Test
+    void aHoldThatTheFilmTimesItselfRunsItsOwnStillAndNoWaitOfItsOwn() {
+        int[] ran = {0};
+
+        ClientGameTestStages.hold(() -> ran[0]++);
+
+        assertEquals(1, ran[0]);
+    }
+
+    @Test
+    void aHoldWhoseStillFailsRethrowsTheFailure() {
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> ClientGameTestStages.hold(() -> {
+                    throw new IllegalStateException("still failed");
+                }));
+
+        assertEquals("still failed", failure.getMessage());
+    }
+
+    @Test
     void aHoldOfNoTicksIsRejected() {
         RecordingTestContext context = new RecordingTestContext();
 

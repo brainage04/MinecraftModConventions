@@ -85,6 +85,11 @@ final class RuntimeChecks {
         guardTimeoutNanos = nanos;
     }
 
+    /** The client ticks started since the run began. */
+    static int clientTicks() {
+        return clientTick;
+    }
+
     /** The server tick the client's latest tick started on, or {@link StageChecks#NO_SERVER_TICK}. */
     static int pairedServerTick() {
         return clientSeenServerTick;
