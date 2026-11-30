@@ -16,4 +16,7 @@ apply from: rootProject.file("gradle/plugin-component.gradle")
 dependencies {
 	implementation "com.diffplug.spotless:spotless-plugin-gradle:8.9.0"
 	implementation "com.google.code.gson:gson:2.13.2"
+	// 7.40.0 and 7.41.0 import rewrite-bom 8.91.0, which is not on Maven Central or the plugin portal yet.
+	implementation "org.openrewrite:plugin:7.39.0"
+	testImplementation gradleTestKit()
 }

@@ -1,0 +1,480 @@
+package io.github.brainage04.minecraftmodconventions.gradle.quality;
+
+import org.gradle.testkit.runner.BuildResult;
+import org.gradle.testkit.runner.GradleRunner;
+import org.gradle.testkit.runner.TaskOutcome;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
+
+import javax.xml.parsers.DocumentBuilderFactory;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Runs Checkstyle on a fixture project with one source that holds and one that breaks each style module, so the
+ * modules' scope is pinned: what a convention allows must pass and what it forbids must be reported.
+ */
+class StyleChecksTest {
+    private static final String PLUGIN_ID = "io.github.brainage04.java-quality-conventions";
+    private static final String REPORT = "build/reports/checkstyle/main.xml";
+
+    @TempDir
+    Path projectDir;
+
+    @BeforeEach
+    void writeFixture() throws IOException {
+        write("settings.gradle", "rootProject.name = 'fixture'\n");
+        write("build.gradle", """
+                plugins {
+                    id 'java'
+                    id '%s'
+                }
+
+                repositories {
+                    mavenCentral()
+                }
+
+                dependencies {
+                    compileOnly 'org.jetbrains:annotations:26.0.2-1'
+                    compileOnly 'org.jspecify:jspecify:1.0.0'
+                    compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+                }
+                """.formatted(PLUGIN_ID));
+
+        // FinalParameters: constructor and method parameters outside interfaces; not interface methods, not
+        // record components.
+        source("FinalParametersHeld", """
+                final class FinalParametersHeld {
+                    private final int base;
+
+                    FinalParametersHeld(final int base) {
+                        this.base = base;
+                    }
+
+                    int add(final int value) {
+                        return this.base + value;
+                    }
+
+                    record Pair(int first, int second) {
+                    }
+                }
+                """);
+        source("IFinalParametersHeld", """
+                interface IFinalParametersHeld {
+                    void run(int value);
+
+                    default int twice(int value) {
+                        return value * 2;
+                    }
+
+                    static int one(int value) {
+                        return value;
+                    }
+                }
+                """);
+        source("FinalParametersBroken", """
+                final class FinalParametersBroken {
+                    int add(int value) {
+                        return value;
+                    }
+                }
+                """);
+
+        // FinalLocalVariable: a local that is never reassigned is final; one that changes, and an enhanced-for
+        // variable, are not.
+        source("FinalLocalVariableHeld", """
+                import java.util.List;
+
+                final class FinalLocalVariableHeld {
+                    int sum(final List<Integer> values) {
+                        final int base = 1;
+                        int total = base;
+                        for (Integer value : values) {
+                            total += value;
+                        }
+                        return total;
+                    }
+                }
+                """);
+        source("FinalLocalVariableBroken", """
+                final class FinalLocalVariableBroken {
+                    int twice(final int value) {
+                        int doubled = value * 2;
+                        return doubled;
+                    }
+                }
+                """);
+
+        // RequireThis: instance fields and methods use this.; static members do not.
+        source("RequireThisHeld", """
+                final class RequireThisHeld {
+                    private static final int LIMIT = 4;
+                    private final int value;
+
+                    RequireThisHeld(final int value) {
+                        this.value = value;
+                    }
+
+                    private static int clamp(final int input) {
+                        return Math.min(input, LIMIT);
+                    }
+
+                    int get() {
+                        return clamp(this.value) + this.twice();
+                    }
+
+                    private int twice() {
+                        return this.value * 2;
+                    }
+                }
+                """);
+        source("RequireThisBroken", """
+                final class RequireThisBroken {
+                    private final int value = 1;
+
+                    int get() {
+                        return value + twice();
+                    }
+
+                    private int twice() {
+                        return this.value * 2;
+                    }
+                }
+                """);
+
+        // NeedBraces: braced control flow.
+        source("NeedBracesHeld", """
+                final class NeedBracesHeld {
+                    int pick(final int value) {
+                        if (value > 0) {
+                            return value;
+                        } else if (value < -1) {
+                            return -1;
+                        }
+                        return 0;
+                    }
+                }
+                """);
+        source("NeedBracesBroken", """
+                final class NeedBracesBroken {
+                    int pick(final int value) {
+                        if (value > 0) return value;
+                        return 0;
+                    }
+                }
+                """);
+
+        // IllegalImport: nullability annotations come from org.jetbrains.annotations, never org.jspecify.
+        source("IllegalImportHeld", """
+                import org.jetbrains.annotations.Nullable;
+
+                final class IllegalImportHeld {
+                    @Nullable String name() {
+                        return null;
+                    }
+                }
+                """);
+        source("IllegalImportBroken", """
+                import org.jspecify.annotations.Nullable;
+
+                final class IllegalImportBroken {
+                    @Nullable String name() {
+                        return null;
+                    }
+                }
+                """);
+
+        source("IllegalImportJsr305Broken", """
+                import javax.annotation.Nullable;
+
+                final class IllegalImportJsr305Broken {
+                    @Nullable String name() {
+                        return null;
+                    }
+                }
+                """);
+
+        // MemberName: lower camel case fields, and mixin names with a $.
+        source("MemberNameHeld", """
+                final class MemberNameHeld {
+                    private int tickCount;
+                    private int fixture$helper;
+
+                    int total() {
+                        return this.tickCount + this.fixture$helper;
+                    }
+                }
+                """);
+        source("MemberNameBroken", """
+                final class MemberNameBroken {
+                    private int Tick_Count;
+
+                    int total() {
+                        return this.Tick_Count;
+                    }
+                }
+                """);
+
+        // MethodName: lower camel case, and target$purpose or modid$name with a $.
+        source("MethodNameHeld", """
+                final class MethodNameHeld {
+                    void tickCount() {
+                    }
+
+                    void update$head() {
+                    }
+
+                    void __init__$tail() {
+                    }
+
+                    void fixture$helper() {
+                    }
+                }
+                """);
+        source("MethodNameBroken", """
+                final class MethodNameBroken {
+                    void Bad_Name() {
+                    }
+                }
+                """);
+
+        // ConstantName: public constants are uppercase; a private static service object stays lower camel case.
+        source("ConstantNameHeld", """
+                final class ConstantNameHeld {
+                    public static final int MAX_COUNT = 1;
+                    private static final StringBuilder logger = new StringBuilder();
+
+                    int count() {
+                        return MAX_COUNT + logger.length();
+                    }
+                }
+                """);
+        source("ConstantNameBroken", """
+                final class ConstantNameBroken {
+                    public static final StringBuilder shared = new StringBuilder();
+                }
+                """);
+
+        // TypeName for enums: a choice enum is Enum...; an empty enum of static utilities keeps its utility name.
+        source("EnumNameHeld", """
+                enum EnumNameHeld {
+                    RED,
+                    GREEN
+                }
+                """);
+        source("ColorUtil", """
+                enum ColorUtil {
+                    ;
+
+                    static int one() {
+                        return 1;
+                    }
+                }
+                """);
+        source("EnumNameBroken", """
+                enum Color {
+                    RED
+                }
+                """);
+
+        // TypeName for interfaces: utility interfaces are I..., extensions and mixins keep their suffix.
+        source("IInterfaceNameHeld", """
+                interface IInterfaceNameHeld {
+                    int sides();
+                }
+                """);
+        source("ShapeExtension", """
+                interface ShapeExtension {
+                    int fixture$sides();
+                }
+                """);
+        source("ShapeMixin", """
+                interface ShapeMixin {
+                    int fixture$sides();
+                }
+                """);
+        source("InterfaceNameBroken", """
+                interface Shape {
+                    int sides();
+                }
+                """);
+    }
+
+    /** Which module each source file breaks; a file that holds is absent. */
+    private static final Map<String, String> BROKEN = Map.ofEntries(
+            Map.entry("FinalParametersBroken", "FinalParametersCheck"),
+            Map.entry("FinalLocalVariableBroken", "FinalLocalVariableCheck"),
+            Map.entry("RequireThisBroken", "RequireThisCheck"),
+            Map.entry("NeedBracesBroken", "NeedBracesCheck"),
+            Map.entry("IllegalImportBroken", "IllegalImportCheck"),
+            Map.entry("IllegalImportJsr305Broken", "IllegalImportCheck"),
+            Map.entry("MemberNameBroken", "MemberNameCheck"),
+            Map.entry("MethodNameBroken", "MethodNameCheck"),
+            Map.entry("ConstantNameBroken", "ConstantNameCheck"),
+            Map.entry("EnumNameBroken", "TypeNameCheck"),
+            Map.entry("InterfaceNameBroken", "TypeNameCheck"));
+
+    @Test
+    void everyBrokenFixtureIsReportedAndEveryHeldFixturePassesUnderStrictStyle() throws Exception {
+        BuildResult result = runner("checkstyleMain", "-PstrictStyle=true").buildAndFail();
+
+        assertEquals(TaskOutcome.FAILED, result.task(":checkstyleMain").getOutcome(), result.getOutput());
+        Map<String, Set<String>> reported = reportedChecks();
+        Map<String, Set<String>> expected = new TreeMap<>();
+        BROKEN.forEach((file, check) -> expected.put(file, Set.of(check)));
+        assertEquals(expected, reported, result.getOutput());
+        assertTrue(severities().stream().allMatch("error"::equals), "strictStyle makes every module an error");
+    }
+
+    @Test
+    void withoutStrictStyleTheStyleModulesWarnAndOnlyAMethodNameFails() throws Exception {
+        // MethodName fails by default: no mod of the fleet breaks it.
+        BuildResult failed = runner("checkstyleMain").buildAndFail();
+        assertEquals(TaskOutcome.FAILED, failed.task(":checkstyleMain").getOutcome(), failed.getOutput());
+        assertTrue(failed.getOutput().contains("Bad_Name"), failed.getOutput());
+
+        Files.delete(projectDir.resolve("src/main/java/MethodNameBroken.java"));
+        BuildResult warned = runner("checkstyleMain").build();
+
+        assertEquals(TaskOutcome.SUCCESS, warned.task(":checkstyleMain").getOutcome(), warned.getOutput());
+        Map<String, Set<String>> reported = reportedChecks();
+        Map<String, Set<String>> expected = new TreeMap<>();
+        BROKEN.forEach((file, check) -> {
+            if (!file.equals("MethodNameBroken")) {
+                expected.put(file, Set.of(check));
+            }
+        });
+        assertEquals(expected, reported, warned.getOutput());
+        assertTrue(severities().stream().allMatch("warning"::equals), "the style modules warn by default");
+    }
+
+    @Test
+    void strictQualityFalseTurnsTheStyleModulesOffWithTheRest() throws Exception {
+        BuildResult result = runner("checkstyleMain", "-PstrictQuality=false").build();
+
+        assertEquals(TaskOutcome.SKIPPED, result.task(":checkstyleMain").getOutcome(), result.getOutput());
+        assertFalse(Files.exists(projectDir.resolve(REPORT)));
+    }
+
+    @Test
+    void fixStyleAddsFinalAndThisSoTheStrictChecksHold() throws Exception {
+        write("src/main/java/Fixable.java", """
+                final class Fixable {
+                    private int count;
+                    private int total = 1;
+
+                    Fixable(int count) {
+                        this.count = count;
+                    }
+
+                    int next(int step) {
+                        int doubled = step * 2;
+                        this.total += doubled;
+                        return doubled + count + helper();
+                    }
+
+                    private int helper() {
+                        return total;
+                    }
+                }
+                """);
+        write("src/main/java/IFixable.java", """
+                interface IFixable {
+                    default int twice(int value) {
+                        return value * 2;
+                    }
+                }
+                """);
+        // Only the fixable files are under test: the broken fixtures would keep Checkstyle red.
+        try (var files = Files.list(projectDir.resolve("src/main/java"))) {
+            for (Path file : files.filter(path -> !Set.of("Fixable.java", "IFixable.java")
+                    .contains(path.getFileName().toString())).toList()) {
+                Files.delete(file);
+            }
+        }
+
+        BuildResult fixed = runner(FIX_STYLE_TASK).build();
+
+        assertEquals(TaskOutcome.SUCCESS, fixed.task(":" + FIX_STYLE_TASK).getOutcome(), fixed.getOutput());
+        String source = Files.readString(projectDir.resolve("src/main/java/Fixable.java"));
+        assertTrue(source.contains("private final int count;"), source);
+        assertTrue(source.contains("Fixable(final int count)"), source);
+        assertTrue(source.contains("int next(final int step)"), source);
+        assertTrue(source.contains("final int doubled = step * 2;"), source);
+        assertTrue(source.contains("this.count") && source.contains("this.helper()"), source);
+        assertTrue(source.contains("private int total = 1;"), "a field that changes stays non-final: " + source);
+        String fixableInterface = Files.readString(projectDir.resolve("src/main/java/IFixable.java"));
+        assertTrue(fixableInterface.contains("default int twice(int value)"),
+                "interface method parameters stay as written: " + fixableInterface);
+
+        BuildResult checked = runner("checkstyleMain", "-PstrictStyle=true").build();
+        assertEquals(TaskOutcome.SUCCESS, checked.task(":checkstyleMain").getOutcome(), checked.getOutput());
+    }
+
+    private static final String FIX_STYLE_TASK = "fixStyle";
+
+    private GradleRunner runner(String... arguments) {
+        return GradleRunner.create()
+                .withProjectDir(projectDir.toFile())
+                .withPluginClasspath()
+                .withArguments(arguments);
+    }
+
+    private void source(String name, String content) throws IOException {
+        write("src/main/java/" + name + ".java", content);
+    }
+
+    private void write(String relative, String content) throws IOException {
+        Path file = projectDir.resolve(relative);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, content);
+    }
+
+    /** File simple name to the Checkstyle check classes that reported on it. */
+    private Map<String, Set<String>> reportedChecks() throws Exception {
+        Map<String, Set<String>> byFile = new TreeMap<>();
+        NodeList files = report().getElementsByTagName("file");
+        for (int index = 0; index < files.getLength(); index++) {
+            Element file = (Element) files.item(index);
+            NodeList errors = file.getElementsByTagName("error");
+            if (errors.getLength() == 0) {
+                continue;
+            }
+            String name = Path.of(file.getAttribute("name")).getFileName().toString().replace(".java", "");
+            Set<String> checks = new TreeSet<>();
+            for (int error = 0; error < errors.getLength(); error++) {
+                String source = ((Element) errors.item(error)).getAttribute("source");
+                checks.add(source.substring(source.lastIndexOf('.') + 1));
+            }
+            byFile.put(name, checks);
+        }
+        return byFile;
+    }
+
+    private Set<String> severities() throws Exception {
+        Set<String> severities = new TreeSet<>();
+        NodeList errors = report().getElementsByTagName("error");
+        for (int index = 0; index < errors.getLength(); index++) {
+            severities.add(((Element) errors.item(index)).getAttribute("severity"));
+        }
+        return severities;
+    }
+
+    private Document report() throws Exception {
+        return DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(projectDir.resolve(REPORT).toFile());
+    }
+}
