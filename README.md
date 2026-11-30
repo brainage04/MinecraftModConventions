@@ -4,7 +4,7 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
-**Unreleased adds the [style checks and `fixStyle`](#style-checks-and-fixstyle) and the [code conventions check](#code-conventions-check).** Checkstyle now checks final parameters and locals, `this.`, braces, JSpecify and other nullability imports, enum, interface, constant and member names. All of them are warnings until a project sets `-PstrictStyle=true`, because every mod of the fleet still breaks several of them; only the method name check fails by default. `./gradlew fixStyle` adds `final` and `this.` with OpenRewrite and then formats with Spotless. `checkCodeConventions` checks the names of members and callbacks that mixins add, extension interface methods and `Identifier` strings, and warns about collections of boxed numbers.
+**Unreleased adds the [style checks and `fixStyle`](#style-checks-and-fixstyle) and the [code conventions check](#code-conventions-check).** Checkstyle now checks final parameters and locals, `this.`, braces, JSpecify and other nullability imports, enum, interface, constant and member names. All of them are warnings until a project sets `-PstrictStyle=true`, because every mod of the fleet still breaks several of them; only the method name check fails by default. `./gradlew fixStyle` adds `final`, `this.` and braces with OpenRewrite and then formats with Spotless. `checkCodeConventions` checks the names of members and callbacks that mixins add, extension interface methods and `Identifier` strings, and warns about collections of boxed numbers.
 
 **3.6.0 adds the [client-only import check](#client-only-import-check).** `checkSideImports` runs under `check` and `build` and fails on an import of, or a qualified reference to, `net.minecraft.client`, `com.mojang.blaze3d`, Fabric API client, NeoForge client or the mod's own `client` packages in the `main` sources of `common`, `fabric`, `neoforge` or a single-project mod, unless the file sits in a `client` package or is a mixin that the mixin configs list only under `"client"`. A mod that keeps client classes or a client call in shared code fails until it moves them into a `client` package or a client entrypoint. `-PstrictQuality=false` skips the check, and `mod_side=client` mods skip it by default.
 
@@ -272,7 +272,7 @@ The check belongs to the strict policy: `-PstrictQuality=false` skips it, `-Pstr
 
 The counts are findings in the `src` trees of the 26 checkouts that apply a conventions plugin, at their `HEAD` on 1 Dec 2026, all source sets. Three things are not checked: an enum constant's case, `final` on a field, and the difference between a utility interface and any other interface, so the interface check flags every interface that is not named `I...`, `...Extension` or `...Mixin`.
 
-`./gradlew fixStyle` runs four OpenRewrite recipes from `org.openrewrite.recipe:rewrite-static-analysis` on every source set, then `spotlessApply`: `ExplicitThis` adds `this.` to instance field and method references, `FinalizeLocalVariables` and `FinalizeMethodArguments` add `final` to a local and a parameter that are never reassigned, and `FinalizePrivateFields` adds `final` to a private field that only the constructor assigns. A parameter or local that the code reassigns, a name, a missing brace and an import stay as they are, and Checkstyle reports them. The OpenRewrite plugin and the recipe module download when the task first runs. `rewrite-static-analysis` is under the Moderne Source Available License, the OpenRewrite core under Apache 2.0.
+`./gradlew fixStyle` runs five OpenRewrite recipes from `org.openrewrite.recipe:rewrite-static-analysis` on every source set, then `spotlessApply`: `ExplicitThis` adds `this.` to instance field and method references, `FinalizeLocalVariables` and `FinalizeMethodArguments` add `final` to a local and a parameter that are never reassigned, `FinalizePrivateFields` adds `final` to a private field that is never reassigned, and `NeedBraces` adds the braces. A parameter or local that the code reassigns, a name and an import stay as they are, and Checkstyle reports them. The task compiles the sources first, so the project has to build. The OpenRewrite plugin and the recipe module download when the task first runs. `rewrite-static-analysis` is under the Moderne Source Available License, the OpenRewrite core under Apache 2.0.
 
 ## Code conventions check
 
@@ -303,7 +303,7 @@ Strict quality is on by default: `spotlessCheck`, Checkstyle, the [deprecated Ga
 ./gradlew build -PstrictQuality=false        # nothing enforced, three lints as warnings
 ./gradlew build -PstrictUnchecked=false      # no unchecked/rawtypes errors
 ./gradlew build -PstrictStyle=true           # style warnings become errors
-./gradlew fixStyle                           # add final and this., then format
+./gradlew fixStyle                           # add final, this. and braces, then format
 ```
 
 javac's `-Werror` promotes every enabled warning and has no per-category severity, so the switches decide which lints are enabled. With `strictQuality` on and `strictUnchecked` off, the unchecked and rawtypes lints are not enabled, so that build does not show them; the all-off build shows all three as warnings.

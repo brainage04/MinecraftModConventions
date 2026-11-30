@@ -381,6 +381,7 @@ class StyleChecksTest {
                     }
 
                     int next(int step) {
+                        if (step < 0) return 0;
                         int doubled = step * 2;
                         this.total += doubled;
                         return doubled + count + helper();
@@ -414,6 +415,7 @@ class StyleChecksTest {
         assertTrue(source.contains("Fixable(final int count)"), source);
         assertTrue(source.contains("int next(final int step)"), source);
         assertTrue(source.contains("final int doubled = step * 2;"), source);
+        assertTrue(source.contains("if (step < 0) {"), "a single statement gets braces: " + source);
         assertTrue(source.contains("this.count") && source.contains("this.helper()"), source);
         assertTrue(source.contains("private int total = 1;"), "a field that changes stays non-final: " + source);
         String fixableInterface = Files.readString(projectDir.resolve("src/main/java/IFixable.java"));

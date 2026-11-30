@@ -39,7 +39,7 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
     static final String STRICT_STYLE_PROPERTY = "strictStyle";
     /** The Checkstyle property the style modules read their severity from: {@code error} or {@code warning}. */
     static final String STYLE_SEVERITY_PROPERTY = "style_severity";
-    /** The task that adds {@code final} and {@code this.} to the sources, then reformats them. */
+    /** The task that adds {@code final}, {@code this.} and braces to the sources, then reformats them. */
     public static final String FIX_STYLE_TASK = "fixStyle";
 
     private static final String GOOGLE_JAVA_FORMAT_VERSION = "1.36.1";
@@ -50,7 +50,8 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
             "org.openrewrite.staticanalysis.ExplicitThis",
             "org.openrewrite.staticanalysis.FinalizeLocalVariables",
             "org.openrewrite.staticanalysis.FinalizeMethodArguments",
-            "org.openrewrite.staticanalysis.FinalizePrivateFields");
+            "org.openrewrite.staticanalysis.FinalizePrivateFields",
+            "org.openrewrite.staticanalysis.NeedBraces");
     /**
      * A name with a {@code $} is a mixin member ({@code modid$name}) or callback ({@code target$purpose}); the
      * {@code checkCodeConventions} task checks its shape. Anything else is lower camel case, with the leading and
@@ -226,7 +227,7 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         project.getTasks().named("spotlessApply").configure(task -> task.mustRunAfter("rewriteRun"));
         project.getTasks().register(FIX_STYLE_TASK, task -> {
             task.setGroup("formatting");
-            task.setDescription("Adds final and this. to the sources with OpenRewrite, then formats them with "
+            task.setDescription("Adds final, this. and braces to the sources with OpenRewrite, then formats them with "
                     + "Spotless.");
             task.dependsOn("rewriteRun", "spotlessApply");
         });
