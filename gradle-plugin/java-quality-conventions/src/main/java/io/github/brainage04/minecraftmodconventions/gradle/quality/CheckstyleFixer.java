@@ -23,6 +23,7 @@ final class CheckstyleFixer {
     static final String FINAL_LOCAL_VARIABLE = "FinalLocalVariableCheck";
     static final String REQUIRE_THIS = "RequireThisCheck";
 
+    private static final String THIS = "this.";
     private static final int TAB_WIDTH = 8;
     private static final String OPERATOR_CHARACTERS = "+-*/%&|^<>=!";
     private static final Set<String> ASSIGNMENT_OPERATORS =
@@ -62,7 +63,8 @@ final class CheckstyleFixer {
                     String name = quoted(violation.message());
                     Token token = tokens.get(tokenIndex);
                     Matcher qualifier = REQUIRED_QUALIFIER.matcher(violation.message());
-                    if (token.kind() == Kind.IDENT && token.text().equals(name) && qualifier.find()) {
+                    if (token.kind() == Kind.IDENT && token.text().equals(name) && qualifier.find()
+                            && (qualifier.group(1).equals(THIS) || !inherits(tokens))) {
                         insertions.putIfAbsent(offset, qualifier.group(1));
                     }
                 }
@@ -112,6 +114,34 @@ final class CheckstyleFixer {
                 return last != null && last.text().equals(name);
             } else if (token.kind() == Kind.IDENT) {
                 last = token;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether the file has a class that extends or implements anything, or an anonymous class. Checkstyle finds a
+     * field in the class or an enclosing one and never in a superclass, so for a file with inheritance it cannot say
+     * that {@code Outer.this.} reaches the field that the name means.
+     */
+    private static boolean inherits(List<Token> tokens) {
+        for (int index = 0; index < tokens.size(); index++) {
+            Token token = tokens.get(index);
+            if (token.is("extends") || token.is("implements")) {
+                return true;
+            }
+            if (token.is("new")) {
+                int open = index + 1;
+                while (open < tokens.size() && !tokens.get(open).is("(") && !tokens.get(open).is("[")
+                        && !tokens.get(open).is(";")) {
+                    open++;
+                }
+                if (open < tokens.size() && tokens.get(open).is("(")) {
+                    int close = JavaTokens.matching(tokens, open);
+                    if (close + 1 < tokens.size() && tokens.get(close + 1).is("{")) {
+                        return true;
+                    }
+                }
             }
         }
         return false;
@@ -182,7 +212,6 @@ final class CheckstyleFixer {
         return operators.toString();
     }
 
-    /** The operator tokens that touch each other before the token at {@code index}, spaces after them allowed. */
     private static String operatorsBefore(List<Token> tokens, int index) {
         StringBuilder operators = new StringBuilder();
         int expectedEnd = -1;

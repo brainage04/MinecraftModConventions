@@ -400,6 +400,7 @@ class CodeConventionsScannerTest {
                 abstract class PlayerMixin {
                     @Unique private boolean magic_carpet$small = Integer.SIZE < 64, magic_carpet$other;
                     @Unique private java.util.Map<String, Integer> magic_carpet$map = Collections.<String, Integer>emptyMap();
+                    @Unique private java.util.Map<@Label("key") String, @a.b.Label(value = {"x", "y"}) Integer> magic_carpet$noted;
                 }
                 """, Rule.MIXIN_MEMBER);
         List<Finding> broken = scan("""
@@ -407,13 +408,15 @@ class CodeConventionsScannerTest {
                 abstract class PlayerMixin {
                     @Unique private boolean magic_carpet$small = LIMIT < 10, unprefixed;
                     @Unique private java.util.Map<String, Integer> magic_carpet$map = Collections.<String, Integer>emptyMap(), second;
+                    @Unique private java.util.Map<@Label("key") String, Integer> noted;
                 }
                 """, Rule.MIXIN_MEMBER);
 
         assertEquals(List.of(), held);
-        assertEquals(List.of(3, 4), broken.stream().map(Finding::line).toList());
+        assertEquals(List.of(3, 4, 5), broken.stream().map(Finding::line).toList());
         assertTrue(broken.get(0).message().contains("`unprefixed`"));
         assertTrue(broken.get(1).message().contains("`second`"));
+        assertTrue(broken.get(2).message().contains("`noted`"));
     }
 
     @Test

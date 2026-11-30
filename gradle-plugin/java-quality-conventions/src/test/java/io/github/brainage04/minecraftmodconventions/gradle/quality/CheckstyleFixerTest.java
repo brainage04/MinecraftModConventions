@@ -75,6 +75,19 @@ class CheckstyleFixerTest {
     }
 
     @Test
+    void anEnclosingQualifierIsNotInsertedWhereAnInheritedFieldCouldBeMeant() {
+        String source = "class Outer {\n    int peer;\n    class Inner extends Base {\n        int v() {\n"
+                + "            return peer.value;\n        }\n    }\n}\n";
+        String anonymous = "class Outer {\n    int peer;\n    Object o = new Object() {\n        int v() {\n"
+                + "            return peer.value;\n        }\n    };\n}\n";
+        Violation violation = new Violation(CheckstyleFixer.REQUIRE_THIS, 5, 20,
+                "Reference to instance variable 'peer' needs \"Outer.this.\".");
+
+        assertEquals(source, CheckstyleFixer.apply(source, List.of(violation)));
+        assertEquals(anonymous, CheckstyleFixer.apply(anonymous, List.of(violation)));
+    }
+
+    @Test
     void aDeclarationWithOtherDeclaratorsIsLeftAlone() {
         String source = "class A {\n    int f() {\n        int first, second;\n        first = 1;\n"
                 + "        second = 2;\n        second++;\n        return first + second;\n    }\n}\n";

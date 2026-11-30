@@ -336,7 +336,6 @@ public final class CodeConventionsScanner {
         return index + 1;
     }
 
-    /** Whether the {@code <} at {@code open} opens type arguments or parameters, and not a comparison. */
     private static boolean isTypeArguments(List<Token> tokens, int open) {
         int depth = 0;
         for (int index = open; index < tokens.size(); index++) {
@@ -348,12 +347,22 @@ public final class CodeConventionsScanner {
                 if (depth == 0) {
                     return true;
                 }
+            } else if (token.is("(") && isAnnotationName(tokens, index - 1)) {
+                index = JavaTokens.matching(tokens, index);
             } else if (!(token.kind() == Kind.IDENT || token.is(",") || token.is(".") || token.is("?")
                     || token.is("&") || token.is("[") || token.is("]") || token.is("@"))) {
                 return false;
             }
         }
         return false;
+    }
+
+    private static boolean isAnnotationName(List<Token> tokens, int last) {
+        int index = last;
+        while (index >= 2 && tokens.get(index - 1).is(".") && tokens.get(index - 2).kind() == Kind.IDENT) {
+            index -= 2;
+        }
+        return index >= 1 && tokens.get(last).kind() == Kind.IDENT && tokens.get(index - 1).is("@");
     }
 
     // ---- string identifiers ----------------------------------------------------------------------------------
