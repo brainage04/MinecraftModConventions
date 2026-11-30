@@ -4,6 +4,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
+**Unreleased adds the [style checks and `fixStyle`](#style-checks-and-fixstyle) and the [code conventions check](#code-conventions-check).** Checkstyle now checks final parameters and locals, `this.`, braces, JSpecify and other nullability imports, enum, interface, constant and member names. All of them are warnings until a project sets `-PstrictStyle=true`, because every mod of the fleet still breaks several of them; only the method name check fails by default. `./gradlew fixStyle` adds `final` and `this.` with OpenRewrite and then formats with Spotless. `checkCodeConventions` checks the names of members and callbacks that mixins add, extension interface methods and `Identifier` strings, and warns about collections of boxed numbers.
+
 **3.6.0 adds the [client-only import check](#client-only-import-check).** `checkSideImports` runs under `check` and `build` and fails on an import of, or a qualified reference to, `net.minecraft.client`, `com.mojang.blaze3d`, Fabric API client, NeoForge client or the mod's own `client` packages in the `main` sources of `common`, `fabric`, `neoforge` or a single-project mod, unless the file sits in a `client` package or is a mixin that the mixin configs list only under `"client"`. A mod that keeps client classes or a client call in shared code fails until it moves them into a `client` package or a client entrypoint. `-PstrictQuality=false` skips the check, and `mod_side=client` mods skip it by default.
 
 **3.5.0 adds the [recording rules](#shooting-a-recording).** `showStep` and `showStepAndHold` fail a caption that says what was removed or changed, so a mod whose captions do that fails its client GameTests until it rewords them. Recordings show every particle (`particles:0`), and `GTR_RECORDING_FPS=60` records the video at 60 frames a second on a card display, where the client's frame cap follows the capture rate; a client that cannot draw 60 presents fewer, and the measured 60 fps take presented 43.6 frames a second and repeated 997 of its 2816 video frames. A recording now captures the game's own picture and sound (`GTR_RECORDING_CAPTURE=game`, see [Client GameTest recording](#client-gametest-recording)): the client copies each finished frame out of its render target and plays its sound into an OpenAL loopback device, so every video frame is one whole picture, none can tear, and the machine plays no sound. `GTR_RECORDING_CAPTURE=x11grab` grabs the screen as before, and on a card display such a take replaces the frames x11grab tears with the frame before each. It also replaces a frame where the screen changed below a line one capture before it changed above it, such as a chat bar opening whose suggestion list appears above it a capture later, which repeats the previous picture for one frame. On a 25-minute TwitchPlaysMinecraft take it replaced 134 of 46,156 frames, tears and such frames together. A tear on a frame where the caption or another overlay also changes can go unrepaired and unreported. New checks can fail a recording: an x11grab card take that still has a torn frame after that repair fails unless `GTR_RECORDING_TEAR_CHECK=warn`, a `GTR_RECORDING_FPS` above 30 that gets the virtual display fails before the client starts, an encoder that cannot encode a test frame fails before the client starts, and a game take fails on a graphics backend other than OpenGL, on an OpenAL without `ALC_SOFT_loopback`, or when its capture stops mid-take; `GTR_RECORDING_CAPTURE=x11grab` is the fallback for the last three. Every recording whose mod keeps MinecraftModConventions' caption panel shows a [performance overlay](#shooting-a-recording) under it, which a test can move or hide with `ClientGameTestRecorder.placePerformanceOverlay`, and keeps its numbers as `perf*` values in the metadata. `GTR_RECORDING_VIDEO_ENCODER=h264_nvenc` encodes the capture on an NVIDIA card, and `GTR_RECORDING_TRACE=true` writes the time of every present beside the boundaries. Self-hosted runners now use SDL's EGL path too, which Minecraft 26.3 clients need there, so a self-hosted runner needs EGL installed (`libegl1` and `libegl-mesa0`).
@@ -20,7 +22,7 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 | `production-gametests` | Fabric project | Creates the `gametest` source set, the film-only [`recording`](#film-only-code-in-the-recording-source-set) source set, and runs GameTests against the packaged mod through Loom's production client and server. |
 | `integration-gametests` | Fabric or NeoForge Loom project with a `gametest` source set | Named GameTest suites that run with extra mods (Maven artifacts or pinned Git commits) loaded, in their own source set and runs. |
 | `workspace-dependencies` | any project | Prefers sibling checkouts' `build/local-repo` over Maven Central, and can share one dev-client `options.txt`. |
-| `java-quality-conventions` | root project | Spotless (google-java-format, AOSP), Checkstyle and javac lint as errors, under the two [strict switches](#java-quality-switches); strict is the default, `-PstrictQuality=false` opts a project out, `-PstrictUnchecked=false` leaves unchecked and rawtypes as warnings. |
+| `java-quality-conventions` | root project | Spotless (google-java-format, AOSP), Checkstyle with the [style checks](#style-checks-and-fixstyle) and javac lint as errors, under the [strict switches](#java-quality-switches); strict is the default, `-PstrictQuality=false` opts a project out, `-PstrictUnchecked=false` leaves unchecked and rawtypes as warnings, `-PstrictStyle=true` turns the style warnings into errors. `fixStyle` adds `final` and `this.` to the sources. |
 | `mod-publishing` | Fabric/NeoForge project | Opt-in GitHub, Modrinth and CurseForge release tasks around the Mod Publish Plugin. |
 | `maven-central-publishing` | libraries only | POM metadata, signing and Central Portal upload. |
 
@@ -251,6 +253,41 @@ The message names each `file:line` and says to move the class into client code (
 
 The check belongs to the strict policy: `-PstrictQuality=false` skips it, `-PstrictUnchecked=false` does not. Every mod that applies either plugin gets it by default, whatever its `mod_side`, except `mod_side=client` mods, where the whole mod is client code and the task is skipped. `mod_side=server` mods get it too, so a client mixin in `common` fails there until it moves to a `client` package or a client config.
 
+## Style checks and fixStyle
+
+`java-quality-conventions` adds these Checkstyle modules to the strict policy. Each is a warning until `-PstrictStyle=true` makes it an error, except `MethodName`, which no mod of the fleet breaks and which fails by default. A warning does not fail the build and still lists its file and line.
+
+| Module | What it checks | Findings in the fleet | Mods |
+| --- | --- | --- | --- |
+| `FinalParameters` | `final` on constructor and method parameters with a body. Interface methods (default and static ones too), abstract methods and record components are exempt. | 9152 | 26 |
+| `FinalLocalVariable` | `final` on a local that is never reassigned. An enhanced-for variable is exempt, because `fixStyle` cannot add it. | 8775 | 26 |
+| `RequireThis` | `this.` on instance fields and instance method calls, in every class. Static members never take `this.`. | 6243 | 25 |
+| `NeedBraces` | braces on `if`, `else`, `for`, `while` and `do`. | 1491 | 17 |
+| `IllegalImport` | no nullability annotation from `org.jspecify`, `org.checkerframework`, `androidx.annotation`, `edu.umd.cs.findbugs.annotations`, `org.eclipse.jdt.annotation`, and no `javax.annotation` or `jakarta.annotation` `Nullable`, `Nonnull` or `CheckForNull`. `org.jetbrains.annotations` is the one to use. | 31 | 7 |
+| `TypeName` for enums | an enum with constants is named `Enum...`. An empty enum of static utilities keeps its utility name. | 71 | 19 |
+| `TypeName` for interfaces | an interface is named `I...`, `...Extension` or `...Mixin`. | 71 | 18 |
+| `ConstantName` | a `public static final` field is `UPPER_SNAKE_CASE`. A private, protected or package-private one is exempt, so a private static service object such as `logger` stays lower camel case. | 9 | 3 |
+| `MemberName` | an instance field is lower camel case, or `modid$name` for a mixin member. | 1 | 1 |
+| `MethodName` | a method is lower camel case, `modid$name` or `target$purpose`. `__init__$tail` is allowed. **Fails by default.** | 0 | 0 |
+
+The counts are findings in the `src` trees of the 26 checkouts that apply a conventions plugin, at their `HEAD` on 1 Dec 2026, all source sets. Three things are not checked: an enum constant's case, `final` on a field, and the difference between a utility interface and any other interface, so the interface check flags every interface that is not named `I...`, `...Extension` or `...Mixin`.
+
+`./gradlew fixStyle` runs four OpenRewrite recipes from `org.openrewrite.recipe:rewrite-static-analysis` on every source set, then `spotlessApply`: `ExplicitThis` adds `this.` to instance field and method references, `FinalizeLocalVariables` and `FinalizeMethodArguments` add `final` to a local and a parameter that are never reassigned, and `FinalizePrivateFields` adds `final` to a private field that only the constructor assigns. A parameter or local that the code reassigns, a name, a missing brace and an import stay as they are, and Checkstyle reports them. The OpenRewrite plugin and the recipe module download when the task first runs. `rewrite-static-analysis` is under the Moderne Source Available License, the OpenRewrite core under Apache 2.0.
+
+## Code conventions check
+
+`fabric-mod-conventions` and `multiloader-mod-conventions` register `checkCodeConventions` under `check` over the `main` and `client` sources. It reads `mod_id` and writes the hits to `build/reports/code-conventions.txt`. The rules, and the fleet's findings in the `main` and `client` sources of the same 26 checkouts:
+
+| Rule | What it reports | Findings | Mods | Fails |
+| --- | --- | --- | --- | --- |
+| `MIXIN_MEMBER` | a field or method that a `@Mixin` class adds without `@Unique` or without the `modid$` prefix. `@Shadow`, `@Accessor`, `@Invoker`, `@Overwrite`, `@Override` members, constructors and injection callbacks are exempt. The prefix is the `mod_id` with every character a Java name cannot hold, such as a hyphen, turned into `_`. | 44 | 6 | with `-PstrictStyle=true` |
+| `INJECTOR_NAME` | an injection callback (`@Inject`, `@Redirect`, `@ModifyArg`, `@ModifyArgs`, `@ModifyVariable`, `@ModifyConstant`, `@ModifyExpressionValue`, `@ModifyReceiver`, `@ModifyReturnValue`, `@WrapOperation`, `@WrapWithCondition`, `@WrapMethod`) that is not named `target$purpose`, such as `update$head`, `handleLogin$tail` or `__init__$tail`. `modid$purpose` is reported too. | 83 | 15 | with `-PstrictStyle=true` |
+| `EXTENSION_MEMBER` | a method of a top-level `...Extension` interface without the `modid$` prefix. | 0 | 0 | always |
+| `STRING_ID` | a string with an uppercase letter, a hyphen or a space where an internal id is built: the path of `Identifier` (or `ResourceLocation`) `fromNamespaceAndPath`, `withDefaultNamespace`, `parse`, `tryParse`, `tryBuild`, `withPath`, `withPrefix` and `withSuffix`, the first argument of `id(...)`, `setId(...)` and `withId(...)`, and a constant or field named `*_ID`, `*Id` or `id`. `MOD_ID` and `modId` may keep a hyphen. | 0 | 0 | always |
+| `BOXED_COLLECTION` | `List`, `Set`, `Map`, `Deque` and the other `java.util` collection types with an `Integer`, `Long`, `Double`, `Float`, `Short` or `Byte` type argument: a Fastutil candidate (`Int2ObjectMap`, `Object2IntMap`, `IntList`, `LongSet`). | 34 | 11 | never |
+
+A rule fails by default only when no mod of the fleet breaks it. The others warn until `-PstrictStyle=true`, and `BOXED_COLLECTION` only ever warns, because the check cannot tell a hot loop from start-up code. `// convention: <reason>` silences a line or the line above it, and a marker without a reason still reports. The check does not cover the identifiers of a mod's own settings or category frameworks, only the calls and names above. It reads names and does not resolve types, so a type imported under another name is not recognised.
+
 ## Java quality switches
 
 Strict quality is on by default: `spotlessCheck`, Checkstyle, the [deprecated GameTest API check](#deprecated-gametest-api-check), the [client-only import check](#client-only-import-check), and `-Werror` on the three javac lints this library enables, so a deprecated API call, an unchecked cast and a raw type each fail the build.
@@ -259,11 +296,14 @@ Strict quality is on by default: `spotlessCheck`, Checkstyle, the [deprecated Ga
 | --- | --- | --- |
 | `strictQuality` | `true` | The whole policy: `spotlessCheck`, Checkstyle, `checkDeprecatedGameTestApis`, `checkSideImports` and `-Xlint:deprecation`, `-Xlint:unchecked` and `-Xlint:rawtypes` as errors. `false` turns all of it off and leaves the three lints as warnings. |
 | `strictUnchecked` | `true` while strict quality is on | The unchecked and rawtypes lints as errors. `false` keeps formatting, Checkstyle and the deprecation group, and does not enable the unchecked and rawtypes lints at all, so nothing is reported for them. |
+| `strictStyle` | `false` | The [style checks](#style-checks-and-fixstyle) and the mixin rules of `checkCodeConventions` that existing mods still break: `true` makes them errors, `false` leaves them warnings. Only meaningful while `strictQuality` is on. Set it in `gradle.properties` of a new mod. |
 
 ```shell
 ./gradlew build                              # strict, the default
 ./gradlew build -PstrictQuality=false        # nothing enforced, three lints as warnings
 ./gradlew build -PstrictUnchecked=false      # no unchecked/rawtypes errors
+./gradlew build -PstrictStyle=true           # style warnings become errors
+./gradlew fixStyle                           # add final and this., then format
 ```
 
 javac's `-Werror` promotes every enabled warning and has no per-category severity, so the switches decide which lints are enabled. With `strictQuality` on and `strictUnchecked` off, the unchecked and rawtypes lints are not enabled, so that build does not show them; the all-off build shows all three as warnings.
