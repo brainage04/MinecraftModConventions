@@ -814,7 +814,7 @@ class FrameNumbersFilmTest(unittest.TestCase):
         box = geometry.caption
         caption = f"drawbox=x={box[0] + 100}:y={box[1] + 10}:w=600:h=80:color=white:t=fill:enable='eq(n,20)'"
         graph = ("color=c=gray:s=1920x1080:r=30:d=2[bg];color=c=white:s=100x100:r=30[bar];"
-                 "[bg][bar]overlay=x='if(between(n,50,54),980,20*n)':y=400:eval=frame,"
+                 "[bg][bar]overlay=x='if(between(t,49.5/30,54.5/30),980,20*floor(t*30+0.5))':y=400:eval=frame,"
                  f"{lit},{black},{caption},format=yuv420p")
         video = cls.dir / "film.mp4"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", graph, "-frames:v", str(cls.FRAMES), "-c:v",
