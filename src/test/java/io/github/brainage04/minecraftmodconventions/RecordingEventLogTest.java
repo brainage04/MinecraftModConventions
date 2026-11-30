@@ -123,6 +123,19 @@ class RecordingEventLogTest {
     }
 
     @Test
+    void aSpanStartLineNamesItsIdAndStartAndIsFlushedAtOnce() {
+        RecordingEventLog log = open();
+        log.spanStart(now - 1000, "spawn.first");
+
+        List<JsonObject> starts = lines().stream().filter(line -> "span_start".equals(line.get("event").getAsString())).toList();
+        assertEquals(1, starts.size(), "the line is on disk before the log closes");
+        assertEquals("spawn.first", starts.get(0).get("stage_id").getAsString());
+        assertEquals(now - 1000, starts.get(0).get("time_millis").getAsLong());
+        assertEquals(now - 1000, starts.get(0).get("start_millis").getAsLong());
+        log.close(now);
+    }
+
+    @Test
     void theManifestListsTheSpanStream() {
         assertTrue(RecordingEventLog.STREAMS.contains("span"));
     }

@@ -51,6 +51,7 @@ final class RecordingEventLog {
     static final String EVENT_INPUT_END = "input_end";
     static final String EVENT_RULE_CHECK = "rule_check";
     static final String EVENT_SPAN = "span";
+    static final String EVENT_SPAN_START = "span_start";
     static final String EVENT_HOLD_START = "hold_start";
     static final String EVENT_HOLD_END = "hold_end";
     /** The {@code server_tick} of a client tick that has no server to pair with: the field is left out. */
@@ -178,6 +179,22 @@ final class RecordingEventLog {
         begin(start ? EVENT_STAGE_START : EVENT_STAGE_END, clientTicks + 1, timeMillis);
         line.append(",\"stage_id\":");
         string(line, stageId);
+        end(timeMillis, true);
+    }
+
+    /**
+     * A caption span of a film with no stage markers, written when it starts: {@code timeMillis} and {@code
+     * start_millis} are when its caption came. The matching {@link #span} line follows when it ends, so a log
+     * with a {@code span_start} that no {@code span} line closes ended in the middle of a caption. Flushed at once.
+     */
+    synchronized void spanStart(long timeMillis, String stageId) {
+        if (closed) {
+            return;
+        }
+        begin(EVENT_SPAN_START, clientTicks + 1, timeMillis);
+        line.append(",\"stage_id\":");
+        string(line, stageId);
+        line.append(",\"start_millis\":").append(timeMillis);
         end(timeMillis, true);
     }
 

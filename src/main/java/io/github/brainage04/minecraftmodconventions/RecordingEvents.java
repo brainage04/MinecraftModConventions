@@ -75,6 +75,14 @@ public final class RecordingEvents {
         }
     }
 
+    /** A caption span that starts at {@code startMillis}, now. */
+    static void spanStart(long startMillis, String stageId) {
+        RecordingEventLog active = log;
+        if (active != null) {
+            active.spanStart(startMillis, stageId);
+        }
+    }
+
     /** A caption span that ends now, which started at {@code startMillis}. */
     static void span(long startMillis, String stageId) {
         RecordingEventLog active = log;

@@ -257,9 +257,16 @@ def caption_spans_from(events) -> list:
 
 
 def spans_from(events) -> list:
-    """The caption spans the game persisted, one `span` line each, ending at its `time_millis`."""
-    return sorted((Stage(e["stage_id"], e["start_millis"], e["time_millis"]) for e in events if e["event"] == "span"),
-                  key=lambda s: s.start_ms)
+    """The caption spans the game persisted, one `span` line each, ending at its `time_millis`, and the ones it
+    opened (`span_start`) and never closed, which run to the last tick: a log that ends in the middle of a caption
+    has that caption's stretch judged as a stage, not left unstaged."""
+    closed = [Stage(e["stage_id"], e["start_millis"], e["time_millis"]) for e in events if e["event"] == "span"]
+    unfinished = collections.Counter((e["stage_id"], e["start_millis"]) for e in events if e["event"] == "span_start")
+    unfinished.subtract(collections.Counter((s.id, s.start_ms) for s in closed))
+    last_ms = max((e["time_millis"] for e in events if e["event"] == "tick"), default=0)
+    still_open = [Stage(stage_id, start, max(start, last_ms))
+                  for (stage_id, start), count in unfinished.items() for _ in range(count)]
+    return sorted(closed + still_open, key=lambda s: s.start_ms)
 
 
 def film_stages_from(events) -> list:

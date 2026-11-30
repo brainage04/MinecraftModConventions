@@ -279,6 +279,7 @@ public final class RuntimeChecks {
             checks.open(id, StageOptions.DEFAULT, clientTick);
             captionSpanOpen = true;
             captionSpanStartMillis = System.currentTimeMillis();
+            RecordingEvents.spanStart(captionSpanStartMillis, id);
         }
         String failure = checks.caption(text, clientTick);
         if (failure != null) {

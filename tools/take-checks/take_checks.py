@@ -1360,10 +1360,21 @@ def check_s1(take: Take, config: Config) -> Result:
     return result("S1", "PASS", f"loudest of {len(peaks)} audio peaks is {peak:.2f} dB, at least {threshold:.2f} dB", take)
 
 
+def open_caption_spans(take: Take) -> list[str]:
+    """The ids of the caption spans whose `span_start` line has no `span` line with the same id and start: the log
+    ended while they were still open."""
+    opened = collections.Counter((str(event.get("stage_id", "")), event.get("start_millis"))
+                                 for event in take.events_of("span_start"))
+    opened.subtract(collections.Counter((str(event.get("stage_id", "")), event.get("start_millis"))
+                                        for event in take.events_of("span")))
+    return [stage_id for (stage_id, _), count in opened.items() for _ in range(count)]
+
+
 def check_runtime_rule(take: Take, rule: str) -> Result:
     """R1, R2 and R4: the harness's own verdict on every stage occurrence that ended, from its `rule_check` lines.
     A film with no stage markers has one `span` line per caption, and each is an ended occurrence. A marked stage
-    with no end marker fails every rule. A stage id that occurs N times needs N verdicts for each rule."""
+    with no end marker, and a caption span that opened (`span_start`) and never closed, fail every rule. A stage id
+    that occurs N times needs N verdicts for each rule."""
     if not take.has_streams("rule_check"):
         return missing(take, "missing stream rule_check")
     unclosed = [stage.stage_id for stage in take.stages if stage.end is None]
@@ -1371,6 +1382,9 @@ def check_runtime_rule(take: Take, rule: str) -> Result:
     ended += [str(event.get("stage_id", "")) for event in take.events_of("span")]
     if unclosed:
         return result(rule, "FAIL", "stage " + ", ".join(unclosed) + " has no end marker", take)
+    open_spans = open_caption_spans(take)
+    if open_spans:
+        return result(rule, "FAIL", "caption span " + ", ".join(open_spans) + " has no close and no verdicts", take)
     if not ended:
         return missing(take, "no stage ended, so there is no verdict to read")
     verdicts = [event for event in take.events_of("rule_check") if event.get("rule") == rule]
