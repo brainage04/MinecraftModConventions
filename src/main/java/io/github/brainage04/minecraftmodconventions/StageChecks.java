@@ -115,6 +115,7 @@ final class StageChecks {
     private final int[] slipServerTicks = new int[MAX_SLIPS];
     private final int[] slipDeltas = new int[MAX_SLIPS];
     private int slips;
+    private int totalSlips;
 
     private final Kind[] pressKinds = new Kind[MAX_PRESSES];
     private final String[] pressKeys = new String[MAX_PRESSES];
@@ -123,6 +124,7 @@ final class StageChecks {
     private final boolean[] pressChecked = new boolean[MAX_PRESSES];
     private final int[] pressPayloads = new int[MAX_PRESSES];
     private final int[] pressSendServerTicks = new int[MAX_PRESSES];
+    private final int[] pressSlipsAtSend = new int[MAX_PRESSES];
     private int presses;
     private final Kind[] arrivalKinds = new Kind[MAX_ARRIVALS];
     private final int[] arrivalTicks = new int[MAX_ARRIVALS];
@@ -172,6 +174,7 @@ final class StageChecks {
         startTick = clientTick;
         openFailure = failure;
         slips = 0;
+        totalSlips = 0;
         presses = 0;
         arrivals = 0;
         overflow = false;
@@ -186,16 +189,20 @@ final class StageChecks {
      * tick after the one before is remembered, and fails R1 when it falls between two checked presses.
      */
     synchronized void pairTick(int clientTick, int serverTick) {
-        if (open && slips < MAX_SLIPS && serverTick != NO_SERVER_TICK && pairedServerTick != NO_SERVER_TICK
+        if (open && serverTick != NO_SERVER_TICK && pairedServerTick != NO_SERVER_TICK
                 && pairedClientTick == clientTick - 1 && serverTick - pairedServerTick != 1) {
-            slipClientTicks[slips] = clientTick;
-            slipServerTicks[slips] = serverTick;
-            slipDeltas[slips] = serverTick - pairedServerTick;
-            slips++;
+            totalSlips++;
+            if (slips < MAX_SLIPS) {
+                slipClientTicks[slips] = clientTick;
+                slipServerTicks[slips] = serverTick;
+                slipDeltas[slips] = serverTick - pairedServerTick;
+                slips++;
+            }
         }
         for (int press = presses - 1; press >= 0 && pressClientTicks[press] >= clientTick; press--) {
             if (pressClientTicks[press] == clientTick) {
                 pressSendServerTicks[press] = serverTick;
+                pressSlipsAtSend[press] = totalSlips;
                 if (serverTick != NO_SERVER_TICK && pressPlanned[press] != NO_SERVER_TICK) {
                     pressPlanned[press] = serverTick + (pressKinds[press] == Kind.HOTBAR ? HOTBAR_DELAY_TICKS : 0);
                 }
@@ -234,6 +241,7 @@ final class StageChecks {
         pressChecked[presses] = checked;
         pressPayloads[presses] = payload;
         pressSendServerTicks[presses] = NO_SERVER_TICK;
+        pressSlipsAtSend[presses] = NOT_SET;
         presses++;
     }
 
@@ -330,10 +338,18 @@ final class StageChecks {
         }
         int firstSend = Integer.MAX_VALUE;
         int lastSend = Integer.MIN_VALUE;
+        int firstSendPress = NOT_SET;
+        int lastSendPress = NOT_SET;
         for (int press = 0; press < presses; press++) {
             if (pressPlanned[press] != NO_SERVER_TICK && isChecked(press)) {
-                firstSend = Math.min(firstSend, pressClientTicks[press]);
-                lastSend = Math.max(lastSend, pressClientTicks[press]);
+                if (pressClientTicks[press] < firstSend) {
+                    firstSend = pressClientTicks[press];
+                    firstSendPress = press;
+                }
+                if (pressClientTicks[press] > lastSend) {
+                    lastSend = pressClientTicks[press];
+                    lastSendPress = press;
+                }
             }
         }
         for (int slip = 0; slip < slips; slip++) {
@@ -343,6 +359,12 @@ final class StageChecks {
                                 + " tick before it (it must be 1), between two scripted presses",
                         stage, slipClientTicks[slip], slipServerTicks[slip], slipDeltas[slip]);
             }
+        }
+        if (firstSendPress != NOT_SET && slipsAtSend(lastSendPress) > slipsAtSend(firstSendPress)) {
+            return String.format(Locale.ROOT,
+                    "R1 FAIL stage %s: %d client ticks between two scripted presses did not start one server tick"
+                            + " after the client tick before them",
+                    stage, slipsAtSend(lastSendPress) - slipsAtSend(firstSendPress));
         }
         for (int press = 0; press < presses; press++) {
             if (pressPlanned[press] == NO_SERVER_TICK || !isChecked(press)) {
@@ -387,6 +409,11 @@ final class StageChecks {
             }
         }
         return null;
+    }
+
+    /** The slips counted up to and including the client tick that sent {@code press}, or all of them if it never paired. */
+    private int slipsAtSend(int press) {
+        return pressSlipsAtSend[press] == NOT_SET ? totalSlips : pressSlipsAtSend[press];
     }
 
     private int judgedPresses() {

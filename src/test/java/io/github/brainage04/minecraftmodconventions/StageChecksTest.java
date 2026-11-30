@@ -172,6 +172,26 @@ class StageChecksTest {
     }
 
     @Test
+    void r1ASkippedServerTickBetweenTwoPressesFailsAfterSlipsBeforeTheFirstPressFilledTheSlipRecord() {
+        open(StageOptions.DEFAULT);
+        for (int slip = 0; slip < StageChecks.MAX_SLIPS; slip++) {
+            server++;
+            tick();
+        }
+        attack(0);
+        ticks(GAP - 1);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        server++;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, server);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("between two scripted presses"), verdict.r1());
+    }
+
+    @Test
     void r1AStageWithNoScriptedPressIsNotJudgedOnItsServerTicks() {
         open(StageOptions.DEFAULT);
         ticks(2);
