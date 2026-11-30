@@ -39,7 +39,7 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
               - an injection callback is named `target$purpose`, such as `update$head`
               - a method of a `...Extension` interface starts with `modid$`; an ordinary utility interface keeps plain names
               - an internal id is lowercase with underscores between words, as vanilla's are
-            `// convention: <reason>` silences a line or the line above it; a marker without a reason still reports. \
+            `// convention: <reason>` on the line, or on the line above it, silences it; a marker without a reason still reports. \
             Fastutil candidates only warn.""";
 
     @InputFiles
@@ -51,7 +51,6 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
     @Input
     public abstract Property<String> getModId();
 
-    /** {@code -PstrictStyle}: whether the rules that existing mods still break fail the build too. */
     @Input
     public abstract Property<Boolean> getStrictStyle();
 

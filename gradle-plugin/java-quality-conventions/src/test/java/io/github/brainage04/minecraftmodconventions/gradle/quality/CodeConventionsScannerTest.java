@@ -309,4 +309,87 @@ class CodeConventionsScannerTest {
 
         assertEquals(List.of(), findings);
     }
+
+    @Test
+    void everyDeclaratorOfAFieldDeclarationIsChecked() {
+        List<Finding> held = scan("""
+                @Mixin(Player.class)
+                abstract class PlayerMixin {
+                    @Unique private int magic_carpet$a, magic_carpet$b = 1;
+                    @Unique private java.util.Map<String, Integer> magic_carpet$map = new java.util.HashMap<String, Integer>(), magic_carpet$other;
+                    @Unique private int[] magic_carpet$array = {1, 2}, magic_carpet$more = new int[] {3, 4};
+                    @Unique private <T, U> void magic_carpet$generic() { }
+                    @Unique public <T, U> void magic_carpet$generic2(T first, U second) { }
+                }
+                """, Rule.MIXIN_MEMBER);
+        List<Finding> broken = scan("""
+                @Mixin(Player.class)
+                abstract class PlayerMixin {
+                    @Unique private int unprefixed, magic_carpet$valid;
+                    @Unique private int magic_carpet$first, second = 0;
+                    @Unique private int magic_carpet$third = 3, fourth;
+                }
+                """, Rule.MIXIN_MEMBER);
+
+        assertEquals(List.of(), held);
+        assertEquals(List.of(3, 4, 5), broken.stream().map(Finding::line).toList());
+        assertTrue(broken.get(0).message().contains("`unprefixed`"));
+        assertTrue(broken.get(1).message().contains("`second`"));
+        assertTrue(broken.get(2).message().contains("`fourth`"));
+    }
+
+    @Test
+    void aHyphenInTheNamespaceOfAnIdHoldsButTheNamespaceIsNotTheOnlyPartChecked() {
+        List<Finding> held = scan("""
+                final class Ids {
+                    static final String PACK_ID = "magic-carpet:legacy_audio";
+                    Identifier a() { return Identifier.parse("magic-carpet:advance_time"); }
+                    Identifier b() { return Identifier.tryParse("magic-carpet:advance_time"); }
+                    Identifier c(Identifier base) { return base.withPath("advance_time").withSuffix("_end"); }
+                }
+                """, Rule.STRING_ID);
+        List<Finding> broken = scan("""
+                final class Ids {
+                    static final String PACK_ID = "magic-carpet:legacyAudio";
+                    Identifier a() { return Identifier.parse("magic-carpet:Advance_time"); }
+                    Identifier c(Identifier base) { return base.withPath("AdvanceTime"); }
+                    Identifier d(Identifier base) { return Identifier.parse("example:base").withSuffix("-suffix"); }
+                }
+                """, Rule.STRING_ID);
+
+        assertEquals(List.of(), held);
+        assertEquals(List.of(2, 3, 4, 5), broken.stream().map(Finding::line).toList());
+    }
+
+    @Test
+    void aQualifiedBoxedNumberIsACandidateToo() {
+        List<Finding> findings = scan("""
+                final class Lists {
+                    java.util.List<java.lang.Integer> a;
+                    java.util.Map<java.lang.Long, String> b;
+                    java.util.List<java.lang.String> held;
+                    java.util.List<com.example.Integer> alsoHeld;
+                }
+                """, Rule.BOXED_COLLECTION);
+
+        assertEquals(List.of(2, 3), findings.stream().map(Finding::line).toList());
+    }
+
+    @Test
+    void mixinAndExtensionTypesNestedInAPlainClassAreChecked() {
+        List<Finding> findings = scan("""
+                final class Outer {
+                    @Mixin(Player.class)
+                    abstract static class PlayerMixin {
+                        @Unique private int ticks;
+                    }
+
+                    interface ShapeExtension {
+                        int sides();
+                    }
+                }
+                """);
+
+        assertEquals(List.of(4, 8), findings.stream().map(Finding::line).toList());
+    }
 }

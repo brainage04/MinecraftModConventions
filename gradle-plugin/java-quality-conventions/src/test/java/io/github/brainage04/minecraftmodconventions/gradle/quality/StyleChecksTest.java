@@ -70,6 +70,10 @@ class StyleChecksTest {
 
                     record Pair(int first, int second) {
                     }
+
+                    abstract static class Shape {
+                        abstract int area(int side);
+                    }
                 }
                 """);
         source("IFinalParametersHeld", """
@@ -228,6 +232,17 @@ class StyleChecksTest {
                 }
                 """);
 
+        // StaticVariableName: a non-final static field is lower camel case, like any other member.
+        source("StaticVariableNameBroken", """
+                final class StaticVariableNameBroken {
+                    private static int Tick_Count;
+
+                    static int total() {
+                        return Tick_Count;
+                    }
+                }
+                """);
+
         // MethodName: lower camel case, and target$purpose or modid$name with a $.
         source("MethodNameHeld", """
                 final class MethodNameHeld {
@@ -255,10 +270,12 @@ class StyleChecksTest {
         source("ConstantNameHeld", """
                 final class ConstantNameHeld {
                     public static final int MAX_COUNT = 1;
+                    public static final int fixture$MAX_DEPTH = 2;
                     private static final StringBuilder logger = new StringBuilder();
+                    private static int tickCount;
 
                     int count() {
-                        return MAX_COUNT + logger.length();
+                        return MAX_COUNT + fixture$MAX_DEPTH + logger.length() + tickCount;
                     }
                 }
                 """);
@@ -322,6 +339,7 @@ class StyleChecksTest {
             Map.entry("IllegalImportBroken", "IllegalImportCheck"),
             Map.entry("IllegalImportJsr305Broken", "IllegalImportCheck"),
             Map.entry("MemberNameBroken", "MemberNameCheck"),
+            Map.entry("StaticVariableNameBroken", "StaticVariableNameCheck"),
             Map.entry("MethodNameBroken", "MethodNameCheck"),
             Map.entry("ConstantNameBroken", "ConstantNameCheck"),
             Map.entry("EnumNameBroken", "TypeNameCheck"),
@@ -375,9 +393,17 @@ class StyleChecksTest {
                 final class Fixable {
                     private int count;
                     private int total = 1;
+                    private Fixable peer;
 
                     Fixable(int count) {
                         this.count = count;
+                        this.peer = this;
+                    }
+
+                    int combine(int step) {
+                        int result;
+                        result = step + 1;
+                        return result + peer.total;
                     }
 
                     int next(int step) {
@@ -417,6 +443,8 @@ class StyleChecksTest {
         assertTrue(source.contains("final int doubled = step * 2;"), source);
         assertTrue(source.contains("if (step < 0) {"), "a single statement gets braces: " + source);
         assertTrue(source.contains("this.count") && source.contains("this.helper()"), source);
+        assertTrue(source.contains("final int result;"), "a local assigned after its declaration: " + source);
+        assertTrue(source.contains("this.peer.total"), "a field that is the receiver of a field access: " + source);
         assertTrue(source.contains("private int total = 1;"), "a field that changes stays non-final: " + source);
         String fixableInterface = Files.readString(projectDir.resolve("src/main/java/IFixable.java"));
         assertTrue(fixableInterface.contains("default int twice(int value)"),
@@ -424,6 +452,48 @@ class StyleChecksTest {
 
         BuildResult checked = runner("checkstyleMain", "-PstrictStyle=true").build();
         assertEquals(TaskOutcome.SUCCESS, checked.task(":checkstyleMain").getOutcome(), checked.getOutput());
+    }
+
+    @Test
+    void fixStyleCoversAJavaRootAndItsJavaSubproject() throws Exception {
+        try (var files = Files.walk(projectDir.resolve("src"))) {
+            for (Path file : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.delete(file);
+            }
+        }
+        write("settings.gradle", "rootProject.name = 'fixture'\ninclude 'sub'\n");
+        write("build.gradle", """
+                plugins {
+                    id 'java'
+                    id '%s'
+                }
+
+                allprojects {
+                    repositories {
+                        mavenCentral()
+                    }
+                }
+                """.formatted(PLUGIN_ID));
+        write("sub/build.gradle", "plugins {\n    id 'java'\n}\n");
+        String unfixed = """
+                final class %s {
+                    int twice(int value) {
+                        int doubled = value * 2;
+                        return doubled;
+                    }
+                }
+                """;
+        write("src/main/java/RootFixable.java", unfixed.formatted("RootFixable"));
+        write("sub/src/main/java/SubFixable.java", unfixed.formatted("SubFixable"));
+
+        BuildResult fixed = runner(FIX_STYLE_TASK).build();
+
+        assertEquals(TaskOutcome.SUCCESS, fixed.task(":" + FIX_STYLE_TASK).getOutcome(), fixed.getOutput());
+        assertTrue(Files.readString(projectDir.resolve("src/main/java/RootFixable.java"))
+                .contains("int twice(final int value)"));
+        String child = Files.readString(projectDir.resolve("sub/src/main/java/SubFixable.java"));
+        assertTrue(child.contains("int twice(final int value)"), "the root's rewrite covers the subproject: " + child);
+        assertTrue(child.contains("final int doubled"), child);
     }
 
     private static final String FIX_STYLE_TASK = "fixStyle";

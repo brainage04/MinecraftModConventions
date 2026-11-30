@@ -9,8 +9,8 @@ import java.util.Set;
 
 /**
  * Registers {@value #TASK_NAME} on a mod project, over its {@code main} and {@code client} sources, under
- * {@code check}. It reports as warnings unless {@code -PstrictStyle=true}, and {@code -PstrictQuality=false} turns it
- * off with the rest of the strict policy.
+ * {@code check}. Each rule fails or warns by its tier ({@link CodeConventionsScanner.Rule#fails(boolean)}), and
+ * {@code -PstrictQuality=false} turns the task off with the rest of the strict policy.
  */
 public final class CodeConventionsCheck {
     public static final String TASK_NAME = "checkCodeConventions";

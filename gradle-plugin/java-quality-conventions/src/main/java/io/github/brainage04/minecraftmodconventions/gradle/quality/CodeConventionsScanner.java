@@ -26,7 +26,6 @@ public final class CodeConventionsScanner {
         NEVER
     }
 
-    /** What a finding is about. */
     public enum Rule {
         MIXIN_MEMBER(Severity.STRICT_STYLE),
         INJECTOR_NAME(Severity.STRICT_STYLE),
@@ -58,13 +57,16 @@ public final class CodeConventionsScanner {
     /** Members that Mixin binds to the target by name or signature, or that implement an interface. */
     static final Set<String> BOUND_TO_TARGET = Set.of("Shadow", "Accessor", "Invoker", "Overwrite", "Override");
     private static final Pattern CALLBACK_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*\\$[A-Za-z][A-Za-z0-9]*");
+    private static final Set<String> MODIFIERS = Set.of(
+            "public", "protected", "private", "static", "final", "abstract", "default", "synchronized");
     private static final Set<String> TYPE_KEYWORDS = Set.of("class", "interface", "enum", "record");
 
     private static final Set<String> IDENTIFIER_TYPES = Set.of("Identifier", "ResourceLocation");
     /** Factories whose last string argument is the path (or {@code namespace:path}) of an identifier. */
     private static final Set<String> IDENTIFIER_FACTORIES = Set.of(
-            "fromNamespaceAndPath", "withDefaultNamespace", "parse", "tryParse", "tryBuild",
-            "withPath", "withPrefix", "withSuffix");
+            "fromNamespaceAndPath", "withDefaultNamespace", "parse", "tryParse", "tryBuild");
+    /** Instance methods of an identifier that take the new path, prefix or suffix as a string. */
+    private static final Set<String> IDENTIFIER_INSTANCE_METHODS = Set.of("withPath", "withPrefix", "withSuffix");
     private static final Set<String> ID_SETTERS = Set.of("id", "setId", "withId");
     private static final Pattern ID_NAME = Pattern.compile("(?:[A-Z0-9_]*_ID|[a-z][A-Za-z0-9]*Id|id|ID)");
     /** The mod's own id may keep a hyphen, because it is the id Fabric and NeoForge know the mod by. */
@@ -102,7 +104,7 @@ public final class CodeConventionsScanner {
         Lexed lexed = JavaTokens.lex(lines);
         List<Token> tokens = lexed.tokens();
         List<Finding> raw = new ArrayList<>();
-        scanTypes(tokens, raw);
+        scanTypes(tokens, 0, tokens.size(), raw);
         scanStringIds(tokens, raw);
         scanBoxedCollections(tokens, raw);
         return applyOptOuts(raw, lexed.optOuts());
@@ -125,12 +127,13 @@ public final class CodeConventionsScanner {
 
     // ---- mixin and extension members -------------------------------------------------------------------------
 
-    private void scanTypes(List<Token> tokens, List<Finding> findings) {
-        int index = 0;
-        while (index < tokens.size()) {
+    /** Scans the declarations between {@code from} and {@code to}, and the types nested in the plain ones. */
+    private void scanTypes(List<Token> tokens, int from, int to, List<Finding> findings) {
+        int index = from;
+        while (index < to) {
             int headerStart = index;
             int paren = 0;
-            while (index < tokens.size() && !(paren == 0 && (tokens.get(index).is("{") || tokens.get(index).is(";")))) {
+            while (index < to && !(paren == 0 && (tokens.get(index).is("{") || tokens.get(index).is(";")))) {
                 Token token = tokens.get(index);
                 if (token.is("(")) {
                     paren++;
@@ -139,7 +142,7 @@ public final class CodeConventionsScanner {
                 }
                 index++;
             }
-            if (index >= tokens.size()) {
+            if (index >= to) {
                 return;
             }
             if (tokens.get(index).is(";")) {
@@ -156,6 +159,8 @@ public final class CodeConventionsScanner {
                     scanMixinMembers(tokens, index + 1, close, header.typeName, findings);
                 } else if (extension) {
                     scanExtensionMembers(tokens, index + 1, close, header.typeName, findings);
+                } else {
+                    scanTypes(tokens, index + 1, close, findings);
                 }
             }
             index = close + 1;
@@ -170,7 +175,7 @@ public final class CodeConventionsScanner {
         boolean annotationType;
         /** The token before the first {@code (} outside an annotation, or null. */
         Token methodName;
-        /** The token before the first {@code =} or {@code ;}, when no {@code (} came first. */
+        /** The token before the first {@code =}, {@code ;} or {@code ,} when no {@code (} came first. */
         Token fieldName;
         /** The index after the declaration's header: the {@code (}, {@code =}, {@code ;} or {@code {}. */
         int end;
@@ -179,6 +184,7 @@ public final class CodeConventionsScanner {
     private static Declaration readHeader(List<Token> tokens, int from, int to) {
         Declaration declaration = new Declaration();
         int index = from;
+        int angle = 0;
         while (index < to) {
             Token token = tokens.get(index);
             if (token.is("@") && index + 1 < to && tokens.get(index + 1).kind() == Kind.IDENT) {
@@ -212,7 +218,13 @@ public final class CodeConventionsScanner {
                 declaration.methodName = tokens.get(index - 1);
                 break;
             }
-            if ((token.is("=") || token.is(";")) && index > from) {
+            if (token.is("<") && (index == from || isGenericOpener(tokens.get(index - 1)))) {
+                angle++;
+            } else if (token.is(">") && angle > 0) {
+                angle--;
+            }
+            boolean declaratorEnd = token.is("=") || token.is(";") || (token.is(",") && angle == 0);
+            if (declaratorEnd && index > from) {
                 declaration.fieldName = tokens.get(index - 1);
                 break;
             }
@@ -281,7 +293,11 @@ public final class CodeConventionsScanner {
                         : afterParameters + 1;
             } else if (header.fieldName != null) {
                 members.add(new Member(header.fieldName, false, header.annotations));
-                index = skipStatement(tokens, end, to);
+                List<Token> declarators = new ArrayList<>();
+                index = collectDeclarators(tokens, end, to, declarators);
+                for (Token declarator : declarators) {
+                    members.add(new Member(declarator, false, header.annotations));
+                }
             } else if (end < to && tokens.get(end).is("{")) {
                 index = JavaTokens.matching(tokens, end) + 1;
             } else {
@@ -299,14 +315,35 @@ public final class CodeConventionsScanner {
         return index < to ? JavaTokens.matching(tokens, index) + 1 : to;
     }
 
-    /** The index after the {@code ;} that ends the statement starting at {@code from}, skipping nested brackets. */
-    private static int skipStatement(List<Token> tokens, int from, int to) {
+    /**
+     * The index after the {@code ;} that ends a field declaration whose first declarator ended at {@code from}, with
+     * the tokens that name its other declarators ({@code int a, b = 1;} has {@code b}) added to {@code names}.
+     */
+    private static int collectDeclarators(List<Token> tokens, int from, int to, List<Token> names) {
+        int angle = 0;
         int index = from;
         while (index < to && !tokens.get(index).is(";")) {
             Token token = tokens.get(index);
-            index = token.is("(") || token.is("{") || token.is("[") ? JavaTokens.matching(tokens, index) + 1 : index + 1;
+            if (token.is("(") || token.is("{") || token.is("[")) {
+                index = JavaTokens.matching(tokens, index) + 1;
+                continue;
+            }
+            if (token.is("<") && isGenericOpener(tokens.get(index - 1))) {
+                angle++;
+            } else if (token.is(">") && angle > 0) {
+                angle--;
+            } else if (token.is(",") && angle == 0 && index + 1 < to && tokens.get(index + 1).kind() == Kind.IDENT) {
+                names.add(tokens.get(index + 1));
+            }
+            index++;
         }
         return index + 1;
+    }
+
+    /** A {@code <} after a type name or a modifier opens type arguments or parameters; after anything else it compares. */
+    private static boolean isGenericOpener(Token previous) {
+        return previous.kind() == Kind.IDENT
+                && (Character.isUpperCase(previous.text().charAt(0)) || MODIFIERS.contains(previous.text()));
     }
 
     // ---- string identifiers ----------------------------------------------------------------------------------
@@ -322,7 +359,8 @@ public final class CodeConventionsScanner {
                     && IDENTIFIER_FACTORIES.contains(tokens.get(index + 2).text())
                     && tokens.get(index + 3).is("(")) {
                 checkCallArgument(tokens, index + 3, lastArgument(tokens.get(index + 2).text()), findings);
-            } else if (ID_SETTERS.contains(token.text()) && index + 1 < tokens.size()
+            } else if ((ID_SETTERS.contains(token.text()) || (IDENTIFIER_INSTANCE_METHODS.contains(token.text())
+                    && index > 0 && tokens.get(index - 1).is("."))) && index + 1 < tokens.size()
                     && tokens.get(index + 1).is("(")) {
                 checkCallArgument(tokens, index + 1, false, findings);
             } else if (ID_NAME.matcher(token.text()).matches() && !MOD_ID_NAMES.contains(token.text())
@@ -366,7 +404,10 @@ public final class CodeConventionsScanner {
 
     private void checkLiteral(Token literal, List<Finding> findings) {
         String value = literal.text();
-        if (!TEMPLATE_CHARACTER.matcher(value).find() && NOT_LOWERCASE_UNDERSCORE.matcher(value).find()) {
+        // The namespace is the mod id or a vanilla one and may hold a hyphen (validNamespaceChar,
+        // Identifier.java:266 in the 26.4-snapshot-2 sources), so only the path is checked.
+        String path = value.substring(value.indexOf(':') + 1);
+        if (!TEMPLATE_CHARACTER.matcher(value).find() && NOT_LOWERCASE_UNDERSCORE.matcher(path).find()) {
             findings.add(new Finding(literal.line(), Rule.STRING_ID,
                     "Internal id \"" + value + "\" should be lowercase with underscores between words.", false));
         }
@@ -390,6 +431,16 @@ public final class CodeConventionsScanner {
         }
     }
 
+    /** The boxed number that the tokens {@code from} to {@code to} name, as {@code Integer} or {@code java.lang.Integer}. */
+    private static String boxedName(List<Token> tokens, int from, int to) {
+        int length = to - from;
+        if (length == 5 && tokens.get(from).is("java") && tokens.get(from + 1).is(".")
+                && tokens.get(from + 2).is("lang") && tokens.get(from + 3).is(".")) {
+            return BOXED_NUMBERS.contains(tokens.get(from + 4).text()) ? tokens.get(from + 4).text() : null;
+        }
+        return length == 1 && BOXED_NUMBERS.contains(tokens.get(from).text()) ? tokens.get(from).text() : null;
+    }
+
     /** The boxed number among the top-level type arguments of the {@code <} at {@code open}, or null. */
     private static String boxedArgument(List<Token> tokens, int open) {
         int depth = 0;
@@ -399,9 +450,9 @@ public final class CodeConventionsScanner {
             if (token.is("<")) {
                 depth++;
             } else if (token.is(">") || (depth == 1 && token.is(","))) {
-                if (depth == 1 && index - argumentStart == 1
-                        && BOXED_NUMBERS.contains(tokens.get(argumentStart).text())) {
-                    return tokens.get(argumentStart).text();
+                String boxed = depth == 1 ? boxedName(tokens, argumentStart, index) : null;
+                if (boxed != null) {
+                    return boxed;
                 }
                 if (token.is(">")) {
                     depth--;

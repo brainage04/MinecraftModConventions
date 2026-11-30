@@ -17,8 +17,11 @@ final class JavaTokens {
 
     enum Kind { IDENT, STRING, CHAR, NUMBER, PUNCT }
 
-    /** One token; {@code text} of a string is its content between the quotes, escapes unprocessed. */
-    record Token(Kind kind, String text, int line) {
+    /**
+     * One token; {@code text} of a string is its content between the quotes, escapes unprocessed, and {@code offset}
+     * is where the token starts in the source text.
+     */
+    record Token(Kind kind, String text, int line, int offset) {
         boolean is(String punctOrKeyword) {
             return kind != Kind.STRING && kind != Kind.CHAR && text.equals(punctOrKeyword);
         }
@@ -35,7 +38,10 @@ final class JavaTokens {
     }
 
     static Lexed lex(List<String> lines) {
-        String source = String.join("\n", lines);
+        return lex(String.join("\n", lines));
+    }
+
+    static Lexed lex(String source) {
         List<Token> tokens = new ArrayList<>();
         Map<Integer, String> optOuts = new HashMap<>();
         int line = 1;
@@ -63,20 +69,20 @@ final class JavaTokens {
                 index = end;
             } else if (source.startsWith("\"\"\"", index)) {
                 int end = textBlockEnd(source, index + 3);
-                tokens.add(new Token(Kind.STRING, source.substring(index + 3, Math.max(index + 3, end - 3)), line));
+                tokens.add(new Token(Kind.STRING, source.substring(index + 3, Math.max(index + 3, end - 3)), line, index));
                 line += countNewlines(source, index, end);
                 index = end;
             } else if (current == '"' || current == '\'') {
                 int end = quotedEnd(source, index);
                 Kind kind = current == '"' ? Kind.STRING : Kind.CHAR;
-                tokens.add(new Token(kind, source.substring(index + 1, Math.max(index + 1, end - 1)), line));
+                tokens.add(new Token(kind, source.substring(index + 1, Math.max(index + 1, end - 1)), line, index));
                 index = end;
             } else if (Character.isJavaIdentifierStart(current)) {
                 int end = index + 1;
                 while (end < length && Character.isJavaIdentifierPart(source.charAt(end))) {
                     end++;
                 }
-                tokens.add(new Token(Kind.IDENT, source.substring(index, end), line));
+                tokens.add(new Token(Kind.IDENT, source.substring(index, end), line, index));
                 index = end;
             } else if (Character.isDigit(current)) {
                 int end = index + 1;
@@ -84,10 +90,10 @@ final class JavaTokens {
                         || source.charAt(end) == '_' || source.charAt(end) == '.')) {
                     end++;
                 }
-                tokens.add(new Token(Kind.NUMBER, source.substring(index, end), line));
+                tokens.add(new Token(Kind.NUMBER, source.substring(index, end), line, index));
                 index = end;
             } else {
-                tokens.add(new Token(Kind.PUNCT, String.valueOf(current), line));
+                tokens.add(new Token(Kind.PUNCT, String.valueOf(current), line, index));
                 index++;
             }
         }

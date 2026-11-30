@@ -4,9 +4,13 @@ import com.diffplug.gradle.spotless.SpotlessExtension;
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.Task;
+import org.gradle.api.file.RegularFile;
 import org.gradle.api.plugins.quality.Checkstyle;
 import org.gradle.api.plugins.quality.CheckstyleExtension;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.SourceSetContainer;
+import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.openrewrite.gradle.RewriteExtension;
 
@@ -41,6 +45,9 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
     static final String STYLE_SEVERITY_PROPERTY = "style_severity";
     /** The task that adds {@code final}, {@code this.} and braces to the sources, then reformats them. */
     public static final String FIX_STYLE_TASK = "fixStyle";
+    /** The task that inserts the final and this. that Checkstyle reports after the OpenRewrite recipes ran. */
+    public static final String FIX_STYLE_RESIDUAL_TASK = "fixStyleResidual";
+    private static final String FIX_STYLE_CHECK_PREFIX = "fixStyleCheck";
 
     private static final String GOOGLE_JAVA_FORMAT_VERSION = "1.36.1";
     private static final String CHECKSTYLE_VERSION = "13.9.0";
@@ -53,12 +60,14 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
             "org.openrewrite.staticanalysis.FinalizePrivateFields",
             "org.openrewrite.staticanalysis.NeedBraces");
     /**
-     * A name with a {@code $} is a mixin member ({@code modid$name}) or callback ({@code target$purpose}); the
-     * {@code checkCodeConventions} task checks its shape. Anything else is lower camel case, with the leading and
-     * trailing underscores of {@code __init__$tail} allowed.
+     * A name with a {@code $} is a mixin member ({@code modid$name}) or callback ({@code target$purpose}, with
+     * {@code __init__$tail} for a constructor); the {@code checkCodeConventions} task checks its shape. Anything else
+     * is lower camel case.
      */
     private static final String MEMBER_NAME_FORMAT =
-            "^(_{0,2}[a-z][a-zA-Z0-9]*_{0,2}|[a-z_][a-zA-Z0-9_]*[$][a-zA-Z0-9_$]+)$";
+            "^([a-z][a-zA-Z0-9]*|[a-z_][a-zA-Z0-9_]*[$][a-zA-Z0-9_$]+)$";
+    /** An uppercase constant, which a mixin may give the {@code modid$} prefix. */
+    private static final String CONSTANT_NAME_FORMAT = "^([a-z_][a-z0-9_]*[$])?[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$";
     /** Nullability annotations come from {@code org.jetbrains.annotations}; every other library's are rejected. */
     private static final String ILLEGAL_NULLNESS_PACKAGES = String.join(",",
             "org.jspecify", "org.checkerframework", "androidx.annotation", "edu.umd.cs.findbugs.annotations",
@@ -109,8 +118,13 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                         <property name="severity" value="${style_severity}"/>
                         <property name="format" value="%1$s"/>
                     </module>
+                    <module name="StaticVariableName">
+                        <property name="severity" value="${style_severity}"/>
+                        <property name="format" value="%1$s"/>
+                    </module>
                     <module name="ConstantName">
                         <property name="severity" value="${style_severity}"/>
+                        <property name="format" value="%4$s"/>
                         <property name="applyToProtected" value="false"/>
                         <property name="applyToPackage" value="false"/>
                         <property name="applyToPrivate" value="false"/>
@@ -135,7 +149,7 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                     </module>
                 </module>
             </module>
-            """.formatted(MEMBER_NAME_FORMAT, ILLEGAL_NULLNESS_PACKAGES, ILLEGAL_NULLNESS_CLASSES);
+            """.formatted(MEMBER_NAME_FORMAT, ILLEGAL_NULLNESS_PACKAGES, ILLEGAL_NULLNESS_CLASSES, CONSTANT_NAME_FORMAT);
 
     @Override
     public void apply(Project root) {
@@ -161,7 +175,6 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                 .orElse(DEFAULT_STRICT_QUALITY);
     }
 
-    /** The {@code strictStyle} switch of this build, with the plugin's default when it is not set. */
     static Provider<Boolean> strictStyle(Project project) {
         return project.getProviders()
                 .gradleProperty(STRICT_STYLE_PROPERTY)
@@ -201,8 +214,9 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         // warning count must not fail the build.
         checkstyle.setMaxWarnings(Integer.MAX_VALUE);
         checkstyle.setIgnoreFailures(false);
-        project.getTasks().withType(Checkstyle.class).configureEach(task ->
-                task.onlyIf(spec -> strictQuality.get()));
+        project.getTasks().withType(Checkstyle.class)
+                .matching(task -> !task.getName().startsWith(FIX_STYLE_CHECK_PREFIX))
+                .configureEach(task -> task.onlyIf(spec -> strictQuality.get()));
         project.getTasks().matching(task ->
                         task.getName().startsWith("spotless") && task.getName().endsWith("Check"))
                 .configureEach(task -> task.onlyIf(spec -> strictQuality.get()));
@@ -215,22 +229,76 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
     }
 
     /**
-     * {@value #FIX_STYLE_TASK} rewrites the sources with OpenRewrite recipes so the final and {@code this.} checks
-     * hold, then runs {@code spotlessApply} to reformat what the recipes touched. The OpenRewrite plugin and the
-     * recipe module resolve only when the task runs.
+     * {@value #FIX_STYLE_TASK} rewrites the sources with OpenRewrite recipes, inserts what the recipes skipped and
+     * Checkstyle still reports ({@value #FIX_STYLE_RESIDUAL_TASK}), then runs {@code spotlessApply} to reformat what
+     * was touched. The recipe module resolves only when the task runs.
+     *
+     * <p>OpenRewrite 7.39.0 applied to the root project covers every subproject (RewritePlugin.java:58-61) and
+     * leaves a Java subproject without a {@code rewrite} configuration or extension. Such a project gets no
+     * {@value #FIX_STYLE_TASK} of its own: the root's runs its residual fix and its {@code spotlessApply}.
      */
     private static void configureFixStyle(Project project) {
         project.getPluginManager().apply("org.openrewrite.rewrite");
+        RewriteExtension rewrite = project.getExtensions().findByType(RewriteExtension.class);
+        Project root = project.getRootProject();
+        TaskProvider<Task> rewriteRun = (rewrite == null ? root : project).getTasks().named("rewriteRun");
+        TaskProvider<FixCheckstyleViolationsTask> residual = registerResidualFix(project, rewriteRun);
+        TaskProvider<Task> spotlessApply = project.getTasks().named("spotlessApply");
+        spotlessApply.configure(task -> task.mustRunAfter(residual));
+        if (rewrite == null) {
+            root.getTasks().matching(task -> task.getName().equals(FIX_STYLE_TASK))
+                    .configureEach(task -> task.dependsOn(residual, spotlessApply));
+            return;
+        }
         project.getDependencies().add("rewrite", REWRITE_RECIPES_DEPENDENCY);
-        RewriteExtension rewrite = project.getExtensions().getByType(RewriteExtension.class);
         rewrite.activeRecipe(REWRITE_RECIPES.toArray(String[]::new));
-        project.getTasks().named("spotlessApply").configure(task -> task.mustRunAfter("rewriteRun"));
         project.getTasks().register(FIX_STYLE_TASK, task -> {
             task.setGroup("formatting");
-            task.setDescription("Adds final, this. and braces to the sources with OpenRewrite, then formats them with "
-                    + "Spotless.");
-            task.dependsOn("rewriteRun", "spotlessApply");
+            task.setDescription("Adds final, this. and braces to the sources with OpenRewrite and Checkstyle's own "
+                    + "findings, then formats them with Spotless.");
+            task.dependsOn(rewriteRun, residual, spotlessApply);
         });
+    }
+
+    /**
+     * One Checkstyle run per source set, after the recipes and with the same configuration as {@code check}, and the
+     * task that inserts what those runs report. The runs never fail and never print, because the sources are about
+     * to be edited.
+     */
+    private static TaskProvider<FixCheckstyleViolationsTask> registerResidualFix(
+            Project project, TaskProvider<Task> rewriteRun) {
+        TaskProvider<FixCheckstyleViolationsTask> residual = project.getTasks().register(
+                FIX_STYLE_RESIDUAL_TASK,
+                FixCheckstyleViolationsTask.class,
+                task -> {
+                    task.setGroup("formatting");
+                    task.setDescription("Inserts the final and this. that Checkstyle still reports after the "
+                            + "OpenRewrite recipes.");
+                    task.mustRunAfter(rewriteRun);
+                }
+        );
+        project.getExtensions().getByType(SourceSetContainer.class).all(sourceSet -> {
+            String name = FIX_STYLE_CHECK_PREFIX + Character.toUpperCase(sourceSet.getName().charAt(0))
+                    + sourceSet.getName().substring(1);
+            Provider<RegularFile> report = project.getLayout().getBuildDirectory()
+                    .file("reports/checkstyle-fix/" + sourceSet.getName() + ".xml");
+            TaskProvider<Checkstyle> check = project.getTasks().register(name, Checkstyle.class, task -> {
+                task.setDescription("Runs Checkstyle on the " + sourceSet.getName() + " sources for fixStyle.");
+                task.setSource(sourceSet.getAllJava());
+                task.setClasspath(project.files());
+                task.setIgnoreFailures(true);
+                task.setShowViolations(false);
+                task.getReports().getHtml().getRequired().set(false);
+                task.getReports().getXml().getRequired().set(true);
+                task.getReports().getXml().getOutputLocation().set(report);
+                task.mustRunAfter(rewriteRun);
+            });
+            residual.configure(task -> {
+                task.dependsOn(check);
+                task.getReports().from(report);
+            });
+        });
+        return residual;
     }
 
     /**
