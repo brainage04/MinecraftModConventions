@@ -1036,7 +1036,7 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
     for crop in crops:
         run(["ffmpeg", "-v", "error", "-y", "-ss", f"{seek_of(pts, crop.frame):.6f}", "-i", video, "-vf", crop.filter,
              "-fps_mode", "passthrough", "-frames:v", "1", str(out_dir / crop.name)])
-    repeats = [span for span in flag_runs(repeat_flags(numbers), 0) if span[1] > span[0]]
+    repeats = [span for span in flag_runs(repeat_flags(numbers)) if span[1] > span[0]]
     (out_dir / FLAGS_FILE).write_text(
         flags_md(video, len(pts), event_log_lines(segments, segment_of, bars, frame_ms), repeats, flags,
                  [[crop.name for crop in group] for group in crops_of]), encoding="utf-8")
