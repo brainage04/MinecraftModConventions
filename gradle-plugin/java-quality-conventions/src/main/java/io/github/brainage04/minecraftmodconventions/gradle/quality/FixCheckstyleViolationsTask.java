@@ -4,6 +4,8 @@ import io.github.brainage04.minecraftmodconventions.gradle.quality.CheckstyleFix
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 import org.w3c.dom.Element;
@@ -26,6 +28,7 @@ import java.util.List;
 public abstract class FixCheckstyleViolationsTask extends DefaultTask {
     /** Checkstyle XML reports; one that does not exist, because its source set has no sources, is skipped. */
     @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getReports();
 
     @TaskAction
