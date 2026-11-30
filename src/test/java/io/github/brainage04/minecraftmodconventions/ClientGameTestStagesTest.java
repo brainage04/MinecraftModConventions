@@ -142,7 +142,9 @@ class ClientGameTestStagesTest {
                 ClientGameTestStages.endStage("iceskates.spawn");
             });
 
-            assertTrue(printed.matches("STAGE_START \\d{13} iceskates\\.spawn\\RSTAGE_END \\d{13} iceskates\\.spawn\\R"), printed);
+            String markers = printed.lines().filter(line -> line.startsWith("STAGE_")).collect(java.util.stream.Collectors.joining("\n", "", "\n"));
+            assertTrue(markers.matches("STAGE_START \\d{13} iceskates\\.spawn\\RSTAGE_END \\d{13} iceskates\\.spawn\\R"), printed);
+            assertTrue(printed.contains("[RUNTIME_CHECKS] stage=iceskates.spawn R1=pass"), printed);
         } finally {
             RuntimeChecks.reset();
         }
