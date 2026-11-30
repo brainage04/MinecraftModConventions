@@ -20,14 +20,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
 /**
  * Fails the build on a client-only import or qualified reference in a source set that a dedicated server loads,
- * unless the file is client code itself: it sits in a {@code client} package or is a mixin that its mixin config
- * loads only on the client.
+ * unless the file is client code itself: it sits in a {@code client} package or is a mixin that the mixin configs
+ * register for a client only, in a {@code "client"} array and in no {@code "mixins"} or {@code "server"} array.
  */
 @DisableCachingByDefault(because = "It either finds nothing or fails, and it has no output to cache.")
 public abstract class CheckSideImportsTask extends DefaultTask {
@@ -44,7 +43,7 @@ public abstract class CheckSideImportsTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getSources();
 
-    /** Every mixin config of the build; JSON that is not a mixin config is ignored. */
+    /** Every mixin config of the build's main and client resources; JSON that is not a mixin config is ignored. */
     @InputFiles
     @IgnoreEmptyDirectories
     @PathSensitive(PathSensitivity.RELATIVE)
@@ -60,10 +59,11 @@ public abstract class CheckSideImportsTask extends DefaultTask {
     @TaskAction
     public void check() throws IOException {
         SideImportScanner scanner = new SideImportScanner(getOwnPackagePrefix().get());
-        Set<String> clientMixins = new HashSet<>();
+        MixinSides.Registrations registrations = MixinSides.Registrations.empty();
         for (File config : getMixinConfigs().getAsFileTree().getFiles()) {
-            clientMixins.addAll(MixinClientClasses.read(Files.readString(config.toPath(), StandardCharsets.UTF_8)));
+            registrations.addAll(MixinSides.read(Files.readString(config.toPath(), StandardCharsets.UTF_8)));
         }
+        Set<String> clientMixins = registrations.clientOnly();
         Path root = Path.of(getRootDirectory().get());
         List<File> files = getSources().getAsFileTree().getFiles().stream()
                 .filter(file -> file.getName().endsWith(".java"))

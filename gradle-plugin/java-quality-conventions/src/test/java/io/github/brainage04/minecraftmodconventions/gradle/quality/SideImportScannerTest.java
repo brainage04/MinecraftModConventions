@@ -22,11 +22,12 @@ class SideImportScannerTest {
 
     @Test
     void reportsEveryClientOnlyPackageInASharedClass() {
-        assertEquals(List.of(2, 3, 4, 5, 6), hitLines("""
+        assertEquals(List.of(2, 3, 4, 5, 6, 7), hitLines("""
                 package io.github.brainage04.fixture.platform;
                 import net.minecraft.client.Minecraft;
                 import com.mojang.blaze3d.vertex.PoseStack;
                 import net.fabricmc.fabric.api.client.rendering.v1.HudLayerRegistrationCallback;
+                import net.neoforged.neoforge.client.event.EntityRenderersEvent;
                 import io.github.brainage04.fixture.client.ServerSupport;
                 import static net.minecraft.client.Minecraft.getInstance;
                 """));
@@ -39,6 +40,24 @@ class SideImportScannerTest {
                 import net.minecraft.client.gui.screens.*;
                 class Shared { Object o = net.minecraft.client.Minecraft.getInstance(); }
                 """));
+    }
+
+    @Test
+    void aNameSplitByWhitespaceALineBreakOrACommentIsStillOneName() {
+        SideImportScanner.Result result = scan("""
+                package fixture;
+                import net.minecraft.
+                    client.Minecraft;
+                import net.minecraft./* client implementation */client.gui.Screen;
+                import io.github.brainage04.fixture
+                    .entity
+                    .client.Renderer;
+                class Shared {}
+                """);
+
+        assertEquals(List.of(2, 4, 5), result.findings().stream().map(SideImportScanner.Finding::line).toList());
+        assertEquals("net.minecraft.client.", result.findings().get(0).reference());
+        assertEquals("io.github.brainage04.fixture.entity.client.", result.findings().get(2).reference());
     }
 
     @Test
@@ -65,6 +84,7 @@ class SideImportScannerTest {
                 import io.github.brainage04.fixture.server.Handler;
                 import io.github.brainage04.fixture.clientele.Thing;
                 import io.github.brainage04.other.client.Foreign;
+                import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
                 import org.apache.http.client.HttpClient;
                 """));
     }

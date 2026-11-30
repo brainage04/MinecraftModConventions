@@ -433,6 +433,17 @@ class MultiLoaderModConventionsTest {
         }
         assertEquals(TaskOutcome.SUCCESS, held.task(":verifySideImportsWiring").getOutcome(), held.getOutput());
 
+        // A loader whose config applies the same mixin on both sides takes it out of client code.
+        write("neoforge/src/main/resources/fixturemod.neoforge.mixins.json", """
+                {"package": "io.github.brainage04.fixture.mixin", "mixins": ["ScreenMixin"]}
+                """);
+        BuildResult shared = runner(":common:checkSideImports").buildAndFail();
+        assertEquals(TaskOutcome.FAILED, shared.task(":common:checkSideImports").getOutcome(), shared.getOutput());
+        assertTrue(shared.getOutput().contains(
+                "common/src/main/java/io/github/brainage04/fixture/mixin/ScreenMixin.java:2: "
+                        + "import net.minecraft.client.gui.screens.Screen;"), shared.getOutput());
+        Files.delete(projectDir.resolve("neoforge/src/main/resources/fixturemod.neoforge.mixins.json"));
+
         // The opt-outs: the strict switch, and a mod that is client code from end to end.
         write("common/src/main/java/io/github/brainage04/fixture/ServerSupportUser.java", """
                 package io.github.brainage04.fixture;

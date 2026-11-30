@@ -238,10 +238,10 @@ A `@SuppressWarnings("removal")` or `@SuppressWarnings("deprecation")`, on a met
 `fabric-mod-conventions` and `multiloader-mod-conventions` (in `common`, `fabric` and `neoforge`) register `checkSideImports` under `check` over the `main` source set. It **fails** the build on an import of, or a fully qualified reference to, client-only code in a class that a dedicated server loads:
 
 - `net.minecraft.client.*` and `com.mojang.blaze3d.*`, which the 26.3 server sources do not contain (`net/minecraft/client` and `com/mojang/blaze3d` exist only in the client tree),
-- `net.fabricmc.fabric.api.client.*`, Fabric API's client modules,
+- `net.fabricmc.fabric.api.client.*`, Fabric API's client modules, and `net.neoforged.neoforge.client.*`, NeoForge's client API,
 - the mod's own classes under a `client` package: a package below `maven_group` with a `client` segment, such as `io.github.brainage04.magic_carpet.client`.
 
-A file is client code, and is never reported, when its `package` has a `client` segment (`...client`, `...mixin.client.gui`), or when it is a mixin that a mixin config loads only on the client: a class in the config's `"client"` array, or in `"mixins"` of a config with `"environment": "client"`. Every `*mixin*.json` under any project's `src/*/resources` counts, so a mixin in `common` that `fabric`'s config lists under `"client"` is client code. `src/client` of a split Fabric project, GameTest and recording sources are not scanned.
+A name split by whitespace, a line break or a block comment counts as one name. A file is client code, and is never reported, when its `package` has a `client` segment (`...client`, `...mixin.client.gui`), or when it is a mixin that the mixin configs register only for a client: a class in a config's `"client"` array and in no `"mixins"` or `"server"` array of any config (Sponge Mixin applies `"mixins"` on both sides and `"client"` on a client only, `MixinConfig.java:858-866` in 0.8.7). Every `*mixin*.json` in any project's `src/main/resources` or `src/client/resources` counts, so a mixin in `common` that `fabric`'s and `neoforge`'s configs both list under `"client"` is client code, and one that either config lists under `"mixins"` is not. `src/client` of a split Fabric project, GameTest and recording sources are not scanned.
 
 A NeoForge `@Mod(dist = Dist.CLIENT)` class lives in `neoforge/src/main`, which is not split, so it belongs in a `client` package (`<base>.neoforge.client`) to count as client code.
 

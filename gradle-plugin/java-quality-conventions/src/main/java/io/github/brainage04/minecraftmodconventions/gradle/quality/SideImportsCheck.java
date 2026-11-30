@@ -5,6 +5,8 @@ import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 
+import java.util.List;
+
 /**
  * Registers {@value #TASK_NAME} on a mod project under {@code check}. It fails when the {@code main} sources,
  * which a dedicated server loads, import or name client-only classes outside client code. A mod whose
@@ -16,8 +18,12 @@ public final class SideImportsCheck {
     private static final String MAIN_SOURCE_SET = "main";
     private static final String MAVEN_GROUP_PROPERTY = "maven_group";
     private static final String SOURCE_DIRECTORY = "src";
-    /** Mixin configs sit in a resource directory of any source set; the name is conventionally {@code *.mixins.json}. */
-    private static final String MIXIN_CONFIG_PATTERN = "*/resources/**/*mixin*.json";
+    /**
+     * Mixin configs that ship in the mod: the {@code main} and {@code client} resources; the name is
+     * conventionally {@code *.mixins.json}. GameTest and recording configs never ship, so they exempt nothing.
+     */
+    private static final List<String> MIXIN_CONFIG_PATTERNS =
+            List.of("main/resources/**/*mixin*.json", "client/resources/**/*mixin*.json");
 
     private SideImportsCheck() {
     }
@@ -45,7 +51,7 @@ public final class SideImportsCheck {
                         // A mixin in common is listed by the mixin config of a loader module, so read them all.
                         for (Project module : project.getRootProject().getAllprojects()) {
                             task.getMixinConfigs().from(module.fileTree(
-                                    module.file(SOURCE_DIRECTORY), tree -> tree.include(MIXIN_CONFIG_PATTERN)));
+                                    module.file(SOURCE_DIRECTORY), tree -> tree.include(MIXIN_CONFIG_PATTERNS)));
                         }
                         // The switch that turns the rest of the strict policy off turns this off too.
                         task.onlyIf(_ -> strictQuality.get() && !clientOnlyMod);
