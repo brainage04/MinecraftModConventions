@@ -522,6 +522,101 @@ class FabricModConventionsPluginTest {
         assertEquals(TaskOutcome.SKIPPED, optedOut.task(":checkSideImports").getOutcome(), optedOut.getOutput());
     }
 
+    @Test
+    void codeConventionsCheckFailsOnWhatNoModBreaksAndWarnsOnTheRestUntilStrictStyle() throws IOException {
+        writeFixture("25", false, """
+                plugins {
+                    id '%s'
+                }
+
+                tasks.register('verifyCodeConventionsWiring') {
+                    doLast {
+                        assert tasks.check.taskDependencies.getDependencies(tasks.check)*.name.contains('checkCodeConventions')
+                    }
+                }
+                """.formatted(BASE_PLUGIN_ID));
+        // Held: a mixin member that is @Unique and prefixed with the mod id, a callback named target$purpose, a
+        // shadowed member, an extension method with the prefix, and lowercase-underscore ids.
+        write("src/main/java/example/mixin/PlayerMixin.java", """
+                package example.mixin;
+                @Mixin(Player.class)
+                abstract class PlayerMixin {
+                    @Unique private int fixturemod$ticks;
+                    @Shadow public abstract int getTicks();
+                    @Inject(method = "tick", at = @At("HEAD"))
+                    private void tick$head(CallbackInfo ci) {
+                        this.fixturemod$ticks++;
+                    }
+                }
+                """);
+        write("src/main/java/example/PlayerExtension.java", """
+                package example;
+                interface PlayerExtension {
+                    int fixturemod$ticks();
+                }
+                """);
+        write("src/main/java/example/Ids.java", """
+                package example;
+                final class Ids {
+                    Object id() { return Identifier.fromNamespaceAndPath("fixture-mod", "advance_time"); }
+                }
+                """);
+
+        BuildResult held = runGradle("checkCodeConventions", "verifyCodeConventionsWiring", "-PstrictStyle=true");
+        assertEquals(TaskOutcome.SUCCESS, held.task(":checkCodeConventions").getOutcome(), held.getOutput());
+        assertEquals(TaskOutcome.SUCCESS, held.task(":verifyCodeConventionsWiring").getOutcome(), held.getOutput());
+
+        // Boxed numbers in a collection only ever warn.
+        write("src/main/java/example/Boxed.java", """
+                package example;
+                final class Boxed {
+                    java.util.List<Integer> values;
+                }
+                """);
+        BuildResult hint = runGradle("checkCodeConventions", "-PstrictStyle=true");
+        assertEquals(TaskOutcome.SUCCESS, hint.task(":checkCodeConventions").getOutcome(), hint.getOutput());
+        assertTrue(hint.getOutput().contains("List of boxed Integer is a Fastutil candidate"), hint.getOutput());
+
+        // A mixin member without the prefix warns until strictStyle is on.
+        write("src/main/java/example/mixin/PlayerMixin.java", """
+                package example.mixin;
+                @Mixin(Player.class)
+                abstract class PlayerMixin {
+                    private int ticks;
+                }
+                """);
+        BuildResult warned = runGradle("checkCodeConventions");
+        assertEquals(TaskOutcome.SUCCESS, warned.task(":checkCodeConventions").getOutcome(), warned.getOutput());
+        assertTrue(warned.getOutput().contains("PlayerMixin.java:4: [MIXIN_MEMBER]"), warned.getOutput());
+        BuildResult strict = runGradleAndFail("checkCodeConventions", "-PstrictStyle=true");
+        assertEquals(TaskOutcome.FAILED, strict.task(":checkCodeConventions").getOutcome(), strict.getOutput());
+        assertTrue(strict.getOutput().contains("needs `@Unique` and the `fixturemod$` prefix"), strict.getOutput());
+
+        // An extension method without the prefix, and an id with a capital, fail whatever strictStyle says.
+        write("src/main/java/example/mixin/PlayerMixin.java", "package example.mixin;\nfinal class PlayerMixin {}\n");
+        write("src/main/java/example/PlayerExtension.java", """
+                package example;
+                interface PlayerExtension {
+                    int ticks();
+                }
+                """);
+        BuildResult extension = runGradleAndFail("checkCodeConventions");
+        assertEquals(TaskOutcome.FAILED, extension.task(":checkCodeConventions").getOutcome(), extension.getOutput());
+        assertTrue(extension.getOutput().contains("PlayerExtension.java:3: [EXTENSION_MEMBER]"), extension.getOutput());
+        write("src/main/java/example/PlayerExtension.java", "package example;\ninterface PlayerExtension {}\n");
+        write("src/main/java/example/Ids.java", """
+                package example;
+                final class Ids {
+                    Object id() { return Identifier.fromNamespaceAndPath("fixture-mod", "AdvanceTime"); }
+                }
+                """);
+        BuildResult id = runGradleAndFail("checkCodeConventions");
+        assertTrue(id.getOutput().contains("Ids.java:3: [STRING_ID]"), id.getOutput());
+
+        BuildResult optedOut = runGradle("checkCodeConventions", "-PstrictQuality=false");
+        assertEquals(TaskOutcome.SKIPPED, optedOut.task(":checkCodeConventions").getOutcome(), optedOut.getOutput());
+    }
+
     private BuildResult runGradleAndFail(String... arguments) {
         return GradleRunner.create()
                 .withProjectDir(projectDir.toFile())
