@@ -11,8 +11,10 @@ import java.util.Locale;
  * while the stage runs is paired with a server tick ({@link #pairTick}); the planned tick of a press is the
  * server tick of the client tick after it, since the game sends the press in that tick. The server reports
  * every attack and use it receives ({@link #arrival}). At the end marker each checked press needs an
- * arrival of its kind on its planned tick, every client tick must have advanced the server by exactly one
- * tick, and a key declared with {@link #cadence} must have been pressed exactly that many server ticks apart.
+ * arrival of its kind on its planned tick, no client tick between the first and the last checked press may
+ * have advanced the server by more or less than one tick (the harness's test thread can take longer than a
+ * server tick between two client ticks, which the film's presses must not straddle), and a key declared with
+ * {@link #cadence} must have been pressed exactly that many server ticks apart.
  * <li><b>R2</b>: the end marker is not written before the stage's work is done: no checked press is still on
  * its way, the last caption change has been on screen {@link #STAGE_TAIL_TICKS}, the stage ran its declared
  * minimum, and it started and ended once with no other stage open.
@@ -46,6 +48,8 @@ final class StageChecks {
     static final int MAX_PRESSES = 512;
     static final int MAX_ARRIVALS = 512;
     static final int MAX_CADENCES = 4;
+    /** The client ticks that did not advance the server by one tick that a stage remembers; the first is named. */
+    static final int MAX_SLIPS = 16;
     static final int NO_SERVER_TICK = -1;
     private static final int NOT_SET = -1;
 
@@ -74,7 +78,10 @@ final class StageChecks {
     private String pendingFailure;
     private int pairedClientTick = NOT_SET;
     private int pairedServerTick = NO_SERVER_TICK;
-    private String lockstepFailure;
+    private final int[] slipClientTicks = new int[MAX_SLIPS];
+    private final int[] slipServerTicks = new int[MAX_SLIPS];
+    private final int[] slipDeltas = new int[MAX_SLIPS];
+    private int slips;
 
     private final Kind[] pressKinds = new Kind[MAX_PRESSES];
     private final String[] pressKeys = new String[MAX_PRESSES];
@@ -112,7 +119,7 @@ final class StageChecks {
         options = stageOptions;
         startTick = clientTick;
         openFailure = failure;
-        lockstepFailure = null;
+        slips = 0;
         presses = 0;
         arrivals = 0;
         overflow = false;
@@ -123,16 +130,16 @@ final class StageChecks {
 
     /**
      * A client tick, {@code clientTick} counting from the start of the run, that opened on server tick
-     * {@code serverTick}, or {@link #NO_SERVER_TICK} when no server is running. While a stage is open each such
-     * tick must be one server tick after the one before.
+     * {@code serverTick}, or {@link #NO_SERVER_TICK} when no server is running. A tick that is not one server
+     * tick after the one before is remembered, and fails R1 when it falls between two checked presses.
      */
     synchronized void pairTick(int clientTick, int serverTick) {
-        if (open && lockstepFailure == null && serverTick != NO_SERVER_TICK && pairedServerTick != NO_SERVER_TICK
+        if (open && slips < MAX_SLIPS && serverTick != NO_SERVER_TICK && pairedServerTick != NO_SERVER_TICK
                 && pairedClientTick == clientTick - 1 && serverTick - pairedServerTick != 1) {
-            lockstepFailure = String.format(Locale.ROOT,
-                    "R1 FAIL stage %s: client tick %d started on server tick %d, %d server ticks after the client tick"
-                            + " before it (it must be 1)",
-                    stage, clientTick, serverTick, serverTick - pairedServerTick);
+            slipClientTicks[slips] = clientTick;
+            slipServerTicks[slips] = serverTick;
+            slipDeltas[slips] = serverTick - pairedServerTick;
+            slips++;
         }
         pairedClientTick = clientTick;
         pairedServerTick = serverTick;
@@ -239,12 +246,25 @@ final class StageChecks {
     /** R1. A press that had not arrived when the stage ended is left in {@link #pendingFailure}, an R2 failure. */
     private String judgePresses() {
         pendingFailure = null;
-        if (lockstepFailure != null) {
-            return lockstepFailure;
-        }
         if (overflow) {
             return String.format(Locale.ROOT,
                     "R1 FAIL stage %s: more than %d presses or arrivals in one stage", stage, MAX_PRESSES);
+        }
+        int firstSend = Integer.MAX_VALUE;
+        int lastSend = Integer.MIN_VALUE;
+        for (int press = 0; press < presses; press++) {
+            if (pressPlanned[press] != NO_SERVER_TICK && isChecked(press)) {
+                firstSend = Math.min(firstSend, pressClientTicks[press]);
+                lastSend = Math.max(lastSend, pressClientTicks[press]);
+            }
+        }
+        for (int slip = 0; slip < slips; slip++) {
+            if (slipClientTicks[slip] > firstSend && slipClientTicks[slip] <= lastSend) {
+                return String.format(Locale.ROOT,
+                        "R1 FAIL stage %s: client tick %d started on server tick %d, %d server ticks after the client"
+                                + " tick before it (it must be 1), between two scripted presses",
+                        stage, slipClientTicks[slip], slipServerTicks[slip], slipDeltas[slip]);
+            }
         }
         for (int press = 0; press < presses; press++) {
             if (pressPlanned[press] == NO_SERVER_TICK || !isChecked(press)) {

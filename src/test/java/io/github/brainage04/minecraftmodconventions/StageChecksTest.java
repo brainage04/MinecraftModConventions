@@ -93,31 +93,59 @@ class StageChecksTest {
     }
 
     @Test
-    void r1AServerThatSkipsATickBetweenTwoClientTicksFails() {
+    void r1AServerThatSkipsATickBetweenTwoScriptedPressesFails() {
         open(StageOptions.DEFAULT);
+        attack(0);
         ticks(2);
         server++;
         tick();
+        attack(0);
 
         StageChecks.Verdict verdict = checks.close(STAGE, client);
 
         assertNotNull(verdict.r1());
         assertTrue(verdict.r1().startsWith("R1 FAIL stage " + STAGE + ":"), verdict.r1());
-        assertTrue(verdict.r1().contains("started on server tick " + server), verdict.r1());
         assertTrue(verdict.r1().contains("2 server ticks after"), verdict.r1());
+        assertTrue(verdict.r1().contains("between two scripted presses"), verdict.r1());
     }
 
     @Test
-    void r1AClientTickThatRepeatsTheServerTickFails() {
+    void r1AClientTickThatRepeatsTheServerTickBetweenTwoPressesFails() {
         open(StageOptions.DEFAULT);
-        ticks(2);
+        attack(0);
         client++;
         checks.pairTick(client, server);
+        ticks(2);
+        attack(0);
 
         StageChecks.Verdict verdict = checks.close(STAGE, client);
 
         assertNotNull(verdict.r1());
         assertTrue(verdict.r1().contains("0 server ticks after"), verdict.r1());
+    }
+
+    @Test
+    void r1ASkippedServerTickBeforeTheFirstPressOrAfterTheLastIsNotJudged() {
+        open(StageOptions.DEFAULT);
+        server++;
+        tick();
+        attack(0);
+        ticks(2);
+        attack(0);
+        server++;
+        tick();
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AStageWithNoScriptedPressIsNotJudgedOnItsServerTicks() {
+        open(StageOptions.DEFAULT);
+        ticks(2);
+        server += 2;
+        tick();
+
+        assertTrue(checks.close(STAGE, client).ok());
     }
 
     @Test

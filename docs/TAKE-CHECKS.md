@@ -66,6 +66,8 @@ The first event is a `manifest` with `streams`, the names of the event streams t
 | `planned_path` | `stage_id`, `length_blocks` or `points` (a list of `[x, y, z]` lists) | Path |
 | `frame` | `capture_index`, `present_id` | M4 |
 | `audio` | `peak_db` | S1 |
+| `rule_check` | `rule` (`R1`, `R2` or `R4`), `stage_id`, `ok`, `text` when `ok` is false | R1, R2, R4 |
+| `hold_start`, `hold_end` | `ticks` | R3 (read by the flipbook, not this tool) |
 
 Rectangles use `[x, y, width, height]`. A screen rectangle uses `[0, 0, width, height]`. HUD `values` is an object such as `{"health": 18}` so H5 can compare the value on the damage event's tick without parsing display text. An action target is `{"type":"block","x":1,"y":-60,"z":0}` or `{"type":"entity","entity_type":"minecraft:zombie"}`.
 
@@ -149,6 +151,9 @@ MMC's stage helper prints `STAGE_START <epoch ms> <id>` and `STAGE_END <epoch ms
 | M4 | No dropped or repeated frames | Implemented. Needs contiguous `frame.capture_index` and unique consecutive `present_id` values. |
 | S1 | Film has game audio | Implemented. Needs `audio.peak_db`. The loudest sample below -50 dB fails. NaN, null and non-numeric peaks are invalid input. |
 | S2 | Audio has no level jump at a cut | Not implemented. Needs per-cut discontinuity measurements from Baritone step 3. |
+| R1 | Every scripted press reaches the server on its planned tick | Implemented from the harness's `rule_check` lines (`StageChecks` in MMC judges it at each stage's end marker). A stage that ended with no R1 line fails it. |
+| R2 | A stage's end marker is not written before its work is done | Implemented from `rule_check` lines, as R1. The film's coverage of each stage and its tail after the cut is checked by `scripts/flipbook.py` and `scripts/trim_stages.py`. |
+| R4 | A caption changes only as its stage starts | Implemented from `rule_check` lines, as R1. |
 
 ## Tests
 

@@ -155,3 +155,18 @@ note = "Baritone harness record.py SILENT_DB: a peak below -50 dB reads as silen
 value = 1
 unit = "rule"
 note = "Checklist S2 and 18nov A-1416: audio has no level jump at a cut."
+
+[checks.R1]
+value = 1
+unit = "rule"
+note = "A-3211 item 5: every scripted press reaches the server on its planned tick. The harness judges it at each stage's end marker (MMC StageChecks) and writes a rule_check line."
+
+[checks.R2]
+value = 1
+unit = "rule"
+note = "A-3211 item 5: a stage's end marker is not written before its work is done (pending press, last caption tail, declared minimum length)."
+
+[checks.R4]
+value = 1
+unit = "rule"
+note = "A-3211 item 5: a caption changes only as its stage starts, unless the stage declares a live caption."
