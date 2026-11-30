@@ -13,5 +13,6 @@ public final class MinecraftModConventions implements ClientModInitializer {
         InputOverlay.initialize();
         ClientGameTestRecordingHud.initialize();
         ClientStartupSignal.initialize();
+        RuntimeChecks.initialize();
     }
 }

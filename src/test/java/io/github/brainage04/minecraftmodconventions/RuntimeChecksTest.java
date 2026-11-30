@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -122,6 +121,6 @@ class RuntimeChecksTest {
 
         RuntimeChecks.open(STAGE, StageOptions.atLeast(40));
         RuntimeChecks.close(STAGE);
-        assertEquals(0, RuntimeChecks.clientTicks());
+        assertFalse(RuntimeChecks.isStageOpen());
     }
 }

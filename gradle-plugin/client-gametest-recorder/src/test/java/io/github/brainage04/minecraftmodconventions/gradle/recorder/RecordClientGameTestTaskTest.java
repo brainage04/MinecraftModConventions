@@ -323,6 +323,19 @@ class RecordClientGameTestTaskTest {
     }
 
     @Test
+    void aFlipbookRuleFailureIsEveryOutputLineThatNamesARuleAndNoOtherLine() {
+        String output = "flipbook: 3 images, index /r/index.md\n"
+                + "R3 FAIL stage a: frames 10-39 identical (30 frames, limit 15), not covered by a declared hold\n"
+                + "R2 FAIL stage b: the film ends at 1.33 s, 0.00 s after its end marker, it needs 0.20 s\n";
+
+        assertEquals(List.of(
+                        "R3 FAIL stage a: frames 10-39 identical (30 frames, limit 15), not covered by a declared hold",
+                        "R2 FAIL stage b: the film ends at 1.33 s, 0.00 s after its end marker, it needs 0.20 s"),
+                RecordClientGameTestTask.flipbookRuleFailures(output));
+        assertEquals(List.of(), RecordClientGameTestTask.flipbookRuleFailures("flipbook: 3 images, index /r/index.md"));
+    }
+
+    @Test
     void thePluginJarCarriesTheFlipbookScript() throws IOException {
         try (InputStream script = RecordClientGameTestTask.class.getResourceAsStream(RecordClientGameTestTask.FLIPBOOK_RESOURCE)) {
             assertNotNull(script, "processResources must copy scripts/flipbook.py into the plugin");

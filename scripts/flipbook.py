@@ -106,6 +106,15 @@ LOG_LEAD_FRAMES = 1
 LOG_TRAIL_FRAMES = 2
 CROP_MARGIN = 8
 CAP_ZOOM = 2
+# Rule checks. R3: a run of identical frames inside a stage longer than MAX_FROZEN_FRAMES (half a second at the
+# recording's 30 fps) fails unless a hold the film declared covers it, HOLD_SLACK_FRAMES either side of the hold
+# for the lag between the log's clock and the screen (SCREEN_LAG_FRAMES, LOG_LEAD_FRAMES). R2: the film must hold
+# every stage through its end marker and STAGE_TAIL_MS (STAGE_TAIL_TICKS of the game's 50 ms ticks, as the
+# harness's rule needs for the last caption).
+RULE_FAILURE_STATUS = 3
+MAX_FROZEN_FRAMES = 15
+HOLD_SLACK_FRAMES = 2
+STAGE_TAIL_MS = 200
 FLAGGED_CAPS = ("LMB", "RMB")
 CAP_KEYS = {"LMB": "key.mouse.left", "RMB": "key.mouse.right"}
 LIT_CAPS = ("LMB", "RMB", "W")
@@ -810,6 +819,52 @@ def flag_crops(flags, geometry, width, height, count) -> list:
     return list(crops.values())
 
 
+def holds_from(events) -> list:
+    """(start_ms, end_ms) of every hold the film declared: each `hold_start` with the next `hold_end`."""
+    holds = []
+    start = None
+    for e in events:
+        if e["event"] == "hold_start":
+            start = e["time_millis"]
+        elif e["event"] == "hold_end" and start is not None:
+            holds.append((start, e["time_millis"]))
+            start = None
+    return holds
+
+
+def frozen_failures(rows, segments, segment_of, frame_ms, holds, limit=MAX_FROZEN_FRAMES,
+                    slack=HOLD_SLACK_FRAMES) -> list:
+    """R3: for each run of identical frames, the frames that are inside a stage and outside every hold form runs
+    of their own, and one longer than `limit` fails. A run of repeats a-b is identical from frame a - 1."""
+    interval = (frame_ms[-1] - frame_ms[0]) / (len(frame_ms) - 1) if len(frame_ms) > 1 else 0.0
+    covered = [(start - slack * interval, end + slack * interval) for start, end in holds]
+    failures = []
+    for first, last in flag_runs(repeat_flags(rows)):
+        run = range(first - 1, last + 1)
+        position = None
+        open_run = []
+        for i in list(run) + [None]:
+            excused = i is None or not segments[segment_of[i]].staged \
+                or any(start <= frame_ms[i] <= end for start, end in covered)
+            if excused or (position is not None and segment_of[i] != position):
+                if len(open_run) > limit:
+                    failures.append(f"R3 FAIL stage {segments[position].name}: {frames_of(open_run[0], open_run[-1])} "
+                                    f"identical ({len(open_run)} frames, limit {limit}), not covered by a declared hold")
+                open_run, position = [], None
+            if not excused:
+                position = segment_of[i]
+                open_run.append(i)
+    return failures
+
+
+def unfinished_failures(stages, frame_ms, interval_ms, tail_ms=STAGE_TAIL_MS) -> list:
+    """R2: every stage, the last included, must have its end marker and `tail_ms` after it inside the film."""
+    film_end = (frame_ms[-1] + interval_ms) if frame_ms else 0.0
+    return [f"R2 FAIL stage {stage.id}: the film ends at {film_end / 1000.0:.2f} s, "
+            f"{max(0.0, film_end - stage.end_ms) / 1000.0:.2f} s after its end marker, it needs {tail_ms / 1000.0:.2f} s"
+            for stage in stages if stage.end_ms + tail_ms > film_end]
+
+
 def frames_tsv(rows) -> str:
     lines = ["f\tluma\tchg\tLMB\tRMB\tcap"]
     for i, row in enumerate(rows):
@@ -838,7 +893,7 @@ def event_log_lines(segments, segment_of, bars, frame_ms) -> list:
     return [text for _, text in sorted(lines, key=lambda line: line[0])]
 
 
-def flags_md(video, count, log_lines, repeats, flags, crops_of) -> str:
+def flags_md(video, count, log_lines, repeats, flags, crops_of, rule_failures=()) -> str:
     lines = [f"# Frame numbers and flags of {Path(video).name}", "",
              f"`{FRAMES_FILE}` has one row for each of the {count} frames, counting from 0: `luma` is the mean "
              f"brightness of a {G_WIDTH}-wide grey picture (0-255), `chg` is the mean change in that brightness from "
@@ -853,6 +908,8 @@ def flags_md(video, count, log_lines, repeats, flags, crops_of) -> str:
         lines.append(f"- {flag.kind}, frame {flag.frame}: {flag.text}. Crops: {', '.join(names) or 'none'}.")
     if not flags:
         lines.append("None.")
+    lines += ["", "## Rule checks", ""]
+    lines += [f"- {failure}" for failure in rule_failures] or ["R2 and R3 pass."]
     return "\n".join(lines) + "\n"
 
 
@@ -1037,12 +1094,14 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
         run(["ffmpeg", "-v", "error", "-y", "-ss", f"{seek_of(pts, crop.frame):.6f}", "-i", video, "-vf", crop.filter,
              "-fps_mode", "passthrough", "-frames:v", "1", str(out_dir / crop.name)])
     repeats = [span for span in flag_runs(repeat_flags(numbers)) if span[1] > span[0]]
+    rule_failures = frozen_failures(numbers, segments, segment_of, frame_ms, holds_from(events)) \
+        + unfinished_failures(stages_from(events), frame_ms, interval_ms)
     (out_dir / FLAGS_FILE).write_text(
         flags_md(video, len(pts), event_log_lines(segments, segment_of, bars, frame_ms), repeats, flags,
-                 [[crop.name for crop in group] for group in crops_of]), encoding="utf-8")
+                 [[crop.name for crop in group] for group in crops_of], rule_failures), encoding="utf-8")
     index = write_index(out_dir, video, segments, segment_of, decisions, images, marks, frame_ms, len(pts),
                         interval_ms, pixel_delta, min_changed, flags)
-    return images, index
+    return images, index, rule_failures
 
 
 def image_of(images, t_ms):
@@ -1168,10 +1227,12 @@ def main(argv=None) -> int:
             raise SystemExit(f"--cap {option}: {name!r} is not one of {', '.join(CAP_CELLS)}")
         caps[name] = parse_rect(rect)
     out = args.out or str(Path(args.video).with_suffix("")) + ".flipbook"
-    images, index = build(args.video, args.events, args.meta, out, args.pixel_delta, args.changed_pixels,
-                          args.gui_scale, caps, args.caption_box)
+    images, index, rule_failures = build(args.video, args.events, args.meta, out, args.pixel_delta,
+                                         args.changed_pixels, args.gui_scale, caps, args.caption_box)
     print(f"flipbook: {len(images)} images, index {index}")
-    return 0
+    for failure in rule_failures:
+        print(failure)
+    return RULE_FAILURE_STATUS if rule_failures else 0
 
 
 if __name__ == "__main__":

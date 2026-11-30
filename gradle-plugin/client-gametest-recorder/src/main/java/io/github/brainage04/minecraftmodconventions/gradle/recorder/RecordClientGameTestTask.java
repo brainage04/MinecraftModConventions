@@ -71,6 +71,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     static final String FLIPBOOK_ENV = "GTR_RECORDING_FLIPBOOK";
     static final String FLIPBOOK_RESOURCE = "/flipbook/flipbook.py";
+    /** The script's exit status for a take that breaks R2 or R3, which {@code scripts/flipbook.py} also sets. */
+    static final int FLIPBOOK_RULE_FAILURE_STATUS = 3;
+    private static final Pattern RULE_FAILURE_LINE = Pattern.compile("^R\\d FAIL .*");
 
     /** Environment variable choosing what the recording captures: {@code game} (default) or {@code x11grab}. */
     static final String CAPTURE_SOURCE_ENV = "GTR_RECORDING_CAPTURE";
@@ -625,8 +628,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             throw new UncheckedIOException("Failed to write recording metadata: " + metadata, exception);
         }
         getLogger().lifecycle("Recording metadata saved: {}", metadata.getAbsolutePath());
-        if (ClientGameTestRecorderPlugin.truthy(env(FLIPBOOK_ENV, "false"))) {
-            buildFlipbook(output, events, metadata, videoSaved);
+        if (ClientGameTestRecorderPlugin.truthy(env(FLIPBOOK_ENV, "true"))) {
+            recordingFailures.addAll(buildFlipbook(output, events, metadata, videoSaved));
         }
 
         if (!recordingFailures.isEmpty()) {
@@ -1070,11 +1073,19 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return List.of("python3", "-", video.getAbsolutePath(), events.getAbsolutePath(), metadata.getAbsolutePath());
     }
 
-    /** Builds the flipbook beside the video. The recording is already saved, so a failure here is a warning. */
-    private void buildFlipbook(File video, File events, File metadata, boolean videoSaved) {
+    /** The lines of the script's output that name a broken rule, such as {@code R3 FAIL stage a: ...}. */
+    static List<String> flipbookRuleFailures(String output) {
+        return output.lines().filter(line -> RULE_FAILURE_LINE.matcher(line).matches()).toList();
+    }
+
+    /**
+     * Builds the flipbook beside the video and returns the rules R2 and R3 it found broken, which fail the take.
+     * The recording is already saved, so any other failure here is a warning.
+     */
+    private List<String> buildFlipbook(File video, File events, File metadata, boolean videoSaved) {
         if (!videoSaved || !events.isFile()) {
             getLogger().warn("No flipbook: {} needs a saved video and its event log.", FLIPBOOK_ENV);
-            return;
+            return List.of();
         }
         try (InputStream script = RecordClientGameTestTask.class.getResourceAsStream(FLIPBOOK_RESOURCE)) {
             if (script == null) {
@@ -1091,6 +1102,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             int status = process.waitFor();
             if (status == 0) {
                 getLogger().lifecycle("{}", output);
+            } else if (status == FLIPBOOK_RULE_FAILURE_STATUS) {
+                getLogger().lifecycle("{}", output);
+                return flipbookRuleFailures(output);
             } else {
                 getLogger().warn("Flipbook failed with status {}: {}", status, output);
             }
@@ -1100,6 +1114,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             Thread.currentThread().interrupt();
             getLogger().warn("Interrupted while building the flipbook.");
         }
+        return List.of();
     }
 
     private CommandResult runCommand(List<String> command) {

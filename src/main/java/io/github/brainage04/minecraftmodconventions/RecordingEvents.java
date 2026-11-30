@@ -61,6 +61,7 @@ public final class RecordingEvents {
             return;
         }
         Entity camera = client.getCameraEntity();
+        active.serverTick(RuntimeChecks.pairedServerTick());
         active.tick(ClientGameTestRecordingSession.worldTickCount(), System.currentTimeMillis(),
                 camera == null ? Float.NaN : camera.getYRot(),
                 camera == null ? Float.NaN : camera.getXRot(),
@@ -71,6 +72,21 @@ public final class RecordingEvents {
         RecordingEventLog active = log;
         if (active != null) {
             active.chat(System.currentTimeMillis(), message.getString());
+        }
+    }
+
+    /** A stage's verdict on a rule, written at its end marker. */
+    static void ruleCheck(String stageId, String rule, String failure) {
+        RecordingEventLog active = log;
+        if (active != null) {
+            active.ruleCheck(System.currentTimeMillis(), rule, stageId, failure);
+        }
+    }
+
+    static void hold(boolean start, int ticks) {
+        RecordingEventLog active = log;
+        if (active != null) {
+            active.hold(System.currentTimeMillis(), start, ticks);
         }
     }
 

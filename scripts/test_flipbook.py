@@ -313,8 +313,12 @@ class FlipbookEndToEndTest(unittest.TestCase):
         header = (self.out / name).read_bytes()[:24]
         return struct.unpack(">II", header[16:24])
 
+    def test_a_stage_whose_end_marker_lies_past_the_last_frame_fails_r2_with_the_rule_status(self):
+        # Stage b ends at 1400 ms and the film at 1333 ms: it has no tail after the marker.
+        self.assertEqual(self.exit, flipbook.RULE_FAILURE_STATUS)
+        self.assertIn("R2 FAIL stage b:", (self.out / "flags.md").read_text(encoding="utf-8"))
+
     def test_two_short_stages_and_the_start_of_a_longer_one_share_a_sheet_and_the_rest_is_the_next(self):
-        self.assertEqual(self.exit, 0)
         self.assertEqual(sorted(p.name for p in self.out.glob("*.png")), ["01-a-to-b.png", "02-b.png"])
 
     def test_sheets_are_five_tiles_wide_with_a_header_where_a_stage_starts_and_a_strip_under_every_row(self):

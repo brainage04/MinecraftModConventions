@@ -69,13 +69,14 @@ public final class ClientGameTestRecordingHud {
     public static void showStep(String id, String title, String subtitle) {
         CaptionWording.requireDescribesTheMod(title);
         CaptionWording.requireDescribesTheMod(subtitle);
+        RuntimeChecks.caption(captionOf(title, subtitle));
         if (!isEnabledForEnvironment()) {
             return;
         }
 
         Step step = new Step(clean(id), clean(title), clean(subtitle));
         currentStep = step;
-        caption = step.subtitle().isBlank() ? step.title() : step.title() + " | " + step.subtitle();
+        caption = captionOf(step.title(), step.subtitle());
         log(step.id().isBlank() ? step.title() : step.id() + " - " + step.title());
     }
 
@@ -295,6 +296,13 @@ public final class ClientGameTestRecordingHud {
             end--;
         }
         return end == 0 ? suffix : text.substring(0, end).stripTrailing() + suffix;
+    }
+
+    /** The caption's line, the title and subtitle as {@code showStep} cleans them, joined by {@code " | "}. */
+    static String captionOf(String title, String subtitle) {
+        String cleanTitle = clean(title);
+        String cleanSubtitle = clean(subtitle);
+        return cleanSubtitle.isBlank() ? cleanTitle : cleanTitle + " | " + cleanSubtitle;
     }
 
     private static String clean(String value) {

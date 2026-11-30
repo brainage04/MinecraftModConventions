@@ -16,68 +16,66 @@ import subprocess
 import sys
 from pathlib import Path
 
-log_path = Path(sys.argv[1])
-video_path = Path(sys.argv[2])
-out_path = Path(sys.argv[3])
-meta_path = Path(sys.argv[4])
-
-log = log_path.read_text(errors="replace")
-starts = [(int(m.group(1)), m.group(2)) for m in re.finditer(r"STAGE_START (\d+) (\S+)", log)]
-ends = [(int(m.group(1)), m.group(2)) for m in re.finditer(r"STAGE_END (\d+) (\S+)", log)]
-if not starts:
-    raise SystemExit("no STAGE_START markers in the log")
-
-meta = json.loads(meta_path.read_text())
-video_start_ms = float(meta["boundaries"]["selectedStartEpochSeconds"]) * 1000.0
-
 LEAD = 0.10
 TRAIL = 0.12
-used = [False] * len(ends)
-unmatched = []
-windows = []
-for start_ms, stage in starts:
-    finish_ms = None
-    for index, (end_ms, end_stage) in enumerate(ends):
-        if not used[index] and end_stage == stage and end_ms >= start_ms:
-            used[index] = True
-            finish_ms = end_ms
-            break
-    if finish_ms is None:
-        unmatched.append(stage)
-        continue
-    begin = max(0.0, (start_ms - video_start_ms) / 1000.0 - LEAD)
-    finish = (finish_ms - video_start_ms) / 1000.0 + TRAIL
-    windows.append([begin, finish, stage])
-if unmatched:
-    raise SystemExit("STAGE_START without a following STAGE_END: " + ", ".join(unmatched))
-windows.sort()
-merged = []
-for begin, finish, stage in windows:
-    if merged and begin <= merged[-1][1]:
-        merged[-1][1] = max(merged[-1][1], finish)
-        merged[-1][2] += "+" + stage
-    else:
-        merged.append([begin, finish, stage])
+# The cut may be shorter than its windows by this much (a frame at 30 fps, and the rounding of the encoder's last
+# packet) before the cut counts as having lost the end of a stage.
+CUT_TOLERANCE_S = 0.1
+RULE_FAILURE_STATUS = 3
 
-parts = []
-for index, (begin, finish, stage) in enumerate(merged):
-    print(f"clip {index}: {begin:.2f}s - {finish:.2f}s ({finish - begin:.2f}s) {stage}")
-    part = out_path.with_name(f"{out_path.stem}-part{index}.mp4")
-    subprocess.run([
-        "ffmpeg", "-v", "error", "-y",
-        "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video_path),
-        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k", str(part),
-    ], check=True)
-    parts.append(part)
 
-listing = out_path.with_name(f"{out_path.stem}-concat.txt")
-listing.write_text("".join(f"file '{part.name}'\n" for part in parts))
-subprocess.run([
-    "ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
-    "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-    "-c:a", "aac", "-b:a", "128k", str(out_path),
-], check=True)
+def windows_from(log: str, video_start_ms: float) -> list:
+    """[begin, finish, stage] in seconds of the video for each stage: a LEAD before its start and a TRAIL after its
+    end. A start is paired with the first end of its id that follows it."""
+    starts = [(int(m.group(1)), m.group(2)) for m in re.finditer(r"STAGE_START (\d+) (\S+)", log)]
+    ends = [(int(m.group(1)), m.group(2)) for m in re.finditer(r"STAGE_END (\d+) (\S+)", log)]
+    if not starts:
+        raise SystemExit("no STAGE_START markers in the log")
+    used = [False] * len(ends)
+    unmatched = []
+    windows = []
+    for start_ms, stage in starts:
+        finish_ms = None
+        for index, (end_ms, end_stage) in enumerate(ends):
+            if not used[index] and end_stage == stage and end_ms >= start_ms:
+                used[index] = True
+                finish_ms = end_ms
+                break
+        if finish_ms is None:
+            unmatched.append(stage)
+            continue
+        begin = max(0.0, (start_ms - video_start_ms) / 1000.0 - LEAD)
+        finish = (finish_ms - video_start_ms) / 1000.0 + TRAIL
+        windows.append([begin, finish, stage])
+    if unmatched:
+        raise SystemExit("STAGE_START without a following STAGE_END: " + ", ".join(unmatched))
+    return windows
+
+
+def merge(windows: list) -> list:
+    """The windows in order, those that touch or overlap joined into one clip named after all their stages."""
+    merged = []
+    for begin, finish, stage in sorted(windows):
+        if merged and begin <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], finish)
+            merged[-1][2] += "+" + stage
+        else:
+            merged.append([begin, finish, stage])
+    return merged
+
+
+def cut_failures(windows: list, source_seconds: float, cut_seconds: float) -> list:
+    """R2 after the cut: every stage, the last included, must still be in the film through its end marker and the
+    TRAIL after it. The source must hold that tail, and the cut must be as long as its windows add up to."""
+    failures = [f"R2 FAIL stage {stage}: the recording ends at {source_seconds:.2f} s, before its end marker plus "
+                f"the {TRAIL:.2f} s tail ({finish:.2f} s)"
+                for begin, finish, stage in sorted(windows) if finish > source_seconds]
+    expected = sum(min(finish, source_seconds) - begin for begin, finish, _ in merge(windows))
+    last = max(windows, key=lambda window: window[1])[2]
+    if cut_seconds < expected - CUT_TOLERANCE_S:
+        failures.append(f"R2 FAIL stage {last}: the cut film is {cut_seconds:.2f} s, its stage windows add up to "
+                        f"{expected:.2f} s, so the end of its last stage is cut short")
+    return failures
 
 
 def frame_count(video):
@@ -87,17 +85,61 @@ def frame_count(video):
     ], check=True, capture_output=True, text=True).stdout.strip())
 
 
-stages = []
-frame = 0
-for part, (_, _, stage) in zip(parts, merged):
-    frames = frame_count(part)
-    stages.append({"stage": stage, "startFrame": frame, "endFrameExclusive": frame + frames})
-    frame += frames
-joined = frame_count(out_path)
-if joined != frame:
-    raise SystemExit(f"the joined video has {joined} frames but its clips add up to {frame}; stage frames would be wrong")
-out_path.with_suffix(".stages.json").write_text(json.dumps(stages, indent=2) + "\n")
-for part in parts:
-    part.unlink()
-listing.unlink()
-print("wrote", out_path)
+def duration(video) -> float:
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
+        check=True, capture_output=True, text=True)
+    return float(probe.stdout.strip())
+
+
+def main(argv) -> int:
+    log_path = Path(argv[1])
+    video_path = Path(argv[2])
+    out_path = Path(argv[3])
+    meta_path = Path(argv[4])
+    meta = json.loads(meta_path.read_text())
+    video_start_ms = float(meta["boundaries"]["selectedStartEpochSeconds"]) * 1000.0
+    windows = windows_from(log_path.read_text(errors="replace"), video_start_ms)
+    merged = merge(windows)
+
+    parts = []
+    for index, (begin, finish, stage) in enumerate(merged):
+        print(f"clip {index}: {begin:.2f}s - {finish:.2f}s ({finish - begin:.2f}s) {stage}")
+        part = out_path.with_name(f"{out_path.stem}-part{index}.mp4")
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-y",
+            "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video_path),
+            "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", str(part),
+        ], check=True)
+        parts.append(part)
+
+    listing = out_path.with_name(f"{out_path.stem}-concat.txt")
+    listing.write_text("".join(f"file '{part.name}'\n" for part in parts))
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
+        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k", str(out_path),
+    ], check=True)
+    stages = []
+    frame = 0
+    for part, (_, _, stage) in zip(parts, merged):
+        frames = frame_count(part)
+        stages.append({"stage": stage, "startFrame": frame, "endFrameExclusive": frame + frames})
+        frame += frames
+    joined = frame_count(out_path)
+    if joined != frame:
+        raise SystemExit(f"the joined video has {joined} frames but its clips add up to {frame}; stage frames would be wrong")
+    out_path.with_suffix(".stages.json").write_text(json.dumps(stages, indent=2) + "\n")
+    for part in parts:
+        part.unlink()
+    listing.unlink()
+    print("wrote", out_path)
+    failures = cut_failures(windows, duration(video_path), duration(out_path))
+    for failure in failures:
+        print(failure)
+    return RULE_FAILURE_STATUS if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

@@ -41,7 +41,7 @@ import java.util.List;
 final class RecordingEventLog {
     static final String SCHEMA = "mmc-events-1";
 
-    static final List<String> STREAMS = List.of("ticks", "stage_start", "stage_end", "chat");
+    static final List<String> STREAMS = List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";
@@ -49,6 +49,11 @@ final class RecordingEventLog {
     static final String EVENT_STAGE_END = "stage_end";
     static final String EVENT_CHAT = "chat";
     static final String EVENT_INPUT_END = "input_end";
+    static final String EVENT_RULE_CHECK = "rule_check";
+    static final String EVENT_HOLD_START = "hold_start";
+    static final String EVENT_HOLD_END = "hold_end";
+    /** The {@code server_tick} of a client tick that has no server to pair with: the field is left out. */
+    static final int NO_SERVER_TICK = -1;
 
     /**
      * The buffer's size. {@code FileOutputStream.writeBytes} copies up to 8192 bytes on the stack and
@@ -79,6 +84,7 @@ final class RecordingEventLog {
     private final Names released = new Names();
     private long worldTicks;
     private long clientTicks;
+    private int serverTick = NO_SERVER_TICK;
     private long lastFlushMillis;
     private boolean closed;
 
@@ -120,6 +126,11 @@ final class RecordingEventLog {
         }
     }
 
+    /** The server tick the next {@link #tick} line was paired with, or {@link #NO_SERVER_TICK}. */
+    synchronized void serverTick(int serverTick) {
+        this.serverTick = serverTick;
+    }
+
     /**
      * One client tick. {@code worldTicks} is the number of world ticks so far. The presses and releases
      * since the last tick are written into this line and forgotten. {@code yaw} and {@code pitch} are
@@ -132,6 +143,9 @@ final class RecordingEventLog {
         this.worldTicks = worldTicks;
         clientTicks++;
         begin(EVENT_TICK, clientTicks, timeMillis);
+        if (serverTick != NO_SERVER_TICK) {
+            line.append(",\"server_tick\":").append(serverTick);
+        }
         line.append(",\"yaw\":");
         angle(yaw);
         line.append(",\"pitch\":");
@@ -161,6 +175,37 @@ final class RecordingEventLog {
         begin(start ? EVENT_STAGE_START : EVENT_STAGE_END, clientTicks + 1, timeMillis);
         line.append(",\"stage_id\":");
         string(line, stageId);
+        end(timeMillis, true);
+    }
+
+    /**
+     * A stage's verdict on one rule: {@code failure} is the rule's message, or null when the rule held. Flushed
+     * at once, so a take that fails on it keeps the verdict.
+     */
+    synchronized void ruleCheck(long timeMillis, String rule, String stageId, String failure) {
+        if (closed) {
+            return;
+        }
+        begin(EVENT_RULE_CHECK, clientTicks + 1, timeMillis);
+        line.append(",\"rule\":");
+        string(line, rule);
+        line.append(",\"stage_id\":");
+        string(line, stageId);
+        line.append(",\"ok\":").append(failure == null);
+        if (failure != null) {
+            line.append(",\"text\":");
+            string(line, failure);
+        }
+        end(timeMillis, true);
+    }
+
+    /** The start or end of a hold the film declared: the picture may stand still for {@code ticks} client ticks. */
+    synchronized void hold(long timeMillis, boolean start, int ticks) {
+        if (closed) {
+            return;
+        }
+        begin(start ? EVENT_HOLD_START : EVENT_HOLD_END, clientTicks + 1, timeMillis);
+        line.append(",\"ticks\":").append(ticks);
         end(timeMillis, true);
     }
 
