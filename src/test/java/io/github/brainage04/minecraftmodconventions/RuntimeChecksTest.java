@@ -384,6 +384,36 @@ class RuntimeChecksTest {
     }
 
     @Test
+    void theWorldClearingEndsTheLastCaptionSpanAtOnceSoItsEndMarkerIsNotAfterTheContent() {
+        RuntimeChecks.caption("spawn.first", "First");
+        ticks(StageChecks.STAGE_TAIL_TICKS);
+
+        RuntimeChecks.worldCleared();
+
+        assertFalse(RuntimeChecks.isStageOpen());
+        RuntimeChecks.endFilm();
+    }
+
+    @Test
+    void aSpanThatBrokeARuleAtTheWorldClearingFailsTheFilmAtItsEndAndNotInTheDisconnect() {
+        RuntimeChecks.caption("spawn.first", "First");
+
+        RuntimeChecks.worldCleared();
+
+        AssertionError failure = assertThrows(AssertionError.class, RuntimeChecks::endFilm);
+        assertTrue(failure.getMessage().startsWith("R2 FAIL stage spawn.first:"), failure.getMessage());
+    }
+
+    @Test
+    void theWorldClearingLeavesAMarkedStageForItsOwnEndMarker() {
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+
+        RuntimeChecks.worldCleared();
+
+        assertTrue(RuntimeChecks.isStageOpen());
+    }
+
+    @Test
     void endingAFilmTurnsTheChecksOff() {
         RuntimeChecks.endFilm();
 
