@@ -3,6 +3,7 @@ package io.github.brainage04.minecraftmodconventions.gradle.quality;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.JavaTokens.Kind;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.JavaTokens.Token;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,8 @@ final class CheckstyleFixer {
     private static final Set<String> ASSIGNMENT_OPERATORS =
             Set.of("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=");
     private static final Pattern QUOTED_NAME = Pattern.compile("'([^']+)'");
+    /** The qualifier RequireThis asks for: {@code this.}, or {@code Outer.this.} for a member of an enclosing class. */
+    private static final Pattern REQUIRED_QUALIFIER = Pattern.compile("needs \"([^\"]+)\"");
     private static final Pattern PARAMETER_NAME = Pattern.compile("^Parameter (\\S+) should be final");
 
     /** A Checkstyle finding: the check class's simple name, and the 1-based line and column it reports. */
@@ -40,7 +43,6 @@ final class CheckstyleFixer {
         return check.equals(FINAL_PARAMETERS) || check.equals(FINAL_LOCAL_VARIABLE) || check.equals(REQUIRE_THIS);
     }
 
-    /** The source with the insertions that the violations call for; a violation that does not match is skipped. */
     static String apply(String source, List<Violation> violations) {
         List<Token> tokens = JavaTokens.lex(source).tokens();
         Map<Integer, Integer> indexByOffset = new HashMap<>();
@@ -59,8 +61,9 @@ final class CheckstyleFixer {
                 case REQUIRE_THIS -> {
                     String name = quoted(violation.message());
                     Token token = tokens.get(tokenIndex);
-                    if (token.kind() == Kind.IDENT && token.text().equals(name)) {
-                        insertions.putIfAbsent(offset, "this.");
+                    Matcher qualifier = REQUIRED_QUALIFIER.matcher(violation.message());
+                    if (token.kind() == Kind.IDENT && token.text().equals(name) && qualifier.find()) {
+                        insertions.putIfAbsent(offset, qualifier.group(1));
                     }
                 }
                 case FINAL_PARAMETERS -> {
@@ -73,7 +76,7 @@ final class CheckstyleFixer {
                 case FINAL_LOCAL_VARIABLE -> {
                     Token token = tokens.get(tokenIndex);
                     int start = token.kind() == Kind.IDENT && token.text().equals(quoted(violation.message()))
-                            ? declarationStart(tokens, tokenIndex) : -1;
+                            && !hasOtherDeclarators(tokens, tokenIndex) ? declarationStart(tokens, tokenIndex) : -1;
                     if (start >= 0) {
                         insertions.putIfAbsent(tokens.get(start).offset(), "final ");
                     }
@@ -94,7 +97,6 @@ final class CheckstyleFixer {
         return matcher.find() ? matcher.group(1) : "";
     }
 
-    /** Whether the parameter that starts at {@code from} ends, before its {@code ,} or {@code )}, with {@code name}. */
     private static boolean namesParameter(List<Token> tokens, int from, String name) {
         int angle = 0;
         Token last = null;
@@ -113,6 +115,16 @@ final class CheckstyleFixer {
             }
         }
         return false;
+    }
+
+    /**
+     * Whether the declaration of the local at {@code nameIndex} declares others after it ({@code int a, b = 0;}). One
+     * {@code final} would cover them all, and the others may be assigned again.
+     */
+    private static boolean hasOtherDeclarators(List<Token> tokens, int nameIndex) {
+        List<Token> others = new ArrayList<>();
+        CodeConventionsScanner.collectDeclarators(tokens, nameIndex + 1, tokens.size(), others);
+        return !others.isEmpty();
     }
 
     /**
@@ -170,14 +182,14 @@ final class CheckstyleFixer {
         return operators.toString();
     }
 
-    /** The operator characters that touch each other right before the token at {@code index}. */
+    /** The operator tokens that touch each other before the token at {@code index}, spaces after them allowed. */
     private static String operatorsBefore(List<Token> tokens, int index) {
         StringBuilder operators = new StringBuilder();
-        int expectedEnd = tokens.get(index).offset();
+        int expectedEnd = -1;
         for (int before = index - 1; before >= 0; before--) {
             Token token = tokens.get(before);
             if (token.kind() != Kind.PUNCT || OPERATOR_CHARACTERS.indexOf(token.text().charAt(0)) < 0
-                    || token.offset() + 1 != expectedEnd) {
+                    || (expectedEnd >= 0 && token.offset() + 1 != expectedEnd)) {
                 break;
             }
             operators.insert(0, token.text());

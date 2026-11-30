@@ -392,4 +392,56 @@ class CodeConventionsScannerTest {
 
         assertEquals(List.of(4, 8), findings.stream().map(Finding::line).toList());
     }
+
+    @Test
+    void comparisonsAndExplicitTypeArgumentsDoNotMoveDeclaratorBoundaries() {
+        List<Finding> held = scan("""
+                @Mixin(Player.class)
+                abstract class PlayerMixin {
+                    @Unique private boolean magic_carpet$small = Integer.SIZE < 64, magic_carpet$other;
+                    @Unique private java.util.Map<String, Integer> magic_carpet$map = Collections.<String, Integer>emptyMap();
+                }
+                """, Rule.MIXIN_MEMBER);
+        List<Finding> broken = scan("""
+                @Mixin(Player.class)
+                abstract class PlayerMixin {
+                    @Unique private boolean magic_carpet$small = LIMIT < 10, unprefixed;
+                    @Unique private java.util.Map<String, Integer> magic_carpet$map = Collections.<String, Integer>emptyMap(), second;
+                }
+                """, Rule.MIXIN_MEMBER);
+
+        assertEquals(List.of(), held);
+        assertEquals(List.of(3, 4), broken.stream().map(Finding::line).toList());
+        assertTrue(broken.get(0).message().contains("`unprefixed`"));
+        assertTrue(broken.get(1).message().contains("`second`"));
+    }
+
+    @Test
+    void typesNestedInEnumsRecordsMixinsAndExtensionsAreChecked() {
+        List<Finding> findings = scan("""
+                enum ColorUtil {
+                    ;
+
+                    interface ShapeExtension {
+                        int sides();
+                    }
+                }
+
+                record Pair(int a) {
+                    @Mixin(Player.class)
+                    abstract static class PlayerMixin {
+                        @Unique private int ticks;
+                    }
+                }
+
+                @Mixin(Player.class)
+                abstract class OuterMixin {
+                    interface InnerExtension {
+                        int sides();
+                    }
+                }
+                """);
+
+        assertEquals(List.of(5, 12, 19), findings.stream().map(Finding::line).toList());
+    }
 }

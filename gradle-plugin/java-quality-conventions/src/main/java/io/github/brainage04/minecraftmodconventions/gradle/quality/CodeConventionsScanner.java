@@ -57,8 +57,6 @@ public final class CodeConventionsScanner {
     /** Members that Mixin binds to the target by name or signature, or that implement an interface. */
     static final Set<String> BOUND_TO_TARGET = Set.of("Shadow", "Accessor", "Invoker", "Overwrite", "Override");
     private static final Pattern CALLBACK_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*\\$[A-Za-z][A-Za-z0-9]*");
-    private static final Set<String> MODIFIERS = Set.of(
-            "public", "protected", "private", "static", "final", "abstract", "default", "synchronized");
     private static final Set<String> TYPE_KEYWORDS = Set.of("class", "interface", "enum", "record");
 
     private static final Set<String> IDENTIFIER_TYPES = Set.of("Identifier", "ResourceLocation");
@@ -127,7 +125,6 @@ public final class CodeConventionsScanner {
 
     // ---- mixin and extension members -------------------------------------------------------------------------
 
-    /** Scans the declarations between {@code from} and {@code to}, and the types nested in the plain ones. */
     private void scanTypes(List<Token> tokens, int from, int to, List<Finding> findings) {
         int index = from;
         while (index < to) {
@@ -151,17 +148,16 @@ public final class CodeConventionsScanner {
             }
             int close = JavaTokens.matching(tokens, index);
             Declaration header = readHeader(tokens, headerStart, index);
-            if (header.typeKeyword != null && !header.annotationType && header.typeName != null
-                    && (header.typeKeyword.equals("class") || header.typeKeyword.equals("interface"))) {
-                boolean mixin = header.annotations.contains("Mixin");
+            if (header.typeKeyword != null && !header.annotationType && header.typeName != null) {
+                boolean classLike = header.typeKeyword.equals("class") || header.typeKeyword.equals("interface");
+                boolean mixin = classLike && header.annotations.contains("Mixin");
                 boolean extension = header.typeKeyword.equals("interface") && header.typeName.endsWith("Extension");
                 if (mixin) {
                     scanMixinMembers(tokens, index + 1, close, header.typeName, findings);
                 } else if (extension) {
                     scanExtensionMembers(tokens, index + 1, close, header.typeName, findings);
-                } else {
-                    scanTypes(tokens, index + 1, close, findings);
                 }
+                scanTypes(tokens, index + 1, close, findings);
             }
             index = close + 1;
         }
@@ -218,7 +214,7 @@ public final class CodeConventionsScanner {
                 declaration.methodName = tokens.get(index - 1);
                 break;
             }
-            if (token.is("<") && (index == from || isGenericOpener(tokens.get(index - 1)))) {
+            if (token.is("<") && isTypeArguments(tokens, index)) {
                 angle++;
             } else if (token.is(">") && angle > 0) {
                 angle--;
@@ -319,7 +315,7 @@ public final class CodeConventionsScanner {
      * The index after the {@code ;} that ends a field declaration whose first declarator ended at {@code from}, with
      * the tokens that name its other declarators ({@code int a, b = 1;} has {@code b}) added to {@code names}.
      */
-    private static int collectDeclarators(List<Token> tokens, int from, int to, List<Token> names) {
+    static int collectDeclarators(List<Token> tokens, int from, int to, List<Token> names) {
         int angle = 0;
         int index = from;
         while (index < to && !tokens.get(index).is(";")) {
@@ -328,7 +324,7 @@ public final class CodeConventionsScanner {
                 index = JavaTokens.matching(tokens, index) + 1;
                 continue;
             }
-            if (token.is("<") && isGenericOpener(tokens.get(index - 1))) {
+            if (token.is("<") && isTypeArguments(tokens, index)) {
                 angle++;
             } else if (token.is(">") && angle > 0) {
                 angle--;
@@ -340,10 +336,24 @@ public final class CodeConventionsScanner {
         return index + 1;
     }
 
-    /** A {@code <} after a type name or a modifier opens type arguments or parameters; after anything else it compares. */
-    private static boolean isGenericOpener(Token previous) {
-        return previous.kind() == Kind.IDENT
-                && (Character.isUpperCase(previous.text().charAt(0)) || MODIFIERS.contains(previous.text()));
+    /** Whether the {@code <} at {@code open} opens type arguments or parameters, and not a comparison. */
+    private static boolean isTypeArguments(List<Token> tokens, int open) {
+        int depth = 0;
+        for (int index = open; index < tokens.size(); index++) {
+            Token token = tokens.get(index);
+            if (token.is("<")) {
+                depth++;
+            } else if (token.is(">")) {
+                depth--;
+                if (depth == 0) {
+                    return true;
+                }
+            } else if (!(token.kind() == Kind.IDENT || token.is(",") || token.is(".") || token.is("?")
+                    || token.is("&") || token.is("[") || token.is("]") || token.is("@"))) {
+                return false;
+            }
+        }
+        return false;
     }
 
     // ---- string identifiers ----------------------------------------------------------------------------------
@@ -431,7 +441,6 @@ public final class CodeConventionsScanner {
         }
     }
 
-    /** The boxed number that the tokens {@code from} to {@code to} name, as {@code Integer} or {@code java.lang.Integer}. */
     private static String boxedName(List<Token> tokens, int from, int to) {
         int length = to - from;
         if (length == 5 && tokens.get(from).is("java") && tokens.get(from + 1).is(".")

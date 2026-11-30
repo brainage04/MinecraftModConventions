@@ -62,4 +62,37 @@ class CheckstyleFixerTest {
 
         assertEquals(source.replace("int same, String text", "final int same, final String text"), fixed);
     }
+
+    @Test
+    void thisCarriesTheQualifierCheckstyleAsksFor() {
+        String source = "class Outer {\n    Holder peer;\n    class Inner {\n        int v() {\n"
+                + "            return peer.value;\n        }\n    }\n}\n";
+
+        String fixed = CheckstyleFixer.apply(source, List.of(new Violation(CheckstyleFixer.REQUIRE_THIS, 5, 20,
+                "Reference to instance variable 'peer' needs \"Outer.this.\".")));
+
+        assertEquals(source.replace("return peer.value", "return Outer.this.peer.value"), fixed);
+    }
+
+    @Test
+    void aDeclarationWithOtherDeclaratorsIsLeftAlone() {
+        String source = "class A {\n    int f() {\n        int first, second;\n        first = 1;\n"
+                + "        second = 2;\n        second++;\n        return first + second;\n    }\n}\n";
+
+        assertEquals(source, CheckstyleFixer.apply(source, List.of(
+                new Violation(CheckstyleFixer.FINAL_LOCAL_VARIABLE, 3, 13, "Variable 'first' should be declared final."))));
+    }
+
+    @Test
+    void aPrefixIncrementWithSpacesOrAFormerCommentStillCountsAsAnAssignment() {
+        String source = "class A {\n    int f(int a, int b, int c) {\n        ++ a;\n        -- /* note */ b;\n"
+                + "        return a + b + c;\n    }\n}\n";
+
+        String fixed = CheckstyleFixer.apply(source, List.of(
+                new Violation(CheckstyleFixer.FINAL_PARAMETERS, 2, 11, "Parameter a should be final."),
+                new Violation(CheckstyleFixer.FINAL_PARAMETERS, 2, 18, "Parameter b should be final."),
+                new Violation(CheckstyleFixer.FINAL_PARAMETERS, 2, 25, "Parameter c should be final.")));
+
+        assertEquals(source.replace("int c)", "final int c)"), fixed);
+    }
 }

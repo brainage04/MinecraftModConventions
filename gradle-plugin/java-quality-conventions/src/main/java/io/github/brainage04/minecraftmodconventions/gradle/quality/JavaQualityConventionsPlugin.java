@@ -83,6 +83,8 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
             <module name="Checker">
                 <property name="charset" value="UTF-8"/>
                 <property name="fileExtensions" value="java"/>
+                <property name="localeLanguage" value="en"/>
+                <property name="localeCountry" value="US"/>
                 <module name="TreeWalker">
                     <module name="AvoidStarImport"/>
                     <module name="EmptyStatement"/>
@@ -244,7 +246,10 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         TaskProvider<Task> rewriteRun = (rewrite == null ? root : project).getTasks().named("rewriteRun");
         TaskProvider<FixCheckstyleViolationsTask> residual = registerResidualFix(project, rewriteRun);
         TaskProvider<Task> spotlessApply = project.getTasks().named("spotlessApply");
-        spotlessApply.configure(task -> task.mustRunAfter(residual));
+        // spotlessApply only aggregates: the tasks that compute and write the formatting are named spotless<Format>
+        // and spotless<Format>Apply, and they must see the residual edits too.
+        project.getTasks().matching(task -> task.getName().startsWith("spotless") && !task.getName().endsWith("Check"))
+                .configureEach(task -> task.mustRunAfter(residual));
         if (rewrite == null) {
             root.getTasks().matching(task -> task.getName().equals(FIX_STYLE_TASK))
                     .configureEach(task -> task.dependsOn(residual, spotlessApply));

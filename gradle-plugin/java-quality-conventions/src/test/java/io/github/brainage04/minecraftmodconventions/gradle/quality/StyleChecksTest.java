@@ -455,6 +455,51 @@ class StyleChecksTest {
     }
 
     @Test
+    void fixStyleLeavesCompilingFormattedCodeWhereItCannotAddFinal() throws Exception {
+        try (var files = Files.list(projectDir.resolve("src/main/java"))) {
+            for (Path file : files.toList()) {
+                Files.delete(file);
+            }
+        }
+        write("src/main/java/Tricky.java", """
+                final class Tricky {
+                    private final Holder holder = new Holder();
+
+                    final class Inner {
+                        int value() {
+                            return holder.value;
+                        }
+                    }
+
+                    static final class Holder {
+                        int value;
+                    }
+
+                    int siblings(int step, int count) {
+                        int first, second;
+                        first = 1;
+                        second = 2;
+                        second++;
+                        ++ /* working counter */ count;
+                        return first + second + step + count;
+                    }
+                }
+                """);
+
+        BuildResult fixed = runner(FIX_STYLE_TASK).build();
+
+        assertEquals(TaskOutcome.SUCCESS, fixed.task(":" + FIX_STYLE_TASK).getOutcome(), fixed.getOutput());
+        String source = Files.readString(projectDir.resolve("src/main/java/Tricky.java"));
+        assertTrue(source.contains("Tricky.this.holder.value"), "the enclosing instance is named: " + source);
+        assertTrue(source.contains("int first, second;"), "a declaration with a variable that changes: " + source);
+        assertTrue(source.contains("int count"), "a parameter that the body increments: " + source);
+        assertTrue(source.contains("final int step"), source);
+        BuildResult built = runner("compileJava", "spotlessCheck").build();
+        assertEquals(TaskOutcome.SUCCESS, built.task(":compileJava").getOutcome(), built.getOutput());
+        assertEquals(TaskOutcome.SUCCESS, built.task(":spotlessJava").getOutcome(), built.getOutput());
+    }
+
+    @Test
     void fixStyleCoversAJavaRootAndItsJavaSubproject() throws Exception {
         try (var files = Files.walk(projectDir.resolve("src"))) {
             for (Path file : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
