@@ -380,7 +380,7 @@ public final class RuntimeChecks {
     /**
      * What the server receives for a press, or null when it receives nothing. With a screen open the press goes to the
      * screen ({@code KeyboardHandler.java:568-570} in 26.3). While an item is in use the attack and use clicks are
-     * swallowed ({@code Minecraft.java:1894-1900}). Every other attack sends a punch packet, at air too
+     * swallowed ({@code Minecraft.java:1932-1948}). Every other attack sends a punch packet, at air too
      * ({@code Minecraft.java:1672-1685}), a use with no target and empty hands sends nothing
      * ({@code Minecraft.java:1745} uses an item only when the stack is not empty), and a drop and a swap of the
      * offhand send their action packets whatever the hands hold ({@code Minecraft.java:1913-1923},
