@@ -131,16 +131,13 @@ final class CheckstyleFixer {
                 return true;
             }
             if (token.is("new")) {
-                int open = index + 1;
-                while (open < tokens.size() && !tokens.get(open).is("(") && !tokens.get(open).is("[")
-                        && !tokens.get(open).is(";")) {
-                    open++;
+                int next = index + 1;
+                while (next < tokens.size() && !tokens.get(next).is("{") && !tokens.get(next).is("[")
+                        && !tokens.get(next).is(";")) {
+                    next++;
                 }
-                if (open < tokens.size() && tokens.get(open).is("(")) {
-                    int close = JavaTokens.matching(tokens, open);
-                    if (close + 1 < tokens.size() && tokens.get(close + 1).is("{")) {
-                        return true;
-                    }
+                if (next < tokens.size() && tokens.get(next).is("{")) {
+                    return true;
                 }
             }
         }
