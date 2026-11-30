@@ -667,8 +667,8 @@ class FrameNumbersTest(unittest.TestCase):
         self.assertEqual(row.exc, {"LMB": 100.0, "RMB": 0.0})
 
     def test_the_caption_change_counts_only_inside_the_caption_box(self):
-        _, inside, outside = self.numbers(g_frame(self.layout, 100), g_frame(self.layout, 100, caption=110),
-                                          g_frame(self.layout, 100, outside=130))
+        _, inside = self.numbers(g_frame(self.layout, 100), g_frame(self.layout, 100, caption=110))
+        _, outside = self.numbers(g_frame(self.layout, 100), g_frame(self.layout, 100, outside=130))
         self.assertEqual(inside.cdiff, 10.0)
         self.assertEqual(outside.cdiff, 0.0)
         self.assertGreater(outside.diff, 0.0)
@@ -722,10 +722,11 @@ class FlagsTest(unittest.TestCase):
     def test_the_first_frame_never_counts_as_identical_and_only_the_longest_runs_are_flagged(self):
         changes = {0: {"to": 2, "diff": 0.0}}
         for n in range(9):
-            changes[10 + 10 * n] = {"to": 10 + 10 * n + 2 + n, "diff": 0.0}
-        flags = flipbook.raise_flags(series(120, changes), {})
+            changes[10 + 15 * n] = {"to": 10 + 15 * n + 2 + n, "diff": 0.0}
+        flags = flipbook.raise_flags(series(160, changes), {})
         self.assertEqual(len(flags), flipbook.STILL_FLAG_MAX)
-        self.assertEqual(flags[0].frame, 89)
+        self.assertEqual(flags[0].frame, 129)
+        self.assertNotIn(9, [flag.frame for flag in flags])
         self.assertNotIn(0, [flag.frame for flag in flags])
 
     def test_a_caption_that_changes_and_changes_back_is_flagged(self):
@@ -764,8 +765,8 @@ class CropsAndTextTest(unittest.TestCase):
     def setUp(self):
         self.geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
 
-    def crops(self, kind, frame, text="LMB cap lit", count=60):
-        return flipbook.flag_crops([flipbook.Flag(kind, frame, text)], self.geometry, 1920, 1080, count)
+    def crops(self, kind, frame, count=60):
+        return flipbook.flag_crops([flipbook.Flag(kind, frame, "text", "LMB")], self.geometry, 1920, 1080, count)
 
     def test_a_cap_flag_has_the_cap_at_its_first_two_frames_zoomed(self):
         crops = self.crops("cap", 12)
