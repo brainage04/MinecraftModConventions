@@ -134,7 +134,7 @@ final class CheckstyleFixer {
                 int next = index + 1;
                 while (next < tokens.size() && !tokens.get(next).is("{") && !tokens.get(next).is("[")
                         && !tokens.get(next).is(";")) {
-                    next++;
+                    next = tokens.get(next).is("(") ? JavaTokens.matching(tokens, next) + 1 : next + 1;
                 }
                 if (next < tokens.size() && tokens.get(next).is("{")) {
                     return true;

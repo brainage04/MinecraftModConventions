@@ -88,6 +88,9 @@ class CheckstyleFixerTest {
         String annotated = "class Outer {\n    int peer;\n    Object o = new @Label(\"x\") Base() {\n        int v() {\n"
                 + "            return peer.value;\n        }\n    };\n}\n";
         assertEquals(annotated, CheckstyleFixer.apply(annotated, List.of(violation)));
+        String indexed = "class Outer {\n    int peer;\n    Object o = new Base(values[0]) {\n        int v() {\n"
+                + "            return peer.value;\n        }\n    };\n}\n";
+        assertEquals(indexed, CheckstyleFixer.apply(indexed, List.of(violation)));
     }
 
     @Test
