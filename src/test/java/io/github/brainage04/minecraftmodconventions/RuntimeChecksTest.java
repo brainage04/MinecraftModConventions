@@ -262,6 +262,34 @@ class RuntimeChecksTest {
     }
 
     @Test
+    void anAttackAtAirWithNoPunchPacketFailsTheStage() {
+        pressWith(StageChecks.Kind.ATTACK, "key.mouse.left", StageChecks.NO_PAYLOAD, () -> { });
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains("key.mouse.left press #1"), failure.getMessage());
+    }
+
+    @Test
+    void aLatePunchNamesTheServerTickTheSendingClientTickStartedOn() {
+        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK);
+        RuntimeChecks.startClientTick();
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.press(StageChecks.Kind.ATTACK, "key.mouse.left", StageChecks.NO_PAYLOAD);
+        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.startClientTick();
+        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 2);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        RuntimeChecks.serverTickStarted(FIRST_SERVER_TICK + 3);
+        RuntimeChecks.startClientTick();
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains("reached the server on tick " + (FIRST_SERVER_TICK + 2)), failure.getMessage());
+        assertTrue(failure.getMessage().contains("started on server tick " + (FIRST_SERVER_TICK + 1)), failure.getMessage());
+    }
+
+    @Test
     void aDropAndASwapAreAnsweredByTheirPlayerActionPackets() {
         pressWith(StageChecks.Kind.DROP, "key.keyboard.q", StageChecks.NO_PAYLOAD,
                 () -> RuntimeChecks.dropPacketArrived(PLAYER));
