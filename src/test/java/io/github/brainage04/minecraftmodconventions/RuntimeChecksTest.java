@@ -103,10 +103,10 @@ class RuntimeChecksTest {
 
     @Test
     void aStagesVerdictIsOneLineInTheRunsLogWhetherItPassedOrFailed() {
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass",
-                RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict(null, null, null)));
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL",
-                RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict("R1 FAIL", null, "R4 FAIL")));
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass presses=3",
+                RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict(null, null, null, 3)));
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL presses=0",
+                RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict("R1 FAIL", null, "R4 FAIL", 0)));
     }
 
     @Test

@@ -289,6 +289,16 @@ class StageChecksTest {
     }
 
     @Test
+    void theVerdictCountsTheCheckedPressesSoAPassIsKnownToHaveJudgedSome() {
+        open(StageOptions.DEFAULT);
+        attackEvery(GAP, 3);
+        checks.press(StageChecks.Kind.ATTACK, LMB, false);
+        pressOf(StageChecks.Kind.MOVE, "key.keyboard.w", 0);
+
+        assertEquals(4, checks.close(STAGE, client).presses());
+    }
+
+    @Test
     void theCurrentCaptionIsTheLatestPushed() {
         assertEquals("", checks.currentCaption());
         checks.caption("Sword", client);
