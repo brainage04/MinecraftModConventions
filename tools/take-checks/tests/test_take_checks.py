@@ -15,8 +15,9 @@ CONFIG = TOOLS / "take-checks.toml"
 CHECK_IDS = (
     "P1", "P2", "P3", "P4", "P5", "P6", "I1", "I3", "I4", "C4", "M5", "M1", "M2", "M3",
     "Path", "Work size", "N3", "H1", "H2", "H3", "H4", "H5", "B1", "B6", "B3", "B4", "B5",
-    "M4", "S1", "S2",
+    "M4", "S1", "S2", "R1", "R2", "R4",
 )
+RULES = ("R1", "R2", "R4")
 BASE_STREAMS = {
     "stage_start", "stage_end", "chat", "command_typed", "command_sent", "block_change",
     "hud", "marker", "goal_reached", "failure", "inventory", "screen_step",
@@ -107,6 +108,13 @@ def hud(number: int = 0, seconds: float = 0.0, **changes) -> dict[str, object]:
     }
     fields.update(changes)
     return event("hud", number, seconds, **fields)
+
+
+def rule_check(rule: str, stage_id: str = "stage", ok: bool = True) -> dict[str, object]:
+    fields: dict[str, object] = {"rule": rule, "stage_id": stage_id, "ok": ok}
+    if not ok:
+        fields["text"] = f"{rule} FAIL stage {stage_id}: broken"
+    return event("rule_check", 8, 2.0, **fields)
 
 
 class TakeChecksTest(unittest.TestCase):
@@ -446,6 +454,35 @@ class TakeChecksTest(unittest.TestCase):
                                           boundaries())[1], "N3", "FAIL")
         self.assert_verdict(self.run_case(moved, [*boundaries(), marker])[1], "N3", "FAIL")
         self.assert_verdict(self.run_case(moved, [*boundaries(), chat])[1], "N3", "FAIL")
+
+    def test_runtime_rules_fail_on_a_broken_verdict_naming_the_rule_and_pass_on_ok_ones(self):
+        streams = BASE_STREAMS | {"rule_check"}
+        for rule in RULES:
+            good = [*boundaries(), *(rule_check(name) for name in RULES)]
+            bad = [*boundaries(), *(rule_check(name, ok=name != rule) for name in RULES)]
+            self.assert_verdict(self.run_case(steady_rows(), good, streams=streams)[1], rule, "PASS")
+            verdicts = self.run_case(steady_rows(), bad, streams=streams)[1]
+            self.assert_verdict(verdicts, rule, "FAIL")
+            self.assertIn(f"{rule} FAIL stage stage: broken", verdicts[rule][1])
+            for other in set(RULES) - {rule}:
+                self.assert_verdict(verdicts, other, "PASS")
+
+    def test_runtime_rules_are_not_evaluated_without_the_rule_check_stream(self):
+        verdicts = self.run_case(steady_rows(), boundaries())[1]
+        for rule in RULES:
+            self.assert_verdict(verdicts, rule, "NOT EVALUATED")
+
+    def test_an_ended_stage_with_no_verdict_for_a_rule_fails_it(self):
+        streams = BASE_STREAMS | {"rule_check"}
+        verdicts = self.run_case(steady_rows(), [*boundaries(), rule_check("R1"), rule_check("R4")], streams=streams)[1]
+        self.assert_verdict(verdicts, "R2", "FAIL")
+        self.assertIn("stage has no R2 verdict", verdicts["R2"][1])
+        self.assert_verdict(verdicts, "R1", "PASS")
+
+    def test_the_event_log_streams_rule_check_and_hold_are_known(self):
+        streams = {"ticks", "stage_start", "stage_end", "chat", "rule_check", "hold"}
+        completed, _ = self.run_case(steady_rows(), boundaries(), streams=streams)
+        self.assertNotEqual(2, completed.returncode, completed.stderr)
 
     def test_h1_offscreen_element_fails_and_inside_element_passes(self):
         bad = self.run_case(steady_rows(), [*boundaries(), hud(rect=[-1, 0, 100, 20])])[1]
