@@ -372,12 +372,12 @@ class RuntimeChecksTest {
     }
 
     @Test
-    void anAirAttackIsSentOnlyWhileMissTimeIsNotPositiveAndNoAirAttackIsQueuedInTheTick() {
-        assertTrue(RuntimeChecks.airAttackSends(0, false));
-        assertTrue(RuntimeChecks.airAttackSends(-1, false));
-        assertFalse(RuntimeChecks.airAttackSends(1, false));
-        assertFalse(RuntimeChecks.airAttackSends(MISS_TIME_AFTER_AN_AIR_ATTACK, false));
-        assertFalse(RuntimeChecks.airAttackSends(0, true));
+    void anAttackIsSentOnlyWhileMissTimeIsNotPositiveAndNoAirAttackIsQueuedInTheTick() {
+        assertTrue(RuntimeChecks.attackSends(0, false));
+        assertTrue(RuntimeChecks.attackSends(-1, false));
+        assertFalse(RuntimeChecks.attackSends(1, false));
+        assertFalse(RuntimeChecks.attackSends(MISS_TIME_AFTER_AN_AIR_ATTACK, false));
+        assertFalse(RuntimeChecks.attackSends(0, true));
     }
 
     @Test
@@ -457,19 +457,46 @@ class RuntimeChecksTest {
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "the second click's punch never came");
     }
 
+    private static void attack(RuntimeChecks.Target target, boolean piercing, int missTime) {
+        RuntimeChecks.judgePress("key.mouse.left", StageChecks.Kind.ATTACK, target, piercing, true, missTime,
+                StageChecks.NO_PAYLOAD);
+    }
+
     @Test
-    void anAttackAtATargetOrWithASpearIsJudgedWhateverMissTimeSays() {
+    void anAttackAtAnEntityWhileMissTimeIsStillCountingIsNotJudged() {
         serverTick(FIRST_SERVER_TICK);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        RuntimeChecks.judgePress("key.mouse.left", StageChecks.Kind.ATTACK, RuntimeChecks.Target.ENTITY, false, true,
-                MISS_TIME_AFTER_AN_AIR_ATTACK, StageChecks.NO_PAYLOAD);
-        RuntimeChecks.judgePress("key.mouse.left", StageChecks.Kind.ATTACK, RuntimeChecks.Target.AIR, true, true,
-                MISS_TIME_AFTER_AN_AIR_ATTACK, StageChecks.NO_PAYLOAD);
+        attack(RuntimeChecks.Target.ENTITY, false, AIR_CLICK_GAP_TICKS);
+        serverTick(FIRST_SERVER_TICK + 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void anAttackAtAnEntityAfterAnAirAttackInTheSameTickIsNotSent() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        attack(RuntimeChecks.Target.AIR, false, 0);
+        attack(RuntimeChecks.Target.ENTITY, false, 0);
         serverTick(FIRST_SERVER_TICK + 1);
         RuntimeChecks.punchPacketArrived(PLAYER);
         serverTick(FIRST_SERVER_TICK + 2);
 
-        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "two attacks, one punch");
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void twoSpearAttacksAtAirInOneTickAreBothSentBecauseAStabLeavesMissTimeAlone() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        attack(RuntimeChecks.Target.AIR, true, 0);
+        attack(RuntimeChecks.Target.AIR, true, 0);
+        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "two stabs, one packet");
     }
 
     @Test

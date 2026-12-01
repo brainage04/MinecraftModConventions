@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.brainage04.minecraftmodconventions.mixin.MinecraftAccessor;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -11,6 +12,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.level.Level;
@@ -42,7 +44,6 @@ public final class RuntimeChecks {
     static final long GUARD_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
 
     private static volatile StageChecks checks = new StageChecks();
-    private static final int NOT_SET = Integer.MIN_VALUE;
 
     private static volatile boolean active;
     private static volatile int clientTick;
@@ -54,20 +55,19 @@ public final class RuntimeChecks {
     private static volatile long captionSpanStartMillis;
     private static volatile UUID filmingPlayer;
     private static volatile AssertionError failureAtWorldClear;
-    private static int lastAirAttackClientTick = NOT_SET;
+    private static volatile boolean airAttackQueuedThisTick;
+    private static boolean useClickOpen;
+    private static int useClickRequests;
     private static boolean registered;
-
-    /**
-     * The client ticks after an attack at air in which the game sends no attack: {@code startAttack} returns while
-     * {@code missTime} is above 0 and an attack at air sets it to 10 outside creative mode
-     * ({@code Minecraft.java:1617}, {@code :1678}, {@code MultiPlayerGameMode.java:543-545}), and it counts down
-     * once per client tick ({@code Minecraft.java:1790-1791}).
-     */
-    static final int MISS_TIME_TICKS = 10;
 
     /** The keys a press of which the server may answer, by what each key does. */
     enum Role {
         ATTACK, USE, MOVE, HOTBAR, DROP, SWAP, OTHER
+    }
+
+    /** What the crosshair is on when a key is pressed. */
+    enum Target {
+        AIR, BLOCK, ENTITY
     }
 
     private RuntimeChecks() {
@@ -95,7 +95,8 @@ public final class RuntimeChecks {
         explicitSeen = false;
         captionSpanOpen = false;
         failureAtWorldClear = null;
-        lastAirAttackClientTick = NOT_SET;
+        airAttackQueuedThisTick = false;
+        useClickOpen = false;
         clientSeenServerTick = serverTick;
         active = true;
     }
@@ -161,7 +162,8 @@ public final class RuntimeChecks {
         captionSpanOpen = false;
         filmingPlayer = null;
         failureAtWorldClear = null;
-        lastAirAttackClientTick = NOT_SET;
+        airAttackQueuedThisTick = false;
+        useClickOpen = false;
     }
 
     static void setGuardTimeoutNanos(long nanos) {
@@ -197,6 +199,7 @@ public final class RuntimeChecks {
     static void startClientTick() {
         int tick = clientTick + 1;
         clientTick = tick;
+        airAttackQueuedThisTick = false;
         if (!active) {
             return;
         }
@@ -306,8 +309,12 @@ public final class RuntimeChecks {
 
     /** A press that the game sends to the server, made while a stage is open. */
     static void press(StageChecks.Kind kind, String key, int payload) {
+        press(kind, key, payload, false);
+    }
+
+    private static void press(StageChecks.Kind kind, String key, int payload, boolean syncsSlot) {
         if (active) {
-            checks.press(kind, key, true, payload);
+            checks.press(kind, key, true, payload, syncsSlot);
         }
     }
 
@@ -329,22 +336,103 @@ public final class RuntimeChecks {
             return;
         }
         int slot = hotbarSlot(options, name);
-        HitResult target = client.hitResult;
-        boolean targetsSomething = target != null && target.getType() != HitResult.Type.MISS;
+        Target target = targetOf(client.hitResult);
         Role role = roleOf(options, name, slot);
-        StageChecks.Kind kind = expectedKind(role, client.gui.screen() != null, targetsSomething,
+        StageChecks.Kind kind = expectedKind(role, client.gui.screen() != null, target != Target.AIR,
                 !client.player.getMainHandItem().isEmpty() || !client.player.getOffhandItem().isEmpty(),
                 mapping.isDown(), slot == client.player.getInventory().getSelectedSlot(),
                 client.player.isUsingItem());
-        if (kind == StageChecks.Kind.ATTACK && !targetsSomething && client.gameMode != null
-                && client.gameMode.hasMissTime()) {
-            if (lastAirAttackClientTick != NOT_SET && clientTick - lastAirAttackClientTick < MISS_TIME_TICKS) {
+        if (kind != null) {
+            judgePress(name, kind, target, client.player.getMainHandItem().has(DataComponents.PIERCING_WEAPON),
+                    client.gameMode != null && client.gameMode.hasMissTime(),
+                    ((MinecraftAccessor) client).minecraftModConventions$missTime(),
+                    payloadOf(kind, options, name, slot));
+        }
+    }
+
+    private static Target targetOf(HitResult hit) {
+        if (hit == null) {
+            return Target.AIR;
+        }
+        return switch (hit.getType()) {
+            case MISS -> Target.AIR;
+            case BLOCK -> Target.BLOCK;
+            case ENTITY -> Target.ENTITY;
+        };
+    }
+
+    /**
+     * Judges a press the game sends something for ({@link #expectedKind}), given the client state at the key event.
+     * Key events arrive between client ticks and the click is handled in the next one, with {@code missTime} as it
+     * stands then: the end of a tick resets it to 0 when the attack key is up ({@code Minecraft.java:1590-1593},
+     * called from {@code :1969}), so two released clicks 5 ticks apart both find 0.
+     *
+     * @param missTime    {@code Minecraft.missTime} at the key event
+     * @param hasMissTime whether an attack at air sets {@code missTime} ({@code MultiPlayerGameMode.java:543-545})
+     * @param piercing    whether the main hand holds a piercing weapon, which stabs before it looks at the target
+     *                    ({@code Minecraft.java:1653-1656})
+     */
+    static void judgePress(String name, StageChecks.Kind kind, Target target, boolean piercing, boolean hasMissTime,
+            int missTime, int payload) {
+        if (kind == StageChecks.Kind.ATTACK) {
+            if (!attackSends(missTime, airAttackQueuedThisTick)) {
                 return;
             }
-            lastAirAttackClientTick = clientTick;
+            if (hasMissTime && target == Target.AIR && !piercing) {
+                airAttackQueuedThisTick = true;
+            }
         }
-        if (kind != null) {
-            press(kind, name, payloadOf(kind, options, name, slot));
+        press(kind, name, payload, syncsCarriedItem(kind, target, piercing));
+    }
+
+    /**
+     * Whether {@code startAttack} sends an attack: it returns while {@code missTime} is above 0
+     * ({@code Minecraft.java:1617}), and an attack at air handled earlier in the same client tick has set it to 10
+     * ({@code Minecraft.java:1677-1679}), though the key event that will make it has not run yet.
+     */
+    static boolean attackSends(int missTime, boolean airAttackQueuedThisTick) {
+        return missTime <= 0 && !airAttackQueuedThisTick;
+    }
+
+    /**
+     * Whether the game sends the selected slot before this press's own packet, so that a hotbar press in the same
+     * client tick has its packet in that tick: an attack on an entity ({@code MultiPlayerGameMode.java:433-434}), a
+     * piercing attack at any target ({@code :530-531}) and a drop ({@code :583-586}). A use is decided by the
+     * requests its click sent ({@link StageChecks#useRequests}), and an attack at air only swings and punches. An
+     * attack at a block is left out on purpose: {@code startDestroyBlock} sends no slot
+     * ({@code MultiPlayerGameMode.java:153-213}), only {@code continueDestroyBlock} does ({@code :232-233}), which
+     * {@code continueAttack} reaches when the key is still down at the end of the tick ({@code Minecraft.java:1969}).
+     */
+    static boolean syncsCarriedItem(StageChecks.Kind kind, Target target, boolean piercing) {
+        return switch (kind) {
+            case ATTACK -> piercing || target == Target.ENTITY;
+            case DROP -> true;
+            default -> false;
+        };
+    }
+
+    // The use requests of one click.
+
+    /** A {@code Minecraft.startUseItem} call begins, called by {@code RuntimeChecksMinecraftMixin}. */
+    public static void useClickStarted() {
+        useClickOpen = true;
+        useClickRequests = 0;
+    }
+
+    /** The client sent a use request ({@code ServerboundUseItemPacket}, {@code ServerboundUseItemOnPacket} or {@code ServerboundInteractPacket}). */
+    public static void useRequestSent() {
+        if (useClickOpen) {
+            useClickRequests++;
+        }
+    }
+
+    /** The {@code startUseItem} call ends: the requests it sent are one scripted click's. */
+    public static void useClickEnded() {
+        if (useClickOpen) {
+            useClickOpen = false;
+            if (active) {
+                checks.useRequests(useClickRequests);
+            }
         }
     }
 
@@ -382,7 +470,7 @@ public final class RuntimeChecks {
      * What the server receives for a press, or null when it receives nothing. With a screen open the press goes to the
      * screen ({@code KeyboardHandler.java:568-570} in 26.3). While an item is in use the attack and use clicks are
      * swallowed ({@code Minecraft.java:1932-1948}). Every other attack sends a punch packet, at air too
-     * ({@code Minecraft.java:1672-1685}), a use with no target and empty hands sends nothing
+     * ({@code Minecraft.java:1672-1685}), unless {@code missTime} stops it ({@link #judgePress}), a use with no target and empty hands sends nothing
      * ({@code Minecraft.java:1745} uses an item only when the stack is not empty), and a drop and a swap of the
      * offhand send their action packets whatever the hands hold ({@code Minecraft.java:1913-1923},
      * {@code MultiPlayerGameMode.java:583-587}). A key already down changes no input, and the game sends the
