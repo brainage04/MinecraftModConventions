@@ -30,7 +30,7 @@ public final class CodeConventionsScanner {
             this.hint = hint;
         }
 
-        /** A hint never fails the build; any other rule fails on a finding beyond the project's baseline. */
+        /** A hint never fails the build; a finding of any other rule does. */
         public boolean isHint() {
             return hint;
         }

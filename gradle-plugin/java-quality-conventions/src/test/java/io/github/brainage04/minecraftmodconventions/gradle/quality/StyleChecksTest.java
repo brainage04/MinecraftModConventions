@@ -406,8 +406,8 @@ class StyleChecksTest {
             Map.entry("InterfaceNameBroken", "TypeNameCheck"));
 
     @Test
-    void everyBrokenFixtureIsReportedAndEveryHeldFixturePassesUnderStrictStyle() throws Exception {
-        BuildResult result = runner("checkstyleMain", "checkstyleTest", "-PstrictStyle=true", "--continue")
+    void everyBrokenFixtureIsReportedAsAnErrorAndEveryHeldFixturePasses() throws Exception {
+        BuildResult result = runner("checkstyleMain", "checkstyleTest", "--continue")
                 .buildAndFail();
 
         assertEquals(TaskOutcome.FAILED, result.task(":checkstyleMain").getOutcome(), result.getOutput());
@@ -416,228 +416,7 @@ class StyleChecksTest {
         Map<String, Set<String>> expected = new TreeMap<>();
         BROKEN.forEach((file, check) -> expected.put(file, Set.of(check)));
         assertEquals(expected, reported, result.getOutput());
-        assertTrue(severities().stream().allMatch("error"::equals), "strictStyle makes every module an error");
-    }
-
-    @Test
-    void aMethodNameAlwaysFailsAndTheBaselineDoesNotCoverIt() throws Exception {
-        BuildResult failed = runner("checkstyleMain", "-PupdateStyleBaseline=true").buildAndFail();
-
-        assertEquals(TaskOutcome.FAILED, failed.task(":checkstyleMain").getOutcome(), failed.getOutput());
-        assertTrue(failed.getOutput().contains("Bad_Name"), failed.getOutput());
-    }
-
-    @Test
-    void withoutABaselineEveryStyleFindingFailsAndABaselineToleratesTheExistingOnes() throws Exception {
-        Files.delete(projectDir.resolve("src/main/java/MethodNameBroken.java"));
-
-        BuildResult unbaselined = runner("checkstyleMain").buildAndFail();
-        assertEquals(TaskOutcome.FAILED, unbaselined.task(":checkstyleMain").getOutcome(), unbaselined.getOutput());
-        assertTrue(unbaselined.getOutput().contains("New style findings beyond the baseline"),
-                unbaselined.getOutput());
-        assertTrue(unbaselined.getOutput().contains("src/main/java/FinalParametersBroken.java:2: [FinalParameters]"),
-                unbaselined.getOutput());
-        assertFalse(unbaselined.getOutput().contains("[WARN]"), "the baselined findings are not printed as warnings");
-        assertTrue(severities().stream().allMatch("info"::equals), "the style modules report at info");
-
-        BuildResult updated = runner("checkstyleMain", "-PupdateStyleBaseline=true").build();
-        assertEquals(TaskOutcome.SUCCESS, updated.task(":checkstyleMain").getOutcome(), updated.getOutput());
-        String baseline = Files.readString(projectDir.resolve("style-baseline.txt"));
-        assertTrue(baseline.contains("FinalParameters\tsrc/main/java/FinalParametersBroken.java\t1\n"), baseline);
-        assertTrue(baseline.contains("MagicNumber\tsrc/main/java/MagicNumberBroken.java\t1\n"), baseline);
-        assertTrue(baseline.contains("IllegalToken\tsrc/main/java/IllegalTokenBroken.java\t1\n"), baseline);
-
-        BuildResult tolerated = runner("checkstyleMain").build();
-        assertEquals(TaskOutcome.SUCCESS, tolerated.task(":checkstyleMain").getOutcome(), tolerated.getOutput());
-
-        write("src/main/java/FinalParametersBroken.java", """
-                final class FinalParametersBroken {
-                    int add(int value) {
-                        return value;
-                    }
-
-                    int twice(int value) {
-                        return value;
-                    }
-                }
-                """);
-        BuildResult beyond = runner("checkstyleMain").buildAndFail();
-        assertTrue(beyond.getOutput().contains("FinalParametersBroken.java [FinalParameters]: 2 findings, the baseline allows 1"),
-                beyond.getOutput());
-
-        BuildResult strict = runner("checkstyleMain", "-PstrictStyle=true").buildAndFail();
-        assertEquals(TaskOutcome.FAILED, strict.task(":checkstyleMain").getOutcome(), strict.getOutput());
-
-        write("src/main/java/FinalParametersBroken.java", """
-                final class FinalParametersBroken {
-                    int add(final int value) {
-                        return value;
-                    }
-                }
-                """);
-        BuildResult shrunk = runner("checkstyleMain").build();
-        assertTrue(shrunk.getOutput().contains("shrink it with -PupdateStyleBaseline=true"), shrunk.getOutput());
-        runner("checkstyleMain", "-PupdateStyleBaseline=true").build();
-        assertFalse(Files.readString(projectDir.resolve("style-baseline.txt")).contains("FinalParametersBroken"));
-    }
-
-    @Test
-    void updateModeWritesTheBaselineAgainAfterItWasDeleted() throws Exception {
-        clearSources();
-        write("src/main/java/Old.java", "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n");
-        Path baseline = projectDir.resolve("style-baseline.txt");
-
-        runner("checkstyleMain", "-PupdateStyleBaseline=true", "--build-cache").build();
-        assertTrue(Files.exists(baseline));
-        Files.delete(baseline);
-        BuildResult again = runner("checkstyleMain", "-PupdateStyleBaseline=true", "--build-cache").build();
-
-        assertEquals(TaskOutcome.SUCCESS, again.task(":checkstyleMain").getOutcome(), again.getOutput());
-        assertTrue(Files.exists(baseline), "update mode never skips as up to date");
-    }
-
-    @Test
-    void updateModeWinsOverStrictStyleAndStillFailsOnAnErrorOfAnotherModule() throws Exception {
-        clearSources();
-        write("src/main/java/Old.java", "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n");
-
-        runner("checkstyleMain", "-PstrictStyle=true", "-PupdateStyleBaseline=true").build();
-        assertTrue(Files.readString(projectDir.resolve("style-baseline.txt"))
-                .contains("FinalParameters\tsrc/main/java/Old.java\t1"));
-
-        write("src/main/java/Old.java", "final class Old {\n    void Bad_Name() {\n    }\n}\n");
-        BuildResult failed = runner("checkstyleMain", "-PstrictStyle=true", "-PupdateStyleBaseline=true")
-                .buildAndFail();
-        assertTrue(failed.getOutput().contains("Bad_Name"), failed.getOutput());
-    }
-
-    @Test
-    void updateModeDropsTheLinesOfFilesThatAreGoneEvenWhenNoSourceIsLeft() throws Exception {
-        clearSources();
-        write("build.gradle", "import io.github.brainage04.minecraftmodconventions.gradle.quality.CodeConventionsCheck\n\n"
-                + Files.readString(projectDir.resolve("build.gradle")) + "\nCodeConventionsCheck.register(project)\n");
-        String old = "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n";
-        write("src/main/java/Old.java", old);
-        writeMixinFixture();
-        runner("checkstyleMain", "checkCodeConventions", "-Pmod_id=fixture", "-PupdateStyleBaseline=true").build();
-        Path baseline = projectDir.resolve("style-baseline.txt");
-        assertTrue(Files.readString(baseline).contains("MIXIN_MEMBER"));
-        clearSources();
-
-        runner("checkCodeConventions", "-Pmod_id=fixture", "-PupdateStyleBaseline=true").build();
-
-        assertFalse(Files.exists(baseline), "the allowances of the deleted files are gone");
-        write("src/main/java/Old.java", old);
-        runner("checkstyleMain").buildAndFail();
-    }
-
-    @Test
-    void theBaselineStepWorksWithTheConfigurationCache() throws Exception {
-        clearSources();
-        write("src/main/java/Old.java", "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n");
-        runner("checkstyleMain", "-PupdateStyleBaseline=true", "--configuration-cache").build();
-        Path baseline = projectDir.resolve("style-baseline.txt");
-        Files.delete(baseline);
-
-        BuildResult again = runner("checkstyleMain", "-PupdateStyleBaseline=true", "--configuration-cache").build();
-
-        assertEquals(TaskOutcome.SUCCESS, again.task(":checkstyleMain").getOutcome(), again.getOutput());
-        assertTrue(Files.exists(baseline));
-        runner("checkstyleMain", "--configuration-cache").build();
-        BuildResult reused = runner("checkstyleMain", "--configuration-cache").build();
-        assertTrue(reused.getOutput().contains("Configuration cache entry reused"), reused.getOutput());
-    }
-
-    @Test
-    void theCodeConventionsBaselineStepWorksWithTheConfigurationCache() throws Exception {
-        clearSources();
-        write("build.gradle", "import io.github.brainage04.minecraftmodconventions.gradle.quality.CodeConventionsCheck\n\n"
-                + Files.readString(projectDir.resolve("build.gradle")) + "\nCodeConventionsCheck.register(project)\n");
-        write("src/main/java/PlayerMixin.java",
-                "@Mixin(Player.class)\nabstract class PlayerMixin {\n    private int ticks;\n}\n");
-        String[] update = {"checkCodeConventions", "-Pmod_id=fixture", "-PupdateStyleBaseline=true",
-                "--configuration-cache"};
-        runner(update).build();
-        Path baseline = projectDir.resolve("style-baseline.txt");
-        assertTrue(Files.readString(baseline).contains("MIXIN_MEMBER\tsrc/main/java/PlayerMixin.java\t1"));
-        Files.delete(baseline);
-
-        BuildResult again = runner(update).build();
-
-        assertEquals(TaskOutcome.SUCCESS, again.task(":checkCodeConventions").getOutcome(), again.getOutput());
-        assertTrue(Files.exists(baseline));
-        runner("checkCodeConventions", "-Pmod_id=fixture", "--configuration-cache").build();
-        BuildResult reused = runner("checkCodeConventions", "-Pmod_id=fixture", "--configuration-cache").build();
-        assertTrue(reused.getOutput().contains("Configuration cache entry reused"), reused.getOutput());
-    }
-
-    @Test
-    void aBaselinedFindingThatMovesToAnotherSourceRootIsNew() throws Exception {
-        clearSources();
-        write("build.gradle", Files.readString(projectDir.resolve("build.gradle"))
-                + "\nsourceSets.main.java.srcDirs = ['src/main/java', 'alt/java']\n");
-        write("src/main/java/Old.java", "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n");
-        runner("checkstyleMain", "-PupdateStyleBaseline=true").build();
-        assertEquals(TaskOutcome.SUCCESS, runner("checkstyleMain").build().task(":checkstyleMain").getOutcome());
-
-        Files.createDirectories(projectDir.resolve("alt/java"));
-        Files.move(projectDir.resolve("src/main/java/Old.java"), projectDir.resolve("alt/java/Old.java"));
-        BuildResult moved = runner("checkstyleMain").buildAndFail();
-
-        assertTrue(moved.getOutput().contains("alt/java/Old.java [FinalParameters]: 1 findings, the baseline allows 0"),
-                moved.getOutput());
-    }
-
-    @Test
-    void aBaselinedFindingThatMovesToAnotherSourceRootIsNewWithTheConfigurationCacheToo() throws Exception {
-        clearSources();
-        write("build.gradle", Files.readString(projectDir.resolve("build.gradle"))
-                + "\nsourceSets.main.java.srcDirs = ['src/main/java', 'alt/java']\n"
-                + "\nio.github.brainage04.minecraftmodconventions.gradle.quality.CodeConventionsCheck.register(project)\n");
-        String old = "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n";
-        write("src/main/java/Old.java", old);
-        writeMixinFixture();
-        String[] check = {"checkstyleMain", "checkCodeConventions", "-Pmod_id=fixture", "--configuration-cache"};
-        runner("checkstyleMain", "checkCodeConventions", "-Pmod_id=fixture", "-PupdateStyleBaseline=true",
-                "--configuration-cache").build();
-        runner(check).build();
-        assertTrue(runner(check).build().getOutput().contains("Configuration cache entry reused"));
-
-        Files.createDirectories(projectDir.resolve("alt/java"));
-        Files.move(projectDir.resolve("src/main/java/Old.java"), projectDir.resolve("alt/java/Old.java"));
-        Files.move(projectDir.resolve("src/main/java/PlayerMixin.java"), projectDir.resolve("alt/java/PlayerMixin.java"));
-        BuildResult moved = runner("checkstyleMain", "checkCodeConventions", "-Pmod_id=fixture",
-                "--configuration-cache", "--continue").buildAndFail();
-
-        assertTrue(moved.getOutput().contains("alt/java/Old.java [FinalParameters]: 1 findings, the baseline allows 0"),
-                moved.getOutput());
-        assertTrue(moved.getOutput().contains("alt/java/PlayerMixin.java [MIXIN_MEMBER]"), moved.getOutput());
-    }
-
-    @Test
-    void aCheckstyleRunWithoutAnXmlReportFailsInsteadOfPassing() throws Exception {
-        clearSources();
-        write("build.gradle", Files.readString(projectDir.resolve("build.gradle"))
-                + "\ntasks.named('checkstyleMain') { reports { xml.required = false } }\n");
-        write("src/main/java/Old.java", "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n");
-
-        BuildResult result = runner("checkstyleMain").buildAndFail();
-
-        assertTrue(result.getOutput().contains("wrote no XML report"), result.getOutput());
-    }
-
-    @Test
-    void anOldXmlReportDoesNotStandInWhenTheXmlReportIsSwitchedOff() throws Exception {
-        clearSources();
-        write("src/main/java/Old.java", "final class Old {\n    int add(final int value) {\n        return value;\n    }\n}\n");
-        runner("checkstyleMain").build();
-        write("build.gradle", Files.readString(projectDir.resolve("build.gradle"))
-                + "\ntasks.named('checkstyleMain') { reports { xml.required = false } }\n");
-        write("src/main/java/Old.java", "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n");
-
-        BuildResult result = runner("checkstyleMain").buildAndFail();
-
-        assertTrue(result.getOutput().contains("wrote no XML report"), result.getOutput());
+        assertTrue(severities().stream().allMatch("error"::equals), "every module reports an error");
     }
 
     @Test
@@ -650,11 +429,11 @@ class StyleChecksTest {
         write("src/main/java/example/src/test/java/Odd.java", "package example.src.test.java;\n\nfinal class Odd {\n"
                 + "    void f(final int value) {\n        assert value > 0;\n    }\n}\n");
 
-        BuildResult tests = runner("checkstyleTest", "-PstrictStyle=true").build();
-        BuildResult main = runner("checkstyleMain", "-PstrictStyle=true").buildAndFail();
+        BuildResult tests = runner("checkstyleTest").build();
+        BuildResult main = runner("checkstyleMain").buildAndFail();
 
         assertEquals(TaskOutcome.SUCCESS, tests.task(":checkstyleTest").getOutcome(), tests.getOutput());
-        assertTrue(main.getOutput().contains("Odd.java:5: [IllegalToken]"), main.getOutput());
+        assertTrue(main.getOutput().contains("Odd.java:5:9: assert is skipped unless the JVM runs with -ea"), main.getOutput());
     }
 
     @Test
@@ -728,7 +507,7 @@ class StyleChecksTest {
         assertTrue(fixableInterface.contains("default int twice(int value)"),
                 "interface method parameters stay as written: " + fixableInterface);
 
-        BuildResult checked = runner("checkstyleMain", "-PstrictStyle=true").build();
+        BuildResult checked = runner("checkstyleMain").build();
         assertEquals(TaskOutcome.SUCCESS, checked.task(":checkstyleMain").getOutcome(), checked.getOutput());
     }
 
@@ -820,13 +599,6 @@ class StyleChecksTest {
     }
 
     private static final String FIX_STYLE_TASK = "fixStyle";
-
-    private void writeMixinFixture() throws IOException {
-        write("src/main/java/Mixin.java", "@interface Mixin {\n    Class<?>[] value();\n}\n");
-        write("src/main/java/Player.java", "final class Player {\n}\n");
-        write("src/main/java/PlayerMixin.java",
-                "@Mixin(Player.class)\nabstract class PlayerMixin {\n    private int ticks;\n}\n");
-    }
 
     private void clearSources() throws IOException {
         try (var files = Files.walk(projectDir.resolve("src"))) {

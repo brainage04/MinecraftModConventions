@@ -9,18 +9,14 @@ import org.gradle.api.file.RegularFile;
 import org.gradle.api.plugins.quality.Checkstyle;
 import org.gradle.api.plugins.quality.CheckstyleExtension;
 import org.gradle.api.provider.Provider;
-import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.openrewrite.gradle.RewriteExtension;
 
-import java.io.File;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /** Configures one staged Java quality policy across every Java project in a build. */
 public final class JavaQualityConventionsPlugin implements Plugin<Project> {
@@ -38,31 +34,16 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
     static final boolean DEFAULT_STRICT_UNCHECKED = true;
     /** The Gradle property that turns the whole strict policy, and the deprecated API check, off. */
     static final String STRICT_QUALITY_PROPERTY = "strictQuality";
-    /**
-     * The default of {@code -PstrictStyle}: whether the style checks count every finding. Off, a project tolerates the
-     * findings its {@value StyleBaseline#FILE_NAME} lists and fails on any other; on, the baseline is ignored.
-     */
-    static final boolean DEFAULT_STRICT_STYLE = false;
-    static final String STRICT_STYLE_PROPERTY = "strictStyle";
-    /** The Checkstyle property the style modules read their severity from: {@code error} or {@code info}. */
-    static final String STYLE_SEVERITY_PROPERTY = "style_severity";
     /** The task that adds {@code final}, {@code this.} and braces to the sources, then reformats them. */
     public static final String FIX_STYLE_TASK = "fixStyle";
     /** The task that inserts the final and this. that Checkstyle reports after the OpenRewrite recipes ran. */
     public static final String FIX_STYLE_RESIDUAL_TASK = "fixStyleResidual";
     private static final String FIX_STYLE_CHECK_PREFIX = "fixStyleCheck";
-    static final String PRUNE_BASELINE_TASK = "pruneStyleBaseline";
-    /** The Checkstyle modules whose findings a project may tolerate through its baseline. */
-    static final Set<String> BASELINED_CHECKS = Set.of(
-            "FinalParameters", "FinalLocalVariable", "RequireThis", "NeedBraces", "IllegalImport", "MemberName",
-            "StaticVariableName", "ConstantName", "TypeName", "MagicNumber", "IllegalToken");
-    static final String BASELINE_GUIDANCE = """
-            Fix the new findings. ./gradlew fixStyle adds final, this. and braces. Do not raise the counts in \
-            style-baseline.txt; a finding that cannot be fixed is a decision for the project's owner.""";
     /** Numbers that need no name, as the project's rules allow: minus one, zero, one and two. */
     private static final String MAGIC_NUMBER_IGNORES = "-1, 0, 1, 2";
-    /** The Checkstyle property that MagicNumber and IllegalToken read: the style severity, or ignore outside production. */
+    /** The Checkstyle property that MagicNumber and IllegalToken read: error in the mod's sources, ignore elsewhere. */
     static final String PRODUCTION_SEVERITY_PROPERTY = "production_severity";
+    private static final String ERROR_SEVERITY = "error";
     private static final String IGNORED_SEVERITY = "ignore";
 
     private static final String GOOGLE_JAVA_FORMAT_VERSION = "1.36.1";
@@ -113,36 +94,26 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                         <property name="format" value="%1$s"/>
                     </module>
 
-                    <!-- Style modules: ${style_severity} is info, which the baseline task of the project compares, until
-                         a project sets -PstrictStyle=true. -->
                     <module name="FinalParameters">
-                        <property name="severity" value="${style_severity}"/>
                     </module>
                     <module name="FinalLocalVariable">
-                        <property name="severity" value="${style_severity}"/>
                     </module>
                     <module name="RequireThis">
-                        <property name="severity" value="${style_severity}"/>
                         <property name="validateOnlyOverlapping" value="false"/>
                     </module>
                     <module name="NeedBraces">
-                        <property name="severity" value="${style_severity}"/>
                     </module>
                     <module name="IllegalImport">
-                        <property name="severity" value="${style_severity}"/>
                         <property name="illegalPkgs" value="%2$s"/>
                         <property name="illegalClasses" value="%3$s"/>
                     </module>
                     <module name="MemberName">
-                        <property name="severity" value="${style_severity}"/>
                         <property name="format" value="%1$s"/>
                     </module>
                     <module name="StaticVariableName">
-                        <property name="severity" value="${style_severity}"/>
                         <property name="format" value="%1$s"/>
                     </module>
                     <module name="ConstantName">
-                        <property name="severity" value="${style_severity}"/>
                         <property name="format" value="%4$s"/>
                         <property name="applyToProtected" value="false"/>
                         <property name="applyToPackage" value="false"/>
@@ -169,12 +140,10 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                                  value="assert is skipped unless the JVM runs with -ea; check the input and throw instead"/>
                     </module>
                     <module name="TypeName">
-                        <property name="severity" value="${style_severity}"/>
                         <property name="tokens" value="ENUM_DEF"/>
                         <property name="format" value="^Enum[A-Z][a-zA-Z0-9]*$"/>
                     </module>
                     <module name="TypeName">
-                        <property name="severity" value="${style_severity}"/>
                         <property name="tokens" value="INTERFACE_DEF"/>
                         <property name="format" value="^(I[A-Z][a-zA-Z0-9]*|[A-Z][a-zA-Z0-9]*(Extension|Mixin))$"/>
                     </module>
@@ -207,25 +176,6 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                 .orElse(DEFAULT_STRICT_QUALITY);
     }
 
-    static Provider<Boolean> strictStyle(Project project) {
-        return project.getProviders()
-                .gradleProperty(STRICT_STYLE_PROPERTY)
-                .map(Boolean::parseBoolean)
-                .orElse(DEFAULT_STRICT_STYLE);
-    }
-
-    static Provider<Boolean> updateBaseline(Project project) {
-        return project.getProviders()
-                .gradleProperty(StyleBaseline.UPDATE_PROPERTY)
-                .map(Boolean::parseBoolean)
-                .orElse(false);
-    }
-
-    /** The Checkstyle severity of the style modules: errors under {@code strictStyle}, otherwise the baseline decides. */
-    static String styleSeverity(boolean strictStyle) {
-        return strictStyle ? "error" : "info";
-    }
-
     /** Whether the unchecked group is on when only {@code strictQuality} decides: with it, and with the group. */
     static boolean uncheckedDefault(boolean strictQuality) {
         return strictQuality && DEFAULT_STRICT_UNCHECKED;
@@ -248,51 +198,14 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         CheckstyleExtension checkstyle = project.getExtensions().getByType(CheckstyleExtension.class);
         checkstyle.setToolVersion(CHECKSTYLE_VERSION);
         checkstyle.setConfig(project.getResources().getText().fromString(CHECKSTYLE_CONFIG));
-        // Update mode takes precedence over strictStyle: it has to see the findings as baseline findings to write them.
-        String severity = styleSeverity(strictStyle(project).get() && !updateBaseline(project).get());
-        checkstyle.setConfigProperties(Map.of(STYLE_SEVERITY_PROPERTY, severity, PRODUCTION_SEVERITY_PROPERTY, severity));
-        // The baseline task action below fails the build on every error, and prints what it fails on, so Checkstyle
-        // itself neither fails nor prints the findings the baseline tolerates.
-        checkstyle.setIgnoreFailures(true);
-        checkstyle.setShowViolations(false);
-        Path projectDir = project.getProjectDir().toPath();
-        Path baselineFile = projectDir.resolve(StyleBaseline.FILE_NAME);
-        boolean ignoreBaseline = strictStyle(project).get();
-        boolean updateBaseline = updateBaseline(project).get();
-        TaskProvider<Task> prune = project.getTasks().register(PRUNE_BASELINE_TASK, task -> {
-            task.setGroup("verification");
-            task.setDescription("With -P" + StyleBaseline.UPDATE_PROPERTY + "=true, drops the baseline lines of files "
-                    + "that no longer exist, which the checks cannot do when a project has no sources left.");
-            task.onlyIf(spec -> updateBaseline);
-            task.doLast(_ -> {
-                try {
-                    StyleBaseline.prune(baselineFile, projectDir);
-                } catch (java.io.IOException failure) {
-                    throw new GradleException("Could not prune " + baselineFile, failure);
-                }
-            });
-        });
-        project.getTasks().named("check").configure(task -> task.dependsOn(prune));
+        checkstyle.setConfigProperties(Map.of(PRODUCTION_SEVERITY_PROPERTY, ERROR_SEVERITY));
         project.getTasks().withType(Checkstyle.class)
                 .matching(task -> !task.getName().startsWith(FIX_STYLE_CHECK_PREFIX))
                 .configureEach(task -> {
-                    task.dependsOn(prune);
                     task.onlyIf(spec -> strictQuality.get());
-                    task.getInputs().files(baselineFile.toFile()).withPropertyName("styleBaseline")
-                            .withPathSensitivity(PathSensitivity.NONE);
-                    task.getInputs().property("ignoreStyleBaseline", ignoreBaseline);
-                    task.getInputs().property("updateStyleBaseline", updateBaseline);
-                    task.getInputs().property("styleBaselinePaths", project.provider(() -> task.getSource().getFiles()
-                            .stream().map(file -> StyleBaseline.relative(projectDir, file.toPath())).sorted().toList()));
-                    task.getOutputs().upToDateWhen(_ -> !updateBaseline);
-                    task.getOutputs().doNotCacheIf("it updates the style baseline", _ -> updateBaseline);
                     if (!isProductionTask(task)) {
-                        task.setConfigProperties(Map.of(STYLE_SEVERITY_PROPERTY, severity,
-                                PRODUCTION_SEVERITY_PROPERTY, IGNORED_SEVERITY));
+                        task.setConfigProperties(Map.of(PRODUCTION_SEVERITY_PROPERTY, IGNORED_SEVERITY));
                     }
-                    task.getReports().getXml().getRequired().set(true);
-                    task.doLast(_ -> enforceBaseline(
-                            task, projectDir, baselineFile, ignoreBaseline, updateBaseline));
                 });
         project.getTasks().matching(task ->
                         task.getName().startsWith("spotless") && task.getName().endsWith("Check"))
@@ -309,30 +222,6 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         return CodeConventionsCheck.MOD_SOURCE_SETS.stream()
                 .anyMatch(name -> task.getName().equals("checkstyle" + Character.toUpperCase(name.charAt(0))
                         + name.substring(1)));
-    }
-
-    private static void enforceBaseline(
-            Checkstyle task, Path projectDir, Path baselineFile, boolean ignoreBaseline, boolean update) {
-        try {
-            File report = task.getReports().getXml().getOutputLocation().get().getAsFile();
-            if (!task.getReports().getXml().getRequired().get() || !report.isFile()) {
-                throw new GradleException("Checkstyle wrote no XML report at " + report + ", so the style baseline "
-                        + "cannot be checked. Leave reports.xml.required on.");
-            }
-            List<String> errors = StyleBaseline.readCheckstyleReport(report, projectDir, BASELINED_CHECKS, true).stream()
-                    .map(StyleBaseline.Hit::describe)
-                    .toList();
-            List<StyleBaseline.Hit> hits = StyleBaseline.readCheckstyleReport(report, projectDir, BASELINED_CHECKS, false);
-            List<String> scanned = task.getSource().getFiles().stream()
-                    .map(file -> StyleBaseline.relative(projectDir, file.toPath()))
-                    .toList();
-            StyleBaseline.enforce(baselineFile, projectDir, hits, BASELINED_CHECKS, scanned, update, ignoreBaseline,
-                    errors, BASELINE_GUIDANCE, task.getLogger());
-        } catch (GradleException failure) {
-            throw failure;
-        } catch (Exception failure) {
-            throw new GradleException("Could not compare the Checkstyle report with the style baseline", failure);
-        }
     }
 
     /**

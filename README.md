@@ -4,7 +4,7 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
-**3.7.0 adds the [style checks and `fixStyle`](#style-checks-and-fixstyle) and the [code conventions check](#code-conventions-check).** Checkstyle now checks final parameters and locals, `this.`, braces, JSpecify and other nullability imports, enum, interface, constant, member and static field names, magic numbers and `assert`. `checkCodeConventions` checks the names of members and callbacks that mixins add, extension interface methods and `Identifier` strings, and warns about collections of boxed numbers. Every one of these fails the build for a finding that a project's [`style-baseline.txt`](#the-style-baseline) does not list, so a mod keeps its existing findings and gets no new ones. A mod that updates to this release runs `./gradlew check -PupdateStyleBaseline=true` once to write the file. `./gradlew fixStyle` adds `final`, `this.` and braces with OpenRewrite and then formats with Spotless.
+**3.7.0 adds the [style checks and `fixStyle`](#style-checks-and-fixstyle) and the [code conventions check](#code-conventions-check).** Checkstyle now checks final parameters and locals, `this.`, braces, JSpecify and other nullability imports, enum, interface, constant, member and static field names, magic numbers and `assert`. `checkCodeConventions` checks the names of members and callbacks that mixins add, extension interface methods and `Identifier` strings, and warns about collections of boxed numbers. Every one of these fails the build for every finding, so a mod updates to this release once its sources are clean. `./gradlew fixStyle` adds `final`, `this.` and braces with OpenRewrite and then formats with Spotless.
 
 **3.7.0: the [runtime checks](#runtime-checks).** Every film is checked while it runs and after it is cut: R1 (every scripted press reaches the server on its planned tick), R2 (no stage ends before its end marker), R3 (no frozen run of identical frames) and R4 (captions change only at stage boundaries). A film that marks no stage is checked by caption. The checks need no change to a film, which can declare intent with `markStage`, `pressCadence` and `hold`. A broken rule fails the take naming the rule. `StageOptions` is new, so a film that imports it needs the release that ships these checks.
 
@@ -24,7 +24,7 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 | `production-gametests` | Fabric project | Creates the `gametest` source set, the film-only [`recording`](#film-only-code-in-the-recording-source-set) source set, and runs GameTests against the packaged mod through Loom's production client and server. |
 | `integration-gametests` | Fabric or NeoForge Loom project with a `gametest` source set | Named GameTest suites that run with extra mods (Maven artifacts or pinned Git commits) loaded, in their own source set and runs. |
 | `workspace-dependencies` | any project | Prefers sibling checkouts' `build/local-repo` over Maven Central, and can share one dev-client `options.txt`. |
-| `java-quality-conventions` | root project | Spotless (google-java-format, AOSP), Checkstyle with the [style checks](#style-checks-and-fixstyle) and javac lint as errors, under the [strict switches](#java-quality-switches); strict is the default, `-PstrictQuality=false` opts a project out, `-PstrictUnchecked=false` leaves unchecked and rawtypes as warnings, `-PstrictStyle=true` turns the style warnings into errors. `fixStyle` adds `final` and `this.` to the sources. |
+| `java-quality-conventions` | root project | Spotless (google-java-format, AOSP), Checkstyle with the [style checks](#style-checks-and-fixstyle) and javac lint as errors, under the [strict switches](#java-quality-switches); strict is the default, `-PstrictQuality=false` opts a project out, `-PstrictUnchecked=false` leaves unchecked and rawtypes as warnings. `fixStyle` adds `final` and `this.` to the sources. |
 | `mod-publishing` | Fabric/NeoForge project | Opt-in GitHub, Modrinth and CurseForge release tasks around the Mod Publish Plugin. |
 | `maven-central-publishing` | libraries only | POM metadata, signing and Central Portal upload. |
 
@@ -257,7 +257,7 @@ The check belongs to the strict policy: `-PstrictQuality=false` skips it, `-Pstr
 
 ## Style checks and fixStyle
 
-`java-quality-conventions` adds these Checkstyle modules to the strict policy. Each fails the build for a finding beyond the project's [baseline](#the-style-baseline), and `-PstrictStyle=true` ignores the baseline. `MethodName` and the older modules (`AvoidStarImport`, `UnusedImports` and the others) have no baseline and fail on every finding.
+`java-quality-conventions` adds these Checkstyle modules to the strict policy. Each fails the build for every finding, as do `MethodName` and the older modules (`AvoidStarImport`, `UnusedImports` and the others).
 
 | Module | What it checks | Findings in the fleet | Mods |
 | --- | --- | --- | --- |
@@ -271,7 +271,7 @@ The check belongs to the strict policy: `-PstrictQuality=false` skips it, `-Pstr
 | `ConstantName` | a `public static final` field is `UPPER_SNAKE_CASE`, or `modid$UPPER_SNAKE_CASE` in a mixin. A private, protected or package-private one is exempt, so a private static service object such as `logger` stays lower camel case. | 9 | 3 |
 | `MemberName` | an instance field is lower camel case, or `modid$name` for a mixin member. | 1 | 1 |
 | `StaticVariableName` | a non-final static field is lower camel case, or `modid$name` for a mixin member. | 17 | 4 |
-| `MethodName` | a method is lower camel case, `modid$name` or `target$purpose`. `__init__$tail` is allowed. No baseline. | 0 | 0 |
+| `MethodName` | a method is lower camel case, `modid$name` or `target$purpose`. `__init__$tail` is allowed. | 0 | 0 |
 | `MagicNumber` | a number other than -1, 0, 1 and 2 in the `main` and `client` sources is named by a constant. A field constant, an annotation argument and the numbers of `hashCode` are exempt. | 1443 | 21 |
 | `IllegalToken` | no `assert` in the `main` and `client` sources, because the JVM skips it unless it runs with `-ea`; check the input and throw. | 0 | 0 |
 
@@ -279,30 +279,19 @@ The counts are findings in the `src` trees of the 26 checkouts that apply a conv
 
 `./gradlew fixStyle` runs five OpenRewrite recipes from `org.openrewrite.recipe:rewrite-static-analysis` on every source set, then `fixStyleResidual`, then `spotlessApply`: `ExplicitThis` adds `this.` to instance field and method references, `FinalizeLocalVariables` and `FinalizeMethodArguments` add `final` to a local and a parameter that are never reassigned, `FinalizePrivateFields` adds `final` to a private field that is never reassigned, and `NeedBraces` adds the braces. `fixStyleResidual` then runs Checkstyle on the rewritten sources and inserts the `final` and `this.` it still reports, such as the `final` of a local that is assigned after its declaration and the `this.` of a field that is the receiver of a field access (`peer.total`). A parameter that the code reassigns, a name and an import stay as they are, and Checkstyle reports them; a local that the code reassigns needs no `final`. The task compiles the sources first, so the project has to build. The OpenRewrite plugin comes with `java-quality-conventions`, and the recipe module downloads when the task first runs. `rewrite-static-analysis` is under the Moderne Source Available License, the OpenRewrite core under Apache 2.0.
 
-## The style baseline
-
-The style checks are new to every mod, and every mod breaks several of them, so a project lists the findings it already has in `style-baseline.txt` next to its `build.gradle`: one line per rule and file, `rule<TAB>path<TAB>count`. `check` fails for a file that holds more findings of a rule than its line allows, and for any finding of a rule the file does not list, and it names the findings. The baseline tolerates what exists and lets nothing new in. A project without the file tolerates nothing.
-
-- `./gradlew check -PupdateStyleBaseline=true --continue` writes the file from the findings now, for the Checkstyle rules and for `checkCodeConventions`. Run it once when a mod adopts this release.
-- A file with fewer findings than its line allows still builds and prints a notice. Run the same command to shrink the line, so the fixed findings cannot come back.
-- Fixing a finding is the way out of a failure. Raising a count in the file to make a build pass defeats the check.
-- `-PstrictStyle=true` ignores the file and fails on every finding, which is how a project finds out what is left. `-PupdateStyleBaseline=true` wins when both are set: it writes the file. `pruneStyleBaseline`, which `check`, `checkCodeConventions` and the Checkstyle tasks other than the `fixStyle` ones depend on, drops the lines of deleted files in that mode, also when no source is left.
-- `MethodName`, `AvoidStarImport`, `UnusedImports` and the other older Checkstyle modules have no baseline and fail on every finding. `BOXED_COLLECTION` is a hint and is not in the baseline.
-- Paths are relative to the project directory, so a multi-loader mod keeps one file in each of `common`, `fabric` and `neoforge`.
-
 ## Code conventions check
 
 `fabric-mod-conventions` and `multiloader-mod-conventions` register `checkCodeConventions` under `check` over the `main` and `client` sources. It reads `mod_id` and writes the hits to `build/reports/code-conventions.txt`. The rules, and the fleet's findings in the `main` and `client` sources of the same 26 checkouts:
 
 | Rule | What it reports | Findings | Mods | Fails |
 | --- | --- | --- | --- | --- |
-| `MIXIN_MEMBER` | a field or method that a `@Mixin` class adds without `@Unique` or without the `modid$` prefix. `@Shadow`, `@Accessor`, `@Invoker`, `@Overwrite`, `@Override` members, constructors and injection callbacks are exempt. The prefix is the `mod_id` with every character a Java name cannot hold, such as a hyphen, turned into `_`. | 44 | 6 | beyond the baseline |
-| `INJECTOR_NAME` | an injection callback (`@Inject`, `@Redirect`, `@ModifyArg`, `@ModifyArgs`, `@ModifyVariable`, `@ModifyConstant`, `@ModifyExpressionValue`, `@ModifyReceiver`, `@ModifyReturnValue`, `@WrapOperation`, `@WrapWithCondition`, `@WrapMethod`) that is not named `target$purpose`, such as `update$head`, `handleLogin$tail` or `__init__$tail`. `modid$purpose` is reported too. | 83 | 15 | beyond the baseline |
-| `EXTENSION_MEMBER` | a method of a top-level `...Extension` interface without the `modid$` prefix. | 0 | 0 | beyond the baseline |
-| `STRING_ID` | a string with an uppercase letter, a hyphen or a space where an internal id is built: the path of `Identifier` (or `ResourceLocation`) `fromNamespaceAndPath`, `withDefaultNamespace`, `parse`, `tryParse`, `tryBuild`, `withPath`, `withPrefix` and `withSuffix`, the first argument of `id(...)`, `setId(...)` and `withId(...)`, and a constant or field named `*_ID`, `*Id` or `id`. `MOD_ID` and `modId` may keep a hyphen. | 0 | 0 | beyond the baseline |
+| `MIXIN_MEMBER` | a field or method that a `@Mixin` class adds without `@Unique` or without the `modid$` prefix. `@Shadow`, `@Accessor`, `@Invoker`, `@Overwrite`, `@Override` members, constructors and injection callbacks are exempt. The prefix is the `mod_id` with every character a Java name cannot hold, such as a hyphen, turned into `_`. | 44 | 6 | the build |
+| `INJECTOR_NAME` | an injection callback (`@Inject`, `@Redirect`, `@ModifyArg`, `@ModifyArgs`, `@ModifyVariable`, `@ModifyConstant`, `@ModifyExpressionValue`, `@ModifyReceiver`, `@ModifyReturnValue`, `@WrapOperation`, `@WrapWithCondition`, `@WrapMethod`) that is not named `target$purpose`, such as `update$head`, `handleLogin$tail` or `__init__$tail`. `modid$purpose` is reported too. | 83 | 15 | the build |
+| `EXTENSION_MEMBER` | a method of a top-level `...Extension` interface without the `modid$` prefix. | 0 | 0 | the build |
+| `STRING_ID` | a string with an uppercase letter, a hyphen or a space where an internal id is built: the path of `Identifier` (or `ResourceLocation`) `fromNamespaceAndPath`, `withDefaultNamespace`, `parse`, `tryParse`, `tryBuild`, `withPath`, `withPrefix` and `withSuffix`, the first argument of `id(...)`, `setId(...)` and `withId(...)`, and a constant or field named `*_ID`, `*Id` or `id`. `MOD_ID` and `modId` may keep a hyphen. | 0 | 0 | the build |
 | `BOXED_COLLECTION` | `List`, `Set`, `Map`, `Deque` and the other `java.util` collection types with an `Integer`, `Long`, `Double`, `Float`, `Short` or `Byte` type argument: a Fastutil candidate (`Int2ObjectMap`, `Object2IntMap`, `IntList`, `LongSet`). | 34 | 11 | never |
 
-Every rule but `BOXED_COLLECTION` fails for a finding beyond the project's [baseline](#the-style-baseline). `BOXED_COLLECTION` only ever warns, because the check cannot tell a hot loop from start-up code. `// convention: <reason>` on a line, or on the line above it, silences it, and a marker without a reason still reports. The check does not cover the identifiers of a mod's own settings or category frameworks, only the calls and names above. It matches simple names and does not resolve types, so a class of the mod that is called `Identifier` or `List` is read as the library class.
+Every rule but `BOXED_COLLECTION` fails the build. `BOXED_COLLECTION` only ever warns, because the check cannot tell a hot loop from start-up code. `// convention: <reason>` on a line, or on the line above it, silences it, and a marker without a reason still reports. The check does not cover the identifiers of a mod's own settings or category frameworks, only the calls and names above. It matches simple names and does not resolve types, so a class of the mod that is called `Identifier` or `List` is read as the library class.
 
 ## Java quality switches
 
@@ -312,15 +301,11 @@ Strict quality is on by default: `spotlessCheck`, Checkstyle, the [deprecated Ga
 | --- | --- | --- |
 | `strictQuality` | `true` | The whole policy: `spotlessCheck`, Checkstyle, `checkDeprecatedGameTestApis`, `checkSideImports` and `-Xlint:deprecation`, `-Xlint:unchecked` and `-Xlint:rawtypes` as errors. `false` turns all of it off and leaves the three lints as warnings. |
 | `strictUnchecked` | `true` while strict quality is on | The unchecked and rawtypes lints as errors. `false` keeps formatting, Checkstyle and the deprecation group, and does not enable the unchecked and rawtypes lints at all, so nothing is reported for them. |
-| `strictStyle` | `false` | The [style checks](#style-checks-and-fixstyle) and `checkCodeConventions`: `true` ignores the [baseline](#the-style-baseline) and fails on every finding, `false` tolerates the findings the baseline lists. Only meaningful while `strictQuality` is on. |
-| `updateStyleBaseline` | `false` | `true` rewrites `style-baseline.txt` from what the style checks find now, instead of comparing. Run it once when a mod adopts the checks, and again after fixing findings so they cannot come back. |
 
 ```shell
 ./gradlew build                              # strict, the default
 ./gradlew build -PstrictQuality=false        # nothing enforced, three lints as warnings
 ./gradlew build -PstrictUnchecked=false      # no unchecked/rawtypes errors
-./gradlew build -PstrictStyle=true           # ignore style-baseline.txt
-./gradlew check -PupdateStyleBaseline=true   # write style-baseline.txt
 ./gradlew fixStyle                           # add final, this. and braces, then format
 ```
 
