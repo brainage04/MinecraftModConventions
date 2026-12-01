@@ -5,17 +5,13 @@ import io.github.brainage04.minecraftmodconventions.mixin.MinecraftAccessor;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-import net.fabricmc.fabric.api.event.player.UseEntityCallback;
-import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.component.DataComponents;
-import net.minecraft.world.InteractionResult;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.player.Input;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
 
 import java.util.Locale;
@@ -43,6 +39,9 @@ public final class RuntimeChecks {
     /** How long a client tick waits for the server to start its tick before the take fails. */
     static final long GUARD_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
 
+    /** {@link #pendingHotbarSlot} when no hotbar key was pressed since the last client tick started. */
+    static final int NO_PENDING_SLOT = -1;
+
     private static volatile StageChecks checks = new StageChecks();
 
     private static volatile boolean active;
@@ -56,6 +55,7 @@ public final class RuntimeChecks {
     private static volatile UUID filmingPlayer;
     private static volatile AssertionError failureAtWorldClear;
     private static volatile boolean airAttackQueuedThisTick;
+    private static volatile int pendingHotbarSlot = NO_PENDING_SLOT;
     private static boolean useClickOpen;
     private static int useClickRequests;
     private static boolean registered;
@@ -79,9 +79,6 @@ public final class RuntimeChecks {
             ClientTickEvents.START_CLIENT_TICK.register(_ -> startClientTick());
             ServerTickEvents.START_SERVER_TICK.register(server -> serverTickStarted(server.getTickCount()));
             ServerLifecycleEvents.SERVER_STOPPED.register(_ -> serverStopped());
-            UseItemCallback.EVENT.register((player, level, _) -> used(player.getUUID(), level));
-            UseBlockCallback.EVENT.register((player, level, _, _) -> used(player.getUUID(), level));
-            UseEntityCallback.EVENT.register((player, level, _, _, _) -> used(player.getUUID(), level));
             registered = true;
         }
     }
@@ -96,6 +93,7 @@ public final class RuntimeChecks {
         captionSpanOpen = false;
         failureAtWorldClear = null;
         airAttackQueuedThisTick = false;
+        pendingHotbarSlot = NO_PENDING_SLOT;
         useClickOpen = false;
         clientSeenServerTick = serverTick;
         active = true;
@@ -163,6 +161,7 @@ public final class RuntimeChecks {
         filmingPlayer = null;
         failureAtWorldClear = null;
         airAttackQueuedThisTick = false;
+        pendingHotbarSlot = NO_PENDING_SLOT;
         useClickOpen = false;
     }
 
@@ -200,6 +199,7 @@ public final class RuntimeChecks {
         int tick = clientTick + 1;
         clientTick = tick;
         airAttackQueuedThisTick = false;
+        pendingHotbarSlot = NO_PENDING_SLOT;
         if (!active) {
             return;
         }
@@ -318,12 +318,8 @@ public final class RuntimeChecks {
 
     /** A press that the game sends to the server, made while a stage is open. */
     static void press(StageChecks.Kind kind, String key, int payload) {
-        press(kind, key, payload, false);
-    }
-
-    private static void press(StageChecks.Kind kind, String key, int payload, boolean syncsSlot) {
         if (active) {
-            checks.press(kind, key, true, payload, syncsSlot);
+            checks.press(kind, key, true, payload);
         }
     }
 
@@ -347,12 +343,16 @@ public final class RuntimeChecks {
         int slot = hotbarSlot(options, name);
         Target target = targetOf(client.hitResult);
         Role role = roleOf(options, name, slot);
+        int inHand = slotInHand(pendingHotbarSlot, client.player.getInventory().getSelectedSlot());
+        ItemStack held = client.player.getInventory().getItem(inHand);
         StageChecks.Kind kind = expectedKind(role, client.gui.screen() != null, target != Target.AIR,
-                !client.player.getMainHandItem().isEmpty() || !client.player.getOffhandItem().isEmpty(),
-                mapping.isDown(), slot == client.player.getInventory().getSelectedSlot(),
+                !held.isEmpty() || !client.player.getOffhandItem().isEmpty(), mapping.isDown(), slot == inHand,
                 client.player.isUsingItem());
         if (kind != null) {
-            judgePress(name, kind, target, client.player.getMainHandItem().has(DataComponents.PIERCING_WEAPON),
+            if (kind == StageChecks.Kind.HOTBAR) {
+                hotbarPressed(slot);
+            }
+            judgePress(name, kind, target, held.has(DataComponents.PIERCING_WEAPON),
                     client.gameMode != null && client.gameMode.hasMissTime(),
                     ((MinecraftAccessor) client).minecraftModConventions$missTime(),
                     payloadOf(kind, options, name, slot));
@@ -391,7 +391,7 @@ public final class RuntimeChecks {
                 airAttackQueuedThisTick = true;
             }
         }
-        press(kind, name, payload, syncsCarriedItem(kind, target, piercing));
+        press(kind, name, payload);
     }
 
     /**
@@ -404,23 +404,30 @@ public final class RuntimeChecks {
     }
 
     /**
-     * Whether the game sends the selected slot before this press's own packet, so that a hotbar press in the same
-     * client tick has its packet in that tick: an attack on an entity ({@code MultiPlayerGameMode.java:433-434}), a
-     * piercing attack at any target ({@code :530-531}) and a drop ({@code :583-586}). A use is decided by the
-     * requests its click sent ({@link StageChecks#useRequests}), and an attack at air only swings and punches. An
-     * attack at a block is left out on purpose: {@code startDestroyBlock} sends no slot
-     * ({@code MultiPlayerGameMode.java:153-213}), only {@code continueDestroyBlock} does ({@code :232-233}), which
-     * {@code continueAttack} reaches when the key is still down at the end of the tick ({@code Minecraft.java:1969}).
+     * A hotbar key was pressed. Its click is handled in the next client tick, before the attack and use clicks of that
+     * tick ({@code Minecraft.java:1894-1900} before {@code :1946-1952}), so a click queued after it acts on that
+     * slot's item.
      */
-    static boolean syncsCarriedItem(StageChecks.Kind kind, Target target, boolean piercing) {
-        return switch (kind) {
-            case ATTACK -> piercing || target == Target.ENTITY;
-            case DROP -> true;
-            default -> false;
-        };
+    static void hotbarPressed(int slot) {
+        pendingHotbarSlot = slot;
     }
 
-    // The use requests of one click.
+    /** The hotbar slot pressed since the last client tick started, or {@link #NO_PENDING_SLOT}. */
+    static int pendingHotbarSlot() {
+        return pendingHotbarSlot;
+    }
+
+    /** The slot whose item is in hand when the next client tick handles its clicks. */
+    static int slotInHand(int pendingSlot, int selectedSlot) {
+        return pendingSlot == NO_PENDING_SLOT ? selectedSlot : pendingSlot;
+    }
+
+    /** The client sent a set-carried-item packet for {@code slot}, called by {@code RuntimeChecksPacketSendMixin}. */
+    public static void carriedItemSent(int slot) {
+        if (active) {
+            checks.carriedItemSent(slot);
+        }
+    }
 
     /** A {@code Minecraft.startUseItem} call begins, called by {@code RuntimeChecksMinecraftMixin}. */
     public static void useClickStarted() {
@@ -620,16 +627,9 @@ public final class RuntimeChecks {
         return kind;
     }
 
-    /** The server handled an item, block or entity use, called by Fabric API's use callbacks. */
-    static void useArrived(UUID player) {
+    /** The server received a use request (item, block or entity); see {@link #inputPacketArrived}. */
+    public static void usePacketArrived(UUID player) {
         arrival(player, StageChecks.Kind.USE, StageChecks.NO_PAYLOAD);
-    }
-
-    private static InteractionResult used(UUID player, Level level) {
-        if (!level.isClientSide()) {
-            useArrived(player);
-        }
-        return InteractionResult.PASS;
     }
 
     private static void arrival(UUID player, StageChecks.Kind kind, int payload) {
