@@ -497,6 +497,23 @@ class StyleChecksTest {
     }
 
     @Test
+    void theBaselineStepWorksWithTheConfigurationCache() throws Exception {
+        clearSources();
+        write("src/main/java/Old.java", "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n");
+        runner("checkstyleMain", "-PupdateStyleBaseline=true", "--configuration-cache").build();
+        Path baseline = projectDir.resolve("style-baseline.txt");
+        Files.delete(baseline);
+
+        BuildResult again = runner("checkstyleMain", "-PupdateStyleBaseline=true", "--configuration-cache").build();
+
+        assertEquals(TaskOutcome.SUCCESS, again.task(":checkstyleMain").getOutcome(), again.getOutput());
+        assertTrue(Files.exists(baseline));
+        runner("checkstyleMain", "--configuration-cache").build();
+        BuildResult reused = runner("checkstyleMain", "--configuration-cache").build();
+        assertTrue(reused.getOutput().contains("Configuration cache entry reused"), reused.getOutput());
+    }
+
+    @Test
     void aBaselinedFindingThatMovesToAnotherSourceRootIsNew() throws Exception {
         clearSources();
         write("build.gradle", Files.readString(projectDir.resolve("build.gradle"))

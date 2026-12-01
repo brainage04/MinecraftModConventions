@@ -44,7 +44,7 @@ public final class CodeConventionsCheck {
                                 .map(file -> StyleBaseline.relative(project.getProjectDir().toPath(), file.toPath()))
                                 .sorted()
                                 .toList()));
-                        task.getOutputs().upToDateWhen(_ -> !JavaQualityConventionsPlugin.updateBaseline(project).get());
+                        task.getOutputs().upToDateWhen(self -> !((CheckCodeConventionsTask) self).getUpdateBaseline().get());
                         task.getModId().set(project.getProviders().gradleProperty(MOD_ID_PROPERTY));
                         task.getStrictStyle().set(JavaQualityConventionsPlugin.strictStyle(project));
                         task.getReport().set(

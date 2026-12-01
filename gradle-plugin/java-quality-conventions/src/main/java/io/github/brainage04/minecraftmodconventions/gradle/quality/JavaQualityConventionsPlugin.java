@@ -288,7 +288,6 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                 task.getOptions().getCompilerArgs().addAll(lintArguments));
     }
 
-    /** Whether the task checks the main or client sources, where the mod's own code is. */
     private static boolean isProductionTask(Checkstyle task) {
         return CodeConventionsCheck.MOD_SOURCE_SETS.stream()
                 .anyMatch(name -> task.getName().equals("checkstyle" + Character.toUpperCase(name.charAt(0))
