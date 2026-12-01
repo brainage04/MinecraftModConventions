@@ -8,6 +8,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.production.ClientLaun
 import io.github.brainage04.minecraftmodconventions.gradle.production.ProductionGameTestExtension;
 import io.github.brainage04.minecraftmodconventions.gradle.production.ProductionGameTestsPlugin;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.DeprecatedGameTestApiCheck;
+import io.github.brainage04.minecraftmodconventions.gradle.quality.SideImportsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaIdentityCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaTagIdentitiesCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.WorldHeightCheck;
@@ -108,6 +109,9 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         WorldHeightCheck.register(fabric);
         DeprecatedGameTestApiCheck.register(common);
         DeprecatedGameTestApiCheck.register(fabric);
+        boolean clientOnlyMod = property(root, "mod_side", "both").equalsIgnoreCase("client");
+        SideImportsCheck.register(common, clientOnlyMod);
+        SideImportsCheck.register(fabric, clientOnlyMod);
         if (neoForge != null) {
             configureNeoForge(root, common, fabric, neoForge, extension);
             VanillaIdentityCheck.register(neoForge);
@@ -115,6 +119,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 neoForge.getExtensions().getByType(LoomGradleExtensionAPI.class).getNamedMinecraftJars());
             WorldHeightCheck.register(neoForge);
             DeprecatedGameTestApiCheck.register(neoForge);
+            SideImportsCheck.register(neoForge, clientOnlyMod);
         }
         configureRootTasks(root, fabric, neoForge, extension);
     }
