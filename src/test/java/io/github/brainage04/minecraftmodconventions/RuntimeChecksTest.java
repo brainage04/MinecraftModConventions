@@ -513,6 +513,7 @@ class RuntimeChecksTest {
 
     private static final String HOTBAR_KEY_2 = "key.keyboard.2";
     private static final String USE_KEY = "key.mouse.right";
+    private static final String PICK_KEY = "key.mouse.middle";
     private static final int SLOT_0 = 0;
     private static final int SLOT_1 = 1;
     private static final int SLOT_2 = 2;
@@ -742,6 +743,65 @@ class RuntimeChecksTest {
         serverTick(FIRST_SERVER_TICK + 2);
     }
 
+    private static void twoPickClicks(int picksSent) {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.pickPressed(PICK_KEY);
+        RuntimeChecks.pickPressed(PICK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> {
+            for (int pick = 0; pick < picksSent; pick++) {
+                RuntimeChecks.pickPacketSent();
+            }
+        });
+    }
+
+    @Test
+    void twoPickClicksInOneTickThatTheGameSentBothPassWithTwoReceipts() {
+        twoPickClicks(2);
+        RuntimeChecks.pickPacketArrived(PLAYER);
+        RuntimeChecks.pickPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void twoPickClicksInOneTickThatTheGameSentBothNeedTheirOwnReceipt() {
+        twoPickClicks(2);
+        RuntimeChecks.pickPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(PICK_KEY + " press #2"), failure.getMessage());
+    }
+
+    @Test
+    void aPickClickAtAirSendsNothingSoItIsNotJudgedAndFailsNothing() {
+        twoPickClicks(0);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void ofTwoPickClicksTheGameSentOnePacketForOnlyTheFirstIsJudged() {
+        twoPickClicks(1);
+        RuntimeChecks.pickPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aPickPacketFromAnotherPlayerAnswersNothing() {
+        twoPickClicks(1);
+        RuntimeChecks.pickPacketArrived(OTHER_PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
     @Test
     void twoDropClicksInOneTickNeedTwoDropPackets() {
         twoClicksOf(StageChecks.Kind.DROP, "key.keyboard.q", 1, () -> RuntimeChecks.dropPacketArrived(PLAYER));
@@ -772,7 +832,8 @@ class RuntimeChecksTest {
 
     @Test
     void clicksTheGameDiscardsWhileAnItemIsInUseAreNeverRecordedSoNoReceiptIsExpected() {
-        for (RuntimeChecks.Role role : new RuntimeChecks.Role[] {RuntimeChecks.Role.ATTACK, RuntimeChecks.Role.USE}) {
+        for (RuntimeChecks.Role role : new RuntimeChecks.Role[] {RuntimeChecks.Role.ATTACK, RuntimeChecks.Role.USE,
+                RuntimeChecks.Role.PICK}) {
             assertNull(RuntimeChecks.expectedKind(role, false, false, true), role.name());
         }
         serverTick(FIRST_SERVER_TICK);
