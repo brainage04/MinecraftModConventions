@@ -286,7 +286,7 @@ The style checks are new to every mod, and every mod breaks several of them, so 
 - `./gradlew check -PupdateStyleBaseline=true --continue` writes the file from the findings now, for the Checkstyle rules and for `checkCodeConventions`. Run it once when a mod adopts this release.
 - A file with fewer findings than its line allows still builds and prints a notice. Run the same command to shrink the line, so the fixed findings cannot come back.
 - Fixing a finding is the way out of a failure. Raising a count in the file to make a build pass defeats the check.
-- `-PstrictStyle=true` ignores the file and fails on every finding, which is how a project finds out what is left. `-PupdateStyleBaseline=true` wins when both are set: it writes the file. `pruneStyleBaseline`, which `check` and every Checkstyle task depend on, drops the lines of deleted files in that mode, also when no source is left.
+- `-PstrictStyle=true` ignores the file and fails on every finding, which is how a project finds out what is left. `-PupdateStyleBaseline=true` wins when both are set: it writes the file. `pruneStyleBaseline`, which `check`, `checkCodeConventions` and the Checkstyle tasks other than the `fixStyle` ones depend on, drops the lines of deleted files in that mode, also when no source is left.
 - `MethodName`, `AvoidStarImport`, `UnusedImports` and the other older Checkstyle modules have no baseline and fail on every finding. `BOXED_COLLECTION` is a hint and is not in the baseline.
 - Paths are relative to the project directory, so a multi-loader mod keeps one file in each of `common`, `fabric` and `neoforge`.
 

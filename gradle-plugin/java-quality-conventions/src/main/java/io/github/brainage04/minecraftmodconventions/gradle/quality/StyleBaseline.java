@@ -32,6 +32,8 @@ final class StyleBaseline {
     private static final String HEADER = COMMENT_PREFIX + " Findings that existed when the rules were adopted: rule, file, count.\n"
             + COMMENT_PREFIX + " A file may hold no more findings of a rule than its line allows. Fix findings, then shrink this file\n"
             + COMMENT_PREFIX + " with -P" + UPDATE_PROPERTY + "=true. Never raise a count to make a build pass.\n";
+    /** Update-mode tasks of one build run in this JVM and may run at the same time on the one file. */
+    private static final Object UPDATE_LOCK = new Object();
     private static final String CHECK_SUFFIX = "Check";
     private static final String ERROR_SEVERITY = "error";
 
@@ -116,9 +118,11 @@ final class StyleBaseline {
 
     /** Drops the lines of files that no longer exist under {@code projectDir}. */
     static void prune(Path file, Path projectDir) throws IOException {
-        Map<Key, Integer> counts = read(file);
-        if (counts.keySet().removeIf(key -> !Files.exists(projectDir.resolve(key.path())))) {
-            write(file, counts);
+        synchronized (UPDATE_LOCK) {
+            Map<Key, Integer> counts = read(file);
+            if (counts.keySet().removeIf(key -> !Files.exists(projectDir.resolve(key.path())))) {
+                write(file, counts);
+            }
         }
     }
 
@@ -144,15 +148,18 @@ final class StyleBaseline {
         for (Hit hit : hits) {
             found.computeIfAbsent(hit.key(), _ -> new ArrayList<>()).add(hit);
         }
-        Map<Key, Integer> baseline = read(baselineFile);
         if (update) {
-            baseline.keySet().removeIf(key -> ownedRules.contains(key.rule())
-                    && (scannedPaths.contains(key.path()) || !Files.exists(projectDir.resolve(key.path()))));
-            found.forEach((key, list) -> baseline.put(key, list.size()));
-            write(baselineFile, baseline);
-            logger.lifecycle("Style baseline updated: {} ({} entries)", baselineFile, baseline.size());
+            synchronized (UPDATE_LOCK) {
+                Map<Key, Integer> baseline = read(baselineFile);
+                baseline.keySet().removeIf(key -> ownedRules.contains(key.rule())
+                        && (scannedPaths.contains(key.path()) || !Files.exists(projectDir.resolve(key.path()))));
+                found.forEach((key, list) -> baseline.put(key, list.size()));
+                write(baselineFile, baseline);
+                logger.lifecycle("Style baseline updated: {} ({} entries)", baselineFile, baseline.size());
+            }
             return;
         }
+        Map<Key, Integer> baseline = read(baselineFile);
         List<String> failures = new ArrayList<>();
         int slack = 0;
         for (Map.Entry<Key, List<Hit>> entry : found.entrySet()) {

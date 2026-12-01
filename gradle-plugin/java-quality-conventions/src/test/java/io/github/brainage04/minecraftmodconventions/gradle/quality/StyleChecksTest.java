@@ -606,7 +606,8 @@ class StyleChecksTest {
         Files.createDirectories(projectDir.resolve("alt/java"));
         Files.move(projectDir.resolve("src/main/java/Old.java"), projectDir.resolve("alt/java/Old.java"));
         Files.move(projectDir.resolve("src/main/java/PlayerMixin.java"), projectDir.resolve("alt/java/PlayerMixin.java"));
-        BuildResult moved = runner(check).buildAndFail();
+        BuildResult moved = runner("checkstyleMain", "checkCodeConventions", "-Pmod_id=fixture",
+                "--configuration-cache", "--continue").buildAndFail();
 
         assertTrue(moved.getOutput().contains("alt/java/Old.java [FinalParameters]: 1 findings, the baseline allows 0"),
                 moved.getOutput());
