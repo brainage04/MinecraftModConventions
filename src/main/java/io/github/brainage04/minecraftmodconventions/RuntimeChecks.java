@@ -37,7 +37,7 @@ public final class RuntimeChecks {
     /** How long a client tick waits for the server to start its tick before the take fails. */
     static final long GUARD_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
 
-    /** The attack, use and hotbar presses waiting to be settled; presses beyond it are left judged. */
+    /** The attack, use, pick and hotbar presses waiting to be settled; presses beyond it are left judged. */
     static final int MAX_PENDING_PRESSES = 64;
 
     private static volatile StageChecks checks = new StageChecks();

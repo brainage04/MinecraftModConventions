@@ -31,7 +31,7 @@ final class StageChecks {
     /**
      * What a press makes the server receive: an attack on an entity or a block, the use of an item, block or entity,
      * a change to the player's movement input (a movement, jump, sneak or sprint key), a change of the selected
-     * hotbar slot, a drop of the held item, or a swap with the offhand.
+     * hotbar slot, a drop of the held item, a swap with the offhand, or a pick of the targeted block or entity.
      */
     enum Kind {
         ATTACK, USE, MOVE, HOTBAR, DROP, SWAP, PICK
