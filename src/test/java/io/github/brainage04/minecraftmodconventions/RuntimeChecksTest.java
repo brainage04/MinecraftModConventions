@@ -140,59 +140,45 @@ class RuntimeChecksTest {
 
     // Which presses the server is expected to answer.
 
-    private static StageChecks.Kind expected(RuntimeChecks.Role role, boolean screenOpen, boolean targetsSomething,
-            boolean holdsAnItem, boolean keyAlreadyDown, boolean slotAlreadySelected) {
-        return RuntimeChecks.expectedKind(role, screenOpen, targetsSomething, holdsAnItem, keyAlreadyDown,
-                slotAlreadySelected, false);
+    private static StageChecks.Kind expected(RuntimeChecks.Role role, boolean screenOpen, boolean keyAlreadyDown) {
+        return RuntimeChecks.expectedKind(role, screenOpen, keyAlreadyDown, false);
     }
 
     @Test
-    void anAttackReachesTheServerWhetherItTargetsSomethingOrAir() {
-        assertEquals(StageChecks.Kind.ATTACK, expected(RuntimeChecks.Role.ATTACK, false, true, false, false, false));
-        assertEquals(StageChecks.Kind.ATTACK, expected(RuntimeChecks.Role.ATTACK, false, false, true, false, false));
-    }
-
-    @Test
-    void aUseReachesTheServerOnATargetOrWithAnItemInHandButNotWithEmptyHandsOnAir() {
-        assertEquals(StageChecks.Kind.USE, expected(RuntimeChecks.Role.USE, false, true, false, false, false));
-        assertEquals(StageChecks.Kind.USE, expected(RuntimeChecks.Role.USE, false, false, true, false, false));
-        assertNull(expected(RuntimeChecks.Role.USE, false, false, false, false, false));
+    void anAttackUseOrHotbarKeyIsACandidateWhateverTheHandTheTargetOrTheSelectedSlot() {
+        assertEquals(StageChecks.Kind.ATTACK, expected(RuntimeChecks.Role.ATTACK, false, false));
+        assertEquals(StageChecks.Kind.USE, expected(RuntimeChecks.Role.USE, false, false));
+        assertEquals(StageChecks.Kind.HOTBAR, expected(RuntimeChecks.Role.HOTBAR, false, false));
     }
 
     @Test
     void anAttackOrUseWhileAnItemIsInUseSendsNothing() {
-        assertNull(RuntimeChecks.expectedKind(RuntimeChecks.Role.ATTACK, false, true, true, false, false, true));
-        assertNull(RuntimeChecks.expectedKind(RuntimeChecks.Role.USE, false, true, true, false, false, true));
+        assertNull(RuntimeChecks.expectedKind(RuntimeChecks.Role.ATTACK, false, false, true));
+        assertNull(RuntimeChecks.expectedKind(RuntimeChecks.Role.USE, false, false, true));
     }
 
     @Test
     void aDropAndASwapOfTheOffhandAlwaysReachTheServer() {
-        assertEquals(StageChecks.Kind.DROP, expected(RuntimeChecks.Role.DROP, false, false, false, false, false));
-        assertEquals(StageChecks.Kind.SWAP, expected(RuntimeChecks.Role.SWAP, false, false, false, false, false));
+        assertEquals(StageChecks.Kind.DROP, expected(RuntimeChecks.Role.DROP, false, false));
+        assertEquals(StageChecks.Kind.SWAP, expected(RuntimeChecks.Role.SWAP, false, false));
     }
 
     @Test
     void aMovementKeyReachesTheServerOnlyWhenItWasNotAlreadyDown() {
-        assertEquals(StageChecks.Kind.MOVE, expected(RuntimeChecks.Role.MOVE, false, false, false, false, false));
-        assertNull(expected(RuntimeChecks.Role.MOVE, false, false, false, true, false));
-    }
-
-    @Test
-    void aHotbarKeyReachesTheServerOnlyWhenItChangesTheSelectedSlot() {
-        assertEquals(StageChecks.Kind.HOTBAR, expected(RuntimeChecks.Role.HOTBAR, false, false, false, false, false));
-        assertNull(expected(RuntimeChecks.Role.HOTBAR, false, false, false, false, true));
+        assertEquals(StageChecks.Kind.MOVE, expected(RuntimeChecks.Role.MOVE, false, false));
+        assertNull(expected(RuntimeChecks.Role.MOVE, false, true));
     }
 
     @Test
     void aPressWithAScreenOpenNeverReachesTheGameSoNothingIsExpected() {
         for (RuntimeChecks.Role role : RuntimeChecks.Role.values()) {
-            assertNull(expected(role, true, true, true, false, false), role.name());
+            assertNull(expected(role, true, false), role.name());
         }
     }
 
     @Test
     void anyOtherKeyIsNotJudged() {
-        assertNull(expected(RuntimeChecks.Role.OTHER, false, true, true, false, false));
+        assertNull(expected(RuntimeChecks.Role.OTHER, false, false));
     }
 
     // Movement, hotbar, punch, drop and swap presses, answered by the packets the server handles.
@@ -337,14 +323,20 @@ class RuntimeChecksTest {
     private static final String ATTACK_KEY = "key.mouse.left";
     private static final int ATTACK_GAP_TICKS = 5;
 
-    /** A client tick as the game runs it: its start, the attack packets the client sends in it, its end. */
-    private static void clientTick(int tick, int attackSends) {
+    /** A client tick as the game runs it: its start, what the client sends in it, its end. */
+    private static void clientTick(int tick, Runnable sends) {
         RuntimeChecks.serverTickStarted(tick);
         RuntimeChecks.startClientTick();
-        for (int send = 0; send < attackSends; send++) {
-            RuntimeChecks.attackPacketSent();
-        }
+        sends.run();
         RuntimeChecks.endClientTick();
+    }
+
+    private static void clientTick(int tick, int attackSends) {
+        clientTick(tick, () -> {
+            for (int send = 0; send < attackSends; send++) {
+                RuntimeChecks.attackPacketSent();
+            }
+        });
     }
 
     private static void serverTick(int tick) {
@@ -517,6 +509,156 @@ class RuntimeChecksTest {
         serverTick(FIRST_SERVER_TICK + 3);
 
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    private static final String HOTBAR_KEY_2 = "key.keyboard.2";
+    private static final String USE_KEY = "key.mouse.right";
+    private static final int SLOT_0 = 0;
+    private static final int SLOT_1 = 1;
+    private static final int SLOT_2 = 2;
+
+    @Test
+    void aSlotKeyForTheSelectedSlotPressedBeforeAnotherThatTheClientEndsOnSendsNothingAndFailsNothing() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed("key.keyboard.2", SLOT_1);
+        RuntimeChecks.hotbarPressed("key.keyboard.1", SLOT_0);
+        serverTick(FIRST_SERVER_TICK + 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aLoneSlotPressWhosePacketTheClientSentOnTheNextTickIsJudgedAndPassesWhenItArrivesThen() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        serverTick(FIRST_SERVER_TICK + 1);
+        clientTick(FIRST_SERVER_TICK + 2, () -> RuntimeChecks.carriedItemSent(SLOT_2));
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, SLOT_2);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aSlotPressTheClientSentInItsOwnTickIsJudgedFromThatTick() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        clientTick(FIRST_SERVER_TICK + 1, () -> RuntimeChecks.carriedItemSent(SLOT_2));
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, SLOT_2);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aSlotPressTheClientSentWhosePacketNeverArrivesFails() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        clientTick(FIRST_SERVER_TICK + 1, () -> RuntimeChecks.carriedItemSent(SLOT_2));
+        serverTick(FIRST_SERVER_TICK + 2);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(HOTBAR_KEY_2 + " press #1"), failure.getMessage());
+    }
+
+    @Test
+    void twoPressesOfOneSlotThatTheClientSentOnceJudgeOneAndFailNothing() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        clientTick(FIRST_SERVER_TICK + 1, () -> RuntimeChecks.carriedItemSent(SLOT_2));
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, SLOT_2);
+        serverTick(FIRST_SERVER_TICK + 2);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void ofTwoSlotKeysPressedInOneTickOnlyTheSlotTheClientSentIsJudged() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        RuntimeChecks.hotbarPressed("key.keyboard.1", SLOT_0);
+        clientTick(FIRST_SERVER_TICK + 1, () -> RuntimeChecks.carriedItemSent(SLOT_2));
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, SLOT_2);
+        serverTick(FIRST_SERVER_TICK + 2);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aUsePressWithNoRequestSentIsNotJudgedAndFailsNothing() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        serverTick(FIRST_SERVER_TICK + 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aUsePressTheClientSentARequestForNeedsItsReceiptWhateverTheHandHeldAtThePress() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> useClickSending(1));
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(USE_KEY + " press #1"), failure.getMessage());
+    }
+
+    @Test
+    void aUsePressTheClientSentARequestForPassesWithItsReceiptOnTime() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> useClickSending(1));
+        RuntimeChecks.usePacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aUsePressTheClientSentARequestForFailsWhenItsReceiptIsOneTickLate() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> useClickSending(1));
+        serverTick(FIRST_SERVER_TICK + 2);
+        RuntimeChecks.usePacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().startsWith("R1 FAIL stage " + STAGE + ":"), failure.getMessage());
+    }
+
+    @Test
+    void ofTwoUsePressesInOneTickWithOneClickSentOnlyTheFirstIsJudged() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        RuntimeChecks.usePressed(USE_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> useClickSending(1));
+        RuntimeChecks.usePacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
     }
 
     // A use click: the use requests the client sends while one startUseItem runs answer one press.
