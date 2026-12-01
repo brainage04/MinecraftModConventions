@@ -9,13 +9,16 @@
     "ClientAdvancementsMixin",
     "ClientGameTestInputMixin",
     "ClientPacketListenerMixin",
+    "MinecraftAccessor",
     "RecordingChatComponentMixin",
     "RecordingGuiGraphicsMixin",
     "RecordingKeyboardHandlerMixin",
     "RecordingMinecraftMixin",
     "RecordingMouseHandlerMixin",
     "RecordingSoundEngineMixin",
-    "RecordingSoundLibraryMixin"
+    "RecordingSoundLibraryMixin",
+    "RuntimeChecksMinecraftMixin",
+    "RuntimeChecksPacketSendMixin"
   ],
   "injectors": {
     "defaultRequire": 1
