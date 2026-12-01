@@ -16,32 +16,23 @@ import java.util.regex.Pattern;
  * of the fabric-26-3 skill; every rule keeps to what a token scan can decide and leaves the rest to review.
  */
 public final class CodeConventionsScanner {
-    /** When a rule fails the build; the tier is the fleet's hit count, measured, not a judgement of importance. */
-    public enum Severity {
-        /** No mod of the fleet breaks the rule, so it fails whatever {@code strictStyle} says. */
-        ALWAYS,
-        /** Existing mods still break it: a warning until {@code strictStyle} is on. */
-        STRICT_STYLE,
-        /** Only a hint, because the code cannot tell a hot path from a cold one. */
-        NEVER
-    }
-
     public enum Rule {
-        MIXIN_MEMBER(Severity.STRICT_STYLE),
-        INJECTOR_NAME(Severity.STRICT_STYLE),
-        EXTENSION_MEMBER(Severity.ALWAYS),
-        STRING_ID(Severity.ALWAYS),
-        BOXED_COLLECTION(Severity.NEVER);
+        MIXIN_MEMBER(false),
+        INJECTOR_NAME(false),
+        EXTENSION_MEMBER(false),
+        STRING_ID(false),
+        /** Only a hint, because the code cannot tell a hot path from a cold one. */
+        BOXED_COLLECTION(true);
 
-        private final Severity severity;
+        private final boolean hint;
 
-        Rule(Severity severity) {
-            this.severity = severity;
+        Rule(boolean hint) {
+            this.hint = hint;
         }
 
-        /** Whether a finding of this rule fails the build, given the {@code strictStyle} switch. */
-        public boolean fails(boolean strictStyle) {
-            return severity == Severity.ALWAYS || (severity == Severity.STRICT_STYLE && strictStyle);
+        /** A hint never fails the build; any other rule fails on a finding beyond the project's baseline. */
+        public boolean isHint() {
+            return hint;
         }
     }
 

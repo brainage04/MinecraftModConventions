@@ -243,6 +243,66 @@ class StyleChecksTest {
                 }
                 """);
 
+        // MagicNumber: -1, 0, 1 and 2 are free; a constant names the rest; hashCode may use its primes.
+        source("MagicNumberHeld", """
+                final class MagicNumberHeld {
+                    static final int LIMIT = 42;
+                    private final int base;
+
+                    MagicNumberHeld(final int base) {
+                        this.base = base;
+                    }
+
+                    int next(final int value) {
+                        return value * 2 + 1 - (-1) + 0 + LIMIT;
+                    }
+
+                    @Override
+                    public boolean equals(final Object other) {
+                        return other instanceof MagicNumberHeld held && this.base == held.base;
+                    }
+
+                    @Override
+                    public int hashCode() {
+                        return 31 * this.base;
+                    }
+                }
+                """);
+        source("MagicNumberBroken", """
+                final class MagicNumberBroken {
+                    int limit() {
+                        return 42;
+                    }
+                }
+                """);
+        // Tests may use bare numbers and assert.
+        write("src/test/java/NonProductionHeld.java", """
+                final class NonProductionHeld {
+                    void check(final int value) {
+                        assert value == 42;
+                    }
+                }
+                """);
+
+        // IllegalToken: assert is skipped unless the JVM runs with -ea, so input is checked and rejected instead.
+        source("IllegalTokenHeld", """
+                final class IllegalTokenHeld {
+                    int check(final int value) {
+                        if (value < 0) {
+                            throw new IllegalArgumentException("value");
+                        }
+                        return value;
+                    }
+                }
+                """);
+        source("IllegalTokenBroken", """
+                final class IllegalTokenBroken {
+                    void check(final int value) {
+                        assert value > 0 : "positive";
+                    }
+                }
+                """);
+
         // MethodName: lower camel case, and target$purpose or modid$name with a $.
         source("MethodNameHeld", """
                 final class MethodNameHeld {
@@ -341,15 +401,19 @@ class StyleChecksTest {
             Map.entry("MemberNameBroken", "MemberNameCheck"),
             Map.entry("StaticVariableNameBroken", "StaticVariableNameCheck"),
             Map.entry("MethodNameBroken", "MethodNameCheck"),
+            Map.entry("MagicNumberBroken", "MagicNumberCheck"),
+            Map.entry("IllegalTokenBroken", "IllegalTokenCheck"),
             Map.entry("ConstantNameBroken", "ConstantNameCheck"),
             Map.entry("EnumNameBroken", "TypeNameCheck"),
             Map.entry("InterfaceNameBroken", "TypeNameCheck"));
 
     @Test
     void everyBrokenFixtureIsReportedAndEveryHeldFixturePassesUnderStrictStyle() throws Exception {
-        BuildResult result = runner("checkstyleMain", "-PstrictStyle=true").buildAndFail();
+        BuildResult result = runner("checkstyleMain", "checkstyleTest", "-PstrictStyle=true", "--continue")
+                .buildAndFail();
 
         assertEquals(TaskOutcome.FAILED, result.task(":checkstyleMain").getOutcome(), result.getOutput());
+        assertEquals(TaskOutcome.SUCCESS, result.task(":checkstyleTest").getOutcome(), result.getOutput());
         Map<String, Set<String>> reported = reportedChecks();
         Map<String, Set<String>> expected = new TreeMap<>();
         BROKEN.forEach((file, check) -> expected.put(file, Set.of(check)));
@@ -358,25 +422,65 @@ class StyleChecksTest {
     }
 
     @Test
-    void withoutStrictStyleTheStyleModulesWarnAndOnlyAMethodNameFails() throws Exception {
-        // MethodName fails by default: no mod of the fleet breaks it.
-        BuildResult failed = runner("checkstyleMain").buildAndFail();
+    void aMethodNameAlwaysFailsAndTheBaselineDoesNotCoverIt() throws Exception {
+        BuildResult failed = runner("checkstyleMain", "-PupdateStyleBaseline=true").buildAndFail();
+
         assertEquals(TaskOutcome.FAILED, failed.task(":checkstyleMain").getOutcome(), failed.getOutput());
         assertTrue(failed.getOutput().contains("Bad_Name"), failed.getOutput());
+    }
 
+    @Test
+    void withoutABaselineEveryStyleFindingFailsAndABaselineToleratesTheExistingOnes() throws Exception {
         Files.delete(projectDir.resolve("src/main/java/MethodNameBroken.java"));
-        BuildResult warned = runner("checkstyleMain").build();
 
-        assertEquals(TaskOutcome.SUCCESS, warned.task(":checkstyleMain").getOutcome(), warned.getOutput());
-        Map<String, Set<String>> reported = reportedChecks();
-        Map<String, Set<String>> expected = new TreeMap<>();
-        BROKEN.forEach((file, check) -> {
-            if (!file.equals("MethodNameBroken")) {
-                expected.put(file, Set.of(check));
-            }
-        });
-        assertEquals(expected, reported, warned.getOutput());
-        assertTrue(severities().stream().allMatch("warning"::equals), "the style modules warn by default");
+        BuildResult unbaselined = runner("checkstyleMain").buildAndFail();
+        assertEquals(TaskOutcome.FAILED, unbaselined.task(":checkstyleMain").getOutcome(), unbaselined.getOutput());
+        assertTrue(unbaselined.getOutput().contains("New style findings beyond the baseline"),
+                unbaselined.getOutput());
+        assertTrue(unbaselined.getOutput().contains("src/main/java/FinalParametersBroken.java:2: [FinalParameters]"),
+                unbaselined.getOutput());
+        assertFalse(unbaselined.getOutput().contains("[WARN]"), "the baselined findings are not printed as warnings");
+        assertTrue(severities().stream().allMatch("info"::equals), "the style modules report at info");
+
+        BuildResult updated = runner("checkstyleMain", "-PupdateStyleBaseline=true").build();
+        assertEquals(TaskOutcome.SUCCESS, updated.task(":checkstyleMain").getOutcome(), updated.getOutput());
+        String baseline = Files.readString(projectDir.resolve("style-baseline.txt"));
+        assertTrue(baseline.contains("FinalParameters\tsrc/main/java/FinalParametersBroken.java\t1\n"), baseline);
+        assertTrue(baseline.contains("MagicNumber\tsrc/main/java/MagicNumberBroken.java\t1\n"), baseline);
+        assertTrue(baseline.contains("IllegalToken\tsrc/main/java/IllegalTokenBroken.java\t1\n"), baseline);
+
+        BuildResult tolerated = runner("checkstyleMain").build();
+        assertEquals(TaskOutcome.SUCCESS, tolerated.task(":checkstyleMain").getOutcome(), tolerated.getOutput());
+
+        write("src/main/java/FinalParametersBroken.java", """
+                final class FinalParametersBroken {
+                    int add(int value) {
+                        return value;
+                    }
+
+                    int twice(int value) {
+                        return value;
+                    }
+                }
+                """);
+        BuildResult beyond = runner("checkstyleMain").buildAndFail();
+        assertTrue(beyond.getOutput().contains("FinalParametersBroken.java [FinalParameters]: 2 findings, the baseline allows 1"),
+                beyond.getOutput());
+
+        BuildResult strict = runner("checkstyleMain", "-PstrictStyle=true").buildAndFail();
+        assertEquals(TaskOutcome.FAILED, strict.task(":checkstyleMain").getOutcome(), strict.getOutput());
+
+        write("src/main/java/FinalParametersBroken.java", """
+                final class FinalParametersBroken {
+                    int add(final int value) {
+                        return value;
+                    }
+                }
+                """);
+        BuildResult shrunk = runner("checkstyleMain").build();
+        assertTrue(shrunk.getOutput().contains("shrink it with -PupdateStyleBaseline=true"), shrunk.getOutput());
+        runner("checkstyleMain", "-PupdateStyleBaseline=true").build();
+        assertFalse(Files.readString(projectDir.resolve("style-baseline.txt")).contains("FinalParametersBroken"));
     }
 
     @Test

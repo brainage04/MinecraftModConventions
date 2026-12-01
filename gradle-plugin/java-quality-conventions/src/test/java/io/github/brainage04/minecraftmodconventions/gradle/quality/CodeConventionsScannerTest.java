@@ -250,18 +250,15 @@ class CodeConventionsScannerTest {
                 """, Rule.BOXED_COLLECTION);
 
         assertEquals(List.of(2, 3, 4, 5, 6), findings.stream().map(Finding::line).toList());
-        assertFalse(Rule.BOXED_COLLECTION.fails(true), "a Fastutil hint never fails the build");
-        assertFalse(Rule.BOXED_COLLECTION.fails(false));
+        assertTrue(Rule.BOXED_COLLECTION.isHint(), "a Fastutil hint never fails the build");
     }
 
     @Test
-    void theRulesFailAccordingToTheirTier() {
-        assertTrue(Rule.STRING_ID.fails(false));
-        assertTrue(Rule.EXTENSION_MEMBER.fails(false));
-        assertFalse(Rule.MIXIN_MEMBER.fails(false));
-        assertTrue(Rule.MIXIN_MEMBER.fails(true));
-        assertFalse(Rule.INJECTOR_NAME.fails(false));
-        assertTrue(Rule.INJECTOR_NAME.fails(true));
+    void everyRuleButTheFastutilHintCanFailTheBuild() {
+        assertFalse(Rule.STRING_ID.isHint());
+        assertFalse(Rule.EXTENSION_MEMBER.isHint());
+        assertFalse(Rule.MIXIN_MEMBER.isHint());
+        assertFalse(Rule.INJECTOR_NAME.isHint());
     }
 
     // ---- the opt-out marker ---------------------------------------------------------------------------------------

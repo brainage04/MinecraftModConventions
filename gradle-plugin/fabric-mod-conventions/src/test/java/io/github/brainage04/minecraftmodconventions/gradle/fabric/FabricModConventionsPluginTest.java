@@ -523,7 +523,7 @@ class FabricModConventionsPluginTest {
     }
 
     @Test
-    void codeConventionsCheckFailsOnWhatNoModBreaksAndWarnsOnTheRestUntilStrictStyle() throws IOException {
+    void codeConventionsCheckFailsOnFindingsBeyondTheBaseline() throws IOException {
         writeFixture("25", false, """
                 plugins {
                     id '%s'
@@ -577,7 +577,7 @@ class FabricModConventionsPluginTest {
         assertEquals(TaskOutcome.SUCCESS, hint.task(":checkCodeConventions").getOutcome(), hint.getOutput());
         assertTrue(hint.getOutput().contains("List of boxed Integer is a Fastutil candidate"), hint.getOutput());
 
-        // A mixin member without the prefix warns until strictStyle is on.
+        // A mixin member without the prefix fails, unless the project's baseline tolerates it.
         write("src/main/java/example/mixin/PlayerMixin.java", """
                 package example.mixin;
                 @Mixin(Player.class)
@@ -585,14 +585,42 @@ class FabricModConventionsPluginTest {
                     private int ticks;
                 }
                 """);
-        BuildResult warned = runGradle("checkCodeConventions");
-        assertEquals(TaskOutcome.SUCCESS, warned.task(":checkCodeConventions").getOutcome(), warned.getOutput());
-        assertTrue(warned.getOutput().contains("PlayerMixin.java:4: [MIXIN_MEMBER]"), warned.getOutput());
-        BuildResult strict = runGradleAndFail("checkCodeConventions", "-PstrictStyle=true");
-        assertEquals(TaskOutcome.FAILED, strict.task(":checkCodeConventions").getOutcome(), strict.getOutput());
-        assertTrue(strict.getOutput().contains("needs `@Unique` and the `fixturemod$` prefix"), strict.getOutput());
+        BuildResult unbaselined = runGradleAndFail("checkCodeConventions");
+        assertEquals(TaskOutcome.FAILED, unbaselined.task(":checkCodeConventions").getOutcome(), unbaselined.getOutput());
+        assertTrue(unbaselined.getOutput().contains("PlayerMixin.java:4: [MIXIN_MEMBER]"), unbaselined.getOutput());
+        assertTrue(unbaselined.getOutput().contains("needs `@Unique` and the `fixturemod$` prefix"),
+                unbaselined.getOutput());
 
-        // An extension method without the prefix, and an id with a capital, fail whatever strictStyle says.
+        BuildResult updated = runGradle("checkCodeConventions", "-PupdateStyleBaseline=true");
+        assertEquals(TaskOutcome.SUCCESS, updated.task(":checkCodeConventions").getOutcome(), updated.getOutput());
+        String baseline = Files.readString(projectDir.resolve("style-baseline.txt"));
+        assertTrue(baseline.contains("MIXIN_MEMBER\tsrc/main/java/example/mixin/PlayerMixin.java\t1\n"), baseline);
+
+        BuildResult tolerated = runGradle("checkCodeConventions");
+        assertEquals(TaskOutcome.SUCCESS, tolerated.task(":checkCodeConventions").getOutcome(), tolerated.getOutput());
+
+        write("src/main/java/example/mixin/PlayerMixin.java", """
+                package example.mixin;
+                @Mixin(Player.class)
+                abstract class PlayerMixin {
+                    private int ticks;
+                    private int more;
+                }
+                """);
+        BuildResult beyond = runGradleAndFail("checkCodeConventions");
+        assertTrue(beyond.getOutput().contains("2 findings, the baseline allows 1"), beyond.getOutput());
+
+        write("src/main/java/example/mixin/PlayerMixin.java", """
+                package example.mixin;
+                @Mixin(Player.class)
+                abstract class PlayerMixin {
+                    private int ticks;
+                }
+                """);
+        BuildResult strict = runGradleAndFail("checkCodeConventions", "-PstrictStyle=true");
+        assertTrue(strict.getOutput().contains("the baseline allows 0"), strict.getOutput());
+
+        // An extension method without the prefix, and an id with a capital, fail.
         write("src/main/java/example/mixin/PlayerMixin.java", "package example.mixin;\nfinal class PlayerMixin {}\n");
         write("src/main/java/example/PlayerExtension.java", """
                 package example;

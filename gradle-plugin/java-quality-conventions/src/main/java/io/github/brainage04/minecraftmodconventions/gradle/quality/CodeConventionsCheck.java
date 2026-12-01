@@ -9,7 +9,7 @@ import java.util.Set;
 
 /**
  * Registers {@value #TASK_NAME} on a mod project, over its {@code main} and {@code client} sources, under
- * {@code check}. Each rule fails or warns by its tier ({@link CodeConventionsScanner.Rule#fails(boolean)}), and
+ * {@code check}. A finding beyond the project's {@value StyleBaseline#FILE_NAME} fails the build, and
  * {@code -PstrictQuality=false} turns the task off with the rest of the strict policy.
  */
 public final class CodeConventionsCheck {
@@ -35,7 +35,9 @@ public final class CodeConventionsCheck {
                         task.setGroup("verification");
                         task.setDescription("Checks the mixin member, callback, id and Fastutil conventions in the "
                                 + "mod's main and client sources.");
-                        task.getRootDirectory().set(project.getRootDir().getAbsolutePath());
+                        task.getProjectDirectory().set(project.getProjectDir().getAbsolutePath());
+                        task.getBaseline().from(project.getLayout().getProjectDirectory().file(StyleBaseline.FILE_NAME));
+                        task.getUpdateBaseline().set(JavaQualityConventionsPlugin.updateBaseline(project));
                         task.getModId().set(project.getProviders().gradleProperty(MOD_ID_PROPERTY));
                         task.getStrictStyle().set(JavaQualityConventionsPlugin.strictStyle(project));
                         task.getReport().set(
