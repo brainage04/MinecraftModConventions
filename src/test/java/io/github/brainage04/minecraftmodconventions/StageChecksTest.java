@@ -541,6 +541,36 @@ class StageChecksTest {
     }
 
     @Test
+    void r1ASlotSendTwoTicksAfterThePressStillAnswersItWhenTheGameConsumedItLater() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.1", true, 0);
+        tick();
+        tick();
+        tick();
+        checks.carriedItemSent(0);
+        checks.arrival(StageChecks.Kind.HOTBAR, server, 0);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1ASlotSendIsNotGivenToAPressTakenBack() {
+        open(StageOptions.DEFAULT);
+        int first = checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.1", true, 0);
+        int serial = checks.stageSerial();
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.1", true, 0);
+        tick();
+        checks.skipPress(first, serial);
+        tick();
+        checks.carriedItemSent(0);
+        checks.arrival(StageChecks.Kind.HOTBAR, server, 0);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
     void r1ASlotSendBeforeAnyHotbarPressIsIgnored() {
         open(StageOptions.DEFAULT);
         checks.carriedItemSent(1);
