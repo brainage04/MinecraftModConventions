@@ -334,56 +334,36 @@ class RuntimeChecksTest {
         RuntimeChecks.close(STAGE);
     }
 
-    // An attack at air: the game sends it while missTime is 0, and one per client tick.
+    private static final String ATTACK_KEY = "key.mouse.left";
+    private static final int ATTACK_GAP_TICKS = 5;
 
-    private static final int AIR_CLICK_GAP_TICKS = 5;
-    private static final int MISS_TIME_AFTER_AN_AIR_ATTACK = 10;
-
-    private static final int NORMAL_SLOT = 0;
-    private static final int SPEAR_SLOT = 1;
-
-    private static boolean hasMissTimeAtTick;
-    private static int missTimeAtTick;
-    private static int selectedSlotAtTick;
-
-    @BeforeEach
-    void startFromAnUntouchedTick() {
-        hasMissTimeAtTick = true;
-        missTimeAtTick = 0;
-        selectedSlotAtTick = NORMAL_SLOT;
-    }
-
-    private static void attackPressed(RuntimeChecks.Target target, boolean hasMissTime, int missTime) {
-        hasMissTimeAtTick = hasMissTime;
-        missTimeAtTick = missTime;
-        RuntimeChecks.attackPressed("key.mouse.left", target);
-    }
-
-    private static void airClick(boolean hasMissTime, int missTime) {
-        attackPressed(RuntimeChecks.Target.AIR, hasMissTime, missTime);
-    }
-
-    /** A client tick start: the game state it reads is what the test set, with the hotbar keys applied first. */
-    private static void serverTick(int tick) {
+    /** A client tick as the game runs it: its start, the attack packets the client sends in it, its end. */
+    private static void clientTick(int tick, int attackSends) {
         RuntimeChecks.serverTickStarted(tick);
-        RuntimeChecks.resolveAttacks(hasMissTimeAtTick, missTimeAtTick,
-                RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), selectedSlotAtTick) == SPEAR_SLOT);
         RuntimeChecks.startClientTick();
+        for (int send = 0; send < attackSends; send++) {
+            RuntimeChecks.attackPacketSent();
+        }
+        RuntimeChecks.endClientTick();
     }
 
-    /** Two released air clicks {@link #AIR_CLICK_GAP_TICKS} client ticks apart, the second punch {@code secondPunchLate} ticks late or never. */
-    private static void twoReleasedAirClicks(boolean secondPunchArrives, int secondPunchLate) {
+    private static void serverTick(int tick) {
+        clientTick(tick, 0);
+    }
+
+    /** Two attack presses {@link #ATTACK_GAP_TICKS} client ticks apart, the game sending both, the second punch {@code secondPunchLate} ticks late or never. */
+    private static void twoSentAttacks(boolean secondPunchArrives, int secondPunchLate) {
         serverTick(FIRST_SERVER_TICK);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        airClick(true, 0);
-        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 1);
         RuntimeChecks.punchPacketArrived(PLAYER);
-        for (int tick = 2; tick <= AIR_CLICK_GAP_TICKS; tick++) {
+        for (int tick = 2; tick <= ATTACK_GAP_TICKS; tick++) {
             serverTick(FIRST_SERVER_TICK + tick);
         }
-        airClick(true, 0);
-        int secondTick = FIRST_SERVER_TICK + AIR_CLICK_GAP_TICKS + 1;
-        serverTick(secondTick);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        int secondTick = FIRST_SERVER_TICK + ATTACK_GAP_TICKS + 1;
+        clientTick(secondTick, 1);
         for (int late = 0; late < secondPunchLate; late++) {
             serverTick(secondTick + 1 + late);
         }
@@ -394,47 +374,38 @@ class RuntimeChecksTest {
     }
 
     @Test
-    void anAttackIsSentOnlyWhileMissTimeIsNotPositiveAndNoAirAttackIsQueuedInTheTick() {
-        assertTrue(RuntimeChecks.attackSends(0, false));
-        assertTrue(RuntimeChecks.attackSends(-1, false));
-        assertFalse(RuntimeChecks.attackSends(1, false));
-        assertFalse(RuntimeChecks.attackSends(MISS_TIME_AFTER_AN_AIR_ATTACK, false));
-        assertFalse(RuntimeChecks.attackSends(0, true));
-    }
-
-    @Test
-    void twoReleasedAirClicksFiveTicksApartAreBothJudgedAndPassWithBothPunches() {
-        twoReleasedAirClicks(true, 0);
+    void twoAttacksFiveTicksApartThatTheGameSentAreBothJudgedAndPassWithBothPunches() {
+        twoSentAttacks(true, 0);
 
         RuntimeChecks.close(STAGE);
     }
 
     @Test
-    void theSecondOfTwoReleasedAirClicksFiveTicksApartFailsWithoutItsPunch() {
-        twoReleasedAirClicks(false, 0);
+    void theSecondOfTwoSentAttacksFailsWithoutItsPunch() {
+        twoSentAttacks(false, 0);
 
         AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
 
-        assertTrue(failure.getMessage().contains("key.mouse.left press #2"), failure.getMessage());
+        assertTrue(failure.getMessage().contains(ATTACK_KEY + " press #2"), failure.getMessage());
     }
 
     @Test
-    void theSecondOfTwoReleasedAirClicksFiveTicksApartFailsWhenItsPunchIsOneTickLate() {
-        twoReleasedAirClicks(true, 1);
+    void theSecondOfTwoSentAttacksFailsWhenItsPunchIsOneTickLate() {
+        twoSentAttacks(true, 1);
 
         AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
 
         assertTrue(failure.getMessage().startsWith("R1 FAIL stage " + STAGE + ":"), failure.getMessage());
-        assertTrue(failure.getMessage().contains("key.mouse.left press #2"), failure.getMessage());
+        assertTrue(failure.getMessage().contains(ATTACK_KEY + " press #2"), failure.getMessage());
     }
 
     @Test
-    void aSecondAirClickInTheSameTickIsNotSentSoOnePunchAnswersBoth() {
+    void ofTwoAttacksQueuedInOneTickTheFirstTheGameSentIsJudgedAndTheOtherIsNot() {
         serverTick(FIRST_SERVER_TICK);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        airClick(true, 0);
-        airClick(true, 0);
-        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 1);
         RuntimeChecks.punchPacketArrived(PLAYER);
         serverTick(FIRST_SERVER_TICK + 2);
 
@@ -442,194 +413,80 @@ class RuntimeChecksTest {
     }
 
     @Test
-    void aSecondAirClickInTheSameTickIsSentInCreativeModeSoItNeedsItsOwnPunch() {
+    void theAttackTheGameSentOutOfTwoQueuedStillFailsWithoutItsPunch() {
         serverTick(FIRST_SERVER_TICK);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        airClick(false, 0);
-        airClick(false, 0);
-        serverTick(FIRST_SERVER_TICK + 1);
-        RuntimeChecks.punchPacketArrived(PLAYER);
-        serverTick(FIRST_SERVER_TICK + 2);
-
-        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
-    }
-
-    @Test
-    void anAirClickWhileMissTimeIsStillCountingIsNotJudged() {
-        serverTick(FIRST_SERVER_TICK);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        airClick(true, AIR_CLICK_GAP_TICKS);
-        serverTick(FIRST_SERVER_TICK + 1);
-        serverTick(FIRST_SERVER_TICK + 2);
-
-        RuntimeChecks.close(STAGE);
-    }
-
-    @Test
-    void anAirClickInTheNextTickIsSentAgainOnceMissTimeIsZero() {
-        serverTick(FIRST_SERVER_TICK);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        airClick(true, 0);
-        serverTick(FIRST_SERVER_TICK + 1);
-        RuntimeChecks.punchPacketArrived(PLAYER);
-        airClick(true, 0);
-        serverTick(FIRST_SERVER_TICK + 2);
-        serverTick(FIRST_SERVER_TICK + 3);
-
-        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "the second click's punch never came");
-    }
-
-    private static void attack(RuntimeChecks.Target target, boolean piercing, int missTime) {
-        selectedSlotAtTick = piercing ? SPEAR_SLOT : NORMAL_SLOT;
-        attackPressed(target, true, missTime);
-    }
-
-    @Test
-    void anAttackAtAnEntityWhileMissTimeIsStillCountingIsNotJudged() {
-        serverTick(FIRST_SERVER_TICK);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        attack(RuntimeChecks.Target.ENTITY, false, AIR_CLICK_GAP_TICKS);
-        serverTick(FIRST_SERVER_TICK + 1);
-        serverTick(FIRST_SERVER_TICK + 2);
-
-        RuntimeChecks.close(STAGE);
-    }
-
-    @Test
-    void anAttackAtAnEntityAfterAnAirAttackInTheSameTickIsNotSent() {
-        serverTick(FIRST_SERVER_TICK);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        attack(RuntimeChecks.Target.AIR, false, 0);
-        attack(RuntimeChecks.Target.ENTITY, false, 0);
-        serverTick(FIRST_SERVER_TICK + 1);
-        RuntimeChecks.punchPacketArrived(PLAYER);
-        serverTick(FIRST_SERVER_TICK + 2);
-
-        RuntimeChecks.close(STAGE);
-    }
-
-    @Test
-    void twoSpearAttacksAtAirInOneTickAreBothSentBecauseAStabLeavesMissTimeAlone() {
-        serverTick(FIRST_SERVER_TICK);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        attack(RuntimeChecks.Target.AIR, true, 0);
-        attack(RuntimeChecks.Target.AIR, true, 0);
-        serverTick(FIRST_SERVER_TICK + 1);
-        RuntimeChecks.punchPacketArrived(PLAYER);
-        serverTick(FIRST_SERVER_TICK + 2);
-
-        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "two stabs, one packet");
-    }
-
-    @Test
-    void theSlotInHandIsTheHighestHotbarSlotPressedInThePendingTickWhateverTheOrderElseTheSelectedOne() {
-        assertEquals(NORMAL_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
-
-        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
-        assertEquals(SPEAR_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
-        RuntimeChecks.hotbarPressed(NORMAL_SLOT);
-        assertEquals(SPEAR_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
-    }
-
-    @Test
-    void hotbarKeysInDescendingSlotOrderLeaveTheHigherSlotInHand() {
-        RuntimeChecks.hotbarPressed(SPEAR_SLOT + 2);
-        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
-
-        assertEquals(SPEAR_SLOT + 2, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
-    }
-
-    @Test
-    void thePendingHotbarSlotIsForgottenWhenTheNextClientTickStarts() {
-        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
-
-        RuntimeChecks.startClientTick();
-
-        assertEquals(NORMAL_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
-    }
-
-    @Test
-    void twoAirAttacksQueuedBeforeASwitchToASpearAreBothSent() {
-        serverTick(FIRST_SERVER_TICK);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        airClick(true, 0);
-        airClick(true, 0);
-        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
-        serverTick(FIRST_SERVER_TICK + 1);
-        RuntimeChecks.punchPacketArrived(PLAYER);
-        serverTick(FIRST_SERVER_TICK + 2);
-
-        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "two stabs, one packet");
-    }
-
-    @Test
-    void twoAirAttacksQueuedAfterASwitchToASpearAreBothSent() {
-        serverTick(FIRST_SERVER_TICK);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
-        airClick(true, 0);
-        airClick(true, 0);
-        serverTick(FIRST_SERVER_TICK + 1);
-        RuntimeChecks.punchPacketArrived(PLAYER);
-        serverTick(FIRST_SERVER_TICK + 2);
-
-        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "two stabs, one packet");
-    }
-
-    @Test
-    void twoAirAttacksQueuedAroundHotbarKeysInDescendingOrderStillSeeTheHigherSpearSlot() {
-        serverTick(FIRST_SERVER_TICK);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
-        airClick(true, 0);
-        RuntimeChecks.hotbarPressed(NORMAL_SLOT);
-        airClick(true, 0);
-        serverTick(FIRST_SERVER_TICK + 1);
-        RuntimeChecks.punchPacketArrived(PLAYER);
-        serverTick(FIRST_SERVER_TICK + 2);
-
-        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "two stabs, one packet");
-    }
-
-    @Test
-    void twoAirAttacksQueuedAfterASwitchFromASpearToAnotherItemSendOnlyTheFirst() {
-        serverTick(FIRST_SERVER_TICK);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        selectedSlotAtTick = SPEAR_SLOT;
-        RuntimeChecks.hotbarPressed(NORMAL_SLOT);
-        airClick(true, 0);
-        airClick(true, 0);
-        serverTick(FIRST_SERVER_TICK + 1);
-        RuntimeChecks.punchPacketArrived(PLAYER);
-        serverTick(FIRST_SERVER_TICK + 2);
-
-        RuntimeChecks.close(STAGE);
-    }
-
-    @Test
-    void anAttackTheGameDropsIsNotJudgedButOneItSendsWithNoPunchStillFails() {
-        serverTick(FIRST_SERVER_TICK);
-        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        airClick(true, 0);
-        airClick(true, 0);
-        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 1);
         serverTick(FIRST_SERVER_TICK + 2);
 
         AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
 
-        assertTrue(failure.getMessage().contains("key.mouse.left press #1"), failure.getMessage());
+        assertTrue(failure.getMessage().contains(ATTACK_KEY + " press #1"), failure.getMessage());
         assertFalse(failure.getMessage().contains("press #2"), failure.getMessage());
     }
 
     @Test
-    void anAttackQueuedInAStageThatClosedBeforeTheTickDoesNotSkipAPressOfTheNextStage() {
+    void twoAttackPacketsForOnePressJudgeOnePressAndFailNothing() {
         serverTick(FIRST_SERVER_TICK);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        airClick(true, MISS_TIME_AFTER_AN_AIR_ATTACK);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 2);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void anAttackPressTheGameSentNothingForIsNotJudged() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 0);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void anAttackPacketOfAnEarlierTickDoesNotAnswerALaterPress() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 1);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 2, 0);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void anAttackPacketThatNeverReachesTheServerFailsTheStage() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(ATTACK_KEY + " press #1"), failure.getMessage());
+    }
+
+    @Test
+    void anAttackPressOfAStageThatEndedBeforeTheTickEndsSkipsNothingInTheNextStage() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        RuntimeChecks.press(StageChecks.Kind.ATTACK, "key.mouse.left", StageChecks.NO_PAYLOAD);
-        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.press(StageChecks.Kind.ATTACK, ATTACK_KEY, StageChecks.NO_PAYLOAD);
+        clientTick(FIRST_SERVER_TICK + 1, 0);
         serverTick(FIRST_SERVER_TICK + 2);
 
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "its punch never came");

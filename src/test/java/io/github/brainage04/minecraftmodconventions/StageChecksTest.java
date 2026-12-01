@@ -554,8 +554,6 @@ class StageChecksTest {
         assertTrue(checks.close(STAGE, client).ok());
     }
 
-    // A scripted press the game turned out not to send is not judged.
-
     @Test
     void r1APressMarkedUnsentIsNotJudgedCountedOrAnswered() {
         open(StageOptions.DEFAULT);
@@ -1049,6 +1047,9 @@ class StageChecksTest {
         target.pairTick(tick, tick);
         if (index % PRESS_EVERY == 1) {
             target.useRequests(2);
+        }
+        if (index % PRESS_EVERY == 2) {
+            target.skipPress(0, target.stageSerial());
         }
         if (index % PRESS_EVERY == 0) {
             target.press(StageChecks.Kind.ATTACK, LMB, true);
