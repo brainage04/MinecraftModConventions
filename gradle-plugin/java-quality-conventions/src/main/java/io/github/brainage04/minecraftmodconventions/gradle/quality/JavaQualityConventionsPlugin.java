@@ -60,8 +60,9 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
             style-baseline.txt; a finding that cannot be fixed is a decision for the project's owner.""";
     /** Numbers that need no name, as the project's rules allow: minus one, zero, one and two. */
     private static final String MAGIC_NUMBER_IGNORES = "-1, 0, 1, 2";
-    /** Sources outside these directories (tests, game tests) may use bare numbers and {@code assert}. */
-    private static final String NON_PRODUCTION_SOURCES = "[\\\\/]src[\\\\/](?!main[\\\\/]|client[\\\\/])[^\\\\/]+[\\\\/]java[\\\\/]";
+    /** The Checkstyle property that MagicNumber and IllegalToken read: the style severity, or ignore outside production. */
+    static final String PRODUCTION_SEVERITY_PROPERTY = "production_severity";
+    private static final String IGNORED_SEVERITY = "ignore";
 
     private static final String GOOGLE_JAVA_FORMAT_VERSION = "1.36.1";
     private static final String CHECKSTYLE_VERSION = "13.9.0";
@@ -99,10 +100,6 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                 <property name="fileExtensions" value="java"/>
                 <property name="localeLanguage" value="en"/>
                 <property name="localeCountry" value="US"/>
-                <module name="SuppressionSingleFilter">
-                    <property name="checks" value="MagicNumber|IllegalToken"/>
-                    <property name="files" value="%6$s"/>
-                </module>
                 <module name="TreeWalker">
                     <module name="AvoidStarImport"/>
                     <module name="EmptyStatement"/>
@@ -159,13 +156,13 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                         <property name="query" value="//INTERFACE_DEF/OBJBLOCK/METHOD_DEF/PARAMETERS/PARAMETER_DEF"/>
                     </module>
                     <module name="MagicNumber">
-                        <property name="severity" value="${style_severity}"/>
+                        <property name="severity" value="${production_severity}"/>
                         <property name="ignoreNumbers" value="%5$s"/>
                         <property name="ignoreHashCodeMethod" value="true"/>
                         <property name="ignoreAnnotation" value="true"/>
                     </module>
                     <module name="IllegalToken">
-                        <property name="severity" value="${style_severity}"/>
+                        <property name="severity" value="${production_severity}"/>
                         <property name="tokens" value="LITERAL_ASSERT"/>
                         <message key="illegal.token"
                                  value="assert is skipped unless the JVM runs with -ea; check the input and throw instead"/>
@@ -183,7 +180,7 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                 </module>
             </module>
             """.formatted(MEMBER_NAME_FORMAT, ILLEGAL_NULLNESS_PACKAGES, ILLEGAL_NULLNESS_CLASSES, CONSTANT_NAME_FORMAT,
-                    MAGIC_NUMBER_IGNORES, NON_PRODUCTION_SOURCES);
+                    MAGIC_NUMBER_IGNORES);
 
     @Override
     public void apply(Project root) {
@@ -250,7 +247,8 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         CheckstyleExtension checkstyle = project.getExtensions().getByType(CheckstyleExtension.class);
         checkstyle.setToolVersion(CHECKSTYLE_VERSION);
         checkstyle.setConfig(project.getResources().getText().fromString(CHECKSTYLE_CONFIG));
-        checkstyle.setConfigProperties(Map.of(STYLE_SEVERITY_PROPERTY, styleSeverity(strictStyle(project).get())));
+        String severity = styleSeverity(strictStyle(project).get());
+        checkstyle.setConfigProperties(Map.of(STYLE_SEVERITY_PROPERTY, severity, PRODUCTION_SEVERITY_PROPERTY, severity));
         // The baseline task action below fails the build on every error, and prints what it fails on, so Checkstyle
         // itself neither fails nor prints the findings the baseline tolerates.
         checkstyle.setIgnoreFailures(true);
@@ -267,6 +265,14 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                             .withPathSensitivity(PathSensitivity.NONE);
                     task.getInputs().property("ignoreStyleBaseline", ignoreBaseline);
                     task.getInputs().property("updateStyleBaseline", updateBaseline);
+                    task.getInputs().property("styleBaselinePaths", project.provider(() -> task.getSource().getFiles()
+                            .stream().map(file -> StyleBaseline.relative(projectDir, file.toPath())).sorted().toList()));
+                    task.getOutputs().upToDateWhen(_ -> !updateBaseline);
+                    task.getOutputs().doNotCacheIf("it updates the style baseline", _ -> updateBaseline);
+                    if (!isProductionTask(task)) {
+                        task.setConfigProperties(Map.of(STYLE_SEVERITY_PROPERTY, severity,
+                                PRODUCTION_SEVERITY_PROPERTY, IGNORED_SEVERITY));
+                    }
                     task.getReports().getXml().getRequired().set(true);
                     task.doLast(_ -> enforceBaseline(
                             task, projectDir, baselineFile, ignoreBaseline, updateBaseline));
@@ -280,6 +286,13 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         List<String> lintArguments = lintArguments(strictQuality.get(), strictUnchecked.get());
         project.getTasks().withType(JavaCompile.class).configureEach(task ->
                 task.getOptions().getCompilerArgs().addAll(lintArguments));
+    }
+
+    /** Whether the task checks the main or client sources, where the mod's own code is. */
+    private static boolean isProductionTask(Checkstyle task) {
+        return CodeConventionsCheck.MOD_SOURCE_SETS.stream()
+                .anyMatch(name -> task.getName().equals("checkstyle" + Character.toUpperCase(name.charAt(0))
+                        + name.substring(1)));
     }
 
     private static void enforceBaseline(

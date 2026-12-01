@@ -3,6 +3,7 @@ package io.github.brainage04.minecraftmodconventions.gradle.quality;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
@@ -65,6 +66,10 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
     @InputFiles
     @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getBaseline();
+
+    /** The project-relative paths of the scanned files, which the baseline keys on and the relative inputs lose. */
+    @Input
+    public abstract ListProperty<String> getScannedPaths();
 
     @Internal
     public abstract Property<String> getProjectDirectory();

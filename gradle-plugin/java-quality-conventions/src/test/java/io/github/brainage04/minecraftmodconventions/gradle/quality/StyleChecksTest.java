@@ -243,7 +243,6 @@ class StyleChecksTest {
                 }
                 """);
 
-        // MagicNumber: -1, 0, 1 and 2 are free; a constant names the rest; hashCode may use its primes.
         source("MagicNumberHeld", """
                 final class MagicNumberHeld {
                     static final int LIMIT = 42;
@@ -275,7 +274,6 @@ class StyleChecksTest {
                     }
                 }
                 """);
-        // Tests may use bare numbers and assert.
         write("src/test/java/NonProductionHeld.java", """
                 final class NonProductionHeld {
                     void check(final int value) {
@@ -484,6 +482,55 @@ class StyleChecksTest {
     }
 
     @Test
+    void updateModeWritesTheBaselineAgainAfterItWasDeleted() throws Exception {
+        clearSources();
+        write("src/main/java/Old.java", "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n");
+        Path baseline = projectDir.resolve("style-baseline.txt");
+
+        runner("checkstyleMain", "-PupdateStyleBaseline=true").build();
+        assertTrue(Files.exists(baseline));
+        Files.delete(baseline);
+        BuildResult again = runner("checkstyleMain", "-PupdateStyleBaseline=true").build();
+
+        assertEquals(TaskOutcome.SUCCESS, again.task(":checkstyleMain").getOutcome(), again.getOutput());
+        assertTrue(Files.exists(baseline), "update mode never skips as up to date");
+    }
+
+    @Test
+    void aBaselinedFindingThatMovesToAnotherSourceRootIsNew() throws Exception {
+        clearSources();
+        write("build.gradle", Files.readString(projectDir.resolve("build.gradle"))
+                + "\nsourceSets.main.java.srcDirs = ['src/main/java', 'alt/java']\n");
+        write("src/main/java/Old.java", "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n");
+        runner("checkstyleMain", "-PupdateStyleBaseline=true").build();
+        assertEquals(TaskOutcome.SUCCESS, runner("checkstyleMain").build().task(":checkstyleMain").getOutcome());
+
+        Files.createDirectories(projectDir.resolve("alt/java"));
+        Files.move(projectDir.resolve("src/main/java/Old.java"), projectDir.resolve("alt/java/Old.java"));
+        BuildResult moved = runner("checkstyleMain").buildAndFail();
+
+        assertTrue(moved.getOutput().contains("alt/java/Old.java [FinalParameters]: 1 findings, the baseline allows 0"),
+                moved.getOutput());
+    }
+
+    @Test
+    void theProductionRulesFollowTheSourceSetNotTheDirectoryName() throws Exception {
+        clearSources();
+        write("build.gradle", Files.readString(projectDir.resolve("build.gradle"))
+                + "\nsourceSets.test.java.srcDirs = ['tests/java']\n");
+        write("tests/java/Relocated.java", "final class Relocated {\n    void f(final int value) {\n"
+                + "        assert value == 42;\n    }\n}\n");
+        write("src/main/java/example/src/test/java/Odd.java", "package example.src.test.java;\n\nfinal class Odd {\n"
+                + "    void f(final int value) {\n        assert value > 0;\n    }\n}\n");
+
+        BuildResult tests = runner("checkstyleTest", "-PstrictStyle=true").build();
+        BuildResult main = runner("checkstyleMain", "-PstrictStyle=true").buildAndFail();
+
+        assertEquals(TaskOutcome.SUCCESS, tests.task(":checkstyleTest").getOutcome(), tests.getOutput());
+        assertTrue(main.getOutput().contains("Odd.java:5: [IllegalToken]"), main.getOutput());
+    }
+
+    @Test
     void strictQualityFalseTurnsTheStyleModulesOffWithTheRest() throws Exception {
         BuildResult result = runner("checkstyleMain", "-PstrictQuality=false").build();
 
@@ -646,6 +693,14 @@ class StyleChecksTest {
     }
 
     private static final String FIX_STYLE_TASK = "fixStyle";
+
+    private void clearSources() throws IOException {
+        try (var files = Files.walk(projectDir.resolve("src"))) {
+            for (Path file : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.delete(file);
+            }
+        }
+    }
 
     private GradleRunner runner(String... arguments) {
         return GradleRunner.create()

@@ -16,7 +16,7 @@ public final class CodeConventionsCheck {
     public static final String TASK_NAME = "checkCodeConventions";
 
     private static final String MOD_ID_PROPERTY = "mod_id";
-    private static final Set<String> MOD_SOURCE_SETS = Set.of("main", "client");
+    static final Set<String> MOD_SOURCE_SETS = Set.of("main", "client");
 
     private CodeConventionsCheck() {
     }
@@ -38,6 +38,13 @@ public final class CodeConventionsCheck {
                         task.getProjectDirectory().set(project.getProjectDir().getAbsolutePath());
                         task.getBaseline().from(project.getLayout().getProjectDirectory().file(StyleBaseline.FILE_NAME));
                         task.getUpdateBaseline().set(JavaQualityConventionsPlugin.updateBaseline(project));
+                        task.getScannedPaths().set(project.provider(() -> task.getSources().getAsFileTree().getFiles()
+                                .stream()
+                                .filter(file -> file.getName().endsWith(".java"))
+                                .map(file -> StyleBaseline.relative(project.getProjectDir().toPath(), file.toPath()))
+                                .sorted()
+                                .toList()));
+                        task.getOutputs().upToDateWhen(_ -> !JavaQualityConventionsPlugin.updateBaseline(project).get());
                         task.getModId().set(project.getProviders().gradleProperty(MOD_ID_PROPERTY));
                         task.getStrictStyle().set(JavaQualityConventionsPlugin.strictStyle(project));
                         task.getReport().set(
