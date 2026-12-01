@@ -9,8 +9,8 @@ import java.util.Set;
 
 /**
  * Registers {@value #TASK_NAME} on a mod project, over its {@code main} and {@code client} sources, under
- * {@code check}. A finding fails the build, and {@code -PstrictQuality=false} turns the task off with the rest of the
- * strict policy.
+ * {@code check}. A finding of any rule but the boxed-collection hint fails the build, and
+ * {@code -PstrictQuality=false} turns the task off with the rest of the strict policy.
  */
 public final class CodeConventionsCheck {
     public static final String TASK_NAME = "checkCodeConventions";
