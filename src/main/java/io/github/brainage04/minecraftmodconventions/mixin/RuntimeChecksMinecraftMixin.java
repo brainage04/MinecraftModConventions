@@ -15,12 +15,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(Minecraft.class)
 abstract class RuntimeChecksMinecraftMixin {
     @Inject(method = "startUseItem", at = @At("HEAD"))
-    private void runtimeChecksUseClickStarted(CallbackInfo callback) {
+    private void startUseItem$head(CallbackInfo callback) {
         RuntimeChecks.useClickStarted();
     }
 
     @Inject(method = "startUseItem", at = @At("RETURN"))
-    private void runtimeChecksUseClickEnded(CallbackInfo callback) {
+    private void startUseItem$return(CallbackInfo callback) {
         RuntimeChecks.useClickEnded();
     }
 }

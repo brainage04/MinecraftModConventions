@@ -98,6 +98,7 @@ public final class ClientGameTestStages {
 
     private static void stage(String marker, String id, boolean liveCaption) {
         long millis = System.currentTimeMillis();
+        // The trim scripts read this line from the client log, so it prints to stdout, not through a logger.
         System.out.println(markerLine(marker, millis, id));
         RecordingEvents.stage(START_MARKER.equals(marker), millis, id.strip(), liveCaption);
     }

@@ -28,7 +28,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(ClientCommonPacketListenerImpl.class)
 abstract class RuntimeChecksPacketSendMixin {
     @Inject(method = "send", at = @At("HEAD"))
-    private void runtimeChecksUseRequest(Packet<?> packet, CallbackInfo callback) {
+    private void send$head(Packet<?> packet, CallbackInfo callback) {
         if (packet instanceof ServerboundUseItemPacket || packet instanceof ServerboundUseItemOnPacket
                 || packet instanceof ServerboundInteractPacket) {
             RuntimeChecks.useRequestSent();

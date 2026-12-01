@@ -16,15 +16,15 @@ final class CaptionRecord {
     private final OutputStream out;
     private final byte[] bytes = new byte[BYTES_PER_ID];
 
-    CaptionRecord(OutputStream out) {
+    CaptionRecord(final OutputStream out) {
         this.out = out;
     }
 
-    void append(int captionId) throws IOException {
+    void append(final int captionId) throws IOException {
         for (int index = 0; index < BYTES_PER_ID; index++) {
-            bytes[index] = (byte) (captionId >>> (BITS_PER_BYTE * index));
+            this.bytes[index] = (byte) (captionId >>> (BITS_PER_BYTE * index));
         }
-        out.write(bytes);
-        out.flush();
+        this.out.write(this.bytes);
+        this.out.flush();
     }
 }

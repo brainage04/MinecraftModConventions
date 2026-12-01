@@ -42,47 +42,47 @@ abstract class ServerGamePacketListenerImplMixin {
                     + "Lnet/minecraft/server/level/ServerLevel;)V";
 
     @Inject(method = "handlePlayerInput", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
-    private void runtimeChecksInputPacket(ServerboundPlayerInputPacket packet, CallbackInfo callback) {
+    private void handlePlayerInput$record(ServerboundPlayerInputPacket packet, CallbackInfo callback) {
         RuntimeChecks.inputPacketArrived(player.getUUID(), RuntimeChecks.inputBitsOf(packet.input()));
     }
 
     @Inject(method = "handleSetCarriedItem", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
-    private void runtimeChecksCarriedItemPacket(ServerboundSetCarriedItemPacket packet, CallbackInfo callback) {
+    private void handleSetCarriedItem$record(ServerboundSetCarriedItemPacket packet, CallbackInfo callback) {
         RuntimeChecks.carriedItemPacketArrived(player.getUUID(), packet.getSlot());
     }
 
     @Inject(method = "handlePunch", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
-    private void runtimeChecksPunchPacket(ServerboundPunchPacket packet, CallbackInfo callback) {
+    private void handlePunch$record(ServerboundPunchPacket packet, CallbackInfo callback) {
         RuntimeChecks.punchPacketArrived(player.getUUID());
     }
 
     @Inject(method = "handleUseItem", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
-    private void runtimeChecksUseItemPacket(ServerboundUseItemPacket packet, CallbackInfo callback) {
+    private void handleUseItem$record(ServerboundUseItemPacket packet, CallbackInfo callback) {
         RuntimeChecks.usePacketArrived(player.getUUID());
     }
 
     @Inject(method = "handleUseItemOn", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
-    private void runtimeChecksUseItemOnPacket(ServerboundUseItemOnPacket packet, CallbackInfo callback) {
+    private void handleUseItemOn$record(ServerboundUseItemOnPacket packet, CallbackInfo callback) {
         RuntimeChecks.usePacketArrived(player.getUUID());
     }
 
     @Inject(method = "handleInteract", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
-    private void runtimeChecksInteractPacket(ServerboundInteractPacket packet, CallbackInfo callback) {
+    private void handleInteract$record(ServerboundInteractPacket packet, CallbackInfo callback) {
         RuntimeChecks.usePacketArrived(player.getUUID());
     }
 
     @Inject(method = "handlePickItemFromBlock", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
-    private void runtimeChecksPickItemFromBlockPacket(ServerboundPickItemFromBlockPacket packet, CallbackInfo callback) {
+    private void handlePickItemFromBlock$record(ServerboundPickItemFromBlockPacket packet, CallbackInfo callback) {
         RuntimeChecks.pickPacketArrived(player.getUUID());
     }
 
     @Inject(method = "handlePickItemFromEntity", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
-    private void runtimeChecksPickItemFromEntityPacket(ServerboundPickItemFromEntityPacket packet, CallbackInfo callback) {
+    private void handlePickItemFromEntity$record(ServerboundPickItemFromEntityPacket packet, CallbackInfo callback) {
         RuntimeChecks.pickPacketArrived(player.getUUID());
     }
 
     @Inject(method = "handlePlayerAction", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
-    private void runtimeChecksPlayerActionPacket(ServerboundPlayerActionPacket packet, CallbackInfo callback) {
+    private void handlePlayerAction$record(ServerboundPlayerActionPacket packet, CallbackInfo callback) {
         switch (packet.getAction()) {
             case DROP_ITEM, DROP_ALL_ITEMS -> RuntimeChecks.dropPacketArrived(player.getUUID());
             case SWAP_ITEM_WITH_OFFHAND -> RuntimeChecks.swapPacketArrived(player.getUUID());
