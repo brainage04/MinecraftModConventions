@@ -39,6 +39,9 @@ public final class RuntimeChecks {
     /** How long a client tick waits for the server to start its tick before the take fails. */
     static final long GUARD_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
 
+    /** The attack presses of one client tick that wait to be classified; more are left judged. */
+    static final int MAX_PENDING_ATTACKS = 64;
+
     /** {@link #pendingHotbarSlot} when no hotbar key was pressed since the last client tick started. */
     static final int NO_PENDING_SLOT = -1;
 
@@ -54,7 +57,10 @@ public final class RuntimeChecks {
     private static volatile long captionSpanStartMillis;
     private static volatile UUID filmingPlayer;
     private static volatile AssertionError failureAtWorldClear;
-    private static volatile boolean airAttackQueuedThisTick;
+    private static final int[] pendingAttackPresses = new int[MAX_PENDING_ATTACKS];
+    private static final int[] pendingAttackSerials = new int[MAX_PENDING_ATTACKS];
+    private static final Target[] pendingAttackTargets = new Target[MAX_PENDING_ATTACKS];
+    private static int pendingAttacks;
     private static volatile int pendingHotbarSlot = NO_PENDING_SLOT;
     private static boolean useClickOpen;
     private static int useClickRequests;
@@ -92,7 +98,7 @@ public final class RuntimeChecks {
         explicitSeen = false;
         captionSpanOpen = false;
         failureAtWorldClear = null;
-        airAttackQueuedThisTick = false;
+        pendingAttacks = 0;
         pendingHotbarSlot = NO_PENDING_SLOT;
         useClickOpen = false;
         clientSeenServerTick = serverTick;
@@ -160,7 +166,7 @@ public final class RuntimeChecks {
         captionSpanOpen = false;
         filmingPlayer = null;
         failureAtWorldClear = null;
-        airAttackQueuedThisTick = false;
+        pendingAttacks = 0;
         pendingHotbarSlot = NO_PENDING_SLOT;
         useClickOpen = false;
     }
@@ -198,9 +204,10 @@ public final class RuntimeChecks {
     static void startClientTick() {
         int tick = clientTick + 1;
         clientTick = tick;
-        airAttackQueuedThisTick = false;
+        int hotbarSlot = pendingHotbarSlot;
         pendingHotbarSlot = NO_PENDING_SLOT;
         if (!active) {
+            pendingAttacks = 0;
             return;
         }
         Minecraft client = Minecraft.getInstance();
@@ -224,6 +231,7 @@ public final class RuntimeChecks {
         int server = serverTick;
         clientSeenServerTick = server;
         current.pairTick(tick, server);
+        resolvePendingAttacks(client, player, hotbarSlot);
     }
 
     // The stages.
@@ -352,10 +360,11 @@ public final class RuntimeChecks {
             if (kind == StageChecks.Kind.HOTBAR) {
                 hotbarPressed(slot);
             }
-            judgePress(name, kind, target, held.has(DataComponents.PIERCING_WEAPON),
-                    client.gameMode != null && client.gameMode.hasMissTime(),
-                    ((MinecraftAccessor) client).minecraftModConventions$missTime(),
-                    payloadOf(kind, options, name, slot));
+            if (kind == StageChecks.Kind.ATTACK) {
+                attackPressed(name, target);
+            } else {
+                press(kind, name, payloadOf(kind, options, name, slot));
+            }
         }
     }
 
@@ -371,53 +380,79 @@ public final class RuntimeChecks {
     }
 
     /**
-     * Judges a press the game sends something for ({@link #expectedKind}), given the client state at the key event.
-     * Key events arrive between client ticks and the click is handled in the next one, with {@code missTime} as it
-     * stands then: the end of a tick resets it to 0 when the attack key is up ({@code Minecraft.java:1590-1593},
-     * called from {@code :1969}), so two released clicks 5 ticks apart both find 0.
-     *
-     * @param missTime    {@code Minecraft.missTime} at the key event
-     * @param hasMissTime whether an attack at air sets {@code missTime} ({@code MultiPlayerGameMode.java:543-545})
-     * @param piercing    whether the main hand holds a piercing weapon, which stabs before it looks at the target
-     *                    ({@code Minecraft.java:1653-1656})
+     * An attack key was pressed. It is recorded at once, so a press that never reaches the server still fails as
+     * missing, and classified when the next client tick starts ({@link #resolveAttacks}): until then neither the item
+     * in hand nor whether the game sends it is known.
      */
-    static void judgePress(String name, StageChecks.Kind kind, Target target, boolean piercing, boolean hasMissTime,
-            int missTime, int payload) {
-        if (kind == StageChecks.Kind.ATTACK) {
-            if (!attackSends(missTime, airAttackQueuedThisTick)) {
-                return;
-            }
-            if (hasMissTime && target == Target.AIR && !piercing) {
-                airAttackQueuedThisTick = true;
+    static void attackPressed(String name, Target target) {
+        if (!active) {
+            return;
+        }
+        StageChecks current = checks;
+        int press = current.press(StageChecks.Kind.ATTACK, name, true, StageChecks.NO_PAYLOAD);
+        if (press != StageChecks.NO_PRESS && pendingAttacks < MAX_PENDING_ATTACKS) {
+            pendingAttackPresses[pendingAttacks] = press;
+            pendingAttackSerials[pendingAttacks] = current.stageSerial();
+            pendingAttackTargets[pendingAttacks] = target;
+            pendingAttacks++;
+        }
+    }
+
+    private static void resolvePendingAttacks(Minecraft client, LocalPlayer player, int hotbarSlot) {
+        if (pendingAttacks == 0) {
+            return;
+        }
+        if (player == null || client.gameMode == null) {
+            pendingAttacks = 0;
+            return;
+        }
+        int inHand = slotInHand(hotbarSlot, player.getInventory().getSelectedSlot());
+        resolveAttacks(client.gameMode.hasMissTime(), ((MinecraftAccessor) client).minecraftModConventions$missTime(),
+                player.getInventory().getItem(inHand).has(DataComponents.PIERCING_WEAPON));
+    }
+
+    /**
+     * Classifies the attack presses queued since the last client tick started, in the order the game handles them,
+     * and takes back the ones it will not send. The game applies every pending hotbar key first, in ascending slot
+     * order, so the last one applied is the highest slot pressed ({@code Minecraft.java:1891-1903}), and only then
+     * the attack clicks ({@code :1946-1947}); whatever order the key events arrived in, a click acts on that slot's
+     * item. {@code startAttack} returns while {@code missTime} is above 0 ({@code :1617}); a piercing weapon stabs
+     * before it looks at the target and leaves {@code missTime} alone ({@code :1653-1656}); an attack at air sets it
+     * to 10 when the game mode has one ({@code :1677-1679}, {@code MultiPlayerGameMode.java:543-545}). The end of a
+     * tick resets {@code missTime} to 0 while the attack key is up ({@code :1590-1593}, called from {@code :1969}),
+     * so two released clicks 5 ticks apart both find 0.
+     *
+     * @param missTime {@code Minecraft.missTime}, which {@code Minecraft.tick} does not change before it handles the
+     *                 clicks
+     * @param piercing whether the item in hand after the hotbar keys is a piercing weapon
+     */
+    static void resolveAttacks(boolean hasMissTime, int missTime, boolean piercing) {
+        StageChecks current = checks;
+        boolean airAttackQueued = false;
+        for (int attack = 0; attack < pendingAttacks; attack++) {
+            if (!attackSends(missTime, airAttackQueued)) {
+                current.skipPress(pendingAttackPresses[attack], pendingAttackSerials[attack]);
+            } else if (hasMissTime && pendingAttackTargets[attack] == Target.AIR && !piercing) {
+                airAttackQueued = true;
             }
         }
-        press(kind, name, payload);
+        pendingAttacks = 0;
     }
 
-    /**
-     * Whether {@code startAttack} sends an attack: it returns while {@code missTime} is above 0
-     * ({@code Minecraft.java:1617}), and an attack at air handled earlier in the same client tick has set it to 10
-     * ({@code Minecraft.java:1677-1679}), though the key event that will make it has not run yet.
-     */
-    static boolean attackSends(int missTime, boolean airAttackQueuedThisTick) {
-        return missTime <= 0 && !airAttackQueuedThisTick;
+    /** Whether {@code startAttack} sends an attack, given {@code missTime} and an attack at air handled before it in the tick. */
+    static boolean attackSends(int missTime, boolean airAttackQueued) {
+        return missTime <= 0 && !airAttackQueued;
     }
 
-    /**
-     * A hotbar key was pressed. Its click is handled in the next client tick, before the attack and use clicks of that
-     * tick ({@code Minecraft.java:1894-1900} before {@code :1946-1952}), so a click queued after it acts on that
-     * slot's item.
-     */
+    /** A hotbar key was pressed; the slot the game ends on is the highest of them ({@link #resolveAttacks}). */
     static void hotbarPressed(int slot) {
-        pendingHotbarSlot = slot;
+        pendingHotbarSlot = Math.max(pendingHotbarSlot, slot);
     }
 
-    /** The hotbar slot pressed since the last client tick started, or {@link #NO_PENDING_SLOT}. */
     static int pendingHotbarSlot() {
         return pendingHotbarSlot;
     }
 
-    /** The slot whose item is in hand when the next client tick handles its clicks. */
     static int slotInHand(int pendingSlot, int selectedSlot) {
         return pendingSlot == NO_PENDING_SLOT ? selectedSlot : pendingSlot;
     }
@@ -486,7 +521,7 @@ public final class RuntimeChecks {
      * What the server receives for a press, or null when it receives nothing. With a screen open the press goes to the
      * screen ({@code KeyboardHandler.java:568-570} in 26.3). While an item is in use the attack and use clicks are
      * swallowed ({@code Minecraft.java:1932-1948}). Every other attack sends a punch packet, at air too
-     * ({@code Minecraft.java:1672-1685}), unless {@code missTime} stops it ({@link #judgePress}), a use with no target and empty hands sends nothing
+     * ({@code Minecraft.java:1672-1685}), unless {@code missTime} stops it ({@link #resolveAttacks}), a use with no target and empty hands sends nothing
      * ({@code Minecraft.java:1745} uses an item only when the stack is not empty), and a drop and a swap of the
      * offhand send their action packets whatever the hands hold ({@code Minecraft.java:1913-1923},
      * {@code MultiPlayerGameMode.java:583-587}). A key already down changes no input, and the game sends the

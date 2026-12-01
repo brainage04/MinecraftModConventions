@@ -84,6 +84,9 @@ final class StageChecks {
     static final int NO_SERVER_TICK = -1;
     private static final int NOT_SET = -1;
 
+    /** What {@link #press} returns when it recorded nothing: no stage is open, or the stage outgrew its arrays. */
+    static final int NO_PRESS = -1;
+
     /**
      * The rules' verdict at an end marker: a message for each broken rule, or null for a rule that held, and how many
      * presses R1 judged, so a pass that judged none can be told from one that judged some.
@@ -105,6 +108,7 @@ final class StageChecks {
     }
 
     private boolean open;
+    private int stageSerial;
     private String stage = "";
     private StageOptions options = StageOptions.DEFAULT;
     private int startTick;
@@ -123,6 +127,7 @@ final class StageChecks {
     private final int[] pressClientTicks = new int[MAX_PRESSES];
     private final int[] pressPlanned = new int[MAX_PRESSES];
     private final boolean[] pressChecked = new boolean[MAX_PRESSES];
+    private final boolean[] pressJudged = new boolean[MAX_PRESSES];
     private final int[] pressPayloads = new int[MAX_PRESSES];
     private final int[] pressSendServerTicks = new int[MAX_PRESSES];
     private final int[] pressSlipsAtSend = new int[MAX_PRESSES];
@@ -168,6 +173,7 @@ final class StageChecks {
     /** Drops the open stage with no verdict, and with it the presses and arrivals it collected. */
     synchronized void abandon() {
         open = false;
+        stageSerial++;
         Arrays.fill(pressKeys, 0, presses, null);
         Arrays.fill(pressKinds, 0, presses, null);
         Arrays.fill(arrivalKinds, 0, arrivals, null);
@@ -181,6 +187,7 @@ final class StageChecks {
                 ? "R2 FAIL stage " + id + ": it started while stage " + stage + " was still open"
                 : null;
         open = true;
+        stageSerial++;
         stage = id;
         options = stageOptions;
         startTick = clientTick;
@@ -237,19 +244,20 @@ final class StageChecks {
      * As {@link #press(Kind, String, boolean)}, with the payload its packet must carry: the slot for a hotbar
      * press, the {@code INPUT_} bit for a movement press.
      */
-    synchronized void press(Kind kind, String key, boolean checked, int payload) {
+    synchronized int press(Kind kind, String key, boolean checked, int payload) {
         if (!open) {
-            return;
+            return NO_PRESS;
         }
         if (presses == MAX_PRESSES) {
             overflow = true;
-            return;
+            return NO_PRESS;
         }
         pressKinds[presses] = kind;
         pressKeys[presses] = key;
         pressClientTicks[presses] = pairedClientTick + 1;
         pressPlanned[presses] = pairedServerTick == NO_SERVER_TICK ? NO_SERVER_TICK : pairedServerTick + 1;
         pressChecked[presses] = checked;
+        pressJudged[presses] = true;
         pressPayloads[presses] = payload;
         pressSentClientTicks[presses] = pressClientTicks[presses];
         pressSlotSentServerTicks[presses] = NO_SERVER_TICK;
@@ -257,6 +265,23 @@ final class StageChecks {
         pressSendServerTicks[presses] = NO_SERVER_TICK;
         pressSlipsAtSend[presses] = NOT_SET;
         presses++;
+        return presses - 1;
+    }
+
+    /** Identifies the open stage, so a press index kept across a marker is not applied to the next stage. */
+    synchronized int stageSerial() {
+        return stageSerial;
+    }
+
+    /**
+     * Takes back a press the game turned out not to send: it is no longer judged, counted, or part of a cadence or of
+     * the first and last send. Ignored when the stage it was made in has ended ({@code serial} from
+     * {@link #stageSerial} when the press was made).
+     */
+    synchronized void skipPress(int press, int serial) {
+        if (open && serial == stageSerial && press >= 0 && press < presses) {
+            pressJudged[press] = false;
+        }
     }
 
     /**
@@ -386,6 +411,7 @@ final class StageChecks {
         }
         Verdict verdict = new Verdict(r1, r2, captionFailure, judgedPresses());
         open = false;
+        stageSerial++;
         Arrays.fill(pressKeys, 0, presses, null);
         Arrays.fill(pressKinds, 0, presses, null);
         Arrays.fill(arrivalKinds, 0, arrivals, null);
@@ -465,7 +491,8 @@ final class StageChecks {
             int previous = NOT_SET;
             int number = 0;
             for (int press = 0; press < presses; press++) {
-                if (!pressKeys[press].equals(cadenceKeys[declared]) || pressPlanned[press] == NO_SERVER_TICK) {
+                if (!pressJudged[press] || !pressKeys[press].equals(cadenceKeys[declared])
+                        || pressPlanned[press] == NO_SERVER_TICK) {
                     continue;
                 }
                 number++;
@@ -498,6 +525,9 @@ final class StageChecks {
     }
 
     private boolean isChecked(int press) {
+        if (!pressJudged[press]) {
+            return false;
+        }
         if (pressChecked[press]) {
             return true;
         }
