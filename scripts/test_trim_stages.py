@@ -144,7 +144,7 @@ class Fixture:
         """Whether frame `cut_index` of the cut is source frame `index`, by the frame-number marker in its corner."""
         cut = marker_of(self.cut, cut_index)
         return abs(cut - marker_of(self.video, index)) < min(
-            abs(cut - marker_of(self.video, index - 1)), abs(cut - marker_of(self.video, index + 1)))
+            abs(cut - marker_of(self.video, other)) for other in (index - 1, index + 1) if other >= 0)
 
     def first_frame_is(self, index):
         return self.cut_frame_is(0, index)
