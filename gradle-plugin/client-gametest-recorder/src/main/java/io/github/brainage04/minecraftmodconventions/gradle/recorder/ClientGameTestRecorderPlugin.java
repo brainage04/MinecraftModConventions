@@ -110,6 +110,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
         });
         project.getTasks().withType(ClientGameTestProductionRunTask.class).configureEach(task -> {
             task.getJvmArgs().add(runtimeProperty("inputOverlay", extension.effectiveInputOverlay().get()));
+            task.getJvmArgs().add(runtimeProperty("film", extension.effectiveFilm().get()));
             ClientStartupDeadline.install(
                     task,
                     readyFile(project, task),
@@ -215,7 +216,8 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                 runtimeProperty("disableRecipeToasts", extension.getDisableRecipeToasts().get()),
                 runtimeProperty("disableAdvancementToasts", extension.getDisableAdvancementToasts().get()),
                 runtimeProperty("disableAdvancementChatMessages", extension.getDisableAdvancementChatMessages().get()),
-                runtimeProperty("inputOverlay", extension.effectiveInputOverlay().get())
+                runtimeProperty("inputOverlay", extension.effectiveInputOverlay().get()),
+                runtimeProperty("film", extension.effectiveFilm().get())
         ));
 
         String openAlDrivers = project.getProviders()
@@ -261,7 +263,8 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
     private static Provider<List<String>> forwardedProjectProperties(Project project) {
         return project.getProviders().provider(() -> {
             List<String> forwarded = new ArrayList<>();
-            for (String name : List.of(ClientGameTestRecorderExtension.INPUT_OVERLAY_PROPERTY)) {
+            for (String name : List.of(ClientGameTestRecorderExtension.INPUT_OVERLAY_PROPERTY,
+                    ClientGameTestRecorderExtension.FILM_PROPERTY)) {
                 Object value = project.findProperty(name);
                 if (value != null) {
                     forwarded.add(name + "=" + value);

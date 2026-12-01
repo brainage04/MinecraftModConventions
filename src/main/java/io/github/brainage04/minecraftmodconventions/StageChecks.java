@@ -153,6 +153,14 @@ final class StageChecks {
         return caption;
     }
 
+    /**
+     * The open stage when a caption pushed on client tick {@code clientTick} is the stage's own, one that came within
+     * {@link #CAPTION_SETTLE_TICKS} of its start marker (the window {@link #caption} gives R4), else null.
+     */
+    synchronized String stageOpenedByCaption(int clientTick) {
+        return open && clientTick - startTick <= CAPTION_SETTLE_TICKS ? stage : null;
+    }
+
     /** Drops the open stage with no verdict, and with it the presses and arrivals it collected. */
     synchronized void abandon() {
         open = false;

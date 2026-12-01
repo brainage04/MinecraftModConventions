@@ -164,6 +164,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         File boundaries = new File(recordingDir, safeRecordingName + "-" + timestamp + "-boundaries.properties");
         File events = new File(recordingDir, safeRecordingName + "-" + timestamp + ".events.jsonl");
         File rawCapture = new File(recordingDir, safeRecordingName + "-" + timestamp + "-raw.mkv");
+        File rawCaptions = new File(recordingDir, safeRecordingName + "-" + timestamp + "-raw-captions.bin");
+        File captions = new File(recordingDir, safeRecordingName + "-" + timestamp + ".captions.bin");
         File progress = new File(recordingDir, safeRecordingName + "-" + timestamp + "-capture-progress.txt");
         File audioProgress = new File(recordingDir, safeRecordingName + "-" + timestamp + "-audio-packet-times.txt");
         File audioAnalysis = new File(recordingDir, safeRecordingName + "-" + timestamp + "-audio-analysis.txt");
@@ -223,6 +225,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         deleteIfExists(completeSignal.toPath());
         deleteIfExists(boundaries.toPath());
         deleteIfExists(events.toPath());
+        deleteIfExists(rawCaptions.toPath());
+        deleteIfExists(captions.toPath());
         deleteIfExists(progress.toPath());
         deleteIfExists(captureClock.toPath());
         deleteIfExists(videoPipe.toPath());
@@ -290,6 +294,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             if (gameCapture) {
                 processEnvironment.put("CLIENT_GAMETEST_RECORDING_CAPTURE_CLOCK", captureClock.getAbsolutePath());
                 processEnvironment.put("CLIENT_GAMETEST_RECORDING_CAPTURE_VIDEO", videoPipe.getAbsolutePath());
+                processEnvironment.put("CLIENT_GAMETEST_RECORDING_CAPTURE_CAPTIONS", rawCaptions.getAbsolutePath());
                 processEnvironment.put("CLIENT_GAMETEST_RECORDING_CAPTURE_AUDIO", audioPipe.getAbsolutePath());
             }
             if (!recordingProfile.isBlank()) {
@@ -484,7 +489,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (recordingStopObserved && rawCapture.isFile()) {
             try {
                 trimToWorldBoundaries(rawCapture, output, boundaryEvidence, prePadding, postPadding, frameRate,
-                        gpuDisplay != null && !gameCapture, failOnTornFrames);
+                        gpuDisplay != null && !gameCapture, failOnTornFrames, gameCapture ? rawCaptions : null, captions);
             } catch (RuntimeException exception) {
                 captureFailure = exception.toString();
                 getLogger().error("Could not trim recording; retaining raw boundary evidence.", exception);
@@ -605,6 +610,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         metadataModel.put("boundaries", boundaryEvidence);
         metadataModel.put("boundaryEvidence", boundaries.getAbsolutePath());
         metadataModel.put("events", events.isFile() ? events.getAbsolutePath() : null);
+        metadataModel.put("frameCaptions", captions.isFile() ? captions.getAbsolutePath() : null);
         metadataModel.put("rawCapture", rawCapture.getAbsolutePath());
         metadataModel.put("captureProgress", progress.getAbsolutePath());
         metadataModel.put("audioPacketTimestamps", audioProgress.getAbsolutePath());
@@ -1274,8 +1280,14 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         throw new GradleException("Audio packets did not cover the required capture boundary: " + through);
     }
 
+    /**
+     * Cuts the raw capture to the world's first tick and last present, padding included, into {@code output}. A game
+     * capture has a {@code rawCaptions} record (the client's caption id for every slot of its capture clock), which is
+     * aligned to the output's frames and written to {@code captions}; a capture with none (a screen grab) writes none.
+     */
     private void trimToWorldBoundaries(File raw, File output, Map<String, Object> evidence,
-            double prePadding, double postPadding, int fps, boolean cardDisplay, boolean failOnTornFrames) {
+            double prePadding, double postPadding, int fps, boolean cardDisplay, boolean failOnTornFrames,
+            File rawCaptions, File captions) {
         double firstTick = Long.parseLong(evidence.get("firstWorldTickStartUs").toString()) / 1_000_000.0;
         double lastTick = Long.parseLong(evidence.get("lastWorldTickEndUs").toString()) / 1_000_000.0;
         double requestedStart = firstTick - prePadding;
@@ -1291,6 +1303,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         double beforeFirstTickFrame = Double.NaN;
         double lastTickFrame = Double.NaN;
         double afterLastTickFrame = Double.NaN;
+        List<Double> rawFrameSeconds = new ArrayList<>();
         long frameIndex = 0;
         long startIndex = -1;
         long endIndex = -1;
@@ -1302,6 +1315,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 continue;
             }
             double pts = Double.parseDouble(timestamp);
+            rawFrameSeconds.add(pts);
             if (pts <= firstTick) {
                 beforeFirstTickFrame = firstTickFrame;
                 firstTickFrame = pts;
@@ -1350,6 +1364,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
                 "-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "aac", "-b:a", "160k",
                 "-movflags", "+faststart", output.getAbsolutePath()));
+        if (rawCaptions != null) {
+            writeFrameCaptions(rawCaptions, captions, rawFrameSeconds, startIndex, endIndex, evidence, fps, torn);
+        }
         if (cardDisplay) {
             evidence.put("tornFramesReplaced", torn);
             List<Integer> left = tornFrames(output);
@@ -1390,6 +1407,34 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         requireChangingPicture(output, selectedEnd - selectedStart, boundaryImages);
         getLogger().lifecycle("[CLIENT_GAMETEST_BOUNDARY] VIDEO_WINDOW pre={}s post={}s; raw frame interval [{}, {})",
                 firstTick - selectedStart, selectedEnd - lastTick, startIndex, endIndex);
+    }
+
+    /**
+     * Writes the caption record of {@code output}: the client's record of the capture's slots, cut to the raw frames
+     * {@code [startIndex, endIndex)} the output keeps and carried through the torn-frame repair. A record the client
+     * did not write, or one that stops before a kept frame's slot, fails the recording: the cut would have no caption
+     * to start a stage from.
+     */
+    private void writeFrameCaptions(File rawCaptions, File captions, List<Double> rawFrameSeconds, long startIndex,
+            long endIndex, Map<String, Object> evidence, int fps, List<Integer> torn) {
+        if (!rawCaptions.isFile()) {
+            throw new GradleException("The client wrote no caption record " + rawCaptions.getAbsolutePath()
+                    + ", so the cut has nothing to read each stage's first frame from.");
+        }
+        try {
+            int[] slotIds = FrameCaptions.parseRaw(Files.readAllBytes(rawCaptions.toPath()));
+            double[] seconds = rawFrameSeconds.stream().mapToDouble(Double::doubleValue).toArray();
+            long startFrames = FrameCaptions.startFrames(Long.parseLong(evidence.get("captureStartUs").toString()), fps);
+            int[] ids = FrameCaptions.align(slotIds, seconds, Math.toIntExact(startIndex), Math.toIntExact(endIndex),
+                    startFrames, fps, torn);
+            Files.write(captions.toPath(), FrameCaptions.encode(ids));
+            evidence.put("frameCaptionCount", ids.length);
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        } catch (IllegalArgumentException exception) {
+            throw new GradleException("The caption record does not cover the recording: " + exception.getMessage(),
+                    exception);
+        }
     }
 
     /** The torn frames of a video, by frame number; see {@link TornFrames}. */

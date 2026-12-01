@@ -99,4 +99,12 @@ class FrameCaptionsTest {
 
         assertArrayEquals(new int[] {6, 6, 7}, ids);
     }
+
+    @Test
+    void theStartFrameIsRecoveredFromTheMicrosecondTheRecorderWrote() {
+        // The recorder writes captureStartFrames * 1_000_000 / fps with integer division, which truncates.
+        long startUs = START_FRAMES * 1_000_000L / FPS;
+
+        assertEquals(START_FRAMES, FrameCaptions.startFrames(startUs, FPS));
+    }
 }

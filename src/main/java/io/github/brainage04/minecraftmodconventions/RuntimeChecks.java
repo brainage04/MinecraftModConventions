@@ -34,8 +34,8 @@ import java.util.concurrent.TimeUnit;
  * server ticks apart. With the wait, one client tick is one server tick.
  *
  * <p>Everything here does nothing outside a film: the checks run from {@link #beginFilm}, which the recorder calls
- * when it starts recording and which gives the film a clean state, to {@link #endFilm}. A unit test and a client
- * test that never records see no rule.
+ * when it starts recording a film ({@link GameTestRecorderEnvironment#isFilm}) and which gives the film a clean
+ * state, to {@link #endFilm}. A unit test and a client test that is not a film see no rule.
  */
 public final class RuntimeChecks {
     /** How long a client tick waits for the server to start its tick before the take fails. */
@@ -285,6 +285,15 @@ public final class RuntimeChecks {
         if (failure != null) {
             throw new AssertionError(failure);
         }
+    }
+
+    /**
+     * The marked stage a caption pushed now opens, for the event log: the stage's id while one is open and the caption
+     * comes in its first {@link StageChecks#CAPTION_SETTLE_TICKS} client ticks, else null. A caption span of a film with
+     * no markers is not a marked stage.
+     */
+    static String stageOpenedByCaption() {
+        return active && explicitSeen ? checks.stageOpenedByCaption(clientTick) : null;
     }
 
     private static void closeCaptionSpan() {

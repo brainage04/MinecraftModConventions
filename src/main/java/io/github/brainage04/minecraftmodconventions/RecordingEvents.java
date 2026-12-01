@@ -106,10 +106,18 @@ public final class RecordingEvents {
         }
     }
 
-    static void stage(boolean start, long millis, String stageId) {
+    static void stage(boolean start, long millis, String stageId, boolean liveCaption) {
         RecordingEventLog active = log;
         if (active != null) {
-            active.stage(start, millis, stageId);
+            active.stage(start, millis, stageId, liveCaption);
+        }
+    }
+
+    /** A caption pushed now, with the id the frame record names it by and the marked stage it opens, or null. */
+    static void caption(int captionId, String text, String stageId) {
+        RecordingEventLog active = log;
+        if (active != null) {
+            active.caption(System.currentTimeMillis(), captionId, text, stageId);
         }
     }
 }

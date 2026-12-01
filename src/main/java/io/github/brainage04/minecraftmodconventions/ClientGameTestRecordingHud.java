@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class ClientGameTestRecordingHud {
     private static final Identifier HUD_ID = Identifier.fromNamespaceAndPath(MinecraftModConventions.MOD_ID, "gametest_recording_feedback");
@@ -36,12 +37,17 @@ public final class ClientGameTestRecordingHud {
     private static final int TITLE_COLOR = 0xFFFFFFFF;
     private static final int SUBTITLE_COLOR = 0xFF90EE90;
     private static final int LOG_COLOR = 0xFFFFD54F;
+    /** The id of a frame in which no caption was drawn; every caption has an id of 1 or more. */
+    static final int NO_CAPTION = 0;
     private static final Object LOG_LOCK = new Object();
     private static final ArrayDeque<String> LOG_LINES = new ArrayDeque<>(MAX_LOG_LINES);
     private static volatile Step currentStep;
     /** The step's title and subtitle as one line, kept so the event log reads a string it need not build every tick. */
     private static volatile String caption = "";
     private static volatile PerformanceOverlayPlacement overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
+    private static final AtomicInteger CAPTION_IDS = new AtomicInteger();
+    /** The id of the caption this frame's panel drew, or {@link #NO_CAPTION}. */
+    private static volatile int drawnCaptionId = NO_CAPTION;
     /** This frame's performance panel, {@code x, y, width, height}, or null when it was not drawn. */
     private static volatile int[] performancePanelRect;
     private static boolean registered;
@@ -70,12 +76,14 @@ public final class ClientGameTestRecordingHud {
         CaptionWording.requireDescribesTheMod(title);
         CaptionWording.requireDescribesTheMod(subtitle);
         String text = captionOf(title, subtitle);
-        RuntimeChecks.caption(id, text);
         if (!isEnabledForEnvironment()) {
+            RuntimeChecks.caption(id, text);
             return;
         }
 
-        Step step = new Step(clean(id), clean(title), clean(subtitle));
+        Step step = new Step(clean(id), clean(title), clean(subtitle), nextCaptionId());
+        RecordingEvents.caption(step.captionId(), text, RuntimeChecks.stageOpenedByCaption());
+        RuntimeChecks.caption(id, text);
         currentStep = step;
         caption = text;
         log(step.id().isBlank() ? step.title() : step.id() + " - " + step.title());
@@ -123,9 +131,31 @@ public final class ClientGameTestRecordingHud {
         return rect;
     }
 
+    /** The next caption's id: 1 for the first caption of a recording, then one more each time. */
+    static int nextCaptionId() {
+        return CAPTION_IDS.incrementAndGet();
+    }
+
+    static void noteDrawnCaption(int captionId) {
+        drawnCaptionId = captionId;
+    }
+
+    /**
+     * The id of the caption this frame's panel drew, or {@link #NO_CAPTION} when it drew none, and forgets it. The
+     * capture calls this once a frame, right before the present, so a frame that skipped the HUD (a hidden HUD, no
+     * player) does not repeat the caption of the frame before it.
+     */
+    static int consumeDrawnCaptionId() {
+        int captionId = drawnCaptionId;
+        drawnCaptionId = NO_CAPTION;
+        return captionId;
+    }
+
     public static void clear() {
         currentStep = null;
         caption = "";
+        CAPTION_IDS.set(0);
+        drawnCaptionId = NO_CAPTION;
         overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
         performancePanelRect = null;
         synchronized (LOG_LOCK) {
@@ -144,10 +174,12 @@ public final class ClientGameTestRecordingHud {
             return;
         }
 
-        List<HudLine> lines = lines();
+        Step step = currentStep;
+        List<HudLine> lines = lines(step);
         if (lines.isEmpty()) {
             return;
         }
+        noteDrawnCaption(step == null ? NO_CAPTION : step.captionId());
 
         Font font = client.font;
         int width = 0;
@@ -234,11 +266,10 @@ public final class ClientGameTestRecordingHud {
         };
     }
 
-    private static List<HudLine> lines() {
+    private static List<HudLine> lines(Step step) {
         ArrayList<HudLine> lines = new ArrayList<>();
         lines.add(new HudLine(SHOWCASE_PROFILE ? "Feature showcase" : "GameTest Recording", HEADER_COLOR));
 
-        Step step = currentStep;
         if (step != null) {
             if (!SHOWCASE_PROFILE && !step.id().isBlank()) {
                 lines.add(new HudLine("Scenario: " + step.id(), LABEL_COLOR));
@@ -323,7 +354,7 @@ public final class ClientGameTestRecordingHud {
         return String.join(" ", parts);
     }
 
-    private record Step(String id, String title, String subtitle) {
+    private record Step(String id, String title, String subtitle, int captionId) {
     }
 
     private record HudLine(String text, int color) {
