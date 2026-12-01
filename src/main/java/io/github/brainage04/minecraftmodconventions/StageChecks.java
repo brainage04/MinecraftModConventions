@@ -34,7 +34,7 @@ final class StageChecks {
      * hotbar slot, a drop of the held item, or a swap with the offhand.
      */
     enum Kind {
-        ATTACK, USE, MOVE, HOTBAR, DROP, SWAP
+        ATTACK, USE, MOVE, HOTBAR, DROP, SWAP, PICK
     }
 
     /** A press or arrival that carries no payload: it matches any payload of its kind. */

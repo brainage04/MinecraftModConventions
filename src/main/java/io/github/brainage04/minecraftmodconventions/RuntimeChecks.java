@@ -60,6 +60,7 @@ public final class RuntimeChecks {
     private static int pendingCount;
     private static volatile int attackPacketsThisTick;
     private static volatile int useGroupsThisTick;
+    private static volatile int pickPacketsThisTick;
     private static final int[] carriedItemSendsThisTick = new int[Inventory.SELECTION_SIZE];
     private static final int[] carriedItemSendsLeft = new int[Inventory.SELECTION_SIZE];
     private static final int[] nextHotbarConsumeTicks = new int[Inventory.SELECTION_SIZE];
@@ -69,7 +70,7 @@ public final class RuntimeChecks {
 
     /** The keys a press of which the server may answer, by what each key does. */
     enum Role {
-        ATTACK, USE, MOVE, HOTBAR, DROP, SWAP, OTHER
+        ATTACK, USE, MOVE, HOTBAR, DROP, SWAP, PICK, OTHER
     }
 
     private RuntimeChecks() {
@@ -98,6 +99,7 @@ public final class RuntimeChecks {
         pendingCount = 0;
         attackPacketsThisTick = 0;
         useGroupsThisTick = 0;
+        pickPacketsThisTick = 0;
         Arrays.fill(carriedItemSendsThisTick, 0);
         Arrays.fill(nextHotbarConsumeTicks, 0);
         useClickOpen = false;
@@ -169,6 +171,7 @@ public final class RuntimeChecks {
         pendingCount = 0;
         attackPacketsThisTick = 0;
         useGroupsThisTick = 0;
+        pickPacketsThisTick = 0;
         Arrays.fill(carriedItemSendsThisTick, 0);
         Arrays.fill(nextHotbarConsumeTicks, 0);
         useClickOpen = false;
@@ -209,6 +212,7 @@ public final class RuntimeChecks {
         clientTick = tick;
         attackPacketsThisTick = 0;
         useGroupsThisTick = 0;
+        pickPacketsThisTick = 0;
         Arrays.fill(carriedItemSendsThisTick, 0);
         if (!active) {
             pendingCount = 0;
@@ -361,6 +365,7 @@ public final class RuntimeChecks {
         switch (kind) {
             case ATTACK -> attackPressed(name);
             case USE -> usePressed(name);
+            case PICK -> pickPressed(name);
             case HOTBAR -> hotbarPressed(name, slot);
             default -> press(kind, name, payloadOf(kind, options, name, slot));
         }
@@ -379,6 +384,10 @@ public final class RuntimeChecks {
 
     static void usePressed(String name) {
         candidatePressed(StageChecks.Kind.USE, name, StageChecks.NO_PAYLOAD);
+    }
+
+    static void pickPressed(String name) {
+        candidatePressed(StageChecks.Kind.PICK, name, StageChecks.NO_PAYLOAD);
     }
 
     static void hotbarPressed(String name, int slot) {
@@ -445,6 +454,7 @@ public final class RuntimeChecks {
         StageChecks current = checks;
         int attacksLeft = attackPacketsThisTick;
         int usesLeft = useGroupsThisTick;
+        int picksLeft = pickPacketsThisTick;
         System.arraycopy(carriedItemSendsThisTick, 0, carriedItemSendsLeft, 0, carriedItemSendsThisTick.length);
         int tick = clientTick;
         int kept = 0;
@@ -455,6 +465,8 @@ public final class RuntimeChecks {
                 sent = attacksLeft-- > 0;
             } else if (kind == StageChecks.Kind.USE) {
                 sent = usesLeft-- > 0;
+            } else if (kind == StageChecks.Kind.PICK) {
+                sent = picksLeft-- > 0;
             } else {
                 int slot = pendingPayloads[pending];
                 int consume = pendingTicks[pending];
@@ -478,7 +490,7 @@ public final class RuntimeChecks {
 
     /**
      * The game cleared the clicks it had queued, which it does when a screen opens ({@code Gui.java:263},
-     * {@code KeyMapping.java:57-60} and {@code :124-127}). A click not yet consumed is lost, so its press is taken
+     * {@code KeyMapping.java:57-60} and {@code :122-125}). A click not yet consumed is lost, so its press is taken
      * back and no later packet can be taken for it.
      */
     static void clicksReleased() {
@@ -498,6 +510,17 @@ public final class RuntimeChecks {
         }
         pendingCount = kept;
         Arrays.fill(nextHotbarConsumeTicks, 0);
+    }
+
+    /**
+     * The client sent a pick-item packet in the current client tick: from a block or an entity
+     * ({@code Minecraft.pickBlockOrEntity}, {@code MultiPlayerGameMode.java:571-577}), called by
+     * {@code RuntimeChecksPacketSendMixin}. A pick at air sends nothing.
+     */
+    public static void pickPacketSent() {
+        if (active) {
+            pickPacketsThisTick++;
+        }
     }
 
     /** The client sent a set-carried-item packet for {@code slot}, called by {@code RuntimeChecksPacketSendMixin}. */
@@ -583,6 +606,7 @@ public final class RuntimeChecks {
         return switch (role) {
             case ATTACK -> usingItem ? null : StageChecks.Kind.ATTACK;
             case USE -> usingItem ? null : StageChecks.Kind.USE;
+            case PICK -> usingItem ? null : StageChecks.Kind.PICK;
             case MOVE -> keyAlreadyDown ? null : StageChecks.Kind.MOVE;
             case HOTBAR -> StageChecks.Kind.HOTBAR;
             case DROP -> StageChecks.Kind.DROP;
@@ -604,16 +628,22 @@ public final class RuntimeChecks {
         if (name.equals(options.keyDrop.saveString())) {
             return Role.DROP;
         }
+        if (name.equals(options.keyPickItem.saveString())) {
+            return Role.PICK;
+        }
         return name.equals(options.keySwapOffhand.saveString()) ? Role.SWAP : Role.MOVE;
     }
 
-    /** The mapping of a key the server may answer (attack, use, movement, jump, sneak, sprint, hotbar, drop, swap), or null. */
+    /** The mapping of a key the server may answer (attack, use, pick, movement, jump, sneak, sprint, hotbar, drop, swap), or null. */
     private static KeyMapping mappingOf(Options options, String name) {
         if (name.equals(options.keyAttack.saveString())) {
             return options.keyAttack;
         }
         if (name.equals(options.keyUse.saveString())) {
             return options.keyUse;
+        }
+        if (name.equals(options.keyPickItem.saveString())) {
+            return options.keyPickItem;
         }
         if (name.equals(options.keyUp.saveString())) {
             return options.keyUp;
@@ -707,6 +737,11 @@ public final class RuntimeChecks {
             throw new IllegalArgumentException("A press cadence is for the attack or use key, not " + key.saveString());
         }
         return kind;
+    }
+
+    /** The server received a pick-item request, from a block or an entity; see {@link #inputPacketArrived}. */
+    public static void pickPacketArrived(UUID player) {
+        arrival(player, StageChecks.Kind.PICK, StageChecks.NO_PAYLOAD);
     }
 
     /** The server received a use request (item, block or entity); see {@link #inputPacketArrived}. */

@@ -1,6 +1,8 @@
 package io.github.brainage04.minecraftmodconventions.mixin;
 
 import io.github.brainage04.minecraftmodconventions.RuntimeChecks;
+import net.minecraft.network.protocol.game.ServerboundPickItemFromBlockPacket;
+import net.minecraft.network.protocol.game.ServerboundPickItemFromEntityPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerInputPacket;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
@@ -19,13 +21,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Tells the runtime rules when the server handles the packets a press makes it receive: the player's input
  * (movement, jump, sneak, sprint), the selected slot, the attack's punch, the drop, swap and stab actions, and the
- * three use requests (item, block and entity). A use request counts when the server receives it, whether or not the
- * game then uses anything: spawn protection and a vanished or out-of-range target skip the game's use call, and
+ * three use requests (item, block and entity) and the two pick-item requests (block and entity). A use request
+ * counts when the server receives it, whether or not the game then uses anything: spawn protection and a vanished or out-of-range target skip the game's use call, and
  * Fabric's callbacks with it ({@code ServerGamePacketListenerImpl.java:1427-1431}, {@code :1904-1906}).
  *
  * <p>Each handler starts with {@code PacketUtils.ensureRunningOnSameThread}, which throws on the network thread and
  * returns on the server's main thread ({@code ServerGamePacketListenerImpl.java:431}, {@code :1333}, {@code :1404},
- * {@code :1473}, {@code :1545}, {@code :1765} and {@code :1898} in 26.3), so injecting after it counts each packet
+ * {@code :709}, {@code :743}, {@code :1473}, {@code :1545}, {@code :1765} and {@code :1898} in 26.3), so injecting after it counts each packet
  * once, when the server acts on it. Every hook names the packet's player: only the filming player's packets count. A
  * client with no film runs the rules' hooks as no-ops.
  */
@@ -67,6 +69,16 @@ abstract class ServerGamePacketListenerImplMixin {
     @Inject(method = "handleInteract", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
     private void runtimeChecksInteractPacket(ServerboundInteractPacket packet, CallbackInfo callback) {
         RuntimeChecks.usePacketArrived(player.getUUID());
+    }
+
+    @Inject(method = "handlePickItemFromBlock", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
+    private void runtimeChecksPickItemFromBlockPacket(ServerboundPickItemFromBlockPacket packet, CallbackInfo callback) {
+        RuntimeChecks.pickPacketArrived(player.getUUID());
+    }
+
+    @Inject(method = "handlePickItemFromEntity", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))
+    private void runtimeChecksPickItemFromEntityPacket(ServerboundPickItemFromEntityPacket packet, CallbackInfo callback) {
+        RuntimeChecks.pickPacketArrived(player.getUUID());
     }
 
     @Inject(method = "handlePlayerAction", at = @At(value = "INVOKE", target = ENSURE_ON_SERVER_THREAD, shift = At.Shift.AFTER))

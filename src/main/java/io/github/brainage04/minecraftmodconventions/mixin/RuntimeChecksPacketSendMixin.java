@@ -4,6 +4,8 @@ import io.github.brainage04.minecraftmodconventions.RuntimeChecks;
 import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundInteractPacket;
+import net.minecraft.network.protocol.game.ServerboundPickItemFromBlockPacket;
+import net.minecraft.network.protocol.game.ServerboundPickItemFromEntityPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
@@ -19,7 +21,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * the use requests ({@code MultiPlayerGameMode.useItemOn}, {@code useItem} and {@code interact}, sent at
  * {@code MultiPlayerGameMode.java:292} and {@code :454}), which one {@code Minecraft.startUseItem} call can send more
  * than one of (once for each hand), the attack packets (a punch, {@code Minecraft.java:1685} and {@code :1606}, or a
- * piercing weapon's stab action, {@code MultiPlayerGameMode.java:530-532}), and the selected slot ({@code ensureHasSentCarriedItem},
+ * piercing weapon's stab action, {@code MultiPlayerGameMode.java:530-532}), the pick-item packets
+ * ({@code MultiPlayerGameMode.java:571-577}), and the selected slot ({@code ensureHasSentCarriedItem},
  * {@code MultiPlayerGameMode.java:314}), which any of several actions or the game mode's own tick sends.
  */
 @Mixin(ClientCommonPacketListenerImpl.class)
@@ -33,6 +36,9 @@ abstract class RuntimeChecksPacketSendMixin {
                 || packet instanceof ServerboundPlayerActionPacket action
                 && action.getAction() == ServerboundPlayerActionPacket.Action.STAB) {
             RuntimeChecks.attackPacketSent();
+        } else if (packet instanceof ServerboundPickItemFromBlockPacket
+                || packet instanceof ServerboundPickItemFromEntityPacket) {
+            RuntimeChecks.pickPacketSent();
         } else if (packet instanceof ServerboundSetCarriedItemPacket carriedItem) {
             RuntimeChecks.carriedItemSent(carriedItem.getSlot());
         }
