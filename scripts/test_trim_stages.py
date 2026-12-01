@@ -39,12 +39,14 @@ def marker_of(video, index):
                           check=True, capture_output=True).stdout[0]
 
 
-def make_video(path, fps, audio_seconds=0):
-    command = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-               f"testsrc2=s={WIDTH}x{HEIGHT}:r={fps}:d={FILM_SECONDS}"]
+def make_video(path, fps, audio_seconds=0, static=False):
+    """With `static`, every frame is the same grey picture, so only timestamps can tell the frames apart."""
+    source = f"color=c=gray:s={WIDTH}x{HEIGHT}:r={fps}:d={FILM_SECONDS}" if static \
+        else f"testsrc2=s={WIDTH}x{HEIGHT}:r={fps}:d={FILM_SECONDS}"
+    command = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source]
     if audio_seconds:
         command += ["-f", "lavfi", "-i", f"sine=d={audio_seconds}"]
-    command += ["-vf", f"geq=lum='if(lt(X,{MARKER_SIZE})*lt(Y,{MARKER_SIZE}),mod(N*{MARKER_STEP},{MARKER_SPAN})"
+    command += ["-vf", "null" if static else f"geq=lum='if(lt(X,{MARKER_SIZE})*lt(Y,{MARKER_SIZE}),mod(N*{MARKER_STEP},{MARKER_SPAN})"
                        f"+{MARKER_BASE},lum(X,Y))':cb='cb(X,Y)':cr='cr(X,Y)'",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "10"]
     if audio_seconds:
@@ -81,12 +83,12 @@ class Fixture:
     """
 
     def __init__(self, test, fps=30, stages=None, captions=None, shown=None, tick_from_s=2.5, tick_until_s=7.0,
-                 audio_seconds=0, key_record=True):
+                 audio_seconds=0, key_record=True, static=False):
         self.dir = Path(tempfile.mkdtemp())
         test.addCleanup(shutil.rmtree, self.dir)
         self.fps = fps
         self.video = self.dir / "film.mp4"
-        make_video(self.video, fps, audio_seconds)
+        make_video(self.video, fps, audio_seconds, static)
         self.count = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
                                          "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(self.video)],
                                         check=True, capture_output=True, text=True).stdout.strip())
@@ -321,6 +323,27 @@ class CutIsCheckedAgainstTheRecordTest(unittest.TestCase):
         self.assertNotIn("the cut holds", printed, "the frame count alone caught the shift")
         self.assertRegex(printed, r"R5 FAIL stage a: the clip starts on source frame \d+ \(.*\), the plan starts on frame \d+")
         self.assertRegex(printed, r"R5 FAIL stage a: the clip ends on source frame \d+ \(.*\), the plan ends on frame \d+")
+
+    def test_a_cut_shifted_one_frame_earlier_at_both_ends_fails_r5_even_when_every_frame_looks_the_same(self):
+        fixture = Fixture(self, static=True, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
+        original = trim_stages.cut_clip
+
+        def one_frame_earlier(video, begin, finish, part):
+            original(video, begin - 1 / fixture.fps, finish - 1 / fixture.fps, part)
+
+        with mock.patch.object(trim_stages, "cut_clip", one_frame_earlier):
+            status, printed = fixture.trim()
+
+        self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
+        self.assertNotIn("the cut holds", printed, "the frame count alone caught the shift")
+        self.assertRegex(printed, r"R5 FAIL stage a: the clip starts on source frame \d+ \(.*\), the plan starts on frame \d+")
+        self.assertRegex(printed, r"R5 FAIL stage a: the clip ends on source frame \d+ \(.*\), the plan ends on frame \d+")
+
+    def test_a_cut_of_a_static_picture_on_the_planned_frames_passes(self):
+        fixture = Fixture(self, static=True, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
 
     def test_a_clip_that_begins_on_the_first_frame_of_the_video_keeps_its_last_frame(self):
         fixture = Fixture(self, stages=[("a", 0.0, 2.0, False)], captions=[(1, 0.0, "a")], shown=[(0, 1)],
