@@ -28,20 +28,11 @@ from pathlib import Path
 MILLIS_PER_SECOND = 1000.0
 TRAIL = 0.12
 # A clip is asked to start this fraction of a frame interval before its first frame and to end this far after its last.
-# ffmpeg keeps a frame whose time is at or after `-ss` and less than `-to - -ss` after the first kept frame's time, and
-# writes the part with its first frame at 0. Half a frame leaves a tie: probing 30 fps parts cut at `pts - 0.5 / fps`
-# and `pts + 0.5 / fps` gave one frame too many for some first frames and not for others, and the part's first time
-# was one frame off. A quarter frame left every probed part (30 and 60 fps, first frames 0 to 140) at exactly the
-# planned frames, with the part's first time exactly the margin before the frame's own.
+# ffmpeg keeps a frame whose time is at or after `-ss` and less than `-to - -ss` after the first kept frame's time.
+# Half a frame leaves a tie: probing 30 fps parts cut at `pts - 0.5 / fps` and `pts + 0.5 / fps` gave one frame too
+# many for some first frames and not for others. A quarter frame left every probed part (30 and 60 fps, first frames
+# 0 to 140) at exactly the planned frames.
 CUT_MARGIN_FRAMES = 0.25
-# The pictures that tell which source frame a part starts or ends on are this many pixels wide and high, in grey.
-PICTURE_WIDTH = 320
-PICTURE_HEIGHT = 180
-# A frame next to the planned one counts as the one a part really shows only when its picture is nearer to the part's
-# by more than this many grey levels (mean over the picture). The part is the planned frame re-encoded at crf 18: in
-# the fixtures its mean difference from that frame was 0.12 to 0.21 levels and from its neighbours 2.3 to 3.2, and a
-# static scene, where neighbours look the same, keeps the plan.
-FRAME_MATCH_MARGIN = 1.0
 # The cut may be shorter than its windows by this much (a frame at 30 fps, and the rounding of the encoder's last
 # packet) before the cut counts as having lost the end of a stage.
 CUT_TOLERANCE_S = 0.1
@@ -296,49 +287,27 @@ def cut_failures(windows: list, source_seconds: float, cut_seconds: float) -> li
     return failures
 
 
-def frame_pictures(video, indices) -> dict:
-    """{frame index: grey picture of `PICTURE_WIDTH` x `PICTURE_HEIGHT` bytes} for the frames of `indices`."""
-    wanted = sorted(set(indices))
-    selection = "+".join(f"eq(n\\,{index})" for index in wanted)
-    decoded = subprocess.run([
-        "ffmpeg", "-v", "error", "-i", str(video), "-vf",
-        f"select='{selection}',scale={PICTURE_WIDTH}:{PICTURE_HEIGHT}:flags=area,format=gray",
-        "-fps_mode", "passthrough", "-frames:v", str(len(wanted)), "-f", "rawvideo", "-",
-    ], check=True, capture_output=True).stdout
-    size = PICTURE_WIDTH * PICTURE_HEIGHT
-    return {index: decoded[position * size:(position + 1) * size] for position, index in enumerate(wanted)
-            if len(decoded) >= (position + 1) * size}
+def nearest_frame(times: list, seconds: float) -> int:
+    """The index of the frame whose time is nearest to `seconds`."""
+    above = bisect.bisect_left(times, seconds)
+    if above == 0:
+        return 0
+    if above == len(times):
+        return len(times) - 1
+    return above if times[above] - seconds < seconds - times[above - 1] else above - 1
 
 
-def picture_distance(a: bytes, b: bytes) -> float:
-    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
-
-
-def real_frame(picture: bytes, planned: int, pictures: dict) -> int:
-    """The source frame, among the planned frame and its neighbours in `pictures`, that `picture` shows."""
-    nearest = min(pictures, key=lambda index: picture_distance(picture, pictures[index]))
-    if picture_distance(picture, pictures[nearest]) + FRAME_MATCH_MARGIN < picture_distance(picture, pictures[planned]):
-        return nearest
-    return planned
-
-
-def endpoint_failures(clip: list, part_frames: int, part_pictures: dict, source_pictures: dict, pushes: list,
-                      record: tuple, frame_ms: list) -> list:
-    """R5 on one part of the cut: the part's first and last frame are matched against the planned source frame and
-    the one on each side of it, so a part cut one frame early or late is named even when it holds the right number of
-    frames. The frames the part really starts and ends on must show the captions the plan requires of them."""
-    begin, _, name, first, last, (start_ms, expected), (end_stage, end_ms, live) = clip
-    last_part = part_frames - 1
-    if part_frames < 1 or last_part not in part_pictures or 0 not in part_pictures or first not in source_pictures \
-            or last not in source_pictures:
-        return [f"R5 FAIL stage {name}: the pictures of the cut part's first and last frame, and of source frames "
-                f"{first} and {last}, could not be read"]
-
-    def near(frame: int) -> dict:
-        return {index: source_pictures[index] for index in (frame - 1, frame, frame + 1) if index in source_pictures}
-
-    opened = real_frame(part_pictures[0], first, near(first))
-    closed = real_frame(part_pictures[last_part], last, near(last))
+def endpoint_failures(clip: list, part_times: list, source_times: list, pushes: list, record: tuple,
+                      frame_ms: list) -> list:
+    """R5 on one part of the cut. `cut_clip` keeps the source's timestamps in the part (`-copyts`), so the part's first
+    and last time name the source frames it starts and ends on, whatever the pictures look like. A part that starts or
+    ends on another frame than planned fails even when it holds the right number of frames, and the frames it really
+    starts and ends on must show the captions the plan requires of them."""
+    _, _, name, first, last, (start_ms, expected), (end_stage, end_ms, live) = clip
+    if not part_times:
+        return [f"R5 FAIL stage {name}: the cut part holds no frames"]
+    opened = nearest_frame(source_times, part_times[0])
+    closed = nearest_frame(source_times, part_times[-1])
     failures = []
 
     def show(frame: int) -> str:
@@ -407,7 +376,7 @@ def frame_times(video) -> list:
 def cut_clip(video, begin, finish, part):
     subprocess.run([
         "ffmpeg", "-v", "error", "-y",
-        "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
+        "-copyts", "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
         "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k", str(part),
     ], check=True)
@@ -435,9 +404,6 @@ def main(argv) -> int:
     lives = [live_caption(events, start_ms, stage) for start_ms, _, stage in spans]
     windows, failures = windows_from(spans, lives, pushes, record, frame_ms, video_start_ms)
     merged = merge(windows)
-    neighbours = {index for clip in merged for frame in clip[3:5] for index in (frame - 1, frame, frame + 1)
-                  if 0 <= index < len(pts)}
-    source_pictures = frame_pictures(video_path, neighbours) if neighbours else {}
 
     parts = []
     counts = []
@@ -448,10 +414,9 @@ def main(argv) -> int:
         part = out_path.with_name(f"{out_path.stem}-part{index}.mp4")
         cut_clip(video_path, begin, end, part)
         parts.append(part)
-        held = frame_count(part)
-        counts.append(held)
-        failures += endpoint_failures(clip, held, frame_pictures(part, {0, held - 1}) if held else {},
-                                      source_pictures, pushes, record, frame_ms)
+        part_times = frame_times(part)
+        counts.append(frame_count(part))
+        failures += endpoint_failures(clip, part_times, pts, pushes, record, frame_ms)
 
     listing = out_path.with_name(f"{out_path.stem}-concat.txt")
     listing.write_text("".join(f"file '{part.name}'\n" for part in parts))
