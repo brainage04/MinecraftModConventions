@@ -51,6 +51,7 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
     /** The task that inserts the final and this. that Checkstyle reports after the OpenRewrite recipes ran. */
     public static final String FIX_STYLE_RESIDUAL_TASK = "fixStyleResidual";
     private static final String FIX_STYLE_CHECK_PREFIX = "fixStyleCheck";
+    static final String PRUNE_BASELINE_TASK = "pruneStyleBaseline";
     /** The Checkstyle modules whose findings a project may tolerate through its baseline. */
     static final Set<String> BASELINED_CHECKS = Set.of(
             "FinalParameters", "FinalLocalVariable", "RequireThis", "NeedBraces", "IllegalImport", "MemberName",
@@ -247,7 +248,8 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         CheckstyleExtension checkstyle = project.getExtensions().getByType(CheckstyleExtension.class);
         checkstyle.setToolVersion(CHECKSTYLE_VERSION);
         checkstyle.setConfig(project.getResources().getText().fromString(CHECKSTYLE_CONFIG));
-        String severity = styleSeverity(strictStyle(project).get());
+        // Update mode takes precedence over strictStyle: it has to see the findings as baseline findings to write them.
+        String severity = styleSeverity(strictStyle(project).get() && !updateBaseline(project).get());
         checkstyle.setConfigProperties(Map.of(STYLE_SEVERITY_PROPERTY, severity, PRODUCTION_SEVERITY_PROPERTY, severity));
         // The baseline task action below fails the build on every error, and prints what it fails on, so Checkstyle
         // itself neither fails nor prints the findings the baseline tolerates.
@@ -257,9 +259,24 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         Path baselineFile = projectDir.resolve(StyleBaseline.FILE_NAME);
         boolean ignoreBaseline = strictStyle(project).get();
         boolean updateBaseline = updateBaseline(project).get();
+        TaskProvider<Task> prune = project.getTasks().register(PRUNE_BASELINE_TASK, task -> {
+            task.setGroup("verification");
+            task.setDescription("With -P" + StyleBaseline.UPDATE_PROPERTY + "=true, drops the baseline lines of files "
+                    + "that no longer exist, which the checks cannot do when a project has no sources left.");
+            task.onlyIf(spec -> updateBaseline);
+            task.doLast(_ -> {
+                try {
+                    StyleBaseline.prune(baselineFile, projectDir);
+                } catch (java.io.IOException failure) {
+                    throw new GradleException("Could not prune " + baselineFile, failure);
+                }
+            });
+        });
+        project.getTasks().named("check").configure(task -> task.dependsOn(prune));
         project.getTasks().withType(Checkstyle.class)
                 .matching(task -> !task.getName().startsWith(FIX_STYLE_CHECK_PREFIX))
                 .configureEach(task -> {
+                    task.dependsOn(prune);
                     task.onlyIf(spec -> strictQuality.get());
                     task.getInputs().files(baselineFile.toFile()).withPropertyName("styleBaseline")
                             .withPathSensitivity(PathSensitivity.NONE);
@@ -298,6 +315,10 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
             Checkstyle task, Path projectDir, Path baselineFile, boolean ignoreBaseline, boolean update) {
         try {
             File report = task.getReports().getXml().getOutputLocation().get().getAsFile();
+            if (!report.isFile()) {
+                throw new GradleException("Checkstyle wrote no XML report at " + report + ", so the style baseline "
+                        + "cannot be checked. Leave reports.xml.required on.");
+            }
             List<String> errors = StyleBaseline.readCheckstyleReport(report, projectDir, BASELINED_CHECKS, true).stream()
                     .map(StyleBaseline.Hit::describe)
                     .toList();

@@ -93,9 +93,6 @@ final class StyleBaseline {
     static List<Hit> readCheckstyleReport(File report, Path projectDir, Set<String> rules, boolean errors)
             throws Exception {
         List<Hit> hits = new ArrayList<>();
-        if (!report.isFile()) {
-            return hits;
-        }
         NodeList files = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(report)
                 .getElementsByTagName("file");
         for (int index = 0; index < files.getLength(); index++) {
@@ -115,6 +112,14 @@ final class StyleBaseline {
             }
         }
         return hits;
+    }
+
+    /** Drops the lines of files that no longer exist under {@code projectDir}. */
+    static void prune(Path file, Path projectDir) throws IOException {
+        Map<Key, Integer> counts = read(file);
+        if (counts.keySet().removeIf(key -> !Files.exists(projectDir.resolve(key.path())))) {
+            write(file, counts);
+        }
     }
 
     static String relative(Path projectDir, Path file) {

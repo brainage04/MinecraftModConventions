@@ -37,6 +37,8 @@ public final class CodeConventionsCheck {
                                 + "mod's main and client sources.");
                         task.getProjectDirectory().set(project.getProjectDir().getAbsolutePath());
                         task.getBaseline().from(project.getLayout().getProjectDirectory().file(StyleBaseline.FILE_NAME));
+                        task.dependsOn(project.getTasks().matching(
+                                other -> other.getName().equals(JavaQualityConventionsPlugin.PRUNE_BASELINE_TASK)));
                         task.getUpdateBaseline().set(JavaQualityConventionsPlugin.updateBaseline(project));
                         task.getScannedPaths().set(project.provider(() -> task.getSources().getAsFileTree().getFiles()
                                 .stream()
