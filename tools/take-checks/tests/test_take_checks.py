@@ -550,8 +550,8 @@ class TakeChecksTest(unittest.TestCase):
         for rule in RULES:
             self.assert_verdict(verdicts, rule, "PASS")
 
-    def test_the_event_log_streams_rule_check_and_hold_are_known(self):
-        streams = {"ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span"}
+    def test_the_event_log_streams_rule_check_hold_span_and_caption_are_known(self):
+        streams = {"ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span", "caption"}
         completed, _ = self.run_case(steady_rows(), boundaries(), streams=streams)
         self.assertNotEqual(2, completed.returncode, completed.stderr)
 

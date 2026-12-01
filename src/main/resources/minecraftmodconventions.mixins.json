@@ -15,7 +15,9 @@
     "RecordingMinecraftMixin",
     "RecordingMouseHandlerMixin",
     "RecordingSoundEngineMixin",
-    "RecordingSoundLibraryMixin"
+    "RecordingSoundLibraryMixin",
+    "RuntimeChecksMinecraftMixin",
+    "RuntimeChecksPacketSendMixin"
   ],
   "injectors": {
     "defaultRequire": 1

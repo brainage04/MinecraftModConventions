@@ -140,59 +140,45 @@ class RuntimeChecksTest {
 
     // Which presses the server is expected to answer.
 
-    private static StageChecks.Kind expected(RuntimeChecks.Role role, boolean screenOpen, boolean targetsSomething,
-            boolean holdsAnItem, boolean keyAlreadyDown, boolean slotAlreadySelected) {
-        return RuntimeChecks.expectedKind(role, screenOpen, targetsSomething, holdsAnItem, keyAlreadyDown,
-                slotAlreadySelected, false);
+    private static StageChecks.Kind expected(RuntimeChecks.Role role, boolean screenOpen, boolean keyAlreadyDown) {
+        return RuntimeChecks.expectedKind(role, screenOpen, keyAlreadyDown, false);
     }
 
     @Test
-    void anAttackReachesTheServerWhetherItTargetsSomethingOrAir() {
-        assertEquals(StageChecks.Kind.ATTACK, expected(RuntimeChecks.Role.ATTACK, false, true, false, false, false));
-        assertEquals(StageChecks.Kind.ATTACK, expected(RuntimeChecks.Role.ATTACK, false, false, true, false, false));
-    }
-
-    @Test
-    void aUseReachesTheServerOnATargetOrWithAnItemInHandButNotWithEmptyHandsOnAir() {
-        assertEquals(StageChecks.Kind.USE, expected(RuntimeChecks.Role.USE, false, true, false, false, false));
-        assertEquals(StageChecks.Kind.USE, expected(RuntimeChecks.Role.USE, false, false, true, false, false));
-        assertNull(expected(RuntimeChecks.Role.USE, false, false, false, false, false));
+    void anAttackUseOrHotbarKeyIsACandidateWhateverTheHandTheTargetOrTheSelectedSlot() {
+        assertEquals(StageChecks.Kind.ATTACK, expected(RuntimeChecks.Role.ATTACK, false, false));
+        assertEquals(StageChecks.Kind.USE, expected(RuntimeChecks.Role.USE, false, false));
+        assertEquals(StageChecks.Kind.HOTBAR, expected(RuntimeChecks.Role.HOTBAR, false, false));
     }
 
     @Test
     void anAttackOrUseWhileAnItemIsInUseSendsNothing() {
-        assertNull(RuntimeChecks.expectedKind(RuntimeChecks.Role.ATTACK, false, true, true, false, false, true));
-        assertNull(RuntimeChecks.expectedKind(RuntimeChecks.Role.USE, false, true, true, false, false, true));
+        assertNull(RuntimeChecks.expectedKind(RuntimeChecks.Role.ATTACK, false, false, true));
+        assertNull(RuntimeChecks.expectedKind(RuntimeChecks.Role.USE, false, false, true));
     }
 
     @Test
     void aDropAndASwapOfTheOffhandAlwaysReachTheServer() {
-        assertEquals(StageChecks.Kind.DROP, expected(RuntimeChecks.Role.DROP, false, false, false, false, false));
-        assertEquals(StageChecks.Kind.SWAP, expected(RuntimeChecks.Role.SWAP, false, false, false, false, false));
+        assertEquals(StageChecks.Kind.DROP, expected(RuntimeChecks.Role.DROP, false, false));
+        assertEquals(StageChecks.Kind.SWAP, expected(RuntimeChecks.Role.SWAP, false, false));
     }
 
     @Test
     void aMovementKeyReachesTheServerOnlyWhenItWasNotAlreadyDown() {
-        assertEquals(StageChecks.Kind.MOVE, expected(RuntimeChecks.Role.MOVE, false, false, false, false, false));
-        assertNull(expected(RuntimeChecks.Role.MOVE, false, false, false, true, false));
-    }
-
-    @Test
-    void aHotbarKeyReachesTheServerOnlyWhenItChangesTheSelectedSlot() {
-        assertEquals(StageChecks.Kind.HOTBAR, expected(RuntimeChecks.Role.HOTBAR, false, false, false, false, false));
-        assertNull(expected(RuntimeChecks.Role.HOTBAR, false, false, false, false, true));
+        assertEquals(StageChecks.Kind.MOVE, expected(RuntimeChecks.Role.MOVE, false, false));
+        assertNull(expected(RuntimeChecks.Role.MOVE, false, true));
     }
 
     @Test
     void aPressWithAScreenOpenNeverReachesTheGameSoNothingIsExpected() {
         for (RuntimeChecks.Role role : RuntimeChecks.Role.values()) {
-            assertNull(expected(role, true, true, true, false, false), role.name());
+            assertNull(expected(role, true, false), role.name());
         }
     }
 
     @Test
     void anyOtherKeyIsNotJudged() {
-        assertNull(expected(RuntimeChecks.Role.OTHER, false, true, true, false, false));
+        assertNull(expected(RuntimeChecks.Role.OTHER, false, false));
     }
 
     // Movement, hotbar, punch, drop and swap presses, answered by the packets the server handles.
@@ -319,17 +305,684 @@ class RuntimeChecksTest {
     }
 
     @Test
-    void aUseCallbackForAnotherPlayerAnswersNothing() {
+    void aUseRequestReceiptForAnotherPlayerAnswersNothing() {
         pressWith(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD,
-                () -> RuntimeChecks.useArrived(OTHER_PLAYER));
+                () -> RuntimeChecks.usePacketArrived(OTHER_PLAYER));
 
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
     }
 
     @Test
-    void aUseCallbackForTheFilmingPlayerAnswersAUsePress() {
+    void aUseRequestReceiptForTheFilmingPlayerAnswersAUsePress() {
         pressWith(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD,
-                () -> RuntimeChecks.useArrived(PLAYER));
+                () -> RuntimeChecks.usePacketArrived(PLAYER));
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    private static final String ATTACK_KEY = "key.mouse.left";
+    private static final int ATTACK_GAP_TICKS = 5;
+
+    /** A client tick as the game runs it: its start, what the client sends in it, its end. */
+    private static void clientTick(int tick, Runnable sends) {
+        RuntimeChecks.serverTickStarted(tick);
+        RuntimeChecks.startClientTick();
+        sends.run();
+        RuntimeChecks.endClientTick();
+    }
+
+    private static void clientTick(int tick, int attackSends) {
+        clientTick(tick, () -> {
+            for (int send = 0; send < attackSends; send++) {
+                RuntimeChecks.attackPacketSent();
+            }
+        });
+    }
+
+    private static void serverTick(int tick) {
+        clientTick(tick, 0);
+    }
+
+    /** Two attack presses {@link #ATTACK_GAP_TICKS} client ticks apart, the game sending both, the second punch {@code secondPunchLate} ticks late or never. */
+    private static void twoSentAttacks(boolean secondPunchArrives, int secondPunchLate) {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 1);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        for (int tick = 2; tick <= ATTACK_GAP_TICKS; tick++) {
+            serverTick(FIRST_SERVER_TICK + tick);
+        }
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        int secondTick = FIRST_SERVER_TICK + ATTACK_GAP_TICKS + 1;
+        clientTick(secondTick, 1);
+        for (int late = 0; late < secondPunchLate; late++) {
+            serverTick(secondTick + 1 + late);
+        }
+        if (secondPunchArrives) {
+            RuntimeChecks.punchPacketArrived(PLAYER);
+        }
+        serverTick(secondTick + secondPunchLate + 1);
+    }
+
+    @Test
+    void twoAttacksFiveTicksApartThatTheGameSentAreBothJudgedAndPassWithBothPunches() {
+        twoSentAttacks(true, 0);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void theSecondOfTwoSentAttacksFailsWithoutItsPunch() {
+        twoSentAttacks(false, 0);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(ATTACK_KEY + " press #2"), failure.getMessage());
+    }
+
+    @Test
+    void theSecondOfTwoSentAttacksFailsWhenItsPunchIsOneTickLate() {
+        twoSentAttacks(true, 1);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().startsWith("R1 FAIL stage " + STAGE + ":"), failure.getMessage());
+        assertTrue(failure.getMessage().contains(ATTACK_KEY + " press #2"), failure.getMessage());
+    }
+
+    @Test
+    void ofTwoAttacksQueuedInOneTickTheFirstTheGameSentIsJudgedAndTheOtherIsNot() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 1);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void theAttackTheGameSentOutOfTwoQueuedStillFailsWithoutItsPunch() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(ATTACK_KEY + " press #1"), failure.getMessage());
+        assertFalse(failure.getMessage().contains("press #2"), failure.getMessage());
+    }
+
+    @Test
+    void twoAttackPacketsForOnePressJudgeOnePressAndFailNothing() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 2);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void anAttackPressTheGameSentNothingForIsNotJudged() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 0);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void anAttackPacketOfAnEarlierTickDoesNotAnswerALaterPress() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 1);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 2, 0);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void anAttackPacketThatNeverReachesTheServerFailsTheStage() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(ATTACK_KEY + " press #1"), failure.getMessage());
+    }
+
+    @Test
+    void anAttackPressOfAStageThatEndedBeforeTheTickEndsSkipsNothingInTheNextStage() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.press(StageChecks.Kind.ATTACK, ATTACK_KEY, StageChecks.NO_PAYLOAD);
+        clientTick(FIRST_SERVER_TICK + 1, 0);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "its punch never came");
+    }
+
+    @Test
+    void aHotbarPressWhoseSlotTheGameSentInItsOwnTickIsAnsweredByThePacketInThatTick() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", 1);
+        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.carriedItemSent(1);
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aHotbarPacketOneTickAfterTheClientSentTheSlotFails() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", 1);
+        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.carriedItemSent(1);
+        serverTick(FIRST_SERVER_TICK + 2);
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, 1);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    private static final String HOTBAR_KEY_2 = "key.keyboard.2";
+    private static final String USE_KEY = "key.mouse.right";
+    private static final String PICK_KEY = "key.mouse.middle";
+    private static final int SLOT_0 = 0;
+    private static final int SLOT_1 = 1;
+    private static final int SLOT_2 = 2;
+
+    @Test
+    void aSlotKeyForTheSelectedSlotPressedBeforeAnotherThatTheClientEndsOnSendsNothingAndFailsNothing() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed("key.keyboard.2", SLOT_1);
+        RuntimeChecks.hotbarPressed("key.keyboard.1", SLOT_0);
+        serverTick(FIRST_SERVER_TICK + 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aLoneSlotPressWhosePacketTheClientSentOnTheNextTickIsJudgedAndPassesWhenItArrivesThen() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        serverTick(FIRST_SERVER_TICK + 1);
+        clientTick(FIRST_SERVER_TICK + 2, () -> RuntimeChecks.carriedItemSent(SLOT_2));
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, SLOT_2);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aSlotPressTheClientSentInItsOwnTickIsJudgedFromThatTick() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        clientTick(FIRST_SERVER_TICK + 1, () -> RuntimeChecks.carriedItemSent(SLOT_2));
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, SLOT_2);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aSlotPressTheClientSentWhosePacketNeverArrivesFails() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        clientTick(FIRST_SERVER_TICK + 1, () -> RuntimeChecks.carriedItemSent(SLOT_2));
+        serverTick(FIRST_SERVER_TICK + 2);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(HOTBAR_KEY_2 + " press #1"), failure.getMessage());
+    }
+
+    @Test
+    void twoPressesOfOneSlotThatTheClientSentOnceJudgeOneAndFailNothing() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        clientTick(FIRST_SERVER_TICK + 1, () -> RuntimeChecks.carriedItemSent(SLOT_2));
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, SLOT_2);
+        serverTick(FIRST_SERVER_TICK + 2);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void ofTwoSlotKeysPressedInOneTickOnlyTheSlotTheClientSentIsJudged() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_2);
+        RuntimeChecks.hotbarPressed("key.keyboard.1", SLOT_0);
+        clientTick(FIRST_SERVER_TICK + 1, () -> RuntimeChecks.carriedItemSent(SLOT_2));
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, SLOT_2);
+        serverTick(FIRST_SERVER_TICK + 2);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    private static final String HOTBAR_KEY_1 = "key.keyboard.1";
+    private static final int SLOT_COUNT_BEFORE_TICK = 2;
+
+    /**
+     * The sequence of the round 5 review: slot 1 is synchronised, then before one tick slot 0 is pressed twice and
+     * slot 1 once. The tick consumes one slot 0 click and the slot 1 click and ends on slot 1. The next tick consumes
+     * the second slot 0 click, whose packet goes out at the head of the tick after that.
+     */
+    private static void secondClickOfASlotSentTwoTicksLater(int arrivalTick, boolean arrives) {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        for (int click = 0; click < SLOT_COUNT_BEFORE_TICK; click++) {
+            RuntimeChecks.hotbarPressed(HOTBAR_KEY_1, SLOT_0);
+        }
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_2, SLOT_1);
+        serverTick(FIRST_SERVER_TICK + 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+        clientTick(FIRST_SERVER_TICK + 3, () -> RuntimeChecks.carriedItemSent(SLOT_0));
+        for (int tick = FIRST_SERVER_TICK + 3; tick < arrivalTick; tick++) {
+            serverTick(tick + 1);
+        }
+        if (arrives) {
+            RuntimeChecks.carriedItemPacketArrived(PLAYER, SLOT_0);
+        }
+        serverTick(arrivalTick + 1);
+    }
+
+    @Test
+    void theSecondClickOfASlotIsJudgedFromTheTickItIsConsumedAndPassesWithAnOnTimeReceipt() {
+        secondClickOfASlotSentTwoTicksLater(FIRST_SERVER_TICK + 3, true);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void theSecondClickOfASlotFailsWithoutItsReceipt() {
+        secondClickOfASlotSentTwoTicksLater(FIRST_SERVER_TICK + 3, false);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(HOTBAR_KEY_1 + " press #2"), failure.getMessage());
+    }
+
+    @Test
+    void theSecondClickOfASlotFailsWhenItsReceiptIsOneTickLate() {
+        secondClickOfASlotSentTwoTicksLater(FIRST_SERVER_TICK + 4, true);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().startsWith("R1 FAIL stage " + STAGE + ":"), failure.getMessage());
+    }
+
+    @Test
+    void clicksTheGameLostWhenAScreenOpenedAreTakenBackSoALaterSendJudgesNothing() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_1, SLOT_0);
+        RuntimeChecks.hotbarPressed(HOTBAR_KEY_1, SLOT_0);
+        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.clicksReleased();
+        serverTick(FIRST_SERVER_TICK + 2);
+        clientTick(FIRST_SERVER_TICK + 3, () -> RuntimeChecks.carriedItemSent(SLOT_0));
+        serverTick(FIRST_SERVER_TICK + 4);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    // Two clicks of one key inside one tick: the game handles each in a while loop (Minecraft.java:1918-1951).
+
+    @Test
+    void twoAttackClicksInOneTickThatTheGameSentBothNeedTheirOwnPunch() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 2);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(ATTACK_KEY + " press #2"), failure.getMessage());
+    }
+
+    @Test
+    void twoAttackClicksInOneTickThatTheGameSentBothPassWithTwoPunches() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        RuntimeChecks.attackPressed(ATTACK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, 2);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void twoUseClicksInOneTickThatTheGameSentBothNeedTheirOwnReceipt() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        RuntimeChecks.usePressed(USE_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> {
+            useClickSending(1);
+            useClickSending(1);
+        });
+        RuntimeChecks.usePacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(USE_KEY + " press #2"), failure.getMessage());
+    }
+
+    @Test
+    void twoUseClicksInOneTickThatTheGameSentBothPassWithTwoReceipts() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        RuntimeChecks.usePressed(USE_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> {
+            useClickSending(1);
+            useClickSending(1);
+        });
+        RuntimeChecks.usePacketArrived(PLAYER);
+        RuntimeChecks.usePacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    private static void twoClicksOf(StageChecks.Kind kind, String key, int arrivals, Runnable arrival) {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.press(kind, key, StageChecks.NO_PAYLOAD);
+        RuntimeChecks.press(kind, key, StageChecks.NO_PAYLOAD);
+        serverTick(FIRST_SERVER_TICK + 1);
+        for (int arrived = 0; arrived < arrivals; arrived++) {
+            arrival.run();
+        }
+        serverTick(FIRST_SERVER_TICK + 2);
+    }
+
+    private static void twoPickClicks(int picksSent) {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.pickPressed(PICK_KEY);
+        RuntimeChecks.pickPressed(PICK_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> {
+            for (int pick = 0; pick < picksSent; pick++) {
+                RuntimeChecks.pickPacketSent();
+            }
+        });
+    }
+
+    @Test
+    void twoPickClicksInOneTickThatTheGameSentBothPassWithTwoReceipts() {
+        twoPickClicks(2);
+        RuntimeChecks.pickPacketArrived(PLAYER);
+        RuntimeChecks.pickPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void twoPickClicksInOneTickThatTheGameSentBothNeedTheirOwnReceipt() {
+        twoPickClicks(2);
+        RuntimeChecks.pickPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(PICK_KEY + " press #2"), failure.getMessage());
+    }
+
+    @Test
+    void aPickClickAtAirSendsNothingSoItIsNotJudgedAndFailsNothing() {
+        twoPickClicks(0);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void ofTwoPickClicksTheGameSentOnePacketForOnlyTheFirstIsJudged() {
+        twoPickClicks(1);
+        RuntimeChecks.pickPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aPickPacketFromAnotherPlayerAnswersNothing() {
+        twoPickClicks(1);
+        RuntimeChecks.pickPacketArrived(OTHER_PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void twoDropClicksInOneTickNeedTwoDropPackets() {
+        twoClicksOf(StageChecks.Kind.DROP, "key.keyboard.q", 1, () -> RuntimeChecks.dropPacketArrived(PLAYER));
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void twoDropClicksInOneTickPassWithTwoDropPackets() {
+        twoClicksOf(StageChecks.Kind.DROP, "key.keyboard.q", 2, () -> RuntimeChecks.dropPacketArrived(PLAYER));
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void twoSwapClicksInOneTickNeedTwoSwapPackets() {
+        twoClicksOf(StageChecks.Kind.SWAP, "key.keyboard.f", 1, () -> RuntimeChecks.swapPacketArrived(PLAYER));
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void twoSwapClicksInOneTickPassWithTwoSwapPackets() {
+        twoClicksOf(StageChecks.Kind.SWAP, "key.keyboard.f", 2, () -> RuntimeChecks.swapPacketArrived(PLAYER));
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void clicksTheGameDiscardsWhileAnItemIsInUseAreNeverRecordedSoNoReceiptIsExpected() {
+        for (RuntimeChecks.Role role : new RuntimeChecks.Role[] {RuntimeChecks.Role.ATTACK, RuntimeChecks.Role.USE,
+                RuntimeChecks.Role.PICK}) {
+            assertNull(RuntimeChecks.expectedKind(role, false, false, true), role.name());
+        }
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        serverTick(FIRST_SERVER_TICK + 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aUsePressWithNoRequestSentIsNotJudgedAndFailsNothing() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        serverTick(FIRST_SERVER_TICK + 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aUsePressTheClientSentARequestForNeedsItsReceiptWhateverTheHandHeldAtThePress() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> useClickSending(1));
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains(USE_KEY + " press #1"), failure.getMessage());
+    }
+
+    @Test
+    void aUsePressTheClientSentARequestForPassesWithItsReceiptOnTime() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> useClickSending(1));
+        RuntimeChecks.usePacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aUsePressTheClientSentARequestForFailsWhenItsReceiptIsOneTickLate() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> useClickSending(1));
+        serverTick(FIRST_SERVER_TICK + 2);
+        RuntimeChecks.usePacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().startsWith("R1 FAIL stage " + STAGE + ":"), failure.getMessage());
+    }
+
+    @Test
+    void ofTwoUsePressesInOneTickWithOneClickSentOnlyTheFirstIsJudged() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.usePressed(USE_KEY);
+        RuntimeChecks.usePressed(USE_KEY);
+        clientTick(FIRST_SERVER_TICK + 1, () -> useClickSending(1));
+        RuntimeChecks.usePacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    // A use click: the use requests the client sends while one startUseItem runs answer one press.
+
+    private static void useClickSending(int requests) {
+        RuntimeChecks.useClickStarted();
+        for (int request = 0; request < requests; request++) {
+            RuntimeChecks.useRequestSent();
+        }
+        RuntimeChecks.useClickEnded();
+    }
+
+    private static void pressUseAndSend(int requests, int receipts) {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.press(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD);
+        serverTick(FIRST_SERVER_TICK + 1);
+        useClickSending(requests);
+        for (int receipt = 0; receipt < receipts; receipt++) {
+            RuntimeChecks.usePacketArrived(PLAYER);
+        }
+        serverTick(FIRST_SERVER_TICK + 2);
+    }
+
+    @Test
+    void aUseClickThatSentTwoRequestsNeedsTwoReceipts() {
+        pressUseAndSend(2, 1);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void aUseClickThatSentTwoRequestsPassesWithTwoReceipts() {
+        pressUseAndSend(2, 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aUseClickThatSentThreeRequestsNeedsThreeReceipts() {
+        pressUseAndSend(3, 2);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void aUseClickThatSentThreeRequestsPassesWithThreeReceipts() {
+        pressUseAndSend(3, 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void twoUseClicksInOneTickThatEachSentARequestFailWithOneReceipt() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.press(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD);
+        RuntimeChecks.press(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD);
+        serverTick(FIRST_SERVER_TICK + 1);
+        useClickSending(1);
+        useClickSending(1);
+        RuntimeChecks.usePacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void aUseRequestSentOutsideAUseClickIsNotCounted() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.press(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD);
+        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.useRequestSent();
+        useClickSending(1);
+        RuntimeChecks.usePacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
 
         RuntimeChecks.close(STAGE);
     }
@@ -488,5 +1141,24 @@ class RuntimeChecksTest {
         ticks(StageChecks.STAGE_TAIL_TICKS);
 
         RuntimeChecks.endFilm();
+    }
+
+    @Test
+    void aCaptionInTheFirstTicksOfAMarkedStageOpensIt() {
+        assertNull(RuntimeChecks.stageOpenedByCaption(), "no stage is open");
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+
+        assertEquals(STAGE, RuntimeChecks.stageOpenedByCaption());
+        for (int tick = 0; tick <= StageChecks.CAPTION_SETTLE_TICKS; tick++) {
+            RuntimeChecks.startClientTick();
+        }
+        assertNull(RuntimeChecks.stageOpenedByCaption(), "a caption after the settle window opens no stage");
+    }
+
+    @Test
+    void aCaptionSpanIsNotAMarkedStage() {
+        RuntimeChecks.caption("spawn.first", "First");
+
+        assertNull(RuntimeChecks.stageOpenedByCaption(), "a span has no start marker, so no caption opens it");
     }
 }

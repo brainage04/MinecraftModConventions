@@ -41,13 +41,13 @@ public final class ClientGameTestStages {
     /** Starts a filmed stage that declares what the runtime rules should expect of it. */
     public static void markStage(String id, StageOptions options) {
         Objects.requireNonNull(options, "options");
-        stage(START_MARKER, id);
+        stage(START_MARKER, id, options.liveCaption());
         RuntimeChecks.open(id.strip(), options);
     }
 
     /** Ends a filmed stage, and fails the test when it broke a runtime rule. */
     public static void endStage(String id) {
-        stage(END_MARKER, id);
+        stage(END_MARKER, id, false);
         RuntimeChecks.close(id.strip());
     }
 
@@ -96,10 +96,10 @@ public final class ClientGameTestStages {
         }
     }
 
-    private static void stage(String marker, String id) {
+    private static void stage(String marker, String id, boolean liveCaption) {
         long millis = System.currentTimeMillis();
         System.out.println(markerLine(marker, millis, id));
-        RecordingEvents.stage(START_MARKER.equals(marker), millis, id.strip());
+        RecordingEvents.stage(START_MARKER.equals(marker), millis, id.strip(), liveCaption);
     }
 
     /**

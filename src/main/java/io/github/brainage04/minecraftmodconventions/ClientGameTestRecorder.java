@@ -2,6 +2,7 @@ package io.github.brainage04.minecraftmodconventions;
 
 import com.mojang.blaze3d.platform.Window;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.client.Minecraft;
 
 import java.util.Objects;
 
@@ -12,16 +13,25 @@ public final class ClientGameTestRecorder {
 
     public static void startRecording(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
-        context.runOnClient(client -> {
-            if (ClientGameTestRecordingSession.isEnabled()
-                    && client.level != null && !ClientGameTestRecordingSession.isStarted()) {
-                throw new IllegalStateException("Start recording before connecting to a world.");
-            }
-            ClientGameTestRecordingHud.clear();
-            InputOverlay.clear();
-            RuntimeChecks.beginFilm();
-        });
+        context.runOnClient(ClientGameTestRecorder::prepareRecording);
         ClientGameTestRecordingSession.start(context::waitTick, windowRect(context));
+    }
+
+    /**
+     * Clears the previous run's HUD and overlay state, and begins the runtime checks when this run is a film
+     * ({@link GameTestRecorderEnvironment#isFilm}): every client test that uses {@code ClientGameTestServers} gets here,
+     * and only a film is judged.
+     */
+    static void prepareRecording(Minecraft client) {
+        if (ClientGameTestRecordingSession.isEnabled()
+                && client.level != null && !ClientGameTestRecordingSession.isStarted()) {
+            throw new IllegalStateException("Start recording before connecting to a world.");
+        }
+        ClientGameTestRecordingHud.clear();
+        InputOverlay.clear();
+        if (GameTestRecorderEnvironment.isFilm()) {
+            RuntimeChecks.beginFilm();
+        }
     }
 
     /**

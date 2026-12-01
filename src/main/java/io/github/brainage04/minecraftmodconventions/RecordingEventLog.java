@@ -41,7 +41,7 @@ import java.util.List;
 final class RecordingEventLog {
     static final String SCHEMA = "mmc-events-1";
 
-    static final List<String> STREAMS = List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span");
+    static final List<String> STREAMS = List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span", "caption");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";
@@ -52,6 +52,7 @@ final class RecordingEventLog {
     static final String EVENT_RULE_CHECK = "rule_check";
     static final String EVENT_SPAN = "span";
     static final String EVENT_SPAN_START = "span_start";
+    static final String EVENT_CAPTION = "caption";
     static final String EVENT_HOLD_START = "hold_start";
     static final String EVENT_HOLD_END = "hold_end";
     /** The {@code server_tick} of a client tick that has no server to pair with: the field is left out. */
@@ -172,13 +173,39 @@ final class RecordingEventLog {
         end(timeMillis, false);
     }
 
-    synchronized void stage(boolean start, long timeMillis, String stageId) {
+    /**
+     * A stage marker. {@code liveCaption} says that a start's stage declared a running caption, which the
+     * trim reads to keep the stage's trailing counter values; it is written on a start line only.
+     */
+    synchronized void stage(boolean start, long timeMillis, String stageId, boolean liveCaption) {
         if (closed) {
             return;
         }
         begin(start ? EVENT_STAGE_START : EVENT_STAGE_END, clientTicks + 1, timeMillis);
         line.append(",\"stage_id\":");
         string(line, stageId);
+        if (start && liveCaption) {
+            line.append(",\"live_caption\":true");
+        }
+        end(timeMillis, true);
+    }
+
+    /**
+     * A caption pushed to the screen. {@code captionId} is the number the recorder's per-frame record uses for it;
+     * {@code stageId} is the marked stage this caption opens (it came within the stage's first client ticks), or null.
+     * Flushed at once, so a take that fails keeps the caption it showed.
+     */
+    synchronized void caption(long timeMillis, int captionId, String text, String stageId) {
+        if (closed) {
+            return;
+        }
+        begin(EVENT_CAPTION, clientTicks + 1, timeMillis);
+        line.append(",\"caption_id\":").append(captionId).append(",\"text\":");
+        string(line, text);
+        if (stageId != null) {
+            line.append(",\"stage_id\":");
+            string(line, stageId);
+        }
         end(timeMillis, true);
     }
 

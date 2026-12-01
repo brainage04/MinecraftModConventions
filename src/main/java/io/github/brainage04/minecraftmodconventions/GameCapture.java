@@ -33,6 +33,8 @@ public final class GameCapture {
     private static final String PREFIX = "CLIENT_GAMETEST_RECORDING_";
     private static final Path CLOCK = path("CAPTURE_CLOCK");
     private static final Path VIDEO = path("CAPTURE_VIDEO");
+    /** Where the writer records, for each video slot, the id of the caption drawn into the picture that fills it. */
+    private static final Path CAPTIONS = path("CAPTURE_CAPTIONS");
     /** Copies in flight: the GPU finishes a copy a frame or two after it is issued. */
     private static final int BUFFERS = 4;
     /** Frames waiting for the writer; a full queue drops the newest frame instead of stalling the render thread. */
@@ -60,6 +62,7 @@ public final class GameCapture {
     private final GpuBuffer[] buffers = new GpuBuffer[BUFFERS];
     private final int[] states = new int[BUFFERS];
     private final long[] presentUs = new long[BUFFERS];
+    private final int[] captionIds = new int[BUFFERS];
     private final long[] issued = new long[BUFFERS];
     private final BlockingQueue<byte[]> spare = new ArrayBlockingQueue<>(QUEUED_FRAMES + 2);
     private final BlockingQueue<Frame> frames = new ArrayBlockingQueue<>(QUEUED_FRAMES);
@@ -103,9 +106,11 @@ public final class GameCapture {
      * Call right before the present, on the render thread: holds the present until the next slot when the present
      * before it still owns the current one, then copies the frame out of {@code target}. A capture that has failed
      * copies nothing more, and one whose pipe has closed neither copies nor waits; the recorder fails a failed take
-     * with the reason.
+     * with the reason. The frame carries the id of the caption the HUD drew into it, which the writer records for
+     * every slot the frame fills.
      */
     public static void beforePresent(RenderTarget target) {
+        int captionId = ClientGameTestRecordingHud.consumeDrawnCaptionId();
         GameCapture capture = capture();
         GpuTexture texture = target.getColorTexture();
         if (capture == null || texture == null || capture.failure != null || capture.stopped) {
@@ -121,7 +126,7 @@ public final class GameCapture {
             capture.fail(formatProblem);
             return;
         }
-        capture.frame(texture, capture.awaitPresentTime());
+        capture.frame(texture, capture.awaitPresentTime(), captionId);
     }
 
     /** Adds the capture's counts to the recording's boundary evidence; nothing when the game is not captured. */
@@ -228,7 +233,7 @@ public final class GameCapture {
         return epochBaseUs + (nowNanos - nanoBase) / 1000L;
     }
 
-    private synchronized void frame(GpuTexture texture, long presentTimeUs) {
+    private synchronized void frame(GpuTexture texture, long presentTimeUs, int captionId) {
         if (stopped) {
             return;
         }
@@ -259,6 +264,7 @@ public final class GameCapture {
         int index = slot;
         states[index] = 1;
         presentUs[index] = presentTimeUs;
+        captionIds[index] = captionId;
         issued[index] = frameCount;
         RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buffers[index], 0L, () -> {
             synchronized (this) {
@@ -280,7 +286,7 @@ public final class GameCapture {
             readbacks++;
             readbackNanosTotal += took;
             readbackNanosMax = Math.max(readbackNanosMax, took);
-            if (!frames.offer(new Frame(bytes, presentUs[index]))) {
+            if (!frames.offer(new Frame(bytes, presentUs[index], captionIds[index]))) {
                 spare.add(bytes);
                 dropped++;
             }
@@ -290,8 +296,12 @@ public final class GameCapture {
 
     private void write() {
         long periodNanos = 1_000_000_000L / clock.framesPerSecond();
-        try (OutputStream out = new FileOutputStream(VIDEO.toFile())) {
+        try (OutputStream out = new FileOutputStream(VIDEO.toFile());
+                OutputStream captionOut = CAPTIONS == null ? OutputStream.nullOutputStream()
+                        : new FileOutputStream(CAPTIONS.toFile())) {
+            CaptionRecord captions = new CaptionRecord(captionOut);
             byte[] shown = null;
+            int shownCaptionId = ClientGameTestRecordingHud.NO_CAPTION;
             boolean shownWritten = false;
             long slot = 0;
             while (true) {
@@ -303,8 +313,10 @@ public final class GameCapture {
                 // before any frame arrived).
                 long until = clock.slotsToFill(frame == null ? null : frame.presentUs(), nowUs());
                 byte[] fill = shown == null ? frame.bytes() : shown;
+                int fillCaptionId = shown == null ? frame.captionId() : shownCaptionId;
                 for (; slot < until; slot++) {
                     out.write(fill);
+                    captions.append(fillCaptionId);
                     slotsWritten++;
                     if (fill == shown) {
                         if (shownWritten) {
@@ -318,6 +330,7 @@ public final class GameCapture {
                         spare.add(shown);
                     }
                     shown = frame.bytes();
+                    shownCaptionId = frame.captionId();
                     shownWritten = false;
                 }
             }
@@ -375,7 +388,7 @@ public final class GameCapture {
         System.err.println("[CLIENT_GAMETEST_RECORDING] CAPTURE_FAILURE: " + message);
     }
 
-    private record Frame(byte[] bytes, long presentUs) {}
+    private record Frame(byte[] bytes, long presentUs, int captionId) {}
 
     /** The capture's start, rate and frame size, as the recorder writes them: {@code t0Us fps width height}. */
     record Clock(long startUs, int framesPerSecond, int width, int height) {

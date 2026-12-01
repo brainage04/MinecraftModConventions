@@ -5,30 +5,27 @@ import io
 import json
 import math
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-import flipbook
 import trim_stages
 
 START_MS = 1_000_000
-WIDTH, HEIGHT = 1920, 1080
+WIDTH, HEIGHT = 640, 360
 STAGE_START_S = 3.0
 STAGE_END_S = 6.0
 PUSH_S = 3.005
 TICK_S = 0.05
 FILM_SECONDS = 8
-
-
-def caption_box():
-    return flipbook.overlay_geometry(WIDTH, HEIGHT, "showcase").caption
-
+RECORD_MAGIC = b"MMCFCAP1"
 
 # Each frame's top-left corner has a grey level that steps by MARKER_STEP with the frame number, so a frame of the
-# source can be told from its neighbours after the encoder's noise.
+# source can be told from its neighbours after the encoder's noise. The rest of the picture is testsrc2, which changes
+# in every frame, as a world with moving mobs and sky does.
 MARKER_SIZE = 50
 MARKER_STEP = 4
 MARKER_SPAN = 216
@@ -41,60 +38,103 @@ def marker_of(video, index):
                            "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
                           check=True, capture_output=True).stdout[0]
 
-def make_video(path, fps, caption_frame, audio_seconds=0):
-    """A black picture whose caption box is white from `caption_frame` on."""
-    x, y, w, h = caption_box()
-    command = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-               f"color=c=black:s={WIDTH}x{HEIGHT}:r={fps}:d={FILM_SECONDS}"]
+
+def make_video(path, fps, audio_seconds=0, static=False):
+    """With `static`, every frame is the same grey picture, so only timestamps can tell the frames apart."""
+    source = f"color=c=gray:s={WIDTH}x{HEIGHT}:r={fps}:d={FILM_SECONDS}" if static \
+        else f"testsrc2=s={WIDTH}x{HEIGHT}:r={fps}:d={FILM_SECONDS}"
+    command = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source]
     if audio_seconds:
         command += ["-f", "lavfi", "-i", f"sine=d={audio_seconds}"]
-    command += ["-vf", f"geq=lum='if(lt(X,{MARKER_SIZE})*lt(Y,{MARKER_SIZE}),mod(N*{MARKER_STEP},{MARKER_SPAN})"
-                       f"+{MARKER_BASE},lum(X,Y))':cb=128:cr=128,"
-                       f"drawbox=x={x}:y={y}:w={w}:h={h}:color=white:t=fill:enable='gte(n,{caption_frame})'",
+    command += ["-vf", "null" if static else f"geq=lum='if(lt(X,{MARKER_SIZE})*lt(Y,{MARKER_SIZE}),mod(N*{MARKER_STEP},{MARKER_SPAN})"
+                       f"+{MARKER_BASE},lum(X,Y))':cb='cb(X,Y)':cr='cr(X,Y)'",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "10"]
     if audio_seconds:
         command += ["-c:a", "aac"]
     subprocess.run(command + [str(path)], check=True)
 
 
-def write_events(path, pushes_at_s=(PUSH_S,), until_s=7.0, truncate_last=False):
-    """A tick every 50 ms from 2.5 s, whose caption starts as "old" and becomes "new" at each push time."""
-    lines = []
-    caption = "old"
-    pushes = sorted(pushes_at_s)
-    t = 2.5
-    while t <= until_s:
-        if pushes and t >= pushes[0]:
-            caption = "new"
-            pushes.pop(0)
-        lines.append(json.dumps({"event": "tick", "time_millis": START_MS + round(t * 1000), "caption": caption}))
-        t += TICK_S
-    text = "\n".join(lines) + "\n"
-    if truncate_last:
-        text = text[:-30]
-    Path(path).write_text(text)
-
-
 def frame_at_or_after(seconds, fps):
     return math.ceil(seconds * fps - 1e-6)
 
 
+def ms(seconds):
+    return START_MS + round(seconds * 1000)
+
+
+def record_of(count, steps):
+    """One id per frame: 0 until the first step, then the id of the latest step whose frame has been reached."""
+    ids = [0] * count
+    for first_frame, caption_id in sorted(steps):
+        for index in range(first_frame, count):
+            ids[index] = caption_id
+    return ids
+
+
+def record_bytes(ids, magic=RECORD_MAGIC, count=None):
+    return magic + struct.pack("<I", len(ids) if count is None else count) + struct.pack(f"<{len(ids)}I", *ids)
+
+
 class Fixture:
-    def __init__(self, test, fps=30, caption_frame=None, audio_seconds=0, **events):
+    """A video, its caption record, event log, metadata and run log.
+
+    `stages` is [(id, start s, end s, live)], `captions` [(caption id, pushed at s, stage id or None)] and `shown`
+    [(first frame, caption id)], the frames the recorder drew each caption into.
+    """
+
+    def __init__(self, test, fps=30, stages=None, captions=None, shown=None, tick_from_s=2.5, tick_until_s=7.0,
+                 audio_seconds=0, key_record=True, static=False):
         self.dir = Path(tempfile.mkdtemp())
         test.addCleanup(shutil.rmtree, self.dir)
         self.fps = fps
         self.video = self.dir / "film.mp4"
-        make_video(self.video, fps, caption_frame if caption_frame is not None else 10 ** 6, audio_seconds)
+        make_video(self.video, fps, audio_seconds, static)
+        self.count = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+                                         "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(self.video)],
+                                        check=True, capture_output=True, text=True).stdout.strip())
+        self.stages = stages if stages is not None else [("a", STAGE_START_S, STAGE_END_S, False)]
+        self.captions = captions if captions is not None else [(1, PUSH_S, "a")]
         self.events = self.dir / "film.events.jsonl"
-        write_events(self.events, **events)
+        self.write_events(tick_from_s, tick_until_s)
+        self.record = self.dir / "film.captions.bin"
+        self.write_record(record_of(self.count, shown if shown is not None else [(frame_at_or_after(PUSH_S, fps), 1)]))
         self.meta = self.dir / "film.json"
-        self.meta.write_text(json.dumps({"profile": "showcase", "events": str(self.events),
-                                         "boundaries": {"selectedStartEpochSeconds": START_MS / 1000}}))
+        meta = {"events": str(self.events), "boundaries": {"selectedStartEpochSeconds": START_MS / 1000}}
+        if key_record:
+            meta["frameCaptions"] = str(self.record)
+        self.meta.write_text(json.dumps(meta))
         self.log = self.dir / "film.log"
-        self.log.write_text(f"STAGE_START {START_MS + round(STAGE_START_S * 1000)} a\n"
-                            f"STAGE_END {START_MS + round(STAGE_END_S * 1000)} a\n")
+        self.log.write_text("".join(f"STAGE_START {ms(start)} {stage}\nSTAGE_END {ms(end)} {stage}\n"
+                                    for stage, start, end, _ in self.stages))
         self.cut = self.dir / "cut.mp4"
+
+    def write_events(self, tick_from_s, tick_until_s):
+        lines = [{"tick": 0, "client_tick": 0, "time_millis": START_MS, "event": "manifest",
+                  "streams": ["ticks", "caption"]}]
+        t = tick_from_s
+        while t <= tick_until_s:
+            tick = {"event": "tick", "time_millis": ms(t)}
+            on_screen = [caption for caption in sorted(self.captions, key=lambda c: c[1]) if caption[1] <= t]
+            if on_screen:
+                tick["caption"] = on_screen[-1][3] if len(on_screen[-1]) > 3 else f"caption {on_screen[-1][0]}"
+            lines.append(tick)
+            t += TICK_S
+        for stage, start, end, live in self.stages:
+            started = {"event": "stage_start", "time_millis": ms(start), "stage_id": stage}
+            if live:
+                started["live_caption"] = True
+            lines += [started, {"event": "stage_end", "time_millis": ms(end), "stage_id": stage}]
+        for caption_id, at_s, stage, *text in self.captions:
+            line = {"event": "caption", "time_millis": ms(at_s), "caption_id": caption_id,
+                    "text": text[0] if text else f"caption {caption_id}"}
+            if stage is not None:
+                line["stage_id"] = stage
+            lines.append(line)
+        lines.sort(key=lambda line: line["time_millis"])
+        self.events.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+    def write_record(self, ids, **bad):
+        self.record.write_bytes(record_bytes(ids, **bad))
 
     def trim(self):
         with contextlib.redirect_stdout(io.StringIO()) as printed:
@@ -102,23 +142,19 @@ class Fixture:
                                        str(self.meta)])
         return status, printed.getvalue()
 
-    def cut_frames(self):
-        return int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
-                                   "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(self.cut)],
-                                  check=True, capture_output=True, text=True).stdout.strip())
-
-    def first_frame_box_is_white(self):
-        x, y, w, h = caption_box()
-        pixel = subprocess.run(["ffmpeg", "-v", "error", "-i", str(self.cut), "-frames:v", "1", "-vf",
-                                f"crop={w}:{h}:{x}:{y},scale=1:1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
-                               check=True, capture_output=True).stdout
-        return pixel[0] > 200
+    def cut_frame_is(self, cut_index, index):
+        """Whether frame `cut_index` of the cut is source frame `index`, by the frame-number marker in its corner."""
+        cut = marker_of(self.cut, cut_index)
+        return abs(cut - marker_of(self.video, index)) < min(
+            abs(cut - marker_of(self.video, other)) for other in (index - 1, index + 1) if other >= 0)
 
     def first_frame_is(self, index):
-        """Whether the cut's first frame is source frame `index`, by the frame-number marker in its corner."""
-        cut = marker_of(self.cut, 0)
-        return abs(cut - marker_of(self.video, index)) < min(
-            abs(cut - marker_of(self.video, index - 1)), abs(cut - marker_of(self.video, index + 1)))
+        return self.cut_frame_is(0, index)
+
+    def held_frames(self):
+        """The frame count of each clip of the cut, from `stages.json`."""
+        stages = json.loads(self.cut.with_suffix(".stages.json").read_text())
+        return [stage["endFrameExclusive"] - stage["startFrame"] for stage in stages]
 
 
 def windows(begin_s=10.0, finish_s=20.0 + trim_stages.TRAIL, stage="first", first_frame=300, last_frame=603):
@@ -164,81 +200,170 @@ class CutKeepsEveryStageTest(unittest.TestCase):
             trim_stages.stage_spans("STAGE_START 1010000 a\n")
 
 
-class CaptionPushesTest(unittest.TestCase):
-    def pushes(self, *captions):
-        events = [{"event": "tick", "time_millis": 1000 + 50 * i, **({"caption": c} if c is not None else {})}
-                  for i, c in enumerate(captions)]
-        return trim_stages.caption_pushes(events)
+class CaptionRecordStartTest(unittest.TestCase):
+    """A stage that pushes a caption is cut from the first frame whose record entry is that caption's id."""
 
-    def test_a_push_is_a_tick_whose_caption_differs_from_the_tick_before(self):
-        self.assertEqual(self.pushes("a", "a", "b", "b"), [[1000.0, "a"], [1100.0, "b"]])
+    def test_a_caption_that_reaches_the_picture_one_to_seven_frames_late_at_30_and_60_fps_opens_the_cut_on_its_frame(self):
+        for fps in (30, 60):
+            for lag in (1, 3, 7):
+                with self.subTest(fps=fps, lag=lag):
+                    shown = frame_at_or_after(PUSH_S, fps) + lag
+                    fixture = Fixture(self, fps=fps, shown=[(shown, 1)])
+                    status, printed = fixture.trim()
 
-    def test_a_caption_that_goes_away_and_comes_back_is_pushed_again(self):
-        self.assertEqual(self.pushes("a", None, "a"), [[1000.0, "a"], [1100.0, "a"]])
+                    self.assertEqual(status, 0, printed)
+                    self.assertTrue(fixture.first_frame_is(shown), f"the cut does not open on frame {shown} ({printed})")
 
-
-class FirstCaptionFrameTest(unittest.TestCase):
-    """The cut keeps a stage from the first frame whose caption box shows its caption."""
-
-    def check(self, fps, lag):
-        shown = frame_at_or_after(PUSH_S, fps) + lag
-        fixture = Fixture(self, fps=fps, caption_frame=shown)
+    def test_a_caption_never_drawn_fails_r5_naming_the_stage_and_caption(self):
+        fixture = Fixture(self, shown=[])
         status, printed = fixture.trim()
 
-        self.assertEqual(status, 0, printed)
-        self.assertTrue(fixture.first_frame_box_is_white(), f"the cut opens before the caption shows ({printed})")
-        self.assertTrue(fixture.first_frame_is(shown), "the cut opens on a later frame than the first to show the caption")
+        self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
+        self.assertRegex(printed, r"R5 FAIL stage a: .*caption 1")
 
-    def test_a_caption_one_frame_late_at_30_fps(self):
-        self.check(30, 1)
-
-    def test_a_caption_three_frames_late_at_30_fps(self):
-        self.check(30, 3)
-
-    def test_a_caption_seven_frames_late_at_30_fps(self):
-        self.check(30, 7)
-
-    def test_a_caption_one_frame_late_at_60_fps(self):
-        self.check(60, 1)
-
-    def test_a_caption_three_frames_late_at_60_fps(self):
-        self.check(60, 3)
-
-    def test_a_caption_seven_frames_late_at_60_fps(self):
-        self.check(60, 7)
-
-    def test_a_stage_whose_caption_did_not_change_is_kept_from_its_start_marker_and_loses_no_frame(self):
-        fixture = Fixture(self, pushes_at_s=())
+    def test_a_stage_whose_caption_came_from_the_stage_before_is_kept_from_its_start_marker(self):
+        fixture = Fixture(self, captions=[(1, 1.0, None)], shown=[(frame_at_or_after(1.0, 30) + 2, 1)])
         status, printed = fixture.trim()
 
         self.assertEqual(status, 0, printed)
         self.assertTrue(fixture.first_frame_is(frame_at_or_after(STAGE_START_S, 30)))
 
-    def test_a_caption_the_event_log_pushes_but_the_picture_never_shows_fails_r5_naming_the_stage(self):
-        fixture = Fixture(self)
+    def test_a_stage_that_pushes_the_text_already_on_screen_starts_at_its_marker_although_the_new_id_shows_3_frames_later(self):
+        marker = frame_at_or_after(STAGE_START_S, 30)
+        fixture = Fixture(self, captions=[(1, 1.0, None, "Same text"), (2, PUSH_S, "a", "Same text")],
+                          shown=[(frame_at_or_after(1.0, 30) + 1, 1), (marker + 3, 2)])
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        self.assertTrue(fixture.first_frame_is(marker), f"the cut loses the frames that already show the text ({printed})")
+
+    def test_a_live_caption_inherited_from_before_the_stage_starts_at_the_marker_not_at_the_counters_next_update(self):
+        fixture = Fixture(self, stages=[("b", 4.0, 6.0, True)],
+                          captions=[(3, 3.5, None), (4, 4.9, None)],
+                          shown=[(frame_at_or_after(3.5, 30) + 1, 3), (frame_at_or_after(4.9, 30) + 1, 4)])
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        self.assertTrue(fixture.first_frame_is(frame_at_or_after(4.0, 30)))
+
+    def test_an_inherited_caption_that_is_no_longer_in_the_picture_at_the_marker_fails_r5(self):
+        shown = frame_at_or_after(1.0, 30)
+        fixture = Fixture(self, captions=[(1, 1.0, None)], shown=[(shown, 1)])
+        fixture.write_record(record_of(fixture.count, [(shown, 1)])[:shown + 5] + [0] * (fixture.count - shown - 5))
         status, printed = fixture.trim()
 
         self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
-        self.assertIn("R5 FAIL stage a:", printed)
+        self.assertRegex(printed, r"R5 FAIL stage a: caption 1 is in force at the start marker")
 
 
-class CutIsCheckedAgainstTheSourceTest(unittest.TestCase):
-    def test_a_cut_that_keeps_a_frame_from_before_the_caption_fails_r5_naming_the_stage_and_frames(self):
-        fixture = Fixture(self, caption_frame=frame_at_or_after(PUSH_S, 30) + 3)
+class ClipEndTest(unittest.TestCase):
+    """The last frame of a clip shows a caption pushed no later than the end marker of the stage that ends the clip."""
+
+    def test_stages_whose_windows_overlap_are_one_clip_and_only_the_stage_that_ends_it_decides(self):
+        fixture = Fixture(self, stages=[("a", 3.0, 6.0, False), ("b", 6.05, 7.0, False)],
+                          captions=[(1, PUSH_S, "a"), (2, 6.05, "b")],
+                          shown=[(frame_at_or_after(PUSH_S, 30), 1), (frame_at_or_after(6.05, 30), 2)])
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        self.assertEqual(len(fixture.held_frames()), 1, "the overlapping windows were cut as two clips")
+
+    def test_a_separate_clip_that_ends_on_a_later_stages_caption_fails_r5_naming_stage_and_caption(self):
+        fixture = Fixture(self, stages=[("a", 3.0, 6.0, False)],
+                          captions=[(1, PUSH_S, "a"), (2, 6.05, "c")],
+                          shown=[(frame_at_or_after(PUSH_S, 30), 1), (frame_at_or_after(6.05, 30), 2)])
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
+        self.assertIn("R5 FAIL stage a: the clip ends on caption 2, pushed after the stage's end marker", printed)
+
+    def test_a_live_stage_may_end_on_its_counters_update_pushed_inside_the_trail(self):
+        fixture = Fixture(self, stages=[("a", 3.0, 6.0, True)],
+                          captions=[(1, PUSH_S, "a"), (2, 6.05, None)],
+                          shown=[(frame_at_or_after(PUSH_S, 30), 1), (frame_at_or_after(6.05, 30), 2)])
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+
+    def test_a_stage_that_is_not_live_may_not_end_on_an_update_pushed_inside_the_trail(self):
+        fixture = Fixture(self, stages=[("a", 3.0, 6.0, False)],
+                          captions=[(1, PUSH_S, "a"), (2, 6.05, None)],
+                          shown=[(frame_at_or_after(PUSH_S, 30), 1), (frame_at_or_after(6.05, 30), 2)])
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
+        self.assertIn("R5 FAIL stage a: the clip ends on caption 2", printed)
+
+
+class CutIsCheckedAgainstTheRecordTest(unittest.TestCase):
+    def test_a_cut_that_opens_one_frame_early_fails_r5_naming_the_stage_and_frame_counts(self):
+        fixture = Fixture(self, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
         original = trim_stages.cut_clip
-        early = 3 / 30
 
-        def starts_early(video, begin, finish, part):
-            original(video, begin - early, finish, part)
+        def starts_one_frame_early(video, begin, finish, part):
+            original(video, begin - 1 / fixture.fps, finish, part)
 
-        with mock.patch.object(trim_stages, "cut_clip", starts_early):
+        with mock.patch.object(trim_stages, "cut_clip", starts_one_frame_early):
             status, printed = fixture.trim()
 
         self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
-        self.assertRegex(printed, r"R5 FAIL stage a: frame \d+ of the cut,.*source frame \d+")
+        self.assertRegex(printed, r"R5 FAIL stage a: the cut holds \d+ frames, the source frames \d+-\d+ are \d+")
+
+    def test_a_cut_shifted_one_source_frame_earlier_at_both_ends_fails_r5_although_it_holds_the_same_number_of_frames(self):
+        fixture = Fixture(self, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
+        original = trim_stages.cut_clip
+
+        def one_frame_earlier(video, begin, finish, part):
+            original(video, begin - 1 / fixture.fps, finish - 1 / fixture.fps, part)
+
+        with mock.patch.object(trim_stages, "cut_clip", one_frame_earlier):
+            status, printed = fixture.trim()
+
+        self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
+        self.assertNotIn("the cut holds", printed, "the frame count alone caught the shift")
+        self.assertRegex(printed, r"R5 FAIL stage a: the clip starts on source frame \d+ \(.*\), the plan starts on frame \d+")
+        self.assertRegex(printed, r"R5 FAIL stage a: the clip ends on source frame \d+ \(.*\), the plan ends on frame \d+")
+
+    def test_a_cut_shifted_one_frame_earlier_at_both_ends_fails_r5_even_when_every_frame_looks_the_same(self):
+        fixture = Fixture(self, static=True, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
+        original = trim_stages.cut_clip
+
+        def one_frame_earlier(video, begin, finish, part):
+            original(video, begin - 1 / fixture.fps, finish - 1 / fixture.fps, part)
+
+        with mock.patch.object(trim_stages, "cut_clip", one_frame_earlier):
+            status, printed = fixture.trim()
+
+        self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
+        self.assertNotIn("the cut holds", printed, "the frame count alone caught the shift")
+        self.assertRegex(printed, r"R5 FAIL stage a: the clip starts on source frame \d+ \(.*\), the plan starts on frame \d+")
+        self.assertRegex(printed, r"R5 FAIL stage a: the clip ends on source frame \d+ \(.*\), the plan ends on frame \d+")
+
+    def test_a_cut_of_a_static_picture_on_the_planned_frames_passes(self):
+        fixture = Fixture(self, static=True, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+
+    def test_a_clip_that_begins_on_the_first_frame_of_the_video_keeps_its_last_frame(self):
+        fixture = Fixture(self, stages=[("a", 0.0, 2.0, False)], captions=[(1, 0.0, "a")], shown=[(0, 1)],
+                          tick_from_s=0.0)
+        status, printed = fixture.trim()
+        last = frame_at_or_after(2.0 + trim_stages.TRAIL, 30) - 1
+
+        self.assertEqual(status, 0, printed)
+        self.assertEqual(fixture.held_frames(), [last + 1], printed)
+        self.assertTrue(fixture.first_frame_is(0))
+        self.assertTrue(fixture.cut_frame_is(last, last), "the cut's last frame is not the planned source frame")
+
+    def test_a_cut_that_holds_exactly_the_source_frames_of_its_window_passes(self):
+        fixture = Fixture(self, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
 
 
-class EventLogFailsClosedTest(unittest.TestCase):
+class FailsClosedTest(unittest.TestCase):
     def refused(self, fixture):
         with self.assertRaises(SystemExit) as raised:
             fixture.trim()
@@ -257,8 +382,21 @@ class EventLogFailsClosedTest(unittest.TestCase):
 
         self.assertIn("R5 not evaluated", self.refused(fixture))
 
-    def test_a_truncated_caption_line_refuses_the_trim_naming_the_line(self):
-        fixture = Fixture(self, truncate_last=True)
+    def test_an_event_log_with_no_tick_refuses_the_trim(self):
+        fixture = Fixture(self, tick_from_s=9.0, tick_until_s=8.0)
+
+        self.assertIn("R5 not evaluated", self.refused(fixture))
+
+    def test_an_event_log_with_no_manifest_line_refuses_the_trim(self):
+        fixture = Fixture(self)
+        lines = fixture.events.read_text().splitlines()
+        fixture.events.write_text("".join(line + "\n" for line in lines if '"manifest"' not in line))
+
+        self.assertIn("manifest", self.refused(fixture))
+
+    def test_a_truncated_line_refuses_the_trim_naming_the_line(self):
+        fixture = Fixture(self)
+        fixture.events.write_text(fixture.events.read_text()[:-30])
         lines = len(fixture.events.read_text().splitlines())
 
         message = self.refused(fixture)
@@ -266,20 +404,68 @@ class EventLogFailsClosedTest(unittest.TestCase):
         self.assertIn("R5 not evaluated", message)
         self.assertIn(f"line {lines}", message)
 
-    def test_an_event_log_that_stops_before_the_stage_refuses_the_trim_naming_the_stage(self):
-        fixture = Fixture(self, until_s=2.9)
+    def test_an_event_log_that_stops_before_the_stages_end_marker_refuses_the_trim_naming_the_stage(self):
+        fixture = Fixture(self, tick_until_s=5.0)
 
         message = self.refused(fixture)
 
         self.assertIn("R5 not evaluated", message)
         self.assertIn("stage a", message)
 
+    def test_an_event_log_that_starts_after_the_stages_start_marker_refuses_the_trim_naming_the_stage(self):
+        fixture = Fixture(self, tick_from_s=3.5)
+
+        message = self.refused(fixture)
+
+        self.assertIn("R5 not evaluated", message)
+        self.assertIn("stage a", message)
+
+    def test_a_caption_id_in_the_record_that_the_event_log_never_pushed_refuses_the_trim_naming_the_id(self):
+        fixture = Fixture(self)
+        ids = record_of(fixture.count, [(frame_at_or_after(PUSH_S, 30), 1), (200, 7)])
+        fixture.write_record(ids)
+
+        message = self.refused(fixture)
+
+        self.assertIn("R5 not evaluated", message)
+        self.assertIn("caption 7", message)
+
+    def test_a_missing_record_refuses_the_trim(self):
+        fixture = Fixture(self)
+        fixture.record.unlink()
+
+        self.assertIn("R5 not evaluated", self.refused(fixture))
+
+    def test_a_record_with_the_wrong_magic_refuses_the_trim(self):
+        fixture = Fixture(self)
+        fixture.write_record([0] * fixture.count, magic=b"MMCFCAP2")
+
+        self.assertIn("R5 not evaluated", self.refused(fixture))
+
+    def test_a_record_whose_size_does_not_match_its_count_refuses_the_trim(self):
+        fixture = Fixture(self)
+        fixture.write_record([0] * fixture.count, count=fixture.count + 1)
+
+        self.assertIn("R5 not evaluated", self.refused(fixture))
+
+    def test_a_record_with_another_frame_count_than_the_video_refuses_the_trim(self):
+        fixture = Fixture(self)
+        fixture.write_record([0] * (fixture.count - 1))
+
+        self.assertIn("R5 not evaluated", self.refused(fixture))
+
+    def test_the_record_beside_the_metadata_is_used_when_the_metadata_names_none(self):
+        fixture = Fixture(self, key_record=False, shown=[(frame_at_or_after(PUSH_S, 30) + 1, 1)])
+
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+
     def test_the_event_log_beside_the_metadata_is_used_when_the_metadata_names_another_path(self):
-        fixture = Fixture(self, caption_frame=frame_at_or_after(PUSH_S, 30) + 1)
+        fixture = Fixture(self, shown=[(frame_at_or_after(PUSH_S, 30) + 1, 1)])
         meta = json.loads(fixture.meta.read_text())
         meta["events"] = str(fixture.dir / "elsewhere.jsonl")
         fixture.meta.write_text(json.dumps(meta))
-        fixture.events.rename(fixture.dir / "film.events.jsonl")
 
         status, printed = fixture.trim()
 
@@ -291,8 +477,8 @@ class VideoStreamEndTest(unittest.TestCase):
     AUDIO_SECONDS = 12
 
     def trim(self, end_s):
-        fixture = Fixture(self, audio_seconds=self.AUDIO_SECONDS, pushes_at_s=(), until_s=end_s + 0.5)
-        fixture.log.write_text(f"STAGE_START {START_MS + 3000} a\nSTAGE_END {START_MS + round(end_s * 1000)} a\n")
+        fixture = Fixture(self, audio_seconds=self.AUDIO_SECONDS, stages=[("a", 3.0, end_s, False)], captions=[],
+                          shown=[], tick_until_s=end_s + 0.5)
         self.fixture = fixture
         return fixture.trim()
 

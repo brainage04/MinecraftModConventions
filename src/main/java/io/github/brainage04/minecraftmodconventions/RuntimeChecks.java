@@ -4,18 +4,14 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.event.player.UseBlockCallback;
-import net.fabricmc.fabric.api.event.player.UseEntityCallback;
-import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Input;
-import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.HitResult;
 
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -34,15 +30,17 @@ import java.util.concurrent.TimeUnit;
  * server ticks apart. With the wait, one client tick is one server tick.
  *
  * <p>Everything here does nothing outside a film: the checks run from {@link #beginFilm}, which the recorder calls
- * when it starts recording and which gives the film a clean state, to {@link #endFilm}. A unit test and a client
- * test that never records see no rule.
+ * when it starts recording a film ({@link GameTestRecorderEnvironment#isFilm}) and which gives the film a clean
+ * state, to {@link #endFilm}. A unit test and a client test that is not a film see no rule.
  */
 public final class RuntimeChecks {
     /** How long a client tick waits for the server to start its tick before the take fails. */
     static final long GUARD_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
 
+    /** The attack, use, pick and hotbar presses waiting to be settled; presses beyond it are left judged. */
+    static final int MAX_PENDING_PRESSES = 64;
+
     private static volatile StageChecks checks = new StageChecks();
-    private static final int NOT_SET = Integer.MIN_VALUE;
 
     private static volatile boolean active;
     private static volatile int clientTick;
@@ -54,20 +52,25 @@ public final class RuntimeChecks {
     private static volatile long captionSpanStartMillis;
     private static volatile UUID filmingPlayer;
     private static volatile AssertionError failureAtWorldClear;
-    private static int lastAirAttackClientTick = NOT_SET;
+    private static final StageChecks.Kind[] pendingKinds = new StageChecks.Kind[MAX_PENDING_PRESSES];
+    private static final int[] pendingPresses = new int[MAX_PENDING_PRESSES];
+    private static final int[] pendingSerials = new int[MAX_PENDING_PRESSES];
+    private static final int[] pendingPayloads = new int[MAX_PENDING_PRESSES];
+    private static final int[] pendingTicks = new int[MAX_PENDING_PRESSES];
+    private static int pendingCount;
+    private static volatile int attackPacketsThisTick;
+    private static volatile int useGroupsThisTick;
+    private static volatile int pickPacketsThisTick;
+    private static final int[] carriedItemSendsThisTick = new int[Inventory.SELECTION_SIZE];
+    private static final int[] carriedItemSendsLeft = new int[Inventory.SELECTION_SIZE];
+    private static final int[] nextHotbarConsumeTicks = new int[Inventory.SELECTION_SIZE];
+    private static boolean useClickOpen;
+    private static int useClickRequests;
     private static boolean registered;
-
-    /**
-     * The client ticks after an attack at air in which the game sends no attack: {@code startAttack} returns while
-     * {@code missTime} is above 0 and an attack at air sets it to 10 outside creative mode
-     * ({@code Minecraft.java:1617}, {@code :1678}, {@code MultiPlayerGameMode.java:543-545}), and it counts down
-     * once per client tick ({@code Minecraft.java:1790-1791}).
-     */
-    static final int MISS_TIME_TICKS = 10;
 
     /** The keys a press of which the server may answer, by what each key does. */
     enum Role {
-        ATTACK, USE, MOVE, HOTBAR, DROP, SWAP, OTHER
+        ATTACK, USE, MOVE, HOTBAR, DROP, SWAP, PICK, OTHER
     }
 
     private RuntimeChecks() {
@@ -77,11 +80,9 @@ public final class RuntimeChecks {
     static synchronized void initialize() {
         if (!registered) {
             ClientTickEvents.START_CLIENT_TICK.register(_ -> startClientTick());
+            ClientTickEvents.END_CLIENT_TICK.register(_ -> endClientTick());
             ServerTickEvents.START_SERVER_TICK.register(server -> serverTickStarted(server.getTickCount()));
             ServerLifecycleEvents.SERVER_STOPPED.register(_ -> serverStopped());
-            UseItemCallback.EVENT.register((player, level, _) -> used(player.getUUID(), level));
-            UseBlockCallback.EVENT.register((player, level, _, _) -> used(player.getUUID(), level));
-            UseEntityCallback.EVENT.register((player, level, _, _, _) -> used(player.getUUID(), level));
             registered = true;
         }
     }
@@ -95,7 +96,13 @@ public final class RuntimeChecks {
         explicitSeen = false;
         captionSpanOpen = false;
         failureAtWorldClear = null;
-        lastAirAttackClientTick = NOT_SET;
+        pendingCount = 0;
+        attackPacketsThisTick = 0;
+        useGroupsThisTick = 0;
+        pickPacketsThisTick = 0;
+        Arrays.fill(carriedItemSendsThisTick, 0);
+        Arrays.fill(nextHotbarConsumeTicks, 0);
+        useClickOpen = false;
         clientSeenServerTick = serverTick;
         active = true;
     }
@@ -161,7 +168,13 @@ public final class RuntimeChecks {
         captionSpanOpen = false;
         filmingPlayer = null;
         failureAtWorldClear = null;
-        lastAirAttackClientTick = NOT_SET;
+        pendingCount = 0;
+        attackPacketsThisTick = 0;
+        useGroupsThisTick = 0;
+        pickPacketsThisTick = 0;
+        Arrays.fill(carriedItemSendsThisTick, 0);
+        Arrays.fill(nextHotbarConsumeTicks, 0);
+        useClickOpen = false;
     }
 
     static void setGuardTimeoutNanos(long nanos) {
@@ -197,7 +210,12 @@ public final class RuntimeChecks {
     static void startClientTick() {
         int tick = clientTick + 1;
         clientTick = tick;
+        attackPacketsThisTick = 0;
+        useGroupsThisTick = 0;
+        pickPacketsThisTick = 0;
+        Arrays.fill(carriedItemSendsThisTick, 0);
         if (!active) {
+            pendingCount = 0;
             return;
         }
         Minecraft client = Minecraft.getInstance();
@@ -287,6 +305,15 @@ public final class RuntimeChecks {
         }
     }
 
+    /**
+     * The marked stage a caption pushed now opens, for the event log: the stage's id while one is open and the caption
+     * comes in its first {@link StageChecks#CAPTION_SETTLE_TICKS} client ticks, else null. A caption span of a film with
+     * no markers is not a marked stage.
+     */
+    static String stageOpenedByCaption() {
+        return active && explicitSeen ? checks.stageOpenedByCaption(clientTick) : null;
+    }
+
     private static void closeCaptionSpan() {
         if (captionSpanOpen) {
             captionSpanOpen = false;
@@ -329,22 +356,206 @@ public final class RuntimeChecks {
             return;
         }
         int slot = hotbarSlot(options, name);
-        HitResult target = client.hitResult;
-        boolean targetsSomething = target != null && target.getType() != HitResult.Type.MISS;
         Role role = roleOf(options, name, slot);
-        StageChecks.Kind kind = expectedKind(role, client.gui.screen() != null, targetsSomething,
-                !client.player.getMainHandItem().isEmpty() || !client.player.getOffhandItem().isEmpty(),
-                mapping.isDown(), slot == client.player.getInventory().getSelectedSlot(),
+        StageChecks.Kind kind = expectedKind(role, client.gui.screen() != null, mapping.isDown(),
                 client.player.isUsingItem());
-        if (kind == StageChecks.Kind.ATTACK && !targetsSomething && client.gameMode != null
-                && client.gameMode.hasMissTime()) {
-            if (lastAirAttackClientTick != NOT_SET && clientTick - lastAirAttackClientTick < MISS_TIME_TICKS) {
-                return;
-            }
-            lastAirAttackClientTick = clientTick;
+        if (kind == null) {
+            return;
         }
-        if (kind != null) {
-            press(kind, name, payloadOf(kind, options, name, slot));
+        switch (kind) {
+            case ATTACK -> attackPressed(name);
+            case USE -> usePressed(name);
+            case PICK -> pickPressed(name);
+            case HOTBAR -> hotbarPressed(name, slot);
+            default -> press(kind, name, payloadOf(kind, options, name, slot));
+        }
+    }
+
+    /**
+     * An attack, use or hotbar key was pressed. The press is recorded at once, so one the game sends but the server
+     * never receives still fails as missing, and settled by what the client then sends ({@link #endClientTick}):
+     * whether the game sends it depends on the item in hand, the target and the selected slot, and the game applies
+     * every pending hotbar key (in ascending slot order) before the attack and use clicks of the tick, whatever order
+     * the key events arrived in ({@code Minecraft.java:1891-1903}, {@code :1946-1952}).
+     */
+    static void attackPressed(String name) {
+        candidatePressed(StageChecks.Kind.ATTACK, name, StageChecks.NO_PAYLOAD);
+    }
+
+    static void usePressed(String name) {
+        candidatePressed(StageChecks.Kind.USE, name, StageChecks.NO_PAYLOAD);
+    }
+
+    static void pickPressed(String name) {
+        candidatePressed(StageChecks.Kind.PICK, name, StageChecks.NO_PAYLOAD);
+    }
+
+    static void hotbarPressed(String name, int slot) {
+        candidatePressed(StageChecks.Kind.HOTBAR, name, slot);
+    }
+
+    /**
+     * The client tick whose {@code handleKeybinds} consumes the click. Every click of a key is handled in the next tick,
+     * except a hotbar slot's: the game takes one click of a slot per tick ({@code Minecraft.java:1894}, an {@code if}
+     * where the other keys loop), so a second click queued before the tick waits for the one after it.
+     */
+    private static int consumeTick(StageChecks.Kind kind, int slot) {
+        int next = clientTick + 1;
+        if (kind != StageChecks.Kind.HOTBAR || slot < 0 || slot >= nextHotbarConsumeTicks.length) {
+            return next;
+        }
+        int consume = Math.max(next, nextHotbarConsumeTicks[slot]);
+        nextHotbarConsumeTicks[slot] = consume + 1;
+        return consume;
+    }
+
+    private static void candidatePressed(StageChecks.Kind kind, String name, int payload) {
+        if (!active) {
+            return;
+        }
+        StageChecks current = checks;
+        int press = current.press(kind, name, true, payload);
+        if (press != StageChecks.NO_PRESS && pendingCount < MAX_PENDING_PRESSES) {
+            pendingKinds[pendingCount] = kind;
+            pendingPresses[pendingCount] = press;
+            pendingSerials[pendingCount] = current.stageSerial();
+            pendingPayloads[pendingCount] = payload;
+            pendingTicks[pendingCount] = consumeTick(kind, payload);
+            pendingCount++;
+        }
+    }
+
+    /**
+     * The client sent an attack packet in the current client tick: a punch ({@code Minecraft.startAttack}, and
+     * {@code continueAttack} while mining) or a piercing weapon's stab action ({@code MultiPlayerGameMode.piercingAttack}),
+     * called by {@code RuntimeChecksPacketSendMixin}.
+     */
+    public static void attackPacketSent() {
+        if (active) {
+            attackPacketsThisTick++;
+        }
+    }
+
+    /**
+     * The end of a client tick settles the presses queued for it by what the client sent. The first attack presses
+     * up to the attack packets sent, the first use presses up to the use clicks that sent a request, and for each
+     * slot the first hotbar presses up to the packets sent for it, are the clicks the game handled; the rest are
+     * taken back, because the game dropped them ({@code missTime}, hands busy, an item that is disabled, an empty
+     * target, a slot it ended on without a change). Packets beyond the presses, from a held attack, judge nothing.
+     * A hotbar click is judged in the tick that consumes it or the next, because a slot that changed is sent by an
+     * action of the tick or else at the head of the next one, from {@code MultiPlayerGameMode.tick}
+     * ({@code Minecraft.java:1775}, {@code MultiPlayerGameMode.java:296-316}).
+     */
+    static void endClientTick() {
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && client.gui != null && client.gui.screen() != null) {
+            clicksReleased();
+        }
+        StageChecks current = checks;
+        int attacksLeft = attackPacketsThisTick;
+        int usesLeft = useGroupsThisTick;
+        int picksLeft = pickPacketsThisTick;
+        System.arraycopy(carriedItemSendsThisTick, 0, carriedItemSendsLeft, 0, carriedItemSendsThisTick.length);
+        int tick = clientTick;
+        int kept = 0;
+        for (int pending = 0; pending < pendingCount; pending++) {
+            StageChecks.Kind kind = pendingKinds[pending];
+            boolean sent;
+            if (kind == StageChecks.Kind.ATTACK) {
+                sent = attacksLeft-- > 0;
+            } else if (kind == StageChecks.Kind.USE) {
+                sent = usesLeft-- > 0;
+            } else if (kind == StageChecks.Kind.PICK) {
+                sent = picksLeft-- > 0;
+            } else {
+                int slot = pendingPayloads[pending];
+                int consume = pendingTicks[pending];
+                sent = consume <= tick && slot >= 0 && slot < carriedItemSendsLeft.length && carriedItemSendsLeft[slot]-- > 0;
+                if (!sent && tick <= consume) {
+                    pendingKinds[kept] = kind;
+                    pendingPresses[kept] = pendingPresses[pending];
+                    pendingSerials[kept] = pendingSerials[pending];
+                    pendingPayloads[kept] = slot;
+                    pendingTicks[kept] = consume;
+                    kept++;
+                    continue;
+                }
+            }
+            if (!sent) {
+                current.skipPress(pendingPresses[pending], pendingSerials[pending]);
+            }
+        }
+        pendingCount = kept;
+    }
+
+    /**
+     * The game cleared the clicks it had queued, which it does when a screen opens ({@code Gui.java:263},
+     * {@code KeyMapping.java:57-60} and {@code :122-125}). A click not yet consumed is lost, so its press is taken
+     * back and no later packet can be taken for it.
+     */
+    static void clicksReleased() {
+        StageChecks current = checks;
+        int kept = 0;
+        for (int pending = 0; pending < pendingCount; pending++) {
+            if (pendingTicks[pending] > clientTick) {
+                current.skipPress(pendingPresses[pending], pendingSerials[pending]);
+            } else {
+                pendingKinds[kept] = pendingKinds[pending];
+                pendingPresses[kept] = pendingPresses[pending];
+                pendingSerials[kept] = pendingSerials[pending];
+                pendingPayloads[kept] = pendingPayloads[pending];
+                pendingTicks[kept] = pendingTicks[pending];
+                kept++;
+            }
+        }
+        pendingCount = kept;
+        Arrays.fill(nextHotbarConsumeTicks, 0);
+    }
+
+    /**
+     * The client sent a pick-item packet in the current client tick: from a block or an entity
+     * ({@code Minecraft.pickBlockOrEntity}, {@code MultiPlayerGameMode.java:571-577}), called by
+     * {@code RuntimeChecksPacketSendMixin}. A pick at air sends nothing.
+     */
+    public static void pickPacketSent() {
+        if (active) {
+            pickPacketsThisTick++;
+        }
+    }
+
+    /** The client sent a set-carried-item packet for {@code slot}, called by {@code RuntimeChecksPacketSendMixin}. */
+    public static void carriedItemSent(int slot) {
+        if (active) {
+            if (slot >= 0 && slot < carriedItemSendsThisTick.length) {
+                carriedItemSendsThisTick[slot]++;
+            }
+            checks.carriedItemSent(slot);
+        }
+    }
+
+    /** A {@code Minecraft.startUseItem} call begins, called by {@code RuntimeChecksMinecraftMixin}. */
+    public static void useClickStarted() {
+        useClickOpen = true;
+        useClickRequests = 0;
+    }
+
+    /** The client sent a use request ({@code ServerboundUseItemPacket}, {@code ServerboundUseItemOnPacket} or {@code ServerboundInteractPacket}). */
+    public static void useRequestSent() {
+        if (useClickOpen) {
+            useClickRequests++;
+        }
+    }
+
+    /** The {@code startUseItem} call ends: the requests it sent are one scripted click's. */
+    public static void useClickEnded() {
+        if (useClickOpen) {
+            useClickOpen = false;
+            if (active) {
+                if (useClickRequests > 0) {
+                    useGroupsThisTick++;
+                }
+                checks.useRequests(useClickRequests);
+            }
         }
     }
 
@@ -379,26 +590,25 @@ public final class RuntimeChecks {
     }
 
     /**
-     * What the server receives for a press, or null when it receives nothing. With a screen open the press goes to the
-     * screen ({@code KeyboardHandler.java:568-570} in 26.3). While an item is in use the attack and use clicks are
-     * swallowed ({@code Minecraft.java:1932-1948}). Every other attack sends a punch packet, at air too
-     * ({@code Minecraft.java:1672-1685}), a use with no target and empty hands sends nothing
-     * ({@code Minecraft.java:1745} uses an item only when the stack is not empty), and a drop and a swap of the
-     * offhand send their action packets whatever the hands hold ({@code Minecraft.java:1913-1923},
-     * {@code MultiPlayerGameMode.java:583-587}). A key already down changes no input, and the game sends the
-     * player's input only when it changes ({@code LocalPlayer.java:265-267}); the selected slot is sent only when it
-     * changes ({@code MultiPlayerGameMode.java:310-316}).
+     * What the server may receive for a press, or null when it receives nothing, from state that pending input cannot
+     * change. With a screen open the press goes to the screen ({@code KeyboardHandler.java:568-570} in 26.3). While
+     * an item is in use the attack and use clicks are swallowed ({@code Minecraft.java:1932-1948}); no hotbar key ends
+     * the use, which the entity tick does after the clicks. A key already down changes no input, and the game sends
+     * the player's input only when it changes ({@code LocalPlayer.java:265-267}). A drop and a swap of the offhand
+     * send their action packets whatever the hands hold ({@code Minecraft.java:1913-1923},
+     * {@code MultiPlayerGameMode.java:583-587}). Whether an attack, use or hotbar press sends anything is settled by
+     * {@link #endClientTick}.
      */
-    static StageChecks.Kind expectedKind(Role role, boolean screenOpen, boolean targetsSomething,
-            boolean holdsAnItem, boolean keyAlreadyDown, boolean slotAlreadySelected, boolean usingItem) {
+    static StageChecks.Kind expectedKind(Role role, boolean screenOpen, boolean keyAlreadyDown, boolean usingItem) {
         if (screenOpen) {
             return null;
         }
         return switch (role) {
             case ATTACK -> usingItem ? null : StageChecks.Kind.ATTACK;
-            case USE -> !usingItem && (targetsSomething || holdsAnItem) ? StageChecks.Kind.USE : null;
+            case USE -> usingItem ? null : StageChecks.Kind.USE;
+            case PICK -> usingItem ? null : StageChecks.Kind.PICK;
             case MOVE -> keyAlreadyDown ? null : StageChecks.Kind.MOVE;
-            case HOTBAR -> slotAlreadySelected ? null : StageChecks.Kind.HOTBAR;
+            case HOTBAR -> StageChecks.Kind.HOTBAR;
             case DROP -> StageChecks.Kind.DROP;
             case SWAP -> StageChecks.Kind.SWAP;
             case OTHER -> null;
@@ -418,16 +628,22 @@ public final class RuntimeChecks {
         if (name.equals(options.keyDrop.saveString())) {
             return Role.DROP;
         }
+        if (name.equals(options.keyPickItem.saveString())) {
+            return Role.PICK;
+        }
         return name.equals(options.keySwapOffhand.saveString()) ? Role.SWAP : Role.MOVE;
     }
 
-    /** The mapping of a key the server may answer (attack, use, movement, jump, sneak, sprint, hotbar, drop, swap), or null. */
+    /** The mapping of a key the server may answer (attack, use, pick, movement, jump, sneak, sprint, hotbar, drop, swap), or null. */
     private static KeyMapping mappingOf(Options options, String name) {
         if (name.equals(options.keyAttack.saveString())) {
             return options.keyAttack;
         }
         if (name.equals(options.keyUse.saveString())) {
             return options.keyUse;
+        }
+        if (name.equals(options.keyPickItem.saveString())) {
+            return options.keyPickItem;
         }
         if (name.equals(options.keyUp.saveString())) {
             return options.keyUp;
@@ -523,16 +739,14 @@ public final class RuntimeChecks {
         return kind;
     }
 
-    /** The server handled an item, block or entity use, called by Fabric API's use callbacks. */
-    static void useArrived(UUID player) {
-        arrival(player, StageChecks.Kind.USE, StageChecks.NO_PAYLOAD);
+    /** The server received a pick-item request, from a block or an entity; see {@link #inputPacketArrived}. */
+    public static void pickPacketArrived(UUID player) {
+        arrival(player, StageChecks.Kind.PICK, StageChecks.NO_PAYLOAD);
     }
 
-    private static InteractionResult used(UUID player, Level level) {
-        if (!level.isClientSide()) {
-            useArrived(player);
-        }
-        return InteractionResult.PASS;
+    /** The server received a use request (item, block or entity); see {@link #inputPacketArrived}. */
+    public static void usePacketArrived(UUID player) {
+        arrival(player, StageChecks.Kind.USE, StageChecks.NO_PAYLOAD);
     }
 
     private static void arrival(UUID player, StageChecks.Kind kind, int payload) {

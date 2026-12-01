@@ -12,6 +12,8 @@ import javax.inject.Inject;
 public abstract class ClientGameTestRecorderExtension {
     /** The Gradle property that turns the recording's input overlay off for one run. */
     public static final String INPUT_OVERLAY_PROPERTY = "inputOverlay";
+    /** The Gradle property that declares one run a film, so its runtime checks apply without a recording. */
+    public static final String FILM_PROPERTY = "film";
 
     private final Property<String> recordingAudioDeviceProperty;
     private final Property<String> recordingAudioDeviceEnv;
@@ -25,6 +27,8 @@ public abstract class ClientGameTestRecorderExtension {
     private final Property<Boolean> disableAdvancementChatMessages;
     private final Property<Boolean> inputOverlay;
     private final Provider<Boolean> effectiveInputOverlay;
+    private final Property<Boolean> film;
+    private final Provider<Boolean> effectiveFilm;
 
     @Inject
     public ClientGameTestRecorderExtension(ObjectFactory objects, ProjectLayout layout, ProviderFactory providers) {
@@ -46,6 +50,11 @@ public abstract class ClientGameTestRecorderExtension {
                 .gradleProperty(INPUT_OVERLAY_PROPERTY)
                 .map(ClientGameTestRecorderPlugin::truthy)
                 .orElse(inputOverlay);
+        film = objects.property(Boolean.class).convention(false);
+        effectiveFilm = providers
+                .gradleProperty(FILM_PROPERTY)
+                .map(ClientGameTestRecorderPlugin::truthy)
+                .orElse(film);
     }
 
 
@@ -108,5 +117,19 @@ public abstract class ClientGameTestRecorderExtension {
      */
     Provider<Boolean> effectiveInputOverlay() {
         return effectiveInputOverlay;
+    }
+
+    /**
+     * Whether this project is a film: its client GameTest is judged by the runtime rules (R1, R2, R4) in a plain run as
+     * well as in a recording. Off by default, so a client GameTest that only uses the helpers is not judged; a recording
+     * is always a film.
+     */
+    public Property<Boolean> getFilm() {
+        return film;
+    }
+
+    /** {@link #getFilm} unless {@code -Pfilm} is given, which wins for one run, as {@link #effectiveInputOverlay} does. */
+    Provider<Boolean> effectiveFilm() {
+        return effectiveFilm;
     }
 }

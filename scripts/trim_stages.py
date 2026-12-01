@@ -5,44 +5,46 @@ usage: trim_stages.py LOG VIDEO.mp4 OUT.mp4 META.json
 
 The test logs `STAGE_START <epoch ms> <id>` and `STAGE_END <epoch ms> <id>` around everything that is meant to be on
 screen; the join, the dimension change, chunk loading and the off-camera rehearsal sit between the markers and are cut.
-A stage is kept from the first frame whose caption box shows its caption, found in the recorded pictures with the
-flipbook's caption box and threshold, to `TRAIL` after its end marker. Stages that touch or overlap are kept as one
-continuous clip, so nothing is repeated or dropped between them.
+A stage is kept from the first frame that shows its caption to `TRAIL` after its end marker. Stages that touch or
+overlap are kept as one continuous clip, so nothing is repeated or dropped between them.
 
 The video starts at the recorder's selected start, which the metadata records as
 `boundaries.selectedStartEpochSeconds`; a stage whose id repeats is paired with the first end that follows its start.
-The recording's event log (the metadata's `events`, else `<metadata name>.events.jsonl` beside it) says which stages
-push a caption. A log that is missing, malformed or does not cover the stages stops the trim before it cuts anything.
+Which caption is in which frame comes from two files the recorder writes: the event log (the metadata's `events`, else
+`<metadata name>.events.jsonl` beside it), whose `caption` events say when each caption was pushed, and the caption
+record (the metadata's `frameCaptions`, else `<metadata name>.captions.bin` beside it), which holds the id of the
+caption drawn into each frame of the video. A file that is missing or malformed, a record that does not match the
+video, or a log that does not cover a stage stops the trim before it cuts anything.
 """
 import bisect
 import json
 import re
 import statistics
+import struct
 import subprocess
 import sys
 from pathlib import Path
 
-import flipbook
-
 MILLIS_PER_SECOND = 1000.0
 TRAIL = 0.12
-# The screen shows a caption up to this many frames after the first frame at or after its push in the event log:
-# the README's "Time" measurement of the two Accelerated Damage takes of 28 Nov 2026 found the new text from one
-# frame after the log's time to seven (README.md:545).
-MAX_CAPTION_LAG_FRAMES = 7
-# The least mean change, in grey levels over the caption box, that counts as a caption having appeared. The smallest
-# caption change of the Accelerated Damage take client-gametest-20261130-174225 (a stage that only swaps "Vanilla
-# behaviour (slow)" for "much faster") changed the box by 3.1 levels, below the flipbook's `CAPTION_SPIKE` (5.0), and
-# the digits of a live counter by 0.5 or less.
-MIN_CAPTION_CHANGE = 1.0
-# ffmpeg starts a clip at the first frame whose presentation time is at or after the `-ss` time, so the clip is asked
-# to start half a frame before the frame it must keep.
-HALF_FRAME = 0.5
+# A clip is asked to start this fraction of a frame interval before its first frame and to end this far after its last.
+# ffmpeg keeps a frame whose time is at or after `-ss` and less than `-to - -ss` after the first kept frame's time.
+# Half a frame leaves a tie: probing 30 fps parts cut at `pts - 0.5 / fps` and `pts + 0.5 / fps` gave one frame too
+# many for some first frames and not for others. A quarter frame left every probed part (30 and 60 fps, first frames
+# 0 to 140) at exactly the planned frames.
+CUT_MARGIN_FRAMES = 0.25
 # The cut may be shorter than its windows by this much (a frame at 30 fps, and the rounding of the encoder's last
 # packet) before the cut counts as having lost the end of a stage.
 CUT_TOLERANCE_S = 0.1
 RULE_FAILURE_STATUS = 3
 EVENTS_SUFFIX = ".events.jsonl"
+RECORD_SUFFIX = ".captions.bin"
+RECORD_MAGIC = b"MMCFCAP1"
+RECORD_COUNT_BYTES = 4
+RECORD_HEADER_BYTES = len(RECORD_MAGIC) + RECORD_COUNT_BYTES
+RECORD_ENTRY_BYTES = 4
+# The record's id for a frame in which the recording's caption panel was not drawn.
+NO_CAPTION = 0
 
 
 def stage_spans(log: str) -> list:
@@ -81,6 +83,31 @@ def events_path_for(meta: dict, meta_path: Path) -> Path:
     raise SystemExit(f"R5 not evaluated: no event log at {named or '(the metadata names none)'} or {beside}")
 
 
+def record_path_for(meta: dict, meta_path: Path) -> Path:
+    named = Path(meta["frameCaptions"]) if meta.get("frameCaptions") else None
+    if named is not None and named.exists():
+        return named
+    beside = meta_path.with_suffix(RECORD_SUFFIX)
+    if beside.exists():
+        return beside
+    raise SystemExit(f"R5 not evaluated: no caption record at {named or '(the metadata names none)'} or {beside}")
+
+
+def read_caption_record(path: Path, frames: int) -> tuple:
+    """The caption id of every frame of the video, read from the record at `path`. A record whose magic, size or
+    count is wrong, or whose count is not the video's frame count, stops the trim."""
+    data = path.read_bytes()
+    if len(data) < RECORD_HEADER_BYTES or data[:len(RECORD_MAGIC)] != RECORD_MAGIC:
+        raise SystemExit(f"R5 not evaluated: {path} is not a caption record (it does not start with {RECORD_MAGIC.decode()})")
+    (count,) = struct.unpack_from("<I", data, len(RECORD_MAGIC))
+    if len(data) != RECORD_HEADER_BYTES + RECORD_ENTRY_BYTES * count:
+        raise SystemExit(f"R5 not evaluated: {path} is {len(data)} bytes, but a record of {count} frames is "
+                         f"{RECORD_HEADER_BYTES + RECORD_ENTRY_BYTES * count}")
+    if count != frames:
+        raise SystemExit(f"R5 not evaluated: {path} names {count} frames, the video has {frames}")
+    return struct.unpack_from(f"<{count}I", data, RECORD_HEADER_BYTES)
+
+
 def read_event_log(path: Path) -> list:
     events = []
     for number, line in enumerate(path.read_text(errors="replace").splitlines(), start=1):
@@ -90,86 +117,157 @@ def read_event_log(path: Path) -> list:
             event = json.loads(line)
         except ValueError as failure:
             raise SystemExit(f"R5 not evaluated: {path} line {number} is not a JSON event ({failure})")
-        if event.get("event") == "tick" and not isinstance(event.get("time_millis"), (int, float)):
-            raise SystemExit(f"R5 not evaluated: {path} line {number} is a tick with no time_millis")
+        kind = event.get("event")
+        if kind in ("tick", "caption") and not isinstance(event.get("time_millis"), (int, float)):
+            raise SystemExit(f"R5 not evaluated: {path} line {number} is a {kind} with no time_millis")
+        if kind == "caption" and (type(event.get("caption_id")) is not int or event["caption_id"] <= NO_CAPTION):
+            raise SystemExit(f"R5 not evaluated: {path} line {number} is a caption with no caption_id of 1 or more")
         events.append(event)
+    if not any(event.get("event") == "manifest" for event in events):
+        raise SystemExit(f"R5 not evaluated: {path} has no manifest line")
+    if not any(event.get("event") == "tick" for event in events):
+        raise SystemExit(f"R5 not evaluated: {path} has no tick")
     return events
 
 
-def uncovered_stages(events: list, spans: list) -> list:
-    """The stages that have no tick of the event log between their markers."""
+def check_coverage(events: list, spans: list) -> None:
+    """Every stage needs a tick of the event log at or before its start marker and one at or after its end marker, so
+    the log shows which caption was in force when the stage began and that it ran on to the stage's end."""
     times = sorted(event["time_millis"] for event in events if event.get("event") == "tick")
-    return [stage for start_ms, finish_ms, stage in spans
-            if bisect.bisect_right(times, finish_ms) == bisect.bisect_left(times, start_ms)]
+    uncovered = [stage for start_ms, finish_ms, stage in spans
+                 if bisect.bisect_right(times, start_ms) == 0 or bisect.bisect_left(times, finish_ms) == len(times)]
+    if uncovered:
+        raise SystemExit("R5 not evaluated: the event log has no tick at or before the start marker and at or after "
+                         "the end marker of stage " + ", stage ".join(uncovered))
 
 
 def caption_pushes(events: list) -> list:
-    """[epoch ms, caption] for every tick whose caption differs from the tick before. A tick with no caption leaves the
-    next caption to count as a push, even if it is the one shown before."""
-    pushes = []
-    current = None
-    for event in events:
-        if event.get("event") != "tick":
-            continue
-        caption = event.get("caption")
-        if caption != current:
-            if caption is not None:
-                pushes.append([float(event["time_millis"]), caption])
-            current = caption
-    return pushes
+    """[epoch ms, caption id, stage id or None, text or None] for every `caption` event, in the order of the log."""
+    return [[event["time_millis"], event["caption_id"], event.get("stage_id"), event.get("text")]
+            for event in events if event.get("event") == "caption"]
 
 
-def caption_frame(start_ms: float, finish_ms: float, pushes: list, frame_ms: list, boxes: list):
-    """(frame, failure): the first frame, from the stage's start marker on, whose caption box is nearer, by the
-    flipbook's `caption_change`, to the box that has settled on the new caption than to the box before the marker. The
-    settled box is the one `MAX_CAPTION_LAG_FRAMES` after the first frame at or after the stage's first caption push.
-    A stage that pushes no caption keeps its start marker's frame. A push the pictures never show (the settled box is
-    less than `MIN_CAPTION_CHANGE` from the one before) is a failure."""
-    first = bisect.bisect_left(frame_ms, start_ms)
-    push_ms = next((ms for ms, _ in pushes if start_ms <= ms <= finish_ms), None)
-    if push_ms is None:
-        return first, None
-    last = min(len(frame_ms) - 1, bisect.bisect_left(frame_ms, push_ms) + MAX_CAPTION_LAG_FRAMES)
-    if first > last:
-        return first, f"the recording ends before the stage's start marker at {start_ms:.0f} ms"
-    before, settled = boxes[max(first - 1, 0)], boxes[last]
-    if flipbook.caption_change(settled, before) < MIN_CAPTION_CHANGE:
-        return first, (f"frames {first}-{last} of the recording show no caption change although the event log "
-                       f"pushes one at {push_ms:.0f} ms")
-    for frame in range(first, last + 1):
-        if flipbook.caption_change(boxes[frame], settled) < flipbook.caption_change(boxes[frame], before):
-            return frame, None
-    return last, None
+def check_record_ids(record: tuple, pushes: list) -> None:
+    known = {push[1] for push in pushes}
+    unknown = sorted(set(record) - known - {NO_CAPTION})
+    if unknown:
+        raise SystemExit("R5 not evaluated: the caption record shows caption " + ", caption ".join(map(str, unknown))
+                         + ", which the event log never pushed")
 
 
-def windows_from(spans: list, pushes: list, frame_ms: list, boxes: list, video_start_ms: float):
-    """([begin s, finish s, stage, first frame, last frame] for each stage, R5 failures). A window runs from the frame
-    that first shows the stage's caption to `TRAIL` after its end marker; the frames are the source frames it names."""
-    interval_ms = statistics.median(b - a for a, b in zip(frame_ms, frame_ms[1:])) if len(frame_ms) > 1 else 0.0
+def live_caption(events: list, start_ms: float, stage: str) -> bool:
+    """Whether the `stage_start` event nearest to the stage's start marker was marked with a live caption."""
+    starts = [event for event in events if event.get("event") == "stage_start" and event.get("stage_id") == stage
+              and isinstance(event.get("time_millis"), (int, float))]
+    if not starts:
+        return False
+    return bool(min(starts, key=lambda event: abs(event["time_millis"] - start_ms)).get("live_caption"))
+
+
+def shown(caption_id: int) -> str:
+    return "no caption" if caption_id == NO_CAPTION else f"caption {caption_id}"
+
+
+def first_frame_showing(record: tuple, caption_id: int):
+    try:
+        return record.index(caption_id)
+    except ValueError:
+        return None
+
+
+def start_failure(frame: int, start_ms: float, expected, pushes: list, record: tuple, frame_ms: list):
+    """The failure for a clip that opens on `frame` when the caption `expected` is in force at the start marker, else
+    None. The frame may show that caption or one pushed since the marker."""
+    if expected is None or not 0 <= frame < len(record):
+        return None
+    if record[frame] == expected or any(
+            push[1] == record[frame] and start_ms <= push[0] <= frame_ms[frame] for push in pushes):
+        return None
+    return f"caption {expected} is in force at the start marker but source frame {frame} shows {shown(record[frame])}"
+
+
+def caption_frame(start_ms: float, finish_ms: float, stage: str, pushes: list, record: tuple, frame_ms: list):
+    """(frame, failure, expected): the first frame of the stage's clip and the caption it must open on. A stage that
+    opens with a caption of other text than the one in force starts at the first frame the record shows that caption
+    in. Any other stage, including one that pushes the text already on screen, starts at its start marker's frame, or
+    at the first frame that shows the caption in force at the marker, if that comes later."""
+    marker = bisect.bisect_left(frame_ms, start_ms)
+    opening = next((push for push in pushes if push[2] == stage and start_ms <= push[0] <= finish_ms), None)
+    in_force = next((push for push in reversed(pushes) if push[0] <= start_ms and push is not opening), None)
+    if opening is not None and (in_force is None or opening[3] is None or opening[3] != in_force[3]):
+        frame = first_frame_showing(record, opening[1])
+        if frame is None:
+            return (marker, f"caption {opening[1]}, which opens the stage, is not drawn into any frame of the recording",
+                    opening[1])
+        return frame, None, opening[1]
+    if in_force is None:
+        return marker, None, None
+    expected = in_force[1]
+    drawn = first_frame_showing(record, expected)
+    if drawn is None:
+        return (marker, f"caption {expected}, in force at the start marker, is not drawn into any frame of the "
+                        f"recording", expected)
+    frame = max(marker, drawn)
+    return frame, start_failure(frame, start_ms, expected, pushes, record, frame_ms), expected
+
+
+def clip_end_failure(finish_ms: float, live: bool, last: int, pushes: list, record: tuple):
+    """The failure for a clip whose last frame shows a caption the stage may not end on, else None. A stage may end
+    on a caption pushed at or before its end marker, a live stage also on a counter update (a push with no stage)
+    pushed within `TRAIL` after it. With no caption pushed by then, the panel is not drawn."""
+    if not 0 <= last < len(record):
+        return None
+    trail_ms = finish_ms + TRAIL * MILLIS_PER_SECOND
+    allowed = {push[1] for push in pushes if push[0] <= finish_ms}
+    if live:
+        allowed |= {push[1] for push in pushes if push[2] is None and finish_ms < push[0] <= trail_ms}
+    if not allowed:
+        allowed = {NO_CAPTION}
+    if record[last] in allowed:
+        return None
+    if record[last] == NO_CAPTION:
+        return "the clip ends on a frame with no caption drawn"
+    return f"the clip ends on caption {record[last]}, pushed after the stage's end marker"
+
+
+def frame_interval(times: list) -> float:
+    return statistics.median(b - a for a, b in zip(times, times[1:])) if len(times) > 1 else 0.0
+
+
+def windows_from(spans: list, lives: list, pushes: list, record: tuple, frame_ms: list, video_start_ms: float):
+    """([begin s, finish s, stage, first frame, last frame, (start ms, caption to open on), (stage, end ms, live)]
+    for each stage, R5 failures). A window runs from the frame that first shows the stage's caption to `TRAIL` after
+    its end marker; the frames are the source frames it names. The clip's end is judged where the clips are merged."""
+    interval_ms = frame_interval(frame_ms)
     windows = []
     failures = []
-    for start_ms, finish_ms, stage in spans:
-        frame, failure = caption_frame(start_ms, finish_ms, pushes, frame_ms, boxes)
+    for (start_ms, finish_ms, stage), live in zip(spans, lives):
+        frame, failure, expected = caption_frame(start_ms, finish_ms, stage, pushes, record, frame_ms)
         if failure:
             failures.append(f"R5 FAIL stage {stage}: {failure}")
         begin_ms = (frame_ms[frame] if frame < len(frame_ms) else start_ms) - video_start_ms
         finish = (finish_ms - video_start_ms) / MILLIS_PER_SECOND + TRAIL
-        last = bisect.bisect_left(frame_ms, video_start_ms + finish * MILLIS_PER_SECOND) - 1
-        windows.append([max(0.0, (begin_ms - HALF_FRAME * interval_ms) / MILLIS_PER_SECOND), finish, stage, frame, last])
+        last = min(bisect.bisect_left(frame_ms, video_start_ms + finish * MILLIS_PER_SECOND) - 1, len(record) - 1)
+        windows.append([max(0.0, (begin_ms - CUT_MARGIN_FRAMES * interval_ms) / MILLIS_PER_SECOND), finish, stage,
+                        frame, last, (start_ms, expected), (stage, finish_ms, live)])
     return windows, failures
 
 
 def merge(windows: list) -> list:
     """The windows in order, those that touch or overlap joined into one clip named after all their stages. A clip
-    keeps the first frame of its first window and the last frame of its last."""
+    keeps the first frame of its first window and the last frame of its last, and the opening and ending details
+    (what `windows_from` puts after the last frame) of the windows that supply them."""
     merged = []
-    for begin, finish, stage, first, last in sorted(windows):
+    for begin, finish, stage, first, last, *details in sorted(windows, key=lambda window: window[:5]):
         if merged and begin <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], finish)
-            merged[-1][2] += "+" + stage
-            merged[-1][4] = max(merged[-1][4], last)
+            clip = merged[-1]
+            clip[1] = max(clip[1], finish)
+            clip[2] += "+" + stage
+            if last > clip[4]:
+                clip[4] = last
+                clip[6:] = details[1:]
         else:
-            merged.append([begin, finish, stage, first, last])
+            merged.append([begin, finish, stage, first, last, *details])
     return merged
 
 
@@ -179,7 +277,8 @@ def cut_failures(windows: list, source_seconds: float, cut_seconds: float) -> li
     to. Both lengths are where the video stream ends (`video_end_seconds`), not the container's duration."""
     failures = [f"R2 FAIL stage {stage}: the recording ends at {source_seconds:.2f} s, before its end marker plus "
                 f"the {TRAIL:.2f} s tail ({finish:.2f} s)"
-                for begin, finish, stage, *_ in sorted(windows) if finish > source_seconds]
+                for begin, finish, stage, *_ in sorted(windows, key=lambda window: window[:5])
+                if finish > source_seconds]
     expected = sum(min(finish, source_seconds) - begin for begin, finish, *_ in merge(windows))
     last = max(windows, key=lambda window: window[1])[2]
     if cut_seconds < expected - CUT_TOLERANCE_S:
@@ -188,22 +287,56 @@ def cut_failures(windows: list, source_seconds: float, cut_seconds: float) -> li
     return failures
 
 
-def cut_caption_failures(clips: list, stages: list, source_boxes: list, cut_boxes: list) -> list:
-    """R5 on the film that was cut: the first frame of each clip must show the caption of the source frame its first
-    stage starts on, and the last frame the picture of the source frame its last stage ends on, by the flipbook's
-    caption comparison. A clip that opens on an earlier frame shows the caption of the stage before."""
+def nearest_frame(times: list, seconds: float) -> int:
+    """The index of the frame whose time is nearest to `seconds`."""
+    above = bisect.bisect_left(times, seconds)
+    if above == 0:
+        return 0
+    if above == len(times):
+        return len(times) - 1
+    return above if times[above] - seconds < seconds - times[above - 1] else above - 1
+
+
+def endpoint_failures(clip: list, part_times: list, source_times: list, pushes: list, record: tuple,
+                      frame_ms: list) -> list:
+    """R5 on one part of the cut. `cut_clip` keeps the source's timestamps in the part (`-copyts`), so the part's first
+    and last time name the source frames it starts and ends on, whatever the pictures look like. A part that starts or
+    ends on another frame than planned fails even when it holds the right number of frames, and the frames it really
+    starts and ends on must show the captions the plan requires of them."""
+    _, _, name, first, last, (start_ms, expected), (end_stage, end_ms, live) = clip
+    if not part_times:
+        return [f"R5 FAIL stage {name}: the cut part holds no frames"]
+    opened = nearest_frame(source_times, part_times[0])
+    closed = nearest_frame(source_times, part_times[-1])
     failures = []
-    for (_, _, name, first, last), span in zip(clips, stages):
-        opening, closing = span["startFrame"], span["endFrameExclusive"] - 1
-        names = name.split("+")
-        if first < len(source_boxes) and flipbook.caption_change(cut_boxes[opening], source_boxes[first]) \
-                > flipbook.CAPTION_SPIKE:
-            failures.append(f"R5 FAIL stage {names[0]}: frame {opening} of the cut, the first of its clip, differs "
-                            f"from source frame {first}, where the stage's caption first shows")
-        if 0 <= last < len(source_boxes) and flipbook.caption_change(cut_boxes[closing], source_boxes[last]) \
-                > flipbook.CAPTION_SPIKE:
-            failures.append(f"R5 FAIL stage {names[-1]}: frame {closing} of the cut, the last of its clip, differs "
-                            f"from source frame {last}, the last frame its window names")
+
+    def show(frame: int) -> str:
+        return shown(record[frame]) if 0 <= frame < len(record) else "no frame"
+
+    if opened != first:
+        failures.append(f"R5 FAIL stage {name}: the clip starts on source frame {opened} ({show(opened)}), "
+                        f"the plan starts on frame {first} ({show(first)})")
+    failure = start_failure(opened, start_ms, expected, pushes, record, frame_ms)
+    if failure:
+        failures.append(f"R5 FAIL stage {name}: {failure}")
+    if closed != last:
+        failures.append(f"R5 FAIL stage {end_stage}: the clip ends on source frame {closed} ({show(closed)}), "
+                        f"the plan ends on frame {last} ({show(last)})")
+    failure = clip_end_failure(end_ms, live, closed, pushes, record)
+    if failure:
+        failures.append(f"R5 FAIL stage {end_stage}: {failure}")
+    return failures
+
+
+def cut_frame_failures(clips: list, stages: list) -> list:
+    """R5 on the film that was cut: each clip must hold exactly the source frames its window names, first to last, so
+    a clip that opens early shows the caption of the stage before and one that ends early loses the stage's end."""
+    failures = []
+    for (_, _, name, first, last, *_), span in zip(clips, stages):
+        held = span["endFrameExclusive"] - span["startFrame"]
+        if held != last - first + 1:
+            failures.append(f"R5 FAIL stage {name}: the cut holds {held} frames, the source frames {first}-{last} "
+                            f"are {last - first + 1}")
     return failures
 
 
@@ -233,21 +366,17 @@ def video_end_seconds(video) -> float:
     return max(pts + (interval if length is None else length) for pts, length in packets)
 
 
-def caption_boxes(video, profile) -> tuple:
-    """(frame times in seconds from the video's start, the caption box of every frame), the box and the picture the
-    flipbook compares."""
-    width, height, pts = flipbook.probe(str(video))
-    layout = flipbook.g_layout(flipbook.overlay_geometry(width, height, profile), width, height)
-    boxes = [flipbook.caption_box_of(frame, layout) for frame in flipbook.g_frames(str(video), layout, width, height)]
-    if len(boxes) != len(pts):
-        raise SystemExit(f"{video}: ffmpeg decoded {len(boxes)} frames but ffprobe lists {len(pts)} packets")
-    return pts, boxes
+def frame_times(video) -> list:
+    """The presentation time in seconds of every frame of the video stream, in order."""
+    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
+                            "-of", "csv=p=0", str(video)], check=True, capture_output=True, text=True)
+    return sorted(float(p.strip(",")) for p in probe.stdout.split() if p.strip(",") not in ("", "N/A"))
 
 
 def cut_clip(video, begin, finish, part):
     subprocess.run([
         "ffmpeg", "-v", "error", "-y",
-        "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
+        "-copyts", "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
         "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k", str(part),
     ], check=True)
@@ -262,23 +391,32 @@ def main(argv) -> int:
     video_start_ms = float(meta["boundaries"]["selectedStartEpochSeconds"]) * MILLIS_PER_SECOND
     spans = stage_spans(log_path.read_text(errors="replace"))
     events = read_event_log(events_path_for(meta, meta_path))
-    missing = uncovered_stages(events, spans)
-    if missing:
-        raise SystemExit("R5 not evaluated: the event log has no tick between the markers of stage "
-                         + ", stage ".join(missing))
+    check_coverage(events, spans)
     pushes = caption_pushes(events)
-
-    pts, source_boxes = caption_boxes(video_path, meta.get("profile"))
+    pts = frame_times(video_path)
+    frames = frame_count(video_path)
+    if len(pts) != frames:
+        raise SystemExit(f"R5 not evaluated: {video_path} has {frames} frames but ffprobe lists {len(pts)} packets")
+    record = read_caption_record(record_path_for(meta, meta_path), frames)
+    check_record_ids(record, pushes)
     frame_ms = [video_start_ms + p * MILLIS_PER_SECOND for p in pts]
-    windows, failures = windows_from(spans, pushes, frame_ms, source_boxes, video_start_ms)
+    margin = CUT_MARGIN_FRAMES * frame_interval(pts)
+    lives = [live_caption(events, start_ms, stage) for start_ms, _, stage in spans]
+    windows, failures = windows_from(spans, lives, pushes, record, frame_ms, video_start_ms)
     merged = merge(windows)
 
     parts = []
-    for index, (begin, finish, stage, _, _) in enumerate(merged):
-        print(f"clip {index}: {begin:.2f}s - {finish:.2f}s ({finish - begin:.2f}s) {stage}")
+    counts = []
+    for index, clip in enumerate(merged):
+        begin, finish, stage, _, last = clip[:5]
+        end = pts[last] + margin if 0 <= last < len(pts) else finish
+        print(f"clip {index}: {begin:.2f}s - {end:.2f}s ({end - begin:.2f}s) {stage}")
         part = out_path.with_name(f"{out_path.stem}-part{index}.mp4")
-        cut_clip(video_path, begin, finish, part)
+        cut_clip(video_path, begin, end, part)
         parts.append(part)
+        part_times = frame_times(part)
+        counts.append(frame_count(part))
+        failures += endpoint_failures(clip, part_times, pts, pushes, record, frame_ms)
 
     listing = out_path.with_name(f"{out_path.stem}-concat.txt")
     listing.write_text("".join(f"file '{part.name}'\n" for part in parts))
@@ -289,10 +427,9 @@ def main(argv) -> int:
     ], check=True)
     stages = []
     frame = 0
-    for part, (_, _, stage, _, _) in zip(parts, merged):
-        frames = frame_count(part)
-        stages.append({"stage": stage, "startFrame": frame, "endFrameExclusive": frame + frames})
-        frame += frames
+    for held, (_, _, stage, *_) in zip(counts, merged):
+        stages.append({"stage": stage, "startFrame": frame, "endFrameExclusive": frame + held})
+        frame += held
     joined = frame_count(out_path)
     if joined != frame:
         raise SystemExit(f"the joined video has {joined} frames but its clips add up to {frame}; stage frames would be wrong")
@@ -302,8 +439,7 @@ def main(argv) -> int:
     listing.unlink()
     print("wrote", out_path)
     failures += cut_failures(windows, video_end_seconds(video_path), video_end_seconds(out_path))
-    _, cut_boxes = caption_boxes(out_path, meta.get("profile"))
-    failures += cut_caption_failures(merged, stages, source_boxes, cut_boxes)
+    failures += cut_frame_failures(merged, stages)
     for failure in failures:
         print(failure)
     return RULE_FAILURE_STATUS if failures else 0

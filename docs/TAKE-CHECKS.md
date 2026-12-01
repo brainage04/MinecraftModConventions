@@ -69,6 +69,7 @@ The first event is a `manifest` with `streams`, the names of the event streams t
 | `rule_check` | `rule` (`R1`, `R2` or `R4`), `stage_id`, `ok`, `text` when `ok` is false | R1, R2, R4 |
 | `span` | `stage_id`, `start_millis`, and `time_millis` for the span's end. One line per caption of a film with no stage markers | R1, R2, R4 (an ended stage occurrence), R3 (read by the flipbook, not this tool) |
 | `hold_start`, `hold_end` | `ticks` | R3 (read by the flipbook, not this tool) |
+| `caption` | `caption_id`, `text`, `stage_id` when the caption opens a marked stage | none; `scripts/trim_stages.py` reads it with the frame caption record |
 
 Rectangles use `[x, y, width, height]`. A screen rectangle uses `[0, 0, width, height]`. HUD `values` is an object such as `{"health": 18}` so H5 can compare the value on the damage event's tick without parsing display text. An action target is `{"type":"block","x":1,"y":-60,"z":0}` or `{"type":"entity","entity_type":"minecraft:zombie"}`.
 
