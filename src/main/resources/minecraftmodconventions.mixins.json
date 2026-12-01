@@ -2,10 +2,18 @@
   "required": true,
   "package": "io.github.brainage04.minecraftmodconventions.mixin",
   "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ServerGamePacketListenerImplMixin"
+  ],
   "client": [
     "ClientAdvancementsMixin",
+    "ClientGameTestInputMixin",
     "ClientPacketListenerMixin",
+    "RecordingChatComponentMixin",
+    "RecordingGuiGraphicsMixin",
+    "RecordingKeyboardHandlerMixin",
     "RecordingMinecraftMixin",
+    "RecordingMouseHandlerMixin",
     "RecordingSoundEngineMixin",
     "RecordingSoundLibraryMixin"
   ],

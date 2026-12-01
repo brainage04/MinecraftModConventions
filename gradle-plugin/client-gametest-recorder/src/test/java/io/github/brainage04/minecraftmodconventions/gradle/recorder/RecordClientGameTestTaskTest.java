@@ -4,7 +4,10 @@ import org.gradle.api.GradleException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -15,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -309,5 +313,82 @@ class RecordClientGameTestTaskTest {
         assertNull(RecordClientGameTestTask.protectMemory(cgroup));
         assertEquals("0\n", Files.readString(cgroup.resolve("memory.low")));
         assertNull(RecordClientGameTestTask.protectMemory(cgroup.resolve("missing")));
+    }
+
+    @Test
+    void theFlipbookScriptReachesPythonOnStandardInputWithTheThreeFiles() {
+        assertEquals(List.of("python3", "-", "/r/film.mp4", "/r/film.events.jsonl", "/r/film.json"),
+                RecordClientGameTestTask.flipbookCommand(
+                        new File("/r/film.mp4"), new File("/r/film.events.jsonl"), new File("/r/film.json")));
+    }
+
+    @Test
+    void aFlipbookRuleFailureIsEveryOutputLineThatNamesARuleAndNoOtherLine() {
+        String output = "flipbook: 3 images, index /r/index.md\n"
+                + "R3 FAIL stage a: frames 10-39 identical (30 frames, limit 15), not covered by a declared hold\n"
+                + "R2 FAIL stage b: the film ends at 1.33 s, 0.00 s after its end marker, it needs 0.20 s\n";
+
+        assertEquals(List.of(
+                        "R3 FAIL stage a: frames 10-39 identical (30 frames, limit 15), not covered by a declared hold",
+                        "R2 FAIL stage b: the film ends at 1.33 s, 0.00 s after its end marker, it needs 0.20 s"),
+                RecordClientGameTestTask.flipbookRuleFailures(output));
+        assertEquals(List.of(), RecordClientGameTestTask.flipbookRuleFailures("flipbook: 3 images, index /r/index.md"));
+    }
+
+    @Test
+    void aFlipbookCheckerThatExitsCleanLeavesTheTakeAccepted() {
+        assertEquals(List.of(), RecordClientGameTestTask.flipbookFailures(0, "flipbook: 3 images, index /r/index.md"));
+    }
+
+    @Test
+    void aFlipbookCheckerThatExitsWithAnotherStatusFailsTheTakeNamingTheStatusAndItsLastLine() {
+        List<String> failures = RecordClientGameTestTask.flipbookFailures(1, "Traceback (most recent call last):\nFileNotFoundError: ffprobe");
+
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0).contains("status 1"), failures.get(0));
+        assertTrue(failures.get(0).contains("FileNotFoundError: ffprobe"), failures.get(0));
+        assertTrue(failures.get(0).contains(RecordClientGameTestTask.FLIPBOOK_ENV), failures.get(0));
+    }
+
+    @Test
+    void aFlipbookCheckerThatExitsWithNoOutputStillFailsTheTake() {
+        List<String> failures = RecordClientGameTestTask.flipbookFailures(127, "");
+
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0).contains("status 127"), failures.get(0));
+    }
+
+    @Test
+    void aFlipbookRuleFailureStatusWithNoRecognisedRuleLineFailsTheTakeNamingStatusThree() {
+        List<String> failures = RecordClientGameTestTask.flipbookFailures(
+                RecordClientGameTestTask.FLIPBOOK_RULE_FAILURE_STATUS, "flipbook: 3 images, index /r/index.md");
+
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0).contains("status 3"), failures.get(0));
+    }
+
+    @Test
+    void aFlipbookRuleFailureStatusWithRuleLinesFailsTheTakeWithThoseLines() {
+        String rule = "R2 FAIL stage b: the film ends at 1.33 s, 0.00 s after its end marker, it needs 0.20 s";
+
+        assertEquals(List.of(rule), RecordClientGameTestTask.flipbookFailures(
+                RecordClientGameTestTask.FLIPBOOK_RULE_FAILURE_STATUS, "flipbook: 3 images\n" + rule));
+    }
+
+    @Test
+    void aFlipbookThatCouldNotRunFailsTheTakeNamingTheReasonAndTheOptOut() {
+        String message = RecordClientGameTestTask.flipbookNotRun("the video was not saved");
+
+        assertTrue(message.contains("the video was not saved"), message);
+        assertTrue(message.contains("R2 and R3"), message);
+        assertTrue(message.contains(RecordClientGameTestTask.FLIPBOOK_ENV + "=false"), message);
+    }
+
+    @Test
+    void thePluginJarCarriesTheFlipbookScript() throws IOException {
+        try (InputStream script = RecordClientGameTestTask.class.getResourceAsStream(RecordClientGameTestTask.FLIPBOOK_RESOURCE)) {
+            assertNotNull(script, "processResources must copy scripts/flipbook.py into the plugin");
+            assertTrue(new String(script.readAllBytes(), StandardCharsets.UTF_8).startsWith("#!/usr/bin/env python3"));
+        }
     }
 }

@@ -81,6 +81,75 @@ class ClientGameTestStagesTest {
                 () -> ClientGameTestStages.endStage(context, "iceskates.spawn", -1));
     }
 
+    @Test
+    void holdWaitsItsTicks() {
+        RecordingTestContext context = new RecordingTestContext();
+
+        ClientGameTestStages.hold(context, 12);
+
+        assertEquals(12, context.waitedTicks());
+    }
+
+    @Test
+    void aHoldThatTheFilmTimesItselfRunsItsOwnStillAndNoWaitOfItsOwn() {
+        int[] ran = {0};
+
+        ClientGameTestStages.hold(() -> ran[0]++);
+
+        assertEquals(1, ran[0]);
+    }
+
+    @Test
+    void aHoldWhoseStillFailsRethrowsTheFailure() {
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> ClientGameTestStages.hold(() -> {
+                    throw new IllegalStateException("still failed");
+                }));
+
+        assertEquals("still failed", failure.getMessage());
+    }
+
+    @Test
+    void aHoldOfNoTicksIsRejected() {
+        RecordingTestContext context = new RecordingTestContext();
+
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestStages.hold(context, 0));
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestStages.hold(context, -1));
+    }
+
+    @Test
+    void aStageEndedByTheMarkerBeforeItsDeclaredLengthFailsTheTakeNamingR2() {
+        RuntimeChecks.reset();
+        RuntimeChecks.beginFilm();
+        try {
+            capture(() -> ClientGameTestStages.markStage("iceskates.spawn", StageOptions.atLeast(40)));
+
+            AssertionError failure = assertThrows(AssertionError.class, () -> capture(() -> ClientGameTestStages.endStage("iceskates.spawn")));
+
+            assertTrue(failure.getMessage().startsWith("R2 FAIL stage iceskates.spawn:"), failure.getMessage());
+        } finally {
+            RuntimeChecks.reset();
+        }
+    }
+
+    @Test
+    void aMarkerPairKeepsItsPrintedLinesWhateverTheRulesSay() {
+        RuntimeChecks.reset();
+        RuntimeChecks.beginFilm();
+        try {
+            String printed = capture(() -> {
+                ClientGameTestStages.markStage("iceskates.spawn");
+                ClientGameTestStages.endStage("iceskates.spawn");
+            });
+
+            String markers = printed.lines().filter(line -> line.startsWith("STAGE_")).collect(java.util.stream.Collectors.joining("\n", "", "\n"));
+            assertTrue(markers.matches("STAGE_START \\d{13} iceskates\\.spawn\\RSTAGE_END \\d{13} iceskates\\.spawn\\R"), printed);
+            assertTrue(printed.contains("[RUNTIME_CHECKS] stage=iceskates.spawn R1=pass"), printed);
+        } finally {
+            RuntimeChecks.reset();
+        }
+    }
+
     private static String capture(Runnable marker) {
         PrintStream original = System.out;
         ByteArrayOutputStream out = new ByteArrayOutputStream();

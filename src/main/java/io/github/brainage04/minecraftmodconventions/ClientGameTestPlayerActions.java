@@ -1,7 +1,11 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.SharedConstants;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
@@ -17,6 +21,8 @@ import net.minecraft.world.phys.Vec3;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 /**
  * The player actions a client GameTest may take, and the guard that keeps every one of them
@@ -32,6 +38,10 @@ import java.util.Objects;
  * key: the crosshair's hit result must be the target, the target must be inside vanilla reach, and the
  * player's interaction-range attributes must be untouched. A test that breaks the rule fails with an
  * {@link AssertionError} naming what was wrong instead of recording something a player could not do.
+ *
+ * <p>In a recording a key or button must be released before it is pressed again, as for a player: a
+ * test that presses one it already holds fails with an {@link AssertionError} naming the key
+ * ({@link #checkHold}).
  *
  * <p>The helpers act on the client thread themselves; a test calls them between its own steps:
  *
@@ -57,6 +67,40 @@ public final class ClientGameTestPlayerActions {
     public static final int MINE_TIMEOUT_TICKS = 300;
     /** Ticks the client needs to send a new look direction before its crosshair is recomputed. */
     public static final int AIM_SETTLE_TICKS = 2;
+
+    /**
+     * Ticks a click holds its key, so the cap reaches fully lit. The overlay's cap lights over
+     * {@link InputOverlay#TRANSITION_NANOS} (100 ms) while the key is down and dims over the same time
+     * after it. A tick is {@link SharedConstants#MILLIS_PER_TICK} (50 ms, {@code SharedConstants.java:140}
+     * in 26.3), so the hold is 2 ticks, 100 ms: three frames of a 30 fps recording with the cap lit,
+     * then three more while it fades.
+     */
+    public static final int VISIBLE_PRESS_TICKS = Math.toIntExact(
+            Math.ceilDiv(TimeUnit.NANOSECONDS.toMillis(InputOverlay.TRANSITION_NANOS), SharedConstants.MILLIS_PER_TICK));
+
+    /**
+     * The recording's capture rate, 30 frames a second by default. The Gradle plugin's
+     * {@code ClientGameTestOptions.DEFAULT_CAPTURE_FPS} holds the same number in a module this one
+     * cannot depend on.
+     */
+    private static final int CAPTURE_FPS = 30;
+
+    /**
+     * Ticks a click stays released before it returns, so the next click starts from a drawn dark cap:
+     * one frame to draw the release plus the cap's fade ({@link InputOverlay#TRANSITION_NANOS}), over
+     * {@link SharedConstants#MILLIS_PER_TICK}. At 30 frames a second that is 34 + 100 ms, 3 ticks.
+     */
+    public static final int RELEASED_GAP_TICKS = Math.toIntExact(Math.ceilDiv(
+            Math.ceilDiv(TimeUnit.SECONDS.toMillis(1), CAPTURE_FPS)
+                    + TimeUnit.NANOSECONDS.toMillis(InputOverlay.TRANSITION_NANOS),
+            SharedConstants.MILLIS_PER_TICK));
+
+    /**
+     * Whether a press of a key the test input already holds fails the test. On for a recording, where
+     * the release before the next press has to be drawn; off elsewhere, where Fabric's
+     * {@code TestInput.holdKey} is documented to do nothing for a key already held.
+     */
+    static boolean strictHolds = ClientGameTestRecordingSession.isEnabled();
 
     private ClientGameTestPlayerActions() {
     }
@@ -186,13 +230,76 @@ public final class ClientGameTestPlayerActions {
     /**
      * Presses the attack key once with the entity under the crosshair. Fails the test when the entity
      * is not under the crosshair or is out of vanilla reach.
+     *
+     * <p>The press is momentary on purpose: a key held across ticks goes on to break whichever block
+     * is under the crosshair once the target dies or moves ({@code Minecraft.java:1599-1605},
+     * {@code MultiPlayerGameMode.java:283-284}). The overlay draws a momentary press.
      */
     public static void attackEntity(ClientGameTestContext context, int entityId) {
         requireLookingAtEntity(context, entityId);
         context.getInput().pressKey(options -> options.keyAttack);
     }
 
+    /**
+     * Holds a key or button for {@link #VISIBLE_PRESS_TICKS}, releases it and waits
+     * {@link #RELEASED_GAP_TICKS}, so the recording shows the cap light, go dark and stay dark before
+     * the next click. A click on a key that is already down fails in a recording
+     * ({@link #requireReleased}).
+     *
+     * <p>Do not use it to attack or use what is under the crosshair: a key held across ticks goes on
+     * to break the block behind a target that dies or moves ({@code Minecraft.java:1599-1605},
+     * {@code MultiPlayerGameMode.java:283-284}). {@link #attackEntity} and {@link #useOnBlock} press
+     * momentarily, and the overlay draws that too. Use it where holding is harmless.
+     */
+    public static void click(ClientGameTestContext context, Function<Options, KeyMapping> key) {
+        Objects.requireNonNull(key, "key");
+        context.getInput().holdKey(key);
+        try {
+            context.waitTicks(VISIBLE_PRESS_TICKS);
+        } finally {
+            context.getInput().releaseKey(key);
+        }
+        context.waitTicks(RELEASED_GAP_TICKS);
+    }
+
+    /** {@link #click} for a mouse button that has no key mapping to select it. */
+    public static void clickMouse(ClientGameTestContext context, int button) {
+        context.getInput().holdMouse(button);
+        try {
+            context.waitTicks(VISIBLE_PRESS_TICKS);
+        } finally {
+            context.getInput().releaseMouse(button);
+        }
+        context.waitTicks(RELEASED_GAP_TICKS);
+    }
+
     // The guard.
+
+    /**
+     * Called for every hold, press and held press of Fabric's test input, from
+     * {@code ClientGameTestInputMixin}. In a recording it fails the test that presses a key the test
+     * input already holds ({@link #requireReleased}). Elsewhere it does nothing, because Fabric's
+     * {@code TestInput.holdKey} is documented to do nothing for a key already held.
+     */
+    public static void checkHold(InputConstants.Key key, boolean down) {
+        if (strictHolds) {
+            requireReleased(key, down);
+        }
+    }
+
+    /**
+     * Fails the test when it presses {@code key} while the test input already holds it. A player
+     * releases a key or button before pressing it again. Fabric's {@code TestInputImpl.holdKey}
+     * ignores such a press, and {@code pressKey} then releases the key the earlier hold meant to
+     * keep, so a recording shows a hold that ends early or a button that never came up.
+     */
+    public static void requireReleased(InputConstants.Key key, boolean down) {
+        Objects.requireNonNull(key, "key");
+        if (down) {
+            throw new AssertionError("The test pressed " + key.getName()
+                    + " while it was already down: a key or button must be released before it is pressed again");
+        }
+    }
 
     /**
      * Fails the test unless the crosshair is on {@code pos}, the player is inside vanilla block reach

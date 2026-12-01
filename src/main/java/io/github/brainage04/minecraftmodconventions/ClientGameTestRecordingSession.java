@@ -79,7 +79,16 @@ public final class ClientGameTestRecordingSession {
         synchronized (ClientGameTestRecordingSession.class) {
             ready = true;
         }
+        Path events = path("EVENTS");
+        if (events != null) {
+            String name = System.getenv(GameTestRecorderEnvironment.RECORDING_NAME_ENV);
+            RecordingEvents.open(events, name == null || name.isBlank() ? events.getFileName().toString() : name);
+        }
         System.out.println("[CLIENT_GAMETEST_BOUNDARY] CAPTURE_READY before world entry");
+    }
+
+    public static synchronized long worldTickCount() {
+        return tickCount;
     }
 
     public static synchronized void beforeWorldTick() {
@@ -219,6 +228,7 @@ public final class ClientGameTestRecordingSession {
             write(boundaries.resolveSibling(take + "-presents.csv"), presents.toString());
             write(boundaries.resolveSibling(take + "-sounds.csv"), sounds);
         }
+        RecordingEvents.close();
         write(path("STOP_SIGNAL"), Long.toString(epochMicros()));
         await("COMPLETE_SIGNAL", waitForClient);
         System.out.println("[CLIENT_GAMETEST_BOUNDARY] CAPTURE_COMPLETE acknowledged; client may close");

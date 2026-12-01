@@ -5,6 +5,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.production.ClientLaun
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.Internal;
@@ -14,7 +15,9 @@ import org.gradle.api.tasks.TaskAction;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -66,6 +69,12 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     /** Environment variable that turns a torn frame left after the repair from a failure into a warning. */
     static final String TEAR_CHECK_ENV = "GTR_RECORDING_TEAR_CHECK";
 
+    static final String FLIPBOOK_ENV = "GTR_RECORDING_FLIPBOOK";
+    static final String FLIPBOOK_RESOURCE = "/flipbook/flipbook.py";
+    /** The script's exit status for a take that breaks R2 or R3, which {@code scripts/flipbook.py} also sets. */
+    static final int FLIPBOOK_RULE_FAILURE_STATUS = 3;
+    private static final Pattern RULE_FAILURE_LINE = Pattern.compile("^R\\d FAIL .*");
+
     /** Environment variable choosing what the recording captures: {@code game} (default) or {@code x11grab}. */
     static final String CAPTURE_SOURCE_ENV = "GTR_RECORDING_CAPTURE";
 
@@ -104,6 +113,13 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     @Input
     public abstract Property<String> getRunTaskName();
 
+    /**
+     * The project properties the recorded child build must be given, as {@code name=value}: the outer
+     * build's own values, so a switch such as {@code -PinputOverlay=false} reaches the run that records.
+     */
+    @Input
+    public abstract ListProperty<String> getForwardedProjectProperties();
+
     @TaskAction
     public void record() {
         boolean gameCapture = capturesGame(env(CAPTURE_SOURCE_ENV, DEFAULT_CAPTURE_SOURCE));
@@ -134,7 +150,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (encoderProblem != null) {
             throw new GradleException(encoderProblem);
         }
-        if (truthy(env("GTR_RECORDING_AUDIO_SET_DEFAULT", "false"))) {
+        if (ClientGameTestRecorderPlugin.truthy(env("GTR_RECORDING_AUDIO_SET_DEFAULT", "false"))) {
             throw new GradleException("Changing the desktop default audio sink is prohibited; recording uses a dedicated route.");
         }
         String safeRecordingName = sanitizePathComponent(recordingName);
@@ -146,6 +162,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         File stopSignal = new File(recordingDir, "." + safeRecordingName + "-" + timestamp + ".stop");
         File completeSignal = new File(recordingDir, "." + safeRecordingName + "-" + timestamp + ".complete");
         File boundaries = new File(recordingDir, safeRecordingName + "-" + timestamp + "-boundaries.properties");
+        File events = new File(recordingDir, safeRecordingName + "-" + timestamp + ".events.jsonl");
         File rawCapture = new File(recordingDir, safeRecordingName + "-" + timestamp + "-raw.mkv");
         File progress = new File(recordingDir, safeRecordingName + "-" + timestamp + "-capture-progress.txt");
         File audioProgress = new File(recordingDir, safeRecordingName + "-" + timestamp + "-audio-packet-times.txt");
@@ -189,12 +206,14 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         Map<String, String> processEnvironment = new LinkedHashMap<>(System.getenv());
         // A game take names no sound device; the client's own recording mark still selects the showcase options.
         String audioDevice = audioRoute.sink() == null ? "" : audioRoute.sink();
-        List<String> gradleCommand = List.of(
-                "./gradlew",
-                "--no-daemon",
-                "-P" + getRecordingAudioDeviceProjectProperty().get() + "=" + audioDevice,
-                getRunTaskName().get()
-        );
+        List<String> gradleCommand = new ArrayList<>();
+        gradleCommand.add("./gradlew");
+        gradleCommand.add("--no-daemon");
+        gradleCommand.add("-P" + getRecordingAudioDeviceProjectProperty().get() + "=" + audioDevice);
+        for (String property : getForwardedProjectProperties().get()) {
+            gradleCommand.add("-P" + property);
+        }
+        gradleCommand.add(getRunTaskName().get());
 
         recordingDir.mkdirs();
         deleteIfExists(startSignal.toPath());
@@ -203,6 +222,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         deleteIfExists(stopSignal.toPath());
         deleteIfExists(completeSignal.toPath());
         deleteIfExists(boundaries.toPath());
+        deleteIfExists(events.toPath());
         deleteIfExists(progress.toPath());
         deleteIfExists(captureClock.toPath());
         deleteIfExists(videoPipe.toPath());
@@ -266,6 +286,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             processEnvironment.put("CLIENT_GAMETEST_RECORDING_STOP_SIGNAL", stopSignal.getAbsolutePath());
             processEnvironment.put("CLIENT_GAMETEST_RECORDING_COMPLETE_SIGNAL", completeSignal.getAbsolutePath());
             processEnvironment.put("CLIENT_GAMETEST_RECORDING_BOUNDARIES", boundaries.getAbsolutePath());
+            processEnvironment.put("CLIENT_GAMETEST_RECORDING_EVENTS", events.getAbsolutePath());
             if (gameCapture) {
                 processEnvironment.put("CLIENT_GAMETEST_RECORDING_CAPTURE_CLOCK", captureClock.getAbsolutePath());
                 processEnvironment.put("CLIENT_GAMETEST_RECORDING_CAPTURE_VIDEO", videoPipe.getAbsolutePath());
@@ -545,7 +566,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         Map<String, Object> metadataModel = new LinkedHashMap<>();
         metadataModel.put("name", recordingName);
         metadataModel.put("profile", recordingProfile);
-        metadataModel.put("trace", truthy(recordingTrace));
+        metadataModel.put("trace", ClientGameTestRecorderPlugin.truthy(recordingTrace));
         metadataModel.put("startedAt", recordingStartedAt);
         metadataModel.put("finishedAt", DateTimeFormatter.ISO_INSTANT.format(Instant.now()));
         metadataModel.put("gradleStatus", gradleStatus);
@@ -583,6 +604,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         metadataModel.put("audioSilencePolicy", "Quiet intervals are permitted; an entirely silent recording requires semantic review, not an automatic sound failure.");
         metadataModel.put("boundaries", boundaryEvidence);
         metadataModel.put("boundaryEvidence", boundaries.getAbsolutePath());
+        metadataModel.put("events", events.isFile() ? events.getAbsolutePath() : null);
         metadataModel.put("rawCapture", rawCapture.getAbsolutePath());
         metadataModel.put("captureProgress", progress.getAbsolutePath());
         metadataModel.put("audioPacketTimestamps", audioProgress.getAbsolutePath());
@@ -606,6 +628,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             throw new UncheckedIOException("Failed to write recording metadata: " + metadata, exception);
         }
         getLogger().lifecycle("Recording metadata saved: {}", metadata.getAbsolutePath());
+        if (ClientGameTestRecorderPlugin.truthy(env(FLIPBOOK_ENV, "true"))) {
+            recordingFailures.addAll(buildFlipbook(output, events, metadata, videoSaved));
+        }
 
         if (!recordingFailures.isEmpty()) {
             throw new GradleException(
@@ -1044,6 +1069,73 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
     }
 
+    static List<String> flipbookCommand(File video, File events, File metadata) {
+        return List.of("python3", "-", video.getAbsolutePath(), events.getAbsolutePath(), metadata.getAbsolutePath());
+    }
+
+    /** The lines of the script's output that name a broken rule, such as {@code R3 FAIL stage a: ...}. */
+    static List<String> flipbookRuleFailures(String output) {
+        return output.lines().filter(line -> RULE_FAILURE_LINE.matcher(line).matches()).toList();
+    }
+
+    /**
+     * The take's failures from the flipbook checker's exit status and output: none for status 0, its rule lines
+     * for status 3, and a failure naming the status and the output's last line for any other status or for status 3
+     * with no rule line, since a take whose R2 and R3 were not judged is not checked.
+     */
+    static List<String> flipbookFailures(int status, String output) {
+        if (status == 0) {
+            return List.of();
+        }
+        if (status == FLIPBOOK_RULE_FAILURE_STATUS) {
+            List<String> rules = flipbookRuleFailures(output);
+            if (!rules.isEmpty()) {
+                return rules;
+            }
+        }
+        String lastLine = output.lines().reduce((first, second) -> second).orElse("(no output)");
+        return List.of(flipbookNotRun("the checker exited with status " + status + ": " + lastLine));
+    }
+
+    static String flipbookNotRun(String reason) {
+        return "Flipbook checks R2 and R3 did not run to a clean result (" + reason + "). Set " + FLIPBOOK_ENV
+                + "=false to record without them.";
+    }
+
+    /**
+     * Builds the flipbook beside the video and returns the failures it found: the rules R2 and R3 it found broken,
+     * or the reason it could not judge them. A take is accepted only when the checker ran to a clean result.
+     */
+    private List<String> buildFlipbook(File video, File events, File metadata, boolean videoSaved) {
+        if (!videoSaved || !video.isFile()) {
+            return List.of(flipbookNotRun("the video was not saved"));
+        }
+        if (!events.isFile()) {
+            return List.of(flipbookNotRun("the event log " + events.getAbsolutePath() + " is missing"));
+        }
+        try (InputStream script = RecordClientGameTestTask.class.getResourceAsStream(FLIPBOOK_RESOURCE)) {
+            if (script == null) {
+                return List.of(flipbookNotRun("the plugin jar has no " + FLIPBOOK_RESOURCE));
+            }
+            ProcessBuilder builder = new ProcessBuilder(flipbookCommand(video, events, metadata));
+            builder.directory(getProjectDirectory().get().getAsFile());
+            builder.redirectErrorStream(true);
+            Process process = builder.start();
+            try (OutputStream stdin = process.getOutputStream()) {
+                script.transferTo(stdin);
+            }
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            int status = process.waitFor();
+            getLogger().lifecycle("{}", output);
+            return flipbookFailures(status, output);
+        } catch (IOException exception) {
+            return List.of(flipbookNotRun(exception.toString()));
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return List.of(flipbookNotRun("interrupted while it ran"));
+        }
+    }
+
     private CommandResult runCommand(List<String> command) {
         return runCommand(command, Map.of(), false);
     }
@@ -1442,11 +1534,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     private static String env(String name, String fallback) {
         String value = System.getenv(name);
         return value == null || value.isBlank() ? fallback : value;
-    }
-
-    private static boolean truthy(String value) {
-        String normalized = value == null ? "" : value.toLowerCase(Locale.ROOT);
-        return List.of("1", "true", "yes", "on").contains(normalized);
     }
 
     private static String sanitizePathComponent(String value) {

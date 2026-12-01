@@ -1,0 +1,671 @@
+package io.github.brainage04.minecraftmodconventions;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.lang.management.ManagementFactory;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The runtime rules R1, R2 and R4 of a stage, with no client: a test drives the ticks, the presses and the
+ * server's arrivals the way the game's hooks do, and reads the verdict at the end marker.
+ */
+class StageChecksTest {
+    private static final String STAGE = "showcase.sword";
+    private static final String LMB = "key.mouse.left";
+    private static final int FIRST_SERVER_TICK = 100;
+    private static final int GAP = 5;
+    private static final int PRESSES = 8;
+    private static final int WARM_UP = 1_000;
+    private static final int MEASURED = 3_000;
+
+    private final StageChecks checks = new StageChecks();
+    private int client;
+    private int server = FIRST_SERVER_TICK;
+
+    @BeforeEach
+    void startOnATick() {
+        tick();
+    }
+
+    /** One client tick that starts on the next server tick, as the harness's guard makes it. */
+    private void tick() {
+        client++;
+        server++;
+        checks.pairTick(client, server);
+    }
+
+    private void ticks(int count) {
+        for (int index = 0; index < count; index++) {
+            tick();
+        }
+    }
+
+    private void open(StageOptions options) {
+        assertNull(checks.open(STAGE, options, client));
+    }
+
+    /** A checked attack made between two client ticks, reaching the server on {@code arrivalOffset} from its plan. */
+    private void attack(int arrivalOffset) {
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        int planned = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, planned + arrivalOffset);
+    }
+
+    private void attackEvery(int gap, int count) {
+        for (int press = 0; press < count; press++) {
+            attack(0);
+            ticks(gap - 1);
+        }
+    }
+
+    // R1
+
+    @Test
+    void r1AStageOfPressesOnTheirPlannedTicksPasses() {
+        open(StageOptions.DEFAULT);
+        attackEvery(GAP, PRESSES);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertTrue(verdict.ok(), verdict.failures());
+    }
+
+    @Test
+    void r1APressThatReachesTheServerOneTickLateNamesTheRuleThePressAndBothTicks() {
+        open(StageOptions.DEFAULT);
+        attackEvery(GAP, 2);
+        int planned = server + 1;
+        attack(1);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().startsWith("R1 FAIL stage " + STAGE + ":"), verdict.r1());
+        assertTrue(verdict.r1().contains(LMB + " press #3"), verdict.r1());
+        assertTrue(verdict.r1().contains("planned for server tick " + planned), verdict.r1());
+        assertTrue(verdict.r1().contains("reached the server on tick " + (planned + 1)), verdict.r1());
+    }
+
+    @Test
+    void r1AServerThatSkipsATickBetweenTwoScriptedPressesFails() {
+        open(StageOptions.DEFAULT);
+        attack(0);
+        ticks(2);
+        server++;
+        tick();
+        attack(0);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().startsWith("R1 FAIL stage " + STAGE + ":"), verdict.r1());
+        assertTrue(verdict.r1().contains("2 server ticks after"), verdict.r1());
+        assertTrue(verdict.r1().contains("between two scripted presses"), verdict.r1());
+    }
+
+    @Test
+    void r1AClientTickThatRepeatsTheServerTickBetweenTwoPressesFails() {
+        open(StageOptions.DEFAULT);
+        attack(0);
+        client++;
+        checks.pairTick(client, server);
+        ticks(2);
+        attack(0);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("0 server ticks after"), verdict.r1());
+    }
+
+    @Test
+    void r1ASkippedServerTickBeforeTheFirstPressOrAfterTheLastIsNotJudged() {
+        open(StageOptions.DEFAULT);
+        server++;
+        tick();
+        attack(0);
+        ticks(2);
+        attack(0);
+        server++;
+        tick();
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AFirstPressWhoseSendingClientTickStartsTwoServerTicksOnIsPlannedForThatTick() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        server++;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, server);
+        ticks(GAP - 1);
+        attack(0);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertTrue(verdict.ok(), verdict.failures());
+    }
+
+    @Test
+    void r1AFirstPressThatArrivesAfterTheServerTickItsSendingClientTickStartedOnFails() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        server++;
+        tick();
+        int sentOn = server;
+        checks.arrival(StageChecks.Kind.ATTACK, sentOn + 1);
+        ticks(GAP - 1);
+        attack(0);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("planned for server tick " + sentOn), verdict.r1());
+    }
+
+    @Test
+    void r1ASkippedServerTickBetweenTwoPressesFailsAfterSlipsBeforeTheFirstPressFilledTheSlipRecord() {
+        open(StageOptions.DEFAULT);
+        for (int slip = 0; slip < StageChecks.MAX_SLIPS; slip++) {
+            server++;
+            tick();
+        }
+        attack(0);
+        ticks(GAP - 1);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        server++;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, server);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("between two scripted presses"), verdict.r1());
+    }
+
+    @Test
+    void r1AStageWithNoScriptedPressIsNotJudgedOnItsServerTicks() {
+        open(StageOptions.DEFAULT);
+        ticks(2);
+        server += 2;
+        tick();
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1APressEveryFourTicksFailsAFiveTickCadence() {
+        open(StageOptions.DEFAULT);
+        checks.cadence(LMB, StageChecks.Kind.ATTACK, GAP);
+        attackEvery(GAP - 1, PRESSES);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().startsWith("R1 FAIL stage " + STAGE + ":"), verdict.r1());
+        assertTrue(verdict.r1().contains(LMB + " press #2"), verdict.r1());
+        assertTrue(verdict.r1().contains("planned " + (GAP - 1) + " server ticks after"), verdict.r1());
+        assertTrue(verdict.r1().contains("declared " + GAP), verdict.r1());
+    }
+
+    @Test
+    void r1ACadenceOfFiveTicksPassesFivePressesFiveTicksApart() {
+        open(StageOptions.DEFAULT);
+        checks.cadence(LMB, StageChecks.Kind.ATTACK, GAP);
+        attackEvery(GAP, PRESSES);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1APressOfADeclaredKeyThatNeverArrivesFailsEvenWhenTheHelperDidNotFlagIt() {
+        open(StageOptions.DEFAULT);
+        checks.cadence(LMB, StageChecks.Kind.ATTACK, GAP);
+        checks.press(StageChecks.Kind.ATTACK, LMB, false);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r2(), "a press that never arrived means the stage ended before its work was done");
+    }
+
+    @Test
+    void r1APressOfAnUndeclaredKeyThatNoHelperFlaggedIsNotJudged() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.ATTACK, LMB, false);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AStageWithNoServerRunningIsNotJudgedOnTicks() {
+        client++;
+        checks.pairTick(client, StageChecks.NO_SERVER_TICK);
+        open(StageOptions.DEFAULT);
+        client++;
+        checks.pairTick(client, StageChecks.NO_SERVER_TICK);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        client++;
+        checks.pairTick(client, StageChecks.NO_SERVER_TICK);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    /** A press of {@code kind} made between two client ticks, reaching the server {@code arrivalOffset} ticks from its plan. */
+    private void pressOf(StageChecks.Kind kind, String key, int arrivalOffset) {
+        checks.press(kind, key, true);
+        int planned = server + 1;
+        tick();
+        checks.arrival(kind, planned + arrivalOffset);
+    }
+
+    @Test
+    void r1AMovementPressOnItsPlannedTickPasses() {
+        open(StageOptions.DEFAULT);
+        pressOf(StageChecks.Kind.MOVE, "key.keyboard.w", 0);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AMovementPressThatReachesTheServerOneTickLateNamesTheKey() {
+        open(StageOptions.DEFAULT);
+        int planned = server + 1;
+        pressOf(StageChecks.Kind.MOVE, "key.keyboard.w", 1);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("key.keyboard.w press #1"), verdict.r1());
+        assertTrue(verdict.r1().contains("planned for server tick " + planned), verdict.r1());
+        assertTrue(verdict.r1().contains("reached the server on tick " + (planned + 1)), verdict.r1());
+    }
+
+    @Test
+    void r1AHotbarPressIsPlannedOneTickLaterThanAnAttackBecauseItsPacketLeavesAtTheNextTick() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true);
+        int planned = server + 1 + StageChecks.HOTBAR_DELAY_TICKS;
+        ticks(StageChecks.HOTBAR_DELAY_TICKS + 1);
+        checks.arrival(StageChecks.Kind.HOTBAR, planned);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AHotbarPressThatNeverArrivesFailsTheStageAsEndingBeforeItsWorkWasDone() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r2());
+        assertTrue(verdict.r2().contains("key.keyboard.2 press #1"), verdict.r2());
+    }
+
+    // One arrival answers one press.
+
+    @Test
+    void r1TwoAttackPressesOnOnePlannedTickWithOneArrivalFail() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        int planned = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, planned);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertFalse(verdict.ok(), "the second attack has no arrival of its own");
+    }
+
+    @Test
+    void r1TwoAttackPressesOnOnePlannedTickWithTwoArrivalsPass() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        int planned = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, planned);
+        checks.arrival(StageChecks.Kind.ATTACK, planned);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1ALateArrivalAnswersItsOwnPressAndNotALaterOne() {
+        open(StageOptions.DEFAULT);
+        attack(1);
+        ticks(GAP);
+        attack(0);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("press #1"), verdict.r1());
+    }
+
+    @Test
+    void r1ACombinedMovementPacketCarryingBothPressedKeysAnswersBothPresses() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.w", true, StageChecks.INPUT_FORWARD);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.a", true, StageChecks.INPUT_LEFT);
+        int planned = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.MOVE, planned, StageChecks.INPUT_FORWARD | StageChecks.INPUT_LEFT);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AMovementPacketMissingOneOfTwoPressedKeysFailsTheMissingOne() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.w", true, StageChecks.INPUT_FORWARD);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.a", true, StageChecks.INPUT_LEFT);
+        int planned = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.MOVE, planned, StageChecks.INPUT_FORWARD);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertFalse(verdict.ok());
+        assertTrue((verdict.r1() + verdict.r2()).contains("key.keyboard.a press #1"), verdict.failures());
+    }
+
+    // The hotbar's packet leaves at the next tick, or at once when an action in the same tick sends it first.
+
+    @Test
+    void r1AHotbarPressWithNoActionInItsTickFailsWhenItsPacketComesAtOnce() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
+        int immediate = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.HOTBAR, immediate, 1);
+        ticks(GAP);
+
+        assertNotNull(checks.close(STAGE, client).r1());
+    }
+
+    @Test
+    void r1AHotbarPressFollowedByAUseInTheSameTickAcceptsTheImmediatePacket() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int immediate = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.HOTBAR, immediate, 1);
+        checks.arrival(StageChecks.Kind.USE, immediate);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AHotbarPressFollowedByAUseInTheSameTickAlsoAcceptsTheNextTickPacket() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int immediate = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.USE, immediate);
+        tick();
+        checks.arrival(StageChecks.Kind.HOTBAR, immediate + StageChecks.HOTBAR_DELAY_TICKS, 1);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AHotbarPacketForAnotherSlotDoesNotAnswerThePress() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
+        int planned = server + 1 + StageChecks.HOTBAR_DELAY_TICKS;
+        ticks(StageChecks.HOTBAR_DELAY_TICKS + 1);
+        checks.arrival(StageChecks.Kind.HOTBAR, planned, 5);
+        ticks(GAP);
+
+        assertFalse(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void anAttackArrivalDoesNotAnswerAMovementPress() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.w", true);
+        int planned = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, planned);
+        ticks(GAP);
+
+        assertNotNull(checks.close(STAGE, client).r2());
+    }
+
+    @Test
+    void anOpenStageCanBeAbandonedWithNoVerdictAndTheNextOneStartsClean() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.MOVE, "key.keyboard.w", true);
+
+        checks.abandon();
+
+        assertFalse(checks.isOpen());
+        assertNull(checks.open("next", StageOptions.DEFAULT, client), "no stage is open, so none is cut off");
+        assertTrue(checks.close("next", client).ok(), "the abandoned stage's press is not carried over");
+    }
+
+    @Test
+    void theVerdictCountsTheCheckedPressesSoAPassIsKnownToHaveJudgedSome() {
+        open(StageOptions.DEFAULT);
+        attackEvery(GAP, 3);
+        checks.press(StageChecks.Kind.ATTACK, LMB, false);
+        pressOf(StageChecks.Kind.MOVE, "key.keyboard.w", 0);
+
+        assertEquals(4, checks.close(STAGE, client).presses());
+    }
+
+    @Test
+    void theCurrentCaptionIsTheLatestPushed() {
+        assertEquals("", checks.currentCaption());
+        checks.caption("Sword", client);
+
+        assertEquals("Sword", checks.currentCaption());
+    }
+
+    // R2
+
+    @Test
+    void r2AStageThatEndsBeforeItsDeclaredLengthFailsNamingTheRule() {
+        open(StageOptions.atLeast(40));
+        ticks(10);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r2());
+        assertTrue(verdict.r2().startsWith("R2 FAIL stage " + STAGE + ":"), verdict.r2());
+        assertTrue(verdict.r2().contains("10 client ticks"), verdict.r2());
+        assertTrue(verdict.r2().contains("at least 40"), verdict.r2());
+    }
+
+    @Test
+    void r2AStageOfItsDeclaredLengthPasses() {
+        open(StageOptions.atLeast(40));
+        ticks(40);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r2TheLastCaptionNeedsItsTailOnScreenBeforeTheMarker() {
+        open(StageOptions.DEFAULT);
+        assertNull(checks.caption("Sword | hit 1", client));
+        ticks(StageChecks.STAGE_TAIL_TICKS - 1);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r2());
+        assertTrue(verdict.r2().contains("last caption changed " + (StageChecks.STAGE_TAIL_TICKS - 1)
+                + " ticks before the end marker"), verdict.r2());
+    }
+
+    @Test
+    void r2TheLastCaptionWithItsTailOnScreenPasses() {
+        open(StageOptions.DEFAULT);
+        assertNull(checks.caption("Sword | hit 1", client));
+        ticks(StageChecks.STAGE_TAIL_TICKS);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r2AStageEndMarkerWithNoOpenStageFails() {
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r2());
+        assertTrue(verdict.r2().startsWith("R2 FAIL stage " + STAGE + ":"), verdict.r2());
+    }
+
+    @Test
+    void r2AStageThatStartsInsideAnotherFailsNamingBoth() {
+        open(StageOptions.DEFAULT);
+
+        String failure = checks.open("showcase.bow", StageOptions.DEFAULT, client);
+
+        assertNotNull(failure);
+        assertTrue(failure.startsWith("R2 FAIL stage showcase.bow:"), failure);
+        assertTrue(failure.contains(STAGE), failure);
+    }
+
+    @Test
+    void r2AnEndMarkerForAnotherStageFails() {
+        open(StageOptions.DEFAULT);
+
+        StageChecks.Verdict verdict = checks.close("showcase.bow", client);
+
+        assertNotNull(verdict.r2());
+        assertTrue(verdict.r2().contains(STAGE), verdict.r2());
+    }
+
+    @Test
+    void r2ACheckedPressStillOnItsWayAtTheMarkerFails() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true);
+        tick();
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r2());
+        assertTrue(verdict.r2().contains(LMB + " press #1"), verdict.r2());
+        assertTrue(verdict.r2().contains("reached the server"), verdict.r2());
+    }
+
+    // R4
+
+    @Test
+    void r4ACaptionChangedMidStageFailsNamingTheRuleAndTheCaption() {
+        open(StageOptions.DEFAULT);
+        assertNull(checks.caption("Sword", client));
+        ticks(StageChecks.CAPTION_SETTLE_TICKS + 10);
+
+        String failure = checks.caption("Sword, rule on", client);
+
+        assertNotNull(failure);
+        assertTrue(failure.startsWith("R4 FAIL stage " + STAGE + ":"), failure);
+        assertTrue(failure.contains("Sword, rule on"), failure);
+        assertTrue(checks.close(STAGE, client).r4() != null, "the verdict keeps the failure");
+    }
+
+    @Test
+    void r4ACaptionPushedInTheFirstTicksOfAStageIsItsOwn() {
+        open(StageOptions.DEFAULT);
+        ticks(StageChecks.CAPTION_SETTLE_TICKS);
+
+        assertNull(checks.caption("Sword", client));
+        ticks(StageChecks.STAGE_TAIL_TICKS);
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r4ALiveCaptionStageMayChangeItsCaptionAnyTime() {
+        open(StageOptions.DEFAULT.withLiveCaption());
+        for (int hit = 0; hit < PRESSES; hit++) {
+            ticks(GAP);
+            assertNull(checks.caption("Sword, hit " + hit, client));
+        }
+        ticks(StageChecks.STAGE_TAIL_TICKS);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r4TheSameCaptionPushedAgainIsNotAChange() {
+        open(StageOptions.DEFAULT);
+        assertNull(checks.caption("Sword", client));
+        ticks(StageChecks.CAPTION_SETTLE_TICKS + 10);
+
+        assertNull(checks.caption("Sword", client));
+    }
+
+    @Test
+    void r4ACaptionPushedBetweenStagesIsABoundary() {
+        assertNull(checks.caption("Next scene", client));
+        open(StageOptions.DEFAULT);
+        ticks(StageChecks.STAGE_TAIL_TICKS);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    // The per-tick path
+
+    @Test
+    void aSteadyStateTickAllocatesNothing() {
+        StageChecks steady = new StageChecks();
+        assertNull(steady.open(STAGE, StageOptions.DEFAULT.withLiveCaption(), 0));
+        steady.cadence(LMB, StageChecks.Kind.ATTACK, 1);
+        int tick = 0;
+        for (int index = 0; index < WARM_UP; index++) {
+            tick = drive(steady, tick, index);
+        }
+        com.sun.management.ThreadMXBean threads =
+                (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        long thread = Thread.currentThread().threadId();
+        long baseline = threads.getThreadAllocatedBytes(thread);
+        baseline = threads.getThreadAllocatedBytes(thread) - baseline;
+        long before = threads.getThreadAllocatedBytes(thread);
+        for (int index = 0; index < MEASURED; index++) {
+            tick = drive(steady, tick, index);
+        }
+        long allocated = threads.getThreadAllocatedBytes(thread) - before - baseline;
+
+        assertEquals(0L, allocated, "bytes allocated by the rules over a stage of ticks");
+    }
+
+    private static final String[] CAPTIONS = {"Sword, hit 1", "Sword, hit 2"};
+    private static final int PRESS_EVERY = 8;
+
+    private static int drive(StageChecks target, int tick, int index) {
+        tick++;
+        target.pairTick(tick, tick);
+        if (index % PRESS_EVERY == 0) {
+            target.press(StageChecks.Kind.ATTACK, LMB, true);
+            target.arrival(StageChecks.Kind.ATTACK, tick + 1);
+            target.caption(CAPTIONS[index / PRESS_EVERY % CAPTIONS.length], tick);
+        }
+        return tick;
+    }
+}

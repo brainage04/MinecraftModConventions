@@ -2,7 +2,9 @@ package io.github.brainage04.minecraftmodconventions.mixin;
 
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecordingSession;
 import io.github.brainage04.minecraftmodconventions.GameCapture;
+import io.github.brainage04.minecraftmodconventions.RecordingEvents;
 import io.github.brainage04.minecraftmodconventions.RecordingPerformance;
+import io.github.brainage04.minecraftmodconventions.RuntimeChecks;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,6 +16,11 @@ public abstract class RecordingMinecraftMixin {
     @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;tick(Ljava/util/function/BooleanSupplier;)V"))
     private void recordingBeforeWorldTick(CallbackInfo ci) {
         ClientGameTestRecordingSession.beforeWorldTick();
+    }
+
+    @Inject(method = "tick", at = @At("RETURN"))
+    private void recordingClientTick(CallbackInfo ci) {
+        RecordingEvents.tick((Minecraft) (Object) this);
     }
 
     @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;tick(Ljava/util/function/BooleanSupplier;)V", shift = At.Shift.AFTER))
@@ -39,6 +46,7 @@ public abstract class RecordingMinecraftMixin {
     private void recordingWorldCleared(CallbackInfo ci) {
         if (((Minecraft) (Object) this).level == null) {
             ClientGameTestRecordingSession.worldCleared();
+            RuntimeChecks.worldCleared();
             RecordingPerformance.forgetServer();
         }
     }

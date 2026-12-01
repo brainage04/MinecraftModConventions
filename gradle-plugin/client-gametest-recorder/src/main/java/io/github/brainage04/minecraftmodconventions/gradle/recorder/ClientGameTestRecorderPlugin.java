@@ -18,6 +18,7 @@ import org.gradle.api.tasks.TaskProvider;
 
 import java.io.File;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -65,6 +66,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             task.getRunDirectory().convention(extension.getRunDir());
             task.getRecordingAudioDeviceProjectProperty().convention(extension.getRecordingAudioDeviceProperty());
             task.getRunTaskName().convention(clientGameTestTaskPath(project.getPath()));
+            task.getForwardedProjectProperties().convention(forwardedProjectProperties(project));
             task.getRecordingDisplay().convention(recordingDisplay(project));
             task.getExpectedRenderer().convention(expectedRenderer(project));
             task.getOutputs().upToDateWhen(_ -> false);
@@ -106,13 +108,15 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             task.getDisableSocialInteractionsToast().set(extension.getDisableSocialInteractionsToast());
             task.getGpuRendering().set(gpuRendering(project));
         });
-        project.getTasks().withType(ClientGameTestProductionRunTask.class).configureEach(task ->
-                ClientStartupDeadline.install(
-                        task,
-                        readyFile(project, task),
-                        extension.getClientStartupTimeoutSeconds(),
-                        task.getJvmArgs()::add
-                ));
+        project.getTasks().withType(ClientGameTestProductionRunTask.class).configureEach(task -> {
+            task.getJvmArgs().add(runtimeProperty("inputOverlay", extension.effectiveInputOverlay().get()));
+            ClientStartupDeadline.install(
+                    task,
+                    readyFile(project, task),
+                    extension.getClientStartupTimeoutSeconds(),
+                    task.getJvmArgs()::add
+            );
+        });
     }
 
     private static Path readyFile(Project project, Task task) {
@@ -210,7 +214,8 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                 runtimeProperty("disableUnsecureChatToast", extension.getDisableUnsecureChatToast().get()),
                 runtimeProperty("disableRecipeToasts", extension.getDisableRecipeToasts().get()),
                 runtimeProperty("disableAdvancementToasts", extension.getDisableAdvancementToasts().get()),
-                runtimeProperty("disableAdvancementChatMessages", extension.getDisableAdvancementChatMessages().get())
+                runtimeProperty("disableAdvancementChatMessages", extension.getDisableAdvancementChatMessages().get()),
+                runtimeProperty("inputOverlay", extension.effectiveInputOverlay().get())
         ));
 
         String openAlDrivers = project.getProviders()
@@ -248,6 +253,24 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
         }
     }
 
+    /**
+     * The project properties the recorded child build is given, so a switch the outer build was run with
+     * reaches the run that records. Only the recorder's own switches are forwarded: a property the child
+     * does not know is harmless, but forwarding every property would copy paths and secrets into a log.
+     */
+    private static Provider<List<String>> forwardedProjectProperties(Project project) {
+        return project.getProviders().provider(() -> {
+            List<String> forwarded = new ArrayList<>();
+            for (String name : List.of(ClientGameTestRecorderExtension.INPUT_OVERLAY_PROPERTY)) {
+                Object value = project.findProperty(name);
+                if (value != null) {
+                    forwarded.add(name + "=" + value);
+                }
+            }
+            return forwarded;
+        });
+    }
+
     private static String runtimeProperty(String name, boolean value) {
         return "-D" + RUNTIME_PROPERTY_PREFIX + name + "=" + value;
     }
@@ -266,8 +289,8 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
         throw new GradleException("Task " + task.getPath() + " must be a Fabric Loom run task to disable Loom-managed Xvfb.");
     }
 
-    private static boolean truthy(String value) {
-        String normalized = value == null ? "" : value.toLowerCase(Locale.ROOT);
+    static boolean truthy(String value) {
+        String normalized = value == null ? "" : value.strip().toLowerCase(Locale.ROOT);
         return List.of("1", "true", "yes", "on").contains(normalized);
     }
 }

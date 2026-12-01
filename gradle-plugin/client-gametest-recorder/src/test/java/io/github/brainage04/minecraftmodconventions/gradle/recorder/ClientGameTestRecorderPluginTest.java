@@ -9,8 +9,20 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientGameTestRecorderPluginTest {
+    @Test
+    void aSwitchAcceptsTheSpellingsTheOtherSwitchesDo() {
+        for (String on : new String[] {"1", "true", "TRUE", "yes", "on", " true"}) {
+            assertTrue(ClientGameTestRecorderPlugin.truthy(on), on);
+        }
+        for (String off : new String[] {"0", "false", "no", "off", "", null}) {
+            assertFalse(ClientGameTestRecorderPlugin.truthy(off), String.valueOf(off));
+        }
+    }
+
     @Test
     void rootProjectUsesUnqualifiedRunTaskName() {
         assertEquals("runClientGameTest", ClientGameTestRecorderPlugin.clientGameTestTaskPath(":"));
@@ -39,5 +51,28 @@ class ClientGameTestRecorderPluginTest {
                         projectDirectory.resolve("build/run/clientGameTest").toFile()
                 )
         );
+    }
+
+    @Test
+    void theInputOverlayPropertyWinsOverTheBuildScriptSetting(@TempDir Path temporaryDirectory) throws Exception {
+        Files.writeString(temporaryDirectory.resolve("gradle.properties"), "inputOverlay=false\n");
+        Project project = ProjectBuilder.builder().withProjectDir(temporaryDirectory.toFile()).build();
+        ClientGameTestRecorderExtension extension =
+                project.getObjects().newInstance(ClientGameTestRecorderExtension.class);
+        extension.getInputOverlay().set(true);
+
+        assertFalse(extension.effectiveInputOverlay().get());
+    }
+
+    @Test
+    void withoutTheInputOverlayPropertyTheBuildScriptSettingDecides(@TempDir Path temporaryDirectory) {
+        Project project = ProjectBuilder.builder().withProjectDir(temporaryDirectory.toFile()).build();
+        ClientGameTestRecorderExtension extension =
+                project.getObjects().newInstance(ClientGameTestRecorderExtension.class);
+        assertTrue(extension.effectiveInputOverlay().get());
+
+        extension.getInputOverlay().set(false);
+
+        assertFalse(extension.effectiveInputOverlay().get());
     }
 }

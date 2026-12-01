@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -60,6 +61,32 @@ class ClientGameTestRecorderStepTest {
                 context, "id", "Rule on: the bed explodes", "Drops go to your inventory instead of the ground"));
 
         assertTrue(printed.contains("Rule on: the bed explodes"), printed);
+    }
+
+    @Test
+    void twoStepsInQuickSuccessionOutsideAFilmAreNotChecked() {
+        RuntimeChecks.reset();
+
+        ClientGameTestRecordingHud.showStep("a", "First step", "");
+        ClientGameTestRecordingHud.showStep("b", "Second step", "");
+
+        assertFalse(RuntimeChecks.isStageOpen());
+    }
+
+    @Test
+    void twoStepsInQuickSuccessionInsideAFilmFailTheFirstSpanNamingR2() {
+        RuntimeChecks.reset();
+        RuntimeChecks.beginFilm();
+        try {
+            ClientGameTestRecordingHud.showStep("a", "First step", "");
+
+            AssertionError failure = assertThrows(AssertionError.class,
+                    () -> ClientGameTestRecordingHud.showStep("b", "Second step", ""));
+
+            assertTrue(failure.getMessage().startsWith("R2 FAIL stage a:"), failure.getMessage());
+        } finally {
+            RuntimeChecks.reset();
+        }
     }
 
     private static String capture(Runnable step) {
