@@ -112,9 +112,9 @@ class Fixture:
         t = tick_from_s
         while t <= tick_until_s:
             tick = {"event": "tick", "time_millis": ms(t)}
-            on_screen = [id_ for id_, at_s, _ in sorted(self.captions, key=lambda c: c[1]) if at_s <= t]
+            on_screen = [caption for caption in sorted(self.captions, key=lambda c: c[1]) if caption[1] <= t]
             if on_screen:
-                tick["caption"] = f"caption {on_screen[-1]}"
+                tick["caption"] = on_screen[-1][3] if len(on_screen[-1]) > 3 else f"caption {on_screen[-1][0]}"
             lines.append(tick)
             t += TICK_S
         for stage, start, end, live in self.stages:
@@ -122,8 +122,9 @@ class Fixture:
             if live:
                 started["live_caption"] = True
             lines += [started, {"event": "stage_end", "time_millis": ms(end), "stage_id": stage}]
-        for caption_id, at_s, stage in self.captions:
-            line = {"event": "caption", "time_millis": ms(at_s), "caption_id": caption_id, "text": f"caption {caption_id}"}
+        for caption_id, at_s, stage, *text in self.captions:
+            line = {"event": "caption", "time_millis": ms(at_s), "caption_id": caption_id,
+                    "text": text[0] if text else f"caption {caption_id}"}
             if stage is not None:
                 line["stage_id"] = stage
             lines.append(line)
@@ -139,11 +140,19 @@ class Fixture:
                                        str(self.meta)])
         return status, printed.getvalue()
 
-    def first_frame_is(self, index):
-        """Whether the cut's first frame is source frame `index`, by the frame-number marker in its corner."""
-        cut = marker_of(self.cut, 0)
+    def cut_frame_is(self, cut_index, index):
+        """Whether frame `cut_index` of the cut is source frame `index`, by the frame-number marker in its corner."""
+        cut = marker_of(self.cut, cut_index)
         return abs(cut - marker_of(self.video, index)) < min(
             abs(cut - marker_of(self.video, index - 1)), abs(cut - marker_of(self.video, index + 1)))
+
+    def first_frame_is(self, index):
+        return self.cut_frame_is(0, index)
+
+    def held_frames(self):
+        """The frame count of each clip of the cut, from `stages.json`."""
+        stages = json.loads(self.cut.with_suffix(".stages.json").read_text())
+        return [stage["endFrameExclusive"] - stage["startFrame"] for stage in stages]
 
 
 def windows(begin_s=10.0, finish_s=20.0 + trim_stages.TRAIL, stage="first", first_frame=300, last_frame=603):
@@ -192,22 +201,16 @@ class CutKeepsEveryStageTest(unittest.TestCase):
 class CaptionRecordStartTest(unittest.TestCase):
     """A stage that pushes a caption is cut from the first frame whose record entry is that caption's id."""
 
-    def check(self, fps, lag):
-        shown = frame_at_or_after(PUSH_S, fps) + lag
-        fixture = Fixture(self, fps=fps, shown=[(shown, 1)])
-        status, printed = fixture.trim()
+    def test_a_caption_that_reaches_the_picture_one_to_seven_frames_late_at_30_and_60_fps_opens_the_cut_on_its_frame(self):
+        for fps in (30, 60):
+            for lag in (1, 3, 7):
+                with self.subTest(fps=fps, lag=lag):
+                    shown = frame_at_or_after(PUSH_S, fps) + lag
+                    fixture = Fixture(self, fps=fps, shown=[(shown, 1)])
+                    status, printed = fixture.trim()
 
-        self.assertEqual(status, 0, printed)
-        self.assertTrue(fixture.first_frame_is(shown), f"the cut does not open on frame {shown} ({printed})")
-
-    def test_a_caption_one_frame_late_at_30_fps_while_the_whole_picture_moves(self):
-        self.check(30, 1)
-
-    def test_a_caption_seven_frames_late_at_30_fps_while_the_whole_picture_moves(self):
-        self.check(30, 7)
-
-    def test_a_caption_three_frames_late_at_60_fps_while_the_whole_picture_moves(self):
-        self.check(60, 3)
+                    self.assertEqual(status, 0, printed)
+                    self.assertTrue(fixture.first_frame_is(shown), f"the cut does not open on frame {shown} ({printed})")
 
     def test_a_caption_never_drawn_fails_r5_naming_the_stage_and_caption(self):
         fixture = Fixture(self, shown=[])
@@ -222,6 +225,15 @@ class CaptionRecordStartTest(unittest.TestCase):
 
         self.assertEqual(status, 0, printed)
         self.assertTrue(fixture.first_frame_is(frame_at_or_after(STAGE_START_S, 30)))
+
+    def test_a_stage_that_pushes_the_text_already_on_screen_starts_at_its_marker_although_the_new_id_shows_3_frames_later(self):
+        marker = frame_at_or_after(STAGE_START_S, 30)
+        fixture = Fixture(self, captions=[(1, 1.0, None, "Same text"), (2, PUSH_S, "a", "Same text")],
+                          shown=[(frame_at_or_after(1.0, 30) + 1, 1), (marker + 3, 2)])
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        self.assertTrue(fixture.first_frame_is(marker), f"the cut loses the frames that already show the text ({printed})")
 
     def test_a_live_caption_inherited_from_before_the_stage_starts_at_the_marker_not_at_the_counters_next_update(self):
         fixture = Fixture(self, stages=[("b", 4.0, 6.0, True)],
@@ -243,15 +255,22 @@ class CaptionRecordStartTest(unittest.TestCase):
 
 
 class ClipEndTest(unittest.TestCase):
-    """The last frame of a stage's clip shows a caption pushed no later than the stage's end marker."""
+    """The last frame of a clip shows a caption pushed no later than the end marker of the stage that ends the clip."""
 
-    def next_stage(self, live):
-        return Fixture(self, stages=[("a", 3.0, 6.0, live), ("b", 6.05, 7.0, False)],
-                       captions=[(1, PUSH_S, "a"), (2, 6.05, "b")],
-                       shown=[(frame_at_or_after(PUSH_S, 30), 1), (frame_at_or_after(6.05, 30), 2)])
+    def test_stages_whose_windows_overlap_are_one_clip_and_only_the_stage_that_ends_it_decides(self):
+        fixture = Fixture(self, stages=[("a", 3.0, 6.0, False), ("b", 6.05, 7.0, False)],
+                          captions=[(1, PUSH_S, "a"), (2, 6.05, "b")],
+                          shown=[(frame_at_or_after(PUSH_S, 30), 1), (frame_at_or_after(6.05, 30), 2)])
+        status, printed = fixture.trim()
 
-    def test_a_clip_that_ends_on_the_next_stages_caption_fails_r5_naming_stage_and_caption(self):
-        status, printed = self.next_stage(live=False).trim()
+        self.assertEqual(status, 0, printed)
+        self.assertEqual(len(fixture.held_frames()), 1, "the overlapping windows were cut as two clips")
+
+    def test_a_separate_clip_that_ends_on_a_later_stages_caption_fails_r5_naming_stage_and_caption(self):
+        fixture = Fixture(self, stages=[("a", 3.0, 6.0, False)],
+                          captions=[(1, PUSH_S, "a"), (2, 6.05, "c")],
+                          shown=[(frame_at_or_after(PUSH_S, 30), 1), (frame_at_or_after(6.05, 30), 2)])
+        status, printed = fixture.trim()
 
         self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
         self.assertIn("R5 FAIL stage a: the clip ends on caption 2, pushed after the stage's end marker", printed)
@@ -287,6 +306,32 @@ class CutIsCheckedAgainstTheRecordTest(unittest.TestCase):
 
         self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
         self.assertRegex(printed, r"R5 FAIL stage a: the cut holds \d+ frames, the source frames \d+-\d+ are \d+")
+
+    def test_a_cut_shifted_one_source_frame_earlier_at_both_ends_fails_r5_although_it_holds_the_same_number_of_frames(self):
+        fixture = Fixture(self, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
+        original = trim_stages.cut_clip
+
+        def one_frame_earlier(video, begin, finish, part):
+            original(video, begin - 1 / fixture.fps, finish - 1 / fixture.fps, part)
+
+        with mock.patch.object(trim_stages, "cut_clip", one_frame_earlier):
+            status, printed = fixture.trim()
+
+        self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
+        self.assertNotIn("the cut holds", printed, "the frame count alone caught the shift")
+        self.assertRegex(printed, r"R5 FAIL stage a: the clip starts on source frame \d+ \(.*\), the plan starts on frame \d+")
+        self.assertRegex(printed, r"R5 FAIL stage a: the clip ends on source frame \d+ \(.*\), the plan ends on frame \d+")
+
+    def test_a_clip_that_begins_on_the_first_frame_of_the_video_keeps_its_last_frame(self):
+        fixture = Fixture(self, stages=[("a", 0.0, 2.0, False)], captions=[(1, 0.0, "a")], shown=[(0, 1)],
+                          tick_from_s=0.0)
+        status, printed = fixture.trim()
+        last = frame_at_or_after(2.0 + trim_stages.TRAIL, 30) - 1
+
+        self.assertEqual(status, 0, printed)
+        self.assertEqual(fixture.held_frames(), [last + 1], printed)
+        self.assertTrue(fixture.first_frame_is(0))
+        self.assertTrue(fixture.cut_frame_is(last, last), "the cut's last frame is not the planned source frame")
 
     def test_a_cut_that_holds_exactly_the_source_frames_of_its_window_passes(self):
         fixture = Fixture(self, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
