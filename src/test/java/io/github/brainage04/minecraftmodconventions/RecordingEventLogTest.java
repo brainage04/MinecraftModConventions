@@ -92,7 +92,7 @@ class RecordingEventLogTest {
         assertEquals(0, manifest.get("tick").getAsInt());
         assertEquals(START_MILLIS, manifest.get("time_millis").getAsLong());
         assertEquals("example", manifest.get("take_id").getAsString());
-        assertEquals(List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span"), names(manifest, "streams"));
+        assertEquals(List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span", "caption"), names(manifest, "streams"));
     }
 
     @Test
@@ -138,6 +138,51 @@ class RecordingEventLogTest {
     @Test
     void theManifestListsTheSpanStream() {
         assertTrue(RecordingEventLog.STREAMS.contains("span"));
+    }
+
+    @Test
+    void aCaptionLineNamesItsIdItsTextAndTheStageItOpens() {
+        RecordingEventLog log = open();
+        tick(log);
+        log.caption(now + 10L, 3, "Sword | Rule on", "demo.first");
+        log.caption(now + 20L, 4, "Sword | \"Rule\" on, later", null);
+        log.close(now);
+
+        List<JsonObject> captions = lines().stream()
+                .filter(line -> "caption".equals(line.get("event").getAsString())).toList();
+        assertEquals(2, captions.size());
+        assertEquals(3, captions.get(0).get("caption_id").getAsInt());
+        assertEquals("Sword | Rule on", captions.get(0).get("text").getAsString());
+        assertEquals("demo.first", captions.get(0).get("stage_id").getAsString());
+        assertEquals(1, captions.get(0).get("tick").getAsInt());
+        assertEquals(2, captions.get(0).get("client_tick").getAsInt(), "it falls before client tick 2");
+        assertEquals(START_MILLIS + TICK_MILLIS + 10L, captions.get(0).get("time_millis").getAsLong());
+        assertEquals(4, captions.get(1).get("caption_id").getAsInt());
+        assertEquals("Sword | \"Rule\" on, later", captions.get(1).get("text").getAsString());
+        assertFalse(captions.get(1).has("stage_id"), "a caption that opens no stage names none");
+    }
+
+    @Test
+    void aCaptionLineIsOnDiskBeforeTheLogCloses() {
+        RecordingEventLog log = open();
+        log.caption(now, 1, "First", null);
+
+        assertEquals(1, lines().stream().filter(line -> "caption".equals(line.get("event").getAsString())).count());
+        log.close(now);
+    }
+
+    @Test
+    void aLiveStageStartSaysSoAndAPlainOneLeavesTheFieldOut() {
+        RecordingEventLog log = open();
+        log.stage(true, now, "demo.counter", true);
+        log.stage(false, now + 10L, "demo.counter", true);
+        log.stage(true, now + 20L, "demo.plain", false);
+        log.close(now + 30L);
+
+        List<JsonObject> lines = lines();
+        assertTrue(lines.get(1).get("live_caption").getAsBoolean());
+        assertFalse(lines.get(2).has("live_caption"), "only a start line carries it");
+        assertFalse(lines.get(3).has("live_caption"));
     }
 
     @Test
@@ -318,9 +363,9 @@ class RecordingEventLogTest {
     void stageMarkersAreStageStartAndStageEndLinesBetweenTheTicksTheyFellBetween() {
         RecordingEventLog log = open();
         tick(log);
-        log.stage(true, now + 10L, "demo.first");
+        log.stage(true, now + 10L, "demo.first", false);
         tick(log);
-        log.stage(false, now + 10L, "demo.first");
+        log.stage(false, now + 10L, "demo.first", false);
         log.close(now);
 
         List<JsonObject> lines = lines();
@@ -382,7 +427,7 @@ class RecordingEventLogTest {
         tick(log);
         log.key(LMB, true);
         log.key(LMB, false);
-        log.stage(false, now + 5L, "demo.last");
+        log.stage(false, now + 5L, "demo.last", false);
         log.close(now + 10L);
 
         List<JsonObject> lines = lines();

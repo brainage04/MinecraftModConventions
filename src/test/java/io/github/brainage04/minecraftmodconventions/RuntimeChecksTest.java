@@ -489,4 +489,23 @@ class RuntimeChecksTest {
 
         RuntimeChecks.endFilm();
     }
+
+    @Test
+    void aCaptionInTheFirstTicksOfAMarkedStageOpensIt() {
+        assertNull(RuntimeChecks.stageOpenedByCaption(), "no stage is open");
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+
+        assertEquals(STAGE, RuntimeChecks.stageOpenedByCaption());
+        for (int tick = 0; tick <= StageChecks.CAPTION_SETTLE_TICKS; tick++) {
+            RuntimeChecks.startClientTick();
+        }
+        assertNull(RuntimeChecks.stageOpenedByCaption(), "a caption after the settle window opens no stage");
+    }
+
+    @Test
+    void aCaptionSpanIsNotAMarkedStage() {
+        RuntimeChecks.caption("spawn.first", "First");
+
+        assertNull(RuntimeChecks.stageOpenedByCaption(), "a span has no start marker, so no caption opens it");
+    }
 }

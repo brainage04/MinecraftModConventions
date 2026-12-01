@@ -630,6 +630,29 @@ class StageChecksTest {
         assertTrue(checks.close(STAGE, client).ok());
     }
 
+    // The caption record
+
+    @Test
+    void aCaptionInTheSettleWindowOpensTheStageAndALaterOneDoesNot() {
+        assertNull(checks.stageOpenedByCaption(client), "no stage is open");
+        open(StageOptions.DEFAULT);
+
+        assertEquals(STAGE, checks.stageOpenedByCaption(client));
+        ticks(StageChecks.CAPTION_SETTLE_TICKS);
+        assertEquals(STAGE, checks.stageOpenedByCaption(client), "the last tick of the window still opens it");
+        tick();
+        assertNull(checks.stageOpenedByCaption(client));
+    }
+
+    @Test
+    void aClosedStageIsOpenedByNoCaption() {
+        open(StageOptions.DEFAULT);
+        ticks(StageChecks.STAGE_TAIL_TICKS);
+        checks.close(STAGE, client);
+
+        assertNull(checks.stageOpenedByCaption(client));
+    }
+
     // The per-tick path
 
     @Test

@@ -75,4 +75,27 @@ class ClientGameTestRecorderPluginTest {
 
         assertFalse(extension.effectiveInputOverlay().get());
     }
+
+    @Test
+    void aFilmIsNotDeclaredUnlessTheBuildOrTheRunSaysSo(@TempDir Path temporaryDirectory) {
+        Project project = ProjectBuilder.builder().withProjectDir(temporaryDirectory.toFile()).build();
+        ClientGameTestRecorderExtension extension =
+                project.getObjects().newInstance(ClientGameTestRecorderExtension.class);
+        assertFalse(extension.effectiveFilm().get());
+
+        extension.getFilm().set(true);
+
+        assertTrue(extension.effectiveFilm().get());
+    }
+
+    @Test
+    void theFilmPropertyWinsOverTheBuildScriptSetting(@TempDir Path temporaryDirectory) throws Exception {
+        Files.writeString(temporaryDirectory.resolve("gradle.properties"), "film=true\n");
+        Project project = ProjectBuilder.builder().withProjectDir(temporaryDirectory.toFile()).build();
+        ClientGameTestRecorderExtension extension =
+                project.getObjects().newInstance(ClientGameTestRecorderExtension.class);
+        extension.getFilm().set(false);
+
+        assertTrue(extension.effectiveFilm().get());
+    }
 }

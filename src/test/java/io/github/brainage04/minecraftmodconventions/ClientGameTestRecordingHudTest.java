@@ -43,6 +43,25 @@ class ClientGameTestRecordingHudTest {
     }
 
     @Test
+    void everyCaptionGetsTheNextIdAndAClearRestartsThem() {
+        ClientGameTestRecordingHud.clear();
+
+        assertEquals(1, ClientGameTestRecordingHud.nextCaptionId());
+        assertEquals(2, ClientGameTestRecordingHud.nextCaptionId());
+        ClientGameTestRecordingHud.clear();
+        assertEquals(1, ClientGameTestRecordingHud.nextCaptionId());
+    }
+
+    @Test
+    void theCaptionDrawnInAFrameIsReadOnceAndThenForgotten() {
+        ClientGameTestRecordingHud.noteDrawnCaption(4);
+
+        assertEquals(4, ClientGameTestRecordingHud.consumeDrawnCaptionId());
+        // A frame that skipped the HUD draws no caption, so it must not repeat the one before it.
+        assertEquals(ClientGameTestRecordingHud.NO_CAPTION, ClientGameTestRecordingHud.consumeDrawnCaptionId());
+    }
+
+    @Test
     void theOverlaySitsUnderTheCaptionPanelInTheTopRightByDefault() {
         assertEquals(PerformanceOverlayPlacement.TOP_RIGHT, ClientGameTestRecordingHud.performanceOverlayPlacement());
         // A title card holds at most a header, a title and a subtitle: 39 pixels from y 5, so the overlay starts at 46.

@@ -89,6 +89,39 @@ class ClientGameTestRecorderStepTest {
         }
     }
 
+    @Test
+    void aPlainClientTestThatStartsARecordingIsNotChecked() {
+        RuntimeChecks.reset();
+        ClientGameTestRecorder.prepareRecording(null);
+        try {
+            ClientGameTestRecordingHud.showStep("a", "First step", "");
+            ClientGameTestRecordingHud.showStep("b", "Second step", "");
+
+            assertFalse(RuntimeChecks.isStageOpen());
+            RuntimeChecks.endFilm();
+        } finally {
+            RuntimeChecks.reset();
+        }
+    }
+
+    @Test
+    void aFilmRehearsalThatStartsARecordingIsChecked() {
+        RuntimeChecks.reset();
+        System.setProperty(GameTestRecorderEnvironment.FILM_PROPERTY, "true");
+        try {
+            ClientGameTestRecorder.prepareRecording(null);
+            ClientGameTestRecordingHud.showStep("a", "First step", "");
+
+            AssertionError failure = assertThrows(AssertionError.class,
+                    () -> ClientGameTestRecordingHud.showStep("b", "Second step", ""));
+
+            assertTrue(failure.getMessage().startsWith("R2 FAIL stage a:"), failure.getMessage());
+        } finally {
+            System.clearProperty(GameTestRecorderEnvironment.FILM_PROPERTY);
+            RuntimeChecks.reset();
+        }
+    }
+
     private static String capture(Runnable step) {
         PrintStream original = System.out;
         ByteArrayOutputStream out = new ByteArrayOutputStream();
