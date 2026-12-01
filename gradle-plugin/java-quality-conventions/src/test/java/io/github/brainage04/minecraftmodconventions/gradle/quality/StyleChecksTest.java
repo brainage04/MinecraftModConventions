@@ -514,6 +514,29 @@ class StyleChecksTest {
     }
 
     @Test
+    void theCodeConventionsBaselineStepWorksWithTheConfigurationCache() throws Exception {
+        clearSources();
+        write("build.gradle", "import io.github.brainage04.minecraftmodconventions.gradle.quality.CodeConventionsCheck\n\n"
+                + Files.readString(projectDir.resolve("build.gradle")) + "\nCodeConventionsCheck.register(project)\n");
+        write("src/main/java/PlayerMixin.java",
+                "@Mixin(Player.class)\nabstract class PlayerMixin {\n    private int ticks;\n}\n");
+        String[] update = {"checkCodeConventions", "-Pmod_id=fixture", "-PupdateStyleBaseline=true",
+                "--configuration-cache"};
+        runner(update).build();
+        Path baseline = projectDir.resolve("style-baseline.txt");
+        assertTrue(Files.readString(baseline).contains("MIXIN_MEMBER\tsrc/main/java/PlayerMixin.java\t1"));
+        Files.delete(baseline);
+
+        BuildResult again = runner(update).build();
+
+        assertEquals(TaskOutcome.SUCCESS, again.task(":checkCodeConventions").getOutcome(), again.getOutput());
+        assertTrue(Files.exists(baseline));
+        runner("checkCodeConventions", "-Pmod_id=fixture", "--configuration-cache").build();
+        BuildResult reused = runner("checkCodeConventions", "-Pmod_id=fixture", "--configuration-cache").build();
+        assertTrue(reused.getOutput().contains("Configuration cache entry reused"), reused.getOutput());
+    }
+
+    @Test
     void aBaselinedFindingThatMovesToAnotherSourceRootIsNew() throws Exception {
         clearSources();
         write("build.gradle", Files.readString(projectDir.resolve("build.gradle"))
