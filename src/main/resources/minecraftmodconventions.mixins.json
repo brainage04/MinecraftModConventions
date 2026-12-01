@@ -9,7 +9,6 @@
     "ClientAdvancementsMixin",
     "ClientGameTestInputMixin",
     "ClientPacketListenerMixin",
-    "MinecraftAccessor",
     "RecordingChatComponentMixin",
     "RecordingGuiGraphicsMixin",
     "RecordingKeyboardHandlerMixin",
