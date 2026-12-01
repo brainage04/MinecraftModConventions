@@ -63,14 +63,13 @@ final class StageChecks {
     static final int CAPTION_SETTLE_TICKS = 2;
 
     /**
-     * The extra client ticks a hotbar press takes to reach the server unless an action sends the slot first. The slot
-     * changes in the tick after the press, in {@code handleKeybinds}, and the game sends it from
-     * {@code MultiPlayerGameMode.tick}, which runs before {@code handleKeybinds} in {@code Minecraft.tick}
-     * ({@code Minecraft.java:1775} and {@code :1789}; {@code MultiPlayerGameMode.java:296-297}, {@code :310-316}), so
-     * the packet leaves one tick later than an attack's. A press that syncs the slot in its own tick ({@link #press}
-     * with {@code syncsSlot}) sends it first, after the hotbar keys changed the slot
-     * ({@code Minecraft.java:1894-1900} runs before the clicks at {@code :1946-1952}), so the hotbar packet then
-     * comes in the press's own tick and in no other.
+     * The extra client ticks a hotbar press is planned after the tick that handles it, until the game's own send is
+     * seen ({@link #carriedItemSent}). The slot changes in the tick after the press, in {@code handleKeybinds}, and
+     * the game sends it from {@code MultiPlayerGameMode.tick}, which runs before {@code handleKeybinds} in
+     * {@code Minecraft.tick} ({@code Minecraft.java:1775} and {@code :1789}; {@code MultiPlayerGameMode.java:296-297},
+     * {@code :310-316}), so a lone press has its packet one tick later than an attack's. Any action in the same
+     * {@code handleKeybinds} that calls {@code ensureHasSentCarriedItem} sends it earlier, in the handling tick
+     * itself.
      */
     static final int HOTBAR_DELAY_TICKS = 1;
 
@@ -127,7 +126,8 @@ final class StageChecks {
     private final int[] pressPayloads = new int[MAX_PRESSES];
     private final int[] pressSendServerTicks = new int[MAX_PRESSES];
     private final int[] pressSlipsAtSend = new int[MAX_PRESSES];
-    private final boolean[] pressSyncsSlot = new boolean[MAX_PRESSES];
+    private final int[] pressSentClientTicks = new int[MAX_PRESSES];
+    private final int[] pressSlotSentServerTicks = new int[MAX_PRESSES];
     private final int[] pressRequests = new int[MAX_PRESSES];
     private int presses;
     private final Kind[] arrivalKinds = new Kind[MAX_ARRIVALS];
@@ -238,15 +238,6 @@ final class StageChecks {
      * press, the {@code INPUT_} bit for a movement press.
      */
     synchronized void press(Kind kind, String key, boolean checked, int payload) {
-        press(kind, key, checked, payload, false);
-    }
-
-    /**
-     * As {@link #press(Kind, String, boolean, int)}, with whether the game sends the selected slot to the server
-     * before this press's own packet, so that a hotbar press in the same client tick has its packet in that tick.
-     * A use press is marked by {@link #useRequests} instead, once the game has sent its requests.
-     */
-    synchronized void press(Kind kind, String key, boolean checked, int payload, boolean syncsSlot) {
         if (!open) {
             return;
         }
@@ -260,7 +251,8 @@ final class StageChecks {
         pressPlanned[presses] = pairedServerTick == NO_SERVER_TICK ? NO_SERVER_TICK : pairedServerTick + 1;
         pressChecked[presses] = checked;
         pressPayloads[presses] = payload;
-        pressSyncsSlot[presses] = syncsSlot;
+        pressSentClientTicks[presses] = pressClientTicks[presses];
+        pressSlotSentServerTicks[presses] = NO_SERVER_TICK;
         pressRequests[presses] = NOT_SET;
         pressSendServerTicks[presses] = NO_SERVER_TICK;
         pressSlipsAtSend[presses] = NOT_SET;
@@ -270,10 +262,9 @@ final class StageChecks {
     /**
      * One {@code Minecraft.startUseItem} call in the current client tick sent {@code count} use requests. The group
      * goes to the first use press of this tick that has none yet, so the click answers its own requests: a press
-     * needs one arrival for each (every request makes one server callback), and a click that sent a request has sent
-     * the selected slot before it ({@code MultiPlayerGameMode.java:319}, {@code :388}, {@code :452}). A group of no
-     * request goes to no press, which then still needs one arrival, and a group with no press of its tick (the
-     * held-key repeat at {@code Minecraft.java:1964-1966}) is dropped.
+     * needs one arrival for each, since the server handles one packet for each request. A group of no request goes
+     * to no press, which then still needs one arrival, and a group with no press of its tick (the held-key repeat
+     * at {@code Minecraft.java:1964-1966}) is dropped.
      */
     synchronized void useRequests(int count) {
         if (!open || count <= 0) {
@@ -287,7 +278,33 @@ final class StageChecks {
             if (pressKinds[press] == Kind.USE && pressClientTicks[press] == pairedClientTick
                     && pressRequests[press] == NOT_SET) {
                 pressRequests[press] = count;
-                pressSyncsSlot[press] = true;
+                return;
+            }
+        }
+    }
+
+    /**
+     * The client sent a set-carried-item packet for {@code slot} during the current client tick. It is the send of
+     * the first hotbar press for that slot, unanswered so far, that this tick handles or the tick before it did (a
+     * lone press is sent one tick after the one that handles it). That press is planned for the server tick this
+     * client tick started on, whichever path made the game send the slot.
+     */
+    synchronized void carriedItemSent(int slot) {
+        if (!open || pairedServerTick == NO_SERVER_TICK) {
+            return;
+        }
+        int first = presses;
+        while (first > 0 && pressClientTicks[first - 1] >= pairedClientTick - 1) {
+            first--;
+        }
+        for (int press = first; press < presses; press++) {
+            if (pressKinds[press] == Kind.HOTBAR && pressClientTicks[press] <= pairedClientTick
+                    && pressSlotSentServerTicks[press] == NO_SERVER_TICK
+                    && (pressPayloads[press] == NO_PAYLOAD || pressPayloads[press] == slot)) {
+                pressSlotSentServerTicks[press] = pairedServerTick;
+                pressSentClientTicks[press] = pairedClientTick;
+                pressSendServerTicks[press] = pairedServerTick;
+                pressSlipsAtSend[press] = totalSlips;
                 return;
             }
         }
@@ -390,12 +407,12 @@ final class StageChecks {
         int lastSendPress = NOT_SET;
         for (int press = 0; press < presses; press++) {
             if (pressPlanned[press] != NO_SERVER_TICK && isChecked(press)) {
-                if (pressClientTicks[press] < firstSend) {
-                    firstSend = pressClientTicks[press];
+                if (pressSentClientTicks[press] < firstSend) {
+                    firstSend = pressSentClientTicks[press];
                     firstSendPress = press;
                 }
-                if (pressClientTicks[press] > lastSend) {
-                    lastSend = pressClientTicks[press];
+                if (pressSentClientTicks[press] > lastSend) {
+                    lastSend = pressSentClientTicks[press];
                     lastSendPress = press;
                 }
             }
@@ -528,24 +545,17 @@ final class StageChecks {
     }
 
     /**
-     * The server tick {@code press}'s packet must be handled on: the tick of the client tick that sent it, plus
-     * {@link #HOTBAR_DELAY_TICKS} for a hotbar press when no press in its client tick sends the slot first.
+     * The server tick {@code press}'s packet must be handled on: the server tick of the client tick that sent it. A
+     * hotbar press whose slot send was seen ({@link #carriedItemSent}) is planned for that send. One whose send was
+     * not seen is planned {@link #HOTBAR_DELAY_TICKS} after the tick that handles it, so it still fails when the
+     * packet comes at another tick or never.
      */
     private int expectedTick(int press) {
-        if (pressKinds[press] != Kind.HOTBAR || pressPlanned[press] == NO_SERVER_TICK
-                || slotSentInSameTick(press)) {
+        if (pressKinds[press] != Kind.HOTBAR || pressPlanned[press] == NO_SERVER_TICK) {
             return pressPlanned[press];
         }
-        return pressPlanned[press] + HOTBAR_DELAY_TICKS;
-    }
-
-    private boolean slotSentInSameTick(int press) {
-        for (int other = 0; other < presses; other++) {
-            if (pressClientTicks[other] == pressClientTicks[press] && pressSyncsSlot[other] && isChecked(other)) {
-                return true;
-            }
-        }
-        return false;
+        return pressSlotSentServerTicks[press] != NO_SERVER_TICK ? pressSlotSentServerTicks[press]
+                : pressPlanned[press] + HOTBAR_DELAY_TICKS;
     }
 
     /** The arrivals {@code press} needs: one for each request its use click sent, and one for any other press. */
