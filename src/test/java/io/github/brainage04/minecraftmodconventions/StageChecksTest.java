@@ -404,13 +404,20 @@ class StageChecksTest {
         assertNotNull(checks.close(STAGE, client).r1());
     }
 
-    @Test
-    void r1AHotbarPressFollowedByAUseInTheSameTickAcceptsTheImmediatePacket() {
-        open(StageOptions.DEFAULT);
+    /** A hotbar press and a use click made in one client tick, the click sending {@code requests} use requests. */
+    private int hotbarAndUse(int requests) {
         checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
         checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
-        int immediate = server + 1;
+        int sentOn = server + 1;
         tick();
+        checks.useRequests(requests);
+        return sentOn;
+    }
+
+    @Test
+    void r1AHotbarPressFollowedByAUseThatSentARequestInTheSameTickNeedsTheImmediatePacket() {
+        open(StageOptions.DEFAULT);
+        int immediate = hotbarAndUse(1);
         checks.arrival(StageChecks.Kind.HOTBAR, immediate, 1);
         checks.arrival(StageChecks.Kind.USE, immediate);
         ticks(GAP);
@@ -419,18 +426,261 @@ class StageChecksTest {
     }
 
     @Test
-    void r1AHotbarPressFollowedByAUseInTheSameTickAlsoAcceptsTheNextTickPacket() {
+    void r1AHotbarPressFollowedByAUseThatSentARequestFailsWhenItsPacketComesOnTheNextTick() {
         open(StageOptions.DEFAULT);
-        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
-        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
-        int immediate = server + 1;
-        tick();
+        int immediate = hotbarAndUse(1);
         checks.arrival(StageChecks.Kind.USE, immediate);
         tick();
         checks.arrival(StageChecks.Kind.HOTBAR, immediate + StageChecks.HOTBAR_DELAY_TICKS, 1);
         ticks(GAP);
 
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("key.keyboard.2 press #1"), verdict.r1());
+        assertTrue(verdict.r1().contains("planned for server tick " + immediate), verdict.r1());
+    }
+
+    @Test
+    void r1AHotbarPressFollowedByAUseThatSentNothingKeepsTheLoneHotbarDelay() {
+        open(StageOptions.DEFAULT);
+        int sentOn = hotbarAndUse(0);
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        tick();
+        checks.arrival(StageChecks.Kind.HOTBAR, sentOn + StageChecks.HOTBAR_DELAY_TICKS, 1);
+        ticks(GAP);
+
         assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    /** A hotbar press and an attack in one client tick; {@code syncsSlot} is whether the attack sends the slot first. */
+    private int hotbarAndAttack(boolean syncsSlot) {
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true, StageChecks.NO_PAYLOAD, syncsSlot);
+        int sentOn = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.ATTACK, sentOn);
+        return sentOn;
+    }
+
+    @Test
+    void r1AnAirAttackInTheSameTickAsAHotbarPressKeepsTheLoneHotbarDelayAndFailsAnImmediatePacket() {
+        open(StageOptions.DEFAULT);
+        int sentOn = hotbarAndAttack(false);
+        checks.arrival(StageChecks.Kind.HOTBAR, sentOn, 1);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("key.keyboard.2 press #1"), verdict.r1());
+        assertTrue(verdict.r1().contains("planned for server tick " + (sentOn + StageChecks.HOTBAR_DELAY_TICKS)),
+                verdict.r1());
+    }
+
+    @Test
+    void r1AnAirAttackInTheSameTickAsAHotbarPressPassesWithTheDelayedPacket() {
+        open(StageOptions.DEFAULT);
+        int sentOn = hotbarAndAttack(false);
+        tick();
+        checks.arrival(StageChecks.Kind.HOTBAR, sentOn + StageChecks.HOTBAR_DELAY_TICKS, 1);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AnAttackThatSendsTheSlotFirstNeedsTheImmediatePacket() {
+        open(StageOptions.DEFAULT);
+        int sentOn = hotbarAndAttack(true);
+        checks.arrival(StageChecks.Kind.HOTBAR, sentOn, 1);
+        ticks(GAP);
+        assertTrue(checks.close(STAGE, client).ok());
+
+        checks.abandon();
+        open(StageOptions.DEFAULT);
+        sentOn = hotbarAndAttack(true);
+        tick();
+        checks.arrival(StageChecks.Kind.HOTBAR, sentOn + StageChecks.HOTBAR_DELAY_TICKS, 1);
+        ticks(GAP);
+
+        assertNotNull(checks.close(STAGE, client).r1());
+    }
+
+    @Test
+    void r1ADropInTheSameTickAsAHotbarPressNeedsTheImmediatePacket() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", true, 1);
+        checks.press(StageChecks.Kind.DROP, "key.keyboard.q", true, StageChecks.NO_PAYLOAD, true);
+        int sentOn = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.DROP, sentOn);
+        tick();
+        checks.arrival(StageChecks.Kind.HOTBAR, sentOn + StageChecks.HOTBAR_DELAY_TICKS, 1);
+        ticks(GAP);
+
+        assertNotNull(checks.close(STAGE, client).r1());
+    }
+
+    // One scripted use click makes one group of use requests, and each request raises one server callback.
+
+    @Test
+    void r1TwoUseClicksInOneTickThatEachSentARequestFailWithOneCallback() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int sentOn = server + 1;
+        tick();
+        checks.useRequests(1);
+        checks.useRequests(1);
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r2(), "the second click has no callback of its own");
+        assertTrue(verdict.r2().contains("key.mouse.right press #2"), verdict.r2());
+    }
+
+    @Test
+    void r1TwoUseClicksInOneTickThatEachSentARequestPassWithTwoCallbacks() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int sentOn = server + 1;
+        tick();
+        checks.useRequests(1);
+        checks.useRequests(1);
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1OneUseClickThatSentTwoRequestsPassesWithTwoCallbacksAsOnePress() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int sentOn = server + 1;
+        tick();
+        checks.useRequests(2);
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertTrue(verdict.ok(), verdict.failures());
+        assertEquals(1, verdict.presses());
+    }
+
+    @Test
+    void r1OneUseClickThatSentTwoRequestsFailsWhenOnlyOneCallbackArrived() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int sentOn = server + 1;
+        tick();
+        checks.useRequests(2);
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r2());
+        assertTrue(verdict.r2().contains("key.mouse.right press #1"), verdict.r2());
+    }
+
+    @Test
+    void r1TwoUsePressesAnsweredByTheTwoCallbacksOfOneClickFail() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int sentOn = server + 1;
+        tick();
+        checks.useRequests(2);
+        checks.useRequests(0);
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        ticks(GAP);
+
+        assertNotNull(checks.close(STAGE, client).r2(), "the second press needs a callback of its own");
+    }
+
+    @Test
+    void r1AUseClickWhoseSecondCallbackComesOneTickLateFailsR1() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int sentOn = server + 1;
+        tick();
+        checks.useRequests(2);
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        checks.arrival(StageChecks.Kind.USE, sentOn + 1);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r1());
+        assertTrue(verdict.r1().contains("reached the server on tick " + (sentOn + 1)), verdict.r1());
+    }
+
+    @Test
+    void r1AUseClickThatSentNothingStillNeedsOneCallbackAndFailsWithNone() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        tick();
+        checks.useRequests(0);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r2());
+        assertTrue(verdict.r2().contains("key.mouse.right press #1"), verdict.r2());
+    }
+
+    @Test
+    void r1AUseClickThatSentNothingPassesWithOneCallback() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int sentOn = server + 1;
+        tick();
+        checks.useRequests(0);
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AGroupWithNoScriptedUsePressInItsTickIsIgnored() {
+        open(StageOptions.DEFAULT);
+        tick();
+        checks.useRequests(2);
+        checks.arrival(StageChecks.Kind.USE, server + 1);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int sentOn = server + 1;
+        tick();
+        checks.arrival(StageChecks.Kind.USE, sentOn);
+        ticks(GAP);
+
+        assertTrue(checks.close(STAGE, client).ok(), "the earlier group belongs to no press");
+    }
+
+    @Test
+    void r1EachGroupIsGivenToTheNextUsePressWithNoGroupYet() {
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        checks.press(StageChecks.Kind.USE, "key.mouse.right", true);
+        int sentOn = server + 1;
+        tick();
+        checks.useRequests(2);
+        checks.useRequests(1);
+        for (int callback = 0; callback < 2; callback++) {
+            checks.arrival(StageChecks.Kind.USE, sentOn);
+        }
+
+        ticks(GAP);
+        assertNotNull(checks.close(STAGE, client).r2(), "three requests need three callbacks");
     }
 
     @Test
@@ -656,14 +906,18 @@ class StageChecksTest {
     }
 
     private static final String[] CAPTIONS = {"Sword, hit 1", "Sword, hit 2"};
-    private static final int PRESS_EVERY = 8;
+    private static final int PRESS_EVERY = 16;
 
     private static int drive(StageChecks target, int tick, int index) {
         tick++;
         target.pairTick(tick, tick);
+        if (index % PRESS_EVERY == 1) {
+            target.useRequests(2);
+        }
         if (index % PRESS_EVERY == 0) {
             target.press(StageChecks.Kind.ATTACK, LMB, true);
             target.arrival(StageChecks.Kind.ATTACK, tick + 1);
+            target.press(StageChecks.Kind.USE, "key.mouse.right", true);
             target.caption(CAPTIONS[index / PRESS_EVERY % CAPTIONS.length], tick);
         }
         return tick;
