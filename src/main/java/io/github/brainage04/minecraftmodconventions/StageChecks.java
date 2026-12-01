@@ -310,20 +310,16 @@ final class StageChecks {
 
     /**
      * The client sent a set-carried-item packet for {@code slot} during the current client tick. It is the send of
-     * the first hotbar press for that slot, unanswered so far, that this tick handles or the tick before it did (a
-     * lone press is sent one tick after the one that handles it). That press is planned for the server tick this
-     * client tick started on, whichever path made the game send the slot.
+     * the first hotbar press for that slot that is still judged, unanswered so far and made no later than this tick:
+     * the game takes one click of a slot per tick, so a press can wait several ticks before its click is consumed. That
+     * press is planned for the server tick this client tick started on, whichever path made the game send the slot.
      */
     synchronized void carriedItemSent(int slot) {
         if (!open || pairedServerTick == NO_SERVER_TICK) {
             return;
         }
-        int first = presses;
-        while (first > 0 && pressClientTicks[first - 1] >= pairedClientTick - 1) {
-            first--;
-        }
-        for (int press = first; press < presses; press++) {
-            if (pressKinds[press] == Kind.HOTBAR && pressClientTicks[press] <= pairedClientTick
+        for (int press = 0; press < presses; press++) {
+            if (pressKinds[press] == Kind.HOTBAR && pressJudged[press] && pressClientTicks[press] <= pairedClientTick
                     && pressSlotSentServerTicks[press] == NO_SERVER_TICK
                     && (pressPayloads[press] == NO_PAYLOAD || pressPayloads[press] == slot)) {
                 pressSlotSentServerTicks[press] = pairedServerTick;

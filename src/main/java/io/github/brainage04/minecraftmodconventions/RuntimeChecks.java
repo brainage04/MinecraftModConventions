@@ -62,6 +62,7 @@ public final class RuntimeChecks {
     private static volatile int useGroupsThisTick;
     private static final int[] carriedItemSendsThisTick = new int[Inventory.SELECTION_SIZE];
     private static final int[] carriedItemSendsLeft = new int[Inventory.SELECTION_SIZE];
+    private static final int[] nextHotbarConsumeTicks = new int[Inventory.SELECTION_SIZE];
     private static boolean useClickOpen;
     private static int useClickRequests;
     private static boolean registered;
@@ -98,6 +99,7 @@ public final class RuntimeChecks {
         attackPacketsThisTick = 0;
         useGroupsThisTick = 0;
         Arrays.fill(carriedItemSendsThisTick, 0);
+        Arrays.fill(nextHotbarConsumeTicks, 0);
         useClickOpen = false;
         clientSeenServerTick = serverTick;
         active = true;
@@ -168,6 +170,7 @@ public final class RuntimeChecks {
         attackPacketsThisTick = 0;
         useGroupsThisTick = 0;
         Arrays.fill(carriedItemSendsThisTick, 0);
+        Arrays.fill(nextHotbarConsumeTicks, 0);
         useClickOpen = false;
     }
 
@@ -382,6 +385,21 @@ public final class RuntimeChecks {
         candidatePressed(StageChecks.Kind.HOTBAR, name, slot);
     }
 
+    /**
+     * The client tick whose {@code handleKeybinds} consumes the click. Every click of a key is handled in the next tick,
+     * except a hotbar slot's: the game takes one click of a slot per tick ({@code Minecraft.java:1894}, an {@code if}
+     * where the other keys loop), so a second click queued before the tick waits for the one after it.
+     */
+    private static int consumeTick(StageChecks.Kind kind, int slot) {
+        int next = clientTick + 1;
+        if (kind != StageChecks.Kind.HOTBAR || slot < 0 || slot >= nextHotbarConsumeTicks.length) {
+            return next;
+        }
+        int consume = Math.max(next, nextHotbarConsumeTicks[slot]);
+        nextHotbarConsumeTicks[slot] = consume + 1;
+        return consume;
+    }
+
     private static void candidatePressed(StageChecks.Kind kind, String name, int payload) {
         if (!active) {
             return;
@@ -393,7 +411,7 @@ public final class RuntimeChecks {
             pendingPresses[pendingCount] = press;
             pendingSerials[pendingCount] = current.stageSerial();
             pendingPayloads[pendingCount] = payload;
-            pendingTicks[pendingCount] = clientTick + 1;
+            pendingTicks[pendingCount] = consumeTick(kind, payload);
             pendingCount++;
         }
     }
@@ -415,10 +433,15 @@ public final class RuntimeChecks {
      * slot the first hotbar presses up to the packets sent for it, are the clicks the game handled; the rest are
      * taken back, because the game dropped them ({@code missTime}, hands busy, an item that is disabled, an empty
      * target, a slot it ended on without a change). Packets beyond the presses, from a held attack, judge nothing.
-     * A hotbar press whose slot goes out a tick later, from {@code MultiPlayerGameMode.tick} at the head of the next
-     * one ({@code Minecraft.java:1775}), waits that tick.
+     * A hotbar click is judged in the tick that consumes it or the next, because a slot that changed is sent by an
+     * action of the tick or else at the head of the next one, from {@code MultiPlayerGameMode.tick}
+     * ({@code Minecraft.java:1775}, {@code MultiPlayerGameMode.java:296-316}).
      */
     static void endClientTick() {
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && client.gui != null && client.gui.screen() != null) {
+            clicksReleased();
+        }
         StageChecks current = checks;
         int attacksLeft = attackPacketsThisTick;
         int usesLeft = useGroupsThisTick;
@@ -434,13 +457,14 @@ public final class RuntimeChecks {
                 sent = usesLeft-- > 0;
             } else {
                 int slot = pendingPayloads[pending];
-                sent = slot >= 0 && slot < carriedItemSendsLeft.length && carriedItemSendsLeft[slot]-- > 0;
-                if (!sent && pendingTicks[pending] >= tick) {
+                int consume = pendingTicks[pending];
+                sent = consume <= tick && slot >= 0 && slot < carriedItemSendsLeft.length && carriedItemSendsLeft[slot]-- > 0;
+                if (!sent && tick <= consume) {
                     pendingKinds[kept] = kind;
                     pendingPresses[kept] = pendingPresses[pending];
                     pendingSerials[kept] = pendingSerials[pending];
                     pendingPayloads[kept] = slot;
-                    pendingTicks[kept] = pendingTicks[pending];
+                    pendingTicks[kept] = consume;
                     kept++;
                     continue;
                 }
@@ -450,6 +474,30 @@ public final class RuntimeChecks {
             }
         }
         pendingCount = kept;
+    }
+
+    /**
+     * The game cleared the clicks it had queued, which it does when a screen opens ({@code Gui.java:263},
+     * {@code KeyMapping.java:57-60} and {@code :124-127}). A click not yet consumed is lost, so its press is taken
+     * back and no later packet can be taken for it.
+     */
+    static void clicksReleased() {
+        StageChecks current = checks;
+        int kept = 0;
+        for (int pending = 0; pending < pendingCount; pending++) {
+            if (pendingTicks[pending] > clientTick) {
+                current.skipPress(pendingPresses[pending], pendingSerials[pending]);
+            } else {
+                pendingKinds[kept] = pendingKinds[pending];
+                pendingPresses[kept] = pendingPresses[pending];
+                pendingSerials[kept] = pendingSerials[pending];
+                pendingPayloads[kept] = pendingPayloads[pending];
+                pendingTicks[kept] = pendingTicks[pending];
+                kept++;
+            }
+        }
+        pendingCount = kept;
+        Arrays.fill(nextHotbarConsumeTicks, 0);
     }
 
     /** The client sent a set-carried-item packet for {@code slot}, called by {@code RuntimeChecksPacketSendMixin}. */
