@@ -627,6 +627,20 @@ class StyleChecksTest {
     }
 
     @Test
+    void anOldXmlReportDoesNotStandInWhenTheXmlReportIsSwitchedOff() throws Exception {
+        clearSources();
+        write("src/main/java/Old.java", "final class Old {\n    int add(final int value) {\n        return value;\n    }\n}\n");
+        runner("checkstyleMain").build();
+        write("build.gradle", Files.readString(projectDir.resolve("build.gradle"))
+                + "\ntasks.named('checkstyleMain') { reports { xml.required = false } }\n");
+        write("src/main/java/Old.java", "final class Old {\n    int add(int value) {\n        return value;\n    }\n}\n");
+
+        BuildResult result = runner("checkstyleMain").buildAndFail();
+
+        assertTrue(result.getOutput().contains("wrote no XML report"), result.getOutput());
+    }
+
+    @Test
     void theProductionRulesFollowTheSourceSetNotTheDirectoryName() throws Exception {
         clearSources();
         write("build.gradle", Files.readString(projectDir.resolve("build.gradle"))

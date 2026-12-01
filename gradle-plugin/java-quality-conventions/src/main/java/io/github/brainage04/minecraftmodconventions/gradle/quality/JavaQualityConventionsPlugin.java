@@ -315,7 +315,7 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
             Checkstyle task, Path projectDir, Path baselineFile, boolean ignoreBaseline, boolean update) {
         try {
             File report = task.getReports().getXml().getOutputLocation().get().getAsFile();
-            if (!report.isFile()) {
+            if (!task.getReports().getXml().getRequired().get() || !report.isFile()) {
                 throw new GradleException("Checkstyle wrote no XML report at " + report + ", so the style baseline "
                         + "cannot be checked. Leave reports.xml.required on.");
             }
