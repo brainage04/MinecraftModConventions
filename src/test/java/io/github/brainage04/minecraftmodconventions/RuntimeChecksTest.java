@@ -319,17 +319,17 @@ class RuntimeChecksTest {
     }
 
     @Test
-    void aUseCallbackForAnotherPlayerAnswersNothing() {
+    void aUseRequestReceiptForAnotherPlayerAnswersNothing() {
         pressWith(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD,
-                () -> RuntimeChecks.useArrived(OTHER_PLAYER));
+                () -> RuntimeChecks.usePacketArrived(OTHER_PLAYER));
 
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
     }
 
     @Test
-    void aUseCallbackForTheFilmingPlayerAnswersAUsePress() {
+    void aUseRequestReceiptForTheFilmingPlayerAnswersAUsePress() {
         pressWith(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD,
-                () -> RuntimeChecks.useArrived(PLAYER));
+                () -> RuntimeChecks.usePacketArrived(PLAYER));
 
         RuntimeChecks.close(STAGE);
     }
@@ -499,16 +499,89 @@ class RuntimeChecksTest {
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "two stabs, one packet");
     }
 
+    // A hotbar press queued earlier in the same tick has changed the slot by the time the attack click is handled.
+
+    private static final int NORMAL_SLOT = 0;
+    private static final int SPEAR_SLOT = 1;
+
+    /** An air attack made as {@code key()} makes it: the item read is the one in the slot in hand after pending hotbar presses. */
+    private static void airAttackWithSpearIn(int selectedSlot) {
+        int inHand = RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), selectedSlot);
+        attack(RuntimeChecks.Target.AIR, inHand == SPEAR_SLOT, 0);
+    }
+
     @Test
-    void anAttackSendsTheSlotFirstAtAnEntityOrWithASpearAndAFirstDropAlwaysDoes() {
-        assertTrue(RuntimeChecks.syncsCarriedItem(StageChecks.Kind.ATTACK, RuntimeChecks.Target.ENTITY, false));
-        assertTrue(RuntimeChecks.syncsCarriedItem(StageChecks.Kind.ATTACK, RuntimeChecks.Target.AIR, true));
-        assertTrue(RuntimeChecks.syncsCarriedItem(StageChecks.Kind.DROP, RuntimeChecks.Target.AIR, false));
-        assertFalse(RuntimeChecks.syncsCarriedItem(StageChecks.Kind.ATTACK, RuntimeChecks.Target.AIR, false));
-        assertFalse(RuntimeChecks.syncsCarriedItem(StageChecks.Kind.ATTACK, RuntimeChecks.Target.BLOCK, false));
-        assertFalse(RuntimeChecks.syncsCarriedItem(StageChecks.Kind.SWAP, RuntimeChecks.Target.AIR, false));
-        assertFalse(RuntimeChecks.syncsCarriedItem(StageChecks.Kind.USE, RuntimeChecks.Target.BLOCK, false));
-        assertFalse(RuntimeChecks.syncsCarriedItem(StageChecks.Kind.HOTBAR, RuntimeChecks.Target.AIR, false));
+    void theSlotInHandIsTheLastHotbarSlotPressedInThePendingTickElseTheSelectedOne() {
+        assertEquals(NORMAL_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
+
+        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
+        assertEquals(SPEAR_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
+        RuntimeChecks.hotbarPressed(NORMAL_SLOT);
+        assertEquals(NORMAL_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), SPEAR_SLOT));
+    }
+
+    @Test
+    void thePendingHotbarSlotIsForgottenWhenTheNextClientTickStarts() {
+        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
+
+        RuntimeChecks.startClientTick();
+
+        assertEquals(NORMAL_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
+    }
+
+    @Test
+    void twoAirAttacksQueuedAfterASwitchToASpearAreBothSent() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
+        airAttackWithSpearIn(NORMAL_SLOT);
+        airAttackWithSpearIn(NORMAL_SLOT);
+        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "two stabs, one packet");
+    }
+
+    @Test
+    void twoAirAttacksQueuedAfterASwitchFromASpearToAnotherItemSendOnlyTheFirst() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(NORMAL_SLOT);
+        airAttackWithSpearIn(SPEAR_SLOT);
+        airAttackWithSpearIn(SPEAR_SLOT);
+        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aHotbarPressWhoseSlotTheGameSentInItsOwnTickIsAnsweredByThePacketInThatTick() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", 1);
+        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.carriedItemSent(1);
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void aHotbarPacketOneTickAfterTheClientSentTheSlotFails() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.press(StageChecks.Kind.HOTBAR, "key.keyboard.2", 1);
+        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.carriedItemSent(1);
+        serverTick(FIRST_SERVER_TICK + 2);
+        RuntimeChecks.carriedItemPacketArrived(PLAYER, 1);
+        serverTick(FIRST_SERVER_TICK + 3);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
     }
 
     // A use click: the use requests the client sends while one startUseItem runs answer one press.
@@ -521,34 +594,48 @@ class RuntimeChecksTest {
         RuntimeChecks.useClickEnded();
     }
 
-    private static void pressUseAndSend(int requests, int callbacks) {
+    private static void pressUseAndSend(int requests, int receipts) {
         serverTick(FIRST_SERVER_TICK);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
         RuntimeChecks.press(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD);
         serverTick(FIRST_SERVER_TICK + 1);
         useClickSending(requests);
-        for (int callback = 0; callback < callbacks; callback++) {
-            RuntimeChecks.useArrived(PLAYER);
+        for (int receipt = 0; receipt < receipts; receipt++) {
+            RuntimeChecks.usePacketArrived(PLAYER);
         }
         serverTick(FIRST_SERVER_TICK + 2);
     }
 
     @Test
-    void aUseClickThatSentTwoRequestsNeedsTwoCallbacks() {
+    void aUseClickThatSentTwoRequestsNeedsTwoReceipts() {
         pressUseAndSend(2, 1);
 
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
     }
 
     @Test
-    void aUseClickThatSentTwoRequestsPassesWithTwoCallbacks() {
+    void aUseClickThatSentTwoRequestsPassesWithTwoReceipts() {
         pressUseAndSend(2, 2);
 
         RuntimeChecks.close(STAGE);
     }
 
     @Test
-    void twoUseClicksInOneTickThatEachSentARequestFailWithOneCallback() {
+    void aUseClickThatSentThreeRequestsNeedsThreeReceipts() {
+        pressUseAndSend(3, 2);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void aUseClickThatSentThreeRequestsPassesWithThreeReceipts() {
+        pressUseAndSend(3, 3);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void twoUseClicksInOneTickThatEachSentARequestFailWithOneReceipt() {
         serverTick(FIRST_SERVER_TICK);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
         RuntimeChecks.press(StageChecks.Kind.USE, "key.mouse.right", StageChecks.NO_PAYLOAD);
@@ -556,7 +643,7 @@ class RuntimeChecksTest {
         serverTick(FIRST_SERVER_TICK + 1);
         useClickSending(1);
         useClickSending(1);
-        RuntimeChecks.useArrived(PLAYER);
+        RuntimeChecks.usePacketArrived(PLAYER);
         serverTick(FIRST_SERVER_TICK + 2);
 
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
@@ -570,7 +657,7 @@ class RuntimeChecksTest {
         serverTick(FIRST_SERVER_TICK + 1);
         RuntimeChecks.useRequestSent();
         useClickSending(1);
-        RuntimeChecks.useArrived(PLAYER);
+        RuntimeChecks.usePacketArrived(PLAYER);
         serverTick(FIRST_SERVER_TICK + 2);
 
         RuntimeChecks.close(STAGE);
