@@ -554,6 +554,87 @@ class StageChecksTest {
         assertTrue(checks.close(STAGE, client).ok());
     }
 
+    // A scripted press the game turned out not to send is not judged.
+
+    @Test
+    void r1APressMarkedUnsentIsNotJudgedCountedOrAnswered() {
+        open(StageOptions.DEFAULT);
+        int press = checks.press(StageChecks.Kind.ATTACK, LMB, true, StageChecks.NO_PAYLOAD);
+        int serial = checks.stageSerial();
+        tick();
+        checks.skipPress(press, serial);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertTrue(verdict.ok(), verdict.failures());
+        assertEquals(0, verdict.presses());
+    }
+
+    @Test
+    void r1APressMarkedUnsentLeavesAnotherPressOfTheSameKeyJudged() {
+        open(StageOptions.DEFAULT);
+        int first = checks.press(StageChecks.Kind.ATTACK, LMB, true, StageChecks.NO_PAYLOAD);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true, StageChecks.NO_PAYLOAD);
+        int serial = checks.stageSerial();
+        tick();
+        checks.skipPress(first, serial);
+        ticks(GAP);
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNotNull(verdict.r2(), "the second press still needs its arrival");
+        assertTrue(verdict.r2().contains(LMB + " press #2"), verdict.r2());
+    }
+
+    @Test
+    void r1APressMarkedUnsentIsLeftOutOfACadence() {
+        open(StageOptions.DEFAULT);
+        checks.cadence(LMB, StageChecks.Kind.ATTACK, GAP);
+        attack(0);
+        ticks(2);
+        int press = checks.press(StageChecks.Kind.ATTACK, LMB, false, StageChecks.NO_PAYLOAD);
+        int serial = checks.stageSerial();
+        tick();
+        checks.skipPress(press, serial);
+        ticks(GAP - 4);
+        attack(0);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1APressMarkedUnsentIsNotAScriptedPressForTheSkippedServerTickCheck() {
+        open(StageOptions.DEFAULT);
+        attack(0);
+        ticks(2);
+        server++;
+        tick();
+        int press = checks.press(StageChecks.Kind.ATTACK, LMB, true, StageChecks.NO_PAYLOAD);
+        int serial = checks.stageSerial();
+        tick();
+        checks.skipPress(press, serial);
+
+        assertTrue(checks.close(STAGE, client).ok());
+    }
+
+    @Test
+    void r1AMarkFromAnEarlierStageDoesNotSkipAPressOfTheNextOne() {
+        open(StageOptions.DEFAULT);
+        int press = checks.press(StageChecks.Kind.ATTACK, LMB, true, StageChecks.NO_PAYLOAD);
+        int serial = checks.stageSerial();
+        tick();
+        checks.abandon();
+        open(StageOptions.DEFAULT);
+        checks.press(StageChecks.Kind.ATTACK, LMB, true, StageChecks.NO_PAYLOAD);
+        tick();
+
+        checks.skipPress(press, serial);
+        ticks(GAP);
+
+        assertNotNull(checks.close(STAGE, client).r2(), "the new stage's press was never answered");
+    }
+
     // One scripted use click makes one group of use requests, and the server handles one packet for each request.
 
     @Test

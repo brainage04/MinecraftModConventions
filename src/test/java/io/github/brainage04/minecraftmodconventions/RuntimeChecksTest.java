@@ -339,13 +339,35 @@ class RuntimeChecksTest {
     private static final int AIR_CLICK_GAP_TICKS = 5;
     private static final int MISS_TIME_AFTER_AN_AIR_ATTACK = 10;
 
-    private static void airClick(boolean hasMissTime, int missTime) {
-        RuntimeChecks.judgePress("key.mouse.left", StageChecks.Kind.ATTACK, RuntimeChecks.Target.AIR, false,
-                hasMissTime, missTime, StageChecks.NO_PAYLOAD);
+    private static final int NORMAL_SLOT = 0;
+    private static final int SPEAR_SLOT = 1;
+
+    private static boolean hasMissTimeAtTick;
+    private static int missTimeAtTick;
+    private static int selectedSlotAtTick;
+
+    @BeforeEach
+    void startFromAnUntouchedTick() {
+        hasMissTimeAtTick = true;
+        missTimeAtTick = 0;
+        selectedSlotAtTick = NORMAL_SLOT;
     }
 
+    private static void attackPressed(RuntimeChecks.Target target, boolean hasMissTime, int missTime) {
+        hasMissTimeAtTick = hasMissTime;
+        missTimeAtTick = missTime;
+        RuntimeChecks.attackPressed("key.mouse.left", target);
+    }
+
+    private static void airClick(boolean hasMissTime, int missTime) {
+        attackPressed(RuntimeChecks.Target.AIR, hasMissTime, missTime);
+    }
+
+    /** A client tick start: the game state it reads is what the test set, with the hotbar keys applied first. */
     private static void serverTick(int tick) {
         RuntimeChecks.serverTickStarted(tick);
+        RuntimeChecks.resolveAttacks(hasMissTimeAtTick, missTimeAtTick,
+                RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), selectedSlotAtTick) == SPEAR_SLOT);
         RuntimeChecks.startClientTick();
     }
 
@@ -458,8 +480,8 @@ class RuntimeChecksTest {
     }
 
     private static void attack(RuntimeChecks.Target target, boolean piercing, int missTime) {
-        RuntimeChecks.judgePress("key.mouse.left", StageChecks.Kind.ATTACK, target, piercing, true, missTime,
-                StageChecks.NO_PAYLOAD);
+        selectedSlotAtTick = piercing ? SPEAR_SLOT : NORMAL_SLOT;
+        attackPressed(target, true, missTime);
     }
 
     @Test
@@ -499,25 +521,22 @@ class RuntimeChecksTest {
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "two stabs, one packet");
     }
 
-    // A hotbar press queued earlier in the same tick has changed the slot by the time the attack click is handled.
-
-    private static final int NORMAL_SLOT = 0;
-    private static final int SPEAR_SLOT = 1;
-
-    /** An air attack made as {@code key()} makes it: the item read is the one in the slot in hand after pending hotbar presses. */
-    private static void airAttackWithSpearIn(int selectedSlot) {
-        int inHand = RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), selectedSlot);
-        attack(RuntimeChecks.Target.AIR, inHand == SPEAR_SLOT, 0);
-    }
-
     @Test
-    void theSlotInHandIsTheLastHotbarSlotPressedInThePendingTickElseTheSelectedOne() {
+    void theSlotInHandIsTheHighestHotbarSlotPressedInThePendingTickWhateverTheOrderElseTheSelectedOne() {
         assertEquals(NORMAL_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
 
         RuntimeChecks.hotbarPressed(SPEAR_SLOT);
         assertEquals(SPEAR_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
         RuntimeChecks.hotbarPressed(NORMAL_SLOT);
-        assertEquals(NORMAL_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), SPEAR_SLOT));
+        assertEquals(SPEAR_SLOT, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
+    }
+
+    @Test
+    void hotbarKeysInDescendingSlotOrderLeaveTheHigherSlotInHand() {
+        RuntimeChecks.hotbarPressed(SPEAR_SLOT + 2);
+        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
+
+        assertEquals(SPEAR_SLOT + 2, RuntimeChecks.slotInHand(RuntimeChecks.pendingHotbarSlot(), NORMAL_SLOT));
     }
 
     @Test
@@ -530,12 +549,41 @@ class RuntimeChecksTest {
     }
 
     @Test
+    void twoAirAttacksQueuedBeforeASwitchToASpearAreBothSent() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        airClick(true, 0);
+        airClick(true, 0);
+        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
+        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "two stabs, one packet");
+    }
+
+    @Test
     void twoAirAttacksQueuedAfterASwitchToASpearAreBothSent() {
         serverTick(FIRST_SERVER_TICK);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
         RuntimeChecks.hotbarPressed(SPEAR_SLOT);
-        airAttackWithSpearIn(NORMAL_SLOT);
-        airAttackWithSpearIn(NORMAL_SLOT);
+        airClick(true, 0);
+        airClick(true, 0);
+        serverTick(FIRST_SERVER_TICK + 1);
+        RuntimeChecks.punchPacketArrived(PLAYER);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "two stabs, one packet");
+    }
+
+    @Test
+    void twoAirAttacksQueuedAroundHotbarKeysInDescendingOrderStillSeeTheHigherSpearSlot() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.hotbarPressed(SPEAR_SLOT);
+        airClick(true, 0);
+        RuntimeChecks.hotbarPressed(NORMAL_SLOT);
+        airClick(true, 0);
         serverTick(FIRST_SERVER_TICK + 1);
         RuntimeChecks.punchPacketArrived(PLAYER);
         serverTick(FIRST_SERVER_TICK + 2);
@@ -547,14 +595,44 @@ class RuntimeChecksTest {
     void twoAirAttacksQueuedAfterASwitchFromASpearToAnotherItemSendOnlyTheFirst() {
         serverTick(FIRST_SERVER_TICK);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        selectedSlotAtTick = SPEAR_SLOT;
         RuntimeChecks.hotbarPressed(NORMAL_SLOT);
-        airAttackWithSpearIn(SPEAR_SLOT);
-        airAttackWithSpearIn(SPEAR_SLOT);
+        airClick(true, 0);
+        airClick(true, 0);
         serverTick(FIRST_SERVER_TICK + 1);
         RuntimeChecks.punchPacketArrived(PLAYER);
         serverTick(FIRST_SERVER_TICK + 2);
 
         RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void anAttackTheGameDropsIsNotJudgedButOneItSendsWithNoPunchStillFails() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        airClick(true, 0);
+        airClick(true, 0);
+        serverTick(FIRST_SERVER_TICK + 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().contains("key.mouse.left press #1"), failure.getMessage());
+        assertFalse(failure.getMessage().contains("press #2"), failure.getMessage());
+    }
+
+    @Test
+    void anAttackQueuedInAStageThatClosedBeforeTheTickDoesNotSkipAPressOfTheNextStage() {
+        serverTick(FIRST_SERVER_TICK);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        airClick(true, MISS_TIME_AFTER_AN_AIR_ATTACK);
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.press(StageChecks.Kind.ATTACK, "key.mouse.left", StageChecks.NO_PAYLOAD);
+        serverTick(FIRST_SERVER_TICK + 1);
+        serverTick(FIRST_SERVER_TICK + 2);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE), "its punch never came");
     }
 
     @Test
