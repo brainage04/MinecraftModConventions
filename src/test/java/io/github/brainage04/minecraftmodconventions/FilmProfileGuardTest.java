@@ -2,8 +2,6 @@ package io.github.brainage04.minecraftmodconventions;
 
 import org.junit.jupiter.api.Test;
 
-import java.lang.management.ManagementFactory;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -13,8 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FilmProfileGuardTest {
     private static final String STAGE = "showcase.long-drop";
     private static final long FOV_BIT = 1L << FilmProfile.FOV.ordinal();
-    private static final int WARM_UP = 1_000;
-    private static final int MEASURED = 3_000;
 
     private final FilmProfileGuard guard = new FilmProfileGuard();
     private final long[] client = FilmProfileTestValues.launched();
@@ -266,21 +262,10 @@ class FilmProfileGuardTest {
         guard.openStage();
         guard.allow(FilmProfile.CAMERA_TYPE, false);
         client[FilmProfile.CAMERA_TYPE.ordinal()] = 1;
-        for (int index = 0; index < WARM_UP; index++) {
-            assertEquals(0, guard.check(client, true));
-        }
-        com.sun.management.ThreadMXBean threads =
-                (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-        long thread = Thread.currentThread().threadId();
-        long baseline = threads.getThreadAllocatedBytes(thread);
-        baseline = threads.getThreadAllocatedBytes(thread) - baseline;
-        long before = threads.getThreadAllocatedBytes(thread);
-        for (int index = 0; index < MEASURED; index++) {
-            guard.check(client, true);
-        }
-        long allocated = threads.getThreadAllocatedBytes(thread) - before - baseline;
+        Runnable step = () -> guard.check(client, true);
 
-        assertEquals(0L, allocated, "bytes allocated by the comparison over a stage of ticks");
+        AllocationProbe.assertAllocatesNothing("the film profile comparison over a stage of ticks", step);
+
         assertNull(guard.closeStage(STAGE));
     }
 }

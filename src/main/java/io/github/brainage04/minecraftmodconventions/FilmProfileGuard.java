@@ -17,7 +17,8 @@ final class FilmProfileGuard {
     private final long[] held = new long[FilmProfile.COUNT];
     private final boolean[] allowedInStage = new boolean[FilmProfile.COUNT];
     private final boolean[] allowedForTake = new boolean[FilmProfile.COUNT];
-    private final boolean[] putBackQuietly = new boolean[FilmProfile.COUNT];
+    private final boolean[] leftover = new boolean[FilmProfile.COUNT];
+    private final long[] leftoverValue = new long[FilmProfile.COUNT];
     private boolean begun;
 
     private final Violations inStage = new Violations();
@@ -61,7 +62,7 @@ final class FilmProfileGuard {
         }
         Arrays.fill(allowedInStage, false);
         Arrays.fill(allowedForTake, false);
-        Arrays.fill(putBackQuietly, false);
+        Arrays.fill(leftover, false);
         inStage.clear();
         outside.clear();
         begun = true;
@@ -81,14 +82,13 @@ final class FilmProfileGuard {
     /** A stage starts: no opt-out of an earlier stage and none of its violations carry over. */
     void openStage() {
         Arrays.fill(allowedInStage, false);
-        Arrays.fill(putBackQuietly, false);
         inStage.clear();
     }
 
     /**
      * The stage ends. Returns its R6 failure, one line for each setting that drifted, or null. A setting the stage
-     * opted out of is put back, without a violation, when the first {@link #check} after the stage still finds it
-     * different; a stage that opens before that check reports it.
+     * opted out of and left at a value {@link #check} saw is put back without a violation at the first comparison
+     * after, even when the next stage has opened by then; any other value is a new change and is reported.
      */
     String closeStage(String stageId) {
         String failure = null;
@@ -103,12 +103,7 @@ final class FilmProfileGuard {
             }
             failure = text.toString();
         }
-        for (int setting = 0; setting < FilmProfile.COUNT; setting++) {
-            if (allowedInStage[setting]) {
-                putBackQuietly[setting] = true;
-                allowedInStage[setting] = false;
-            }
-        }
+        Arrays.fill(allowedInStage, false);
         inStage.clear();
         return failure;
     }
@@ -123,14 +118,20 @@ final class FilmProfileGuard {
         }
         long mask = 0;
         for (int setting = 0; setting < FilmProfile.COUNT; setting++) {
-            boolean quietly = putBackQuietly[setting];
-            putBackQuietly[setting] = false;
-            if (current[setting] == held[setting] || allowedForTake[setting] || allowedInStage[setting]) {
+            long value = current[setting];
+            if (allowedInStage[setting]) {
+                leftover[setting] = value != held[setting];
+                leftoverValue[setting] = value;
+                continue;
+            }
+            boolean authorized = leftover[setting] && value == leftoverValue[setting];
+            leftover[setting] = false;
+            if (value == held[setting] || allowedForTake[setting]) {
                 continue;
             }
             mask |= 1L << setting;
-            if (!quietly) {
-                (stageOpen ? inStage : outside).add(setting, current[setting]);
+            if (!authorized) {
+                (stageOpen ? inStage : outside).add(setting, value);
             }
         }
         return mask;

@@ -3,8 +3,6 @@ package io.github.brainage04.minecraftmodconventions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import java.lang.management.ManagementFactory;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -22,8 +20,6 @@ class StageChecksTest {
     private static final int FIRST_SERVER_TICK = 100;
     private static final int GAP = 5;
     private static final int PRESSES = 8;
-    private static final int WARM_UP = 1_000;
-    private static final int MEASURED = 3_000;
 
     private final StageChecks checks = new StageChecks();
     private int client;
@@ -1102,26 +1098,23 @@ class StageChecksTest {
     @Test
     void aSteadyStateTickAllocatesNothing() {
         StageChecks steady = new StageChecks();
-        assertNull(steady.open(STAGE, StageOptions.DEFAULT.withLiveCaption(), 0));
-        steady.cadence(LMB, StageChecks.Kind.ATTACK, 1);
-        int tick = 0;
-        for (int index = 0; index < WARM_UP; index++) {
-            tick = drive(steady, tick, index);
-        }
-        com.sun.management.ThreadMXBean threads =
-                (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
-        long thread = Thread.currentThread().threadId();
-        long baseline = threads.getThreadAllocatedBytes(thread);
-        baseline = threads.getThreadAllocatedBytes(thread) - baseline;
-        long before = threads.getThreadAllocatedBytes(thread);
-        for (int index = 0; index < MEASURED; index++) {
-            tick = drive(steady, tick, index);
-        }
-        long allocated = threads.getThreadAllocatedBytes(thread) - before - baseline;
+        StageOptions live = StageOptions.DEFAULT.withLiveCaption();
+        int[] state = new int[2];
+        Runnable step = () -> {
+            int index = state[1]++;
+            if (index % STAGE_LENGTH_TICKS == 0) {
+                steady.abandon();
+                assertNull(steady.open(STAGE, live, state[0]));
+                steady.cadence(LMB, StageChecks.Kind.ATTACK, 1);
+            }
+            state[0] = drive(steady, state[0], index);
+        };
 
-        assertEquals(0L, allocated, "bytes allocated by the rules over a stage of ticks");
+        AllocationProbe.assertAllocatesNothing("the runtime rules over a stage of ticks", step);
     }
 
+    /** Short enough that a stage never fills {@link StageChecks#MAX_PRESSES}, which would stop the presses it measures. */
+    private static final int STAGE_LENGTH_TICKS = 256;
     private static final String[] CAPTIONS = {"Sword, hit 1", "Sword, hit 2"};
     private static final int PRESS_EVERY = 16;
 
