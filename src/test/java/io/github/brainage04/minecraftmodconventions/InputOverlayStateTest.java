@@ -453,7 +453,7 @@ class InputOverlayStateTest {
     @Test
     void aScreenOpenedWhileNoFrameDrewItStartsUnmovedWhateverEarlierMovesShowed() {
         InputOverlayState state = new InputOverlayState();
-        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+        state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
         state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y);
         // The overlay is off while the screen closes and the same screen opens again, so no frame saw the gap.
         state.cursorScreenChanged(null, MOVED_X, MOVED_Y);
