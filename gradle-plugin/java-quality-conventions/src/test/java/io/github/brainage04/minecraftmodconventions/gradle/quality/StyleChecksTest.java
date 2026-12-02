@@ -14,6 +14,7 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -509,6 +510,80 @@ class StyleChecksTest {
 
         BuildResult checked = runner("checkstyleMain").build();
         assertEquals(TaskOutcome.SUCCESS, checked.task(":checkstyleMain").getOutcome(), checked.getOutput());
+    }
+
+    @Test
+    void oneFixStyleRunOfAMultiLoaderLayoutIsFinal() throws Exception {
+        clearSources();
+        write("settings.gradle", "rootProject.name = 'fixture'\ninclude 'common', 'loader'\n");
+        write("build.gradle", """
+                plugins {
+                    id 'base'
+                    id '%s'
+                }
+
+                allprojects {
+                    repositories {
+                        mavenCentral()
+                    }
+                }
+                """.formatted(PLUGIN_ID));
+        write("common/build.gradle", "plugins {\n    id 'java'\n}\n");
+        write("loader/build.gradle", """
+                plugins {
+                    id 'java'
+                }
+
+                sourceSets {
+                    gametest {
+                        java.srcDir('../common/src/gametest/java')
+                    }
+                }
+                """);
+        String wide = """
+                final class Wide {
+                    int combine(int firstOperand, int secondOperand, int thirdOperand, int fourth, int fifth) {
+                        int total = firstOperand + secondOperand + thirdOperand + fourth + fifth + 1;
+                        return total;
+                    }
+                }
+                """;
+        Path file = projectDir.resolve("common/src/gametest/java/Wide.java");
+        write("common/src/gametest/java/Wide.java", wide);
+
+        runner(FIX_STYLE_TASK).build();
+        String once = Files.readString(file);
+        runner(FIX_STYLE_TASK).build();
+
+        assertTrue(once.contains("final int firstOperand"), once);
+        assertEquals(once, Files.readString(file), "a second fixStyle run changes nothing");
+    }
+
+    @Test
+    void fixStyleReplacesAStarImportWithTheTypesTheFileUses() throws Exception {
+        clearSources();
+        write("src/main/java/Stars.java", """
+                import static java.lang.Math.*;
+                import java.util.*;
+
+                final class Stars {
+                    private final Map<String, Integer> sizes = new HashMap<>();
+
+                    int pick(final List<Integer> values) {
+                        return max(values.get(0), abs(values.get(1)));
+                    }
+                }
+                """);
+
+        runner(FIX_STYLE_TASK).build();
+
+        String fixed = Files.readString(projectDir.resolve("src/main/java/Stars.java"));
+        assertFalse(fixed.contains("*;"), fixed);
+        for (String expected : List.of("import static java.lang.Math.abs;", "import static java.lang.Math.max;",
+                "import java.util.HashMap;", "import java.util.List;", "import java.util.Map;")) {
+            assertTrue(fixed.contains(expected), expected + " in\n" + fixed);
+        }
+        runner("checkstyleMain").build();
     }
 
     @Test

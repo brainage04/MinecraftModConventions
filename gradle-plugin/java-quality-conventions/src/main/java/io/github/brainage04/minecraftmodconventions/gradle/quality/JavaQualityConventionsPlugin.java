@@ -15,8 +15,12 @@ import org.gradle.api.tasks.compile.JavaCompile;
 import org.openrewrite.gradle.RewriteExtension;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.function.Predicate;
 
 /** Configures one staged Java quality policy across every Java project in a build. */
 public final class JavaQualityConventionsPlugin implements Plugin<Project> {
@@ -55,7 +59,26 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
             "org.openrewrite.staticanalysis.FinalizeLocalVariables",
             "org.openrewrite.staticanalysis.FinalizeMethodArguments",
             "org.openrewrite.staticanalysis.FinalizePrivateFields",
-            "org.openrewrite.staticanalysis.NeedBraces");
+            "org.openrewrite.staticanalysis.NeedBraces",
+            "org.openrewrite.java.RemoveUnusedImports");
+    private static final String IMPORT_STYLE_NAME = "io.github.brainage04.minecraftmodconventions.ImportLayout";
+    /**
+     * The import layout {@code RemoveUnusedImports} follows: a star import only for a package or class that one file
+     * uses 2,147,483,647 members of, which is none. A star import in the sources becomes the explicit imports of
+     * the names the file uses.
+     */
+    private static final String IMPORT_STYLE = """
+            type: specs.openrewrite.org/v1beta/style
+            name: %s
+            styleConfigs:
+              - org.openrewrite.java.style.ImportLayoutStyle:
+                  classCountToUseStarImport: %d
+                  nameCountToUseStarImport: %d
+                  layout:
+                    - import static all other imports
+                    - <blank line>
+                    - import all other imports
+            """.formatted(IMPORT_STYLE_NAME, Integer.MAX_VALUE, Integer.MAX_VALUE);
     /**
      * A name with a {@code $} is a mixin member ({@code modid$name}) or callback ({@code target$purpose}, with
      * {@code __init__$tail} for a constructor); the {@code checkCodeConventions} task checks its shape. Anything else
@@ -250,12 +273,42 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         }
         project.getDependencies().add("rewrite", REWRITE_RECIPES_DEPENDENCY);
         rewrite.activeRecipe(REWRITE_RECIPES.toArray(String[]::new));
+        rewrite.activeStyle(IMPORT_STYLE_NAME);
+        rewrite.setConfigFile(project.getResources().getText().fromString(IMPORT_STYLE).asFile());
         project.getTasks().register(FIX_STYLE_TASK, task -> {
             task.setGroup("formatting");
             task.setDescription("Adds final, this. and braces to the sources with OpenRewrite and Checkstyle's own "
                     + "findings, then formats them with Spotless.");
             task.dependsOn(rewriteRun, residual, spotlessApply);
         });
+    }
+
+    /**
+     * A multi-loader mod's loader projects compile the shared GameTest sources of {@code common}, so their recipes and
+     * residual fixes edit files that {@code common}'s own formatting also covers. Every project's formatting therefore
+     * runs after every project's edits, and the residual fixes run one after another, each on reports its
+     * predecessor's edits cannot make stale. Each project registers its own part, so the order holds for any
+     * subset of them that a build runs.
+     */
+    private static void orderFixStyleAcrossProjects(Project project) {
+        project.getTasks().matching(task -> task.getName().startsWith("spotless") && !task.getName().endsWith("Check"))
+                .configureEach(format -> format.mustRunAfter(
+                        tasksNamed(project, other -> true, "rewriteRun", FIX_STYLE_RESIDUAL_TASK)));
+    }
+
+    private static List<Project> projectsBefore(Project project) {
+        List<Project> projects = new ArrayList<>(project.getRootProject().getAllprojects());
+        return projects.subList(0, projects.indexOf(project));
+    }
+
+    /** The tasks with these names in the projects that pass {@code projects}, found when the task graph is built. */
+    private static Callable<List<Task>> tasksNamed(
+            Project project, Predicate<Project> projects, String... names) {
+        return () -> project.getRootProject().getAllprojects().stream()
+                .filter(projects)
+                .flatMap(other -> Arrays.stream(names).map(other.getTasks()::findByName))
+                .filter(Objects::nonNull)
+                .toList();
     }
 
     /**
@@ -290,6 +343,9 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                 task.getReports().getXml().getRequired().set(true);
                 task.getReports().getXml().getOutputLocation().set(report);
                 task.mustRunAfter(rewriteRun);
+                task.mustRunAfter(tasksNamed(project, other -> true, "rewriteRun"));
+                task.mustRunAfter(tasksNamed(project, other -> projectsBefore(project).contains(other),
+                        FIX_STYLE_RESIDUAL_TASK));
             });
             residual.configure(task -> {
                 task.dependsOn(check);
