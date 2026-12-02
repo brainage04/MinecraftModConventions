@@ -513,6 +513,83 @@ class StyleChecksTest {
     }
 
     @Test
+    void enhancedForVariablesAreFinalUnlessReassigned() throws Exception {
+        clearSources();
+        source("EnhancedFor", """
+                final class EnhancedFor {
+                    int sum(final int[] values) {
+                        int total = 0;
+                        for (int value : values) {
+                            total += value;
+                        }
+                        for (int value : values) {
+                            value++;
+                            total += value;
+                        }
+                        return total;
+                    }
+                }
+                """);
+
+        BuildResult broken = runner("checkstyleMain").buildAndFail();
+        assertTrue(broken.getOutput().contains("Variable 'value' should be declared final."), broken.getOutput());
+
+        runner(FIX_STYLE_TASK).build();
+        String fixed = Files.readString(projectDir.resolve("src/main/java/EnhancedFor.java"));
+        assertTrue(fixed.contains("for (final int value : values)"), fixed);
+        assertTrue(fixed.contains("for (int value : values)"), "a reassigned iteration variable stays mutable:\n" + fixed);
+        runner("checkstyleMain").build();
+    }
+
+    @Test
+    void oneFixStyleRunOfTheReportedJsonFileTestIsFinal() throws Exception {
+        clearSources();
+        write("settings.gradle", "rootProject.name = 'fixture'\ninclude 'common', 'loader'\n");
+        write("build.gradle", """
+                plugins {
+                    id 'base'
+                    id '%s'
+                }
+                subprojects {
+                    apply plugin: 'java'
+                    repositories { mavenCentral() }
+                    dependencies {
+                        implementation 'com.google.code.gson:gson:2.13.2'
+                        implementation 'org.slf4j:slf4j-api:2.0.17'
+                        testImplementation 'org.junit.jupiter:junit-jupiter-api:5.13.4'
+                    }
+                }
+                project(':loader') {
+                    dependencies { implementation project(':common') }
+                }
+                """.formatted(PLUGIN_ID));
+        String storage = "io/github/brainage04/brainagelib/storage/";
+        Path fixtures = Path.of("src/test/resources/brainagelib-fixpoint");
+        for (String name : List.of("JsonFile", "AtomicFiles")) {
+            write("common/src/main/java/" + storage + name + ".java",
+                    Files.readString(fixtures.resolve(name + ".java.fixture")));
+        }
+        String testPath = "loader/src/test/java/" + storage + "JsonFileTest.java";
+        write(testPath, Files.readString(fixtures.resolve("JsonFileTest.java.fixture")));
+        write("common/src/main/java/io/github/brainage04/brainagelib/BrainageLib.java", """
+                package io.github.brainage04.brainagelib;
+
+                public final class BrainageLib {
+                    public static final org.slf4j.Logger LOGGER =
+                            org.slf4j.LoggerFactory.getLogger(BrainageLib.class);
+                }
+                """);
+
+        runner(FIX_STYLE_TASK).build();
+        String once = Files.readString(projectDir.resolve(testPath));
+        runner(FIX_STYLE_TASK).build();
+
+        assertEquals(once, Files.readString(projectDir.resolve(testPath)),
+                "a second fixStyle run changes nothing in the reported JsonFileTest bytes");
+        assertTrue(once.contains("if (settings.version != 1) {"), once);
+    }
+
+    @Test
     void oneFixStyleRunOfAMultiLoaderLayoutIsFinal() throws Exception {
         clearSources();
         write("settings.gradle", "rootProject.name = 'fixture'\ninclude 'common', 'loader'\n");
@@ -540,12 +617,28 @@ class StyleChecksTest {
                     }
                 }
                 """);
+        write("loader/build.gradle", Files.readString(projectDir.resolve("loader/build.gradle"))
+                + "\ndependencies { gametestImplementation 'com.google.code.gson:gson:2.13.2' }\n");
         String wide = """
                 final class Wide {
                     int combine(int firstOperand, int secondOperand, int thirdOperand, int fourth, int fifth) {
                         int total = firstOperand + secondOperand + thirdOperand + fourth + fifth + 1;
                         return total;
                     }
+
+                    private static final com.google.gson.Gson GSON = new com.google.gson.Gson();
+
+                    java.util.function.Function<String, Settings> decoder() {
+                        return document -> {
+                            Settings settings = GSON.fromJson(document, Settings.class);
+                            if (settings.version != 1)
+                                throw new com.google.gson.JsonParseException(
+                                        "Unsupported version " + settings.version);
+                            return settings;
+                        };
+                    }
+
+                    private record Settings(int version, boolean enabled) {}
                 }
                 """;
         Path file = projectDir.resolve("common/src/gametest/java/Wide.java");
