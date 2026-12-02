@@ -120,7 +120,23 @@ public final class RuntimeChecks {
         if (!active) {
             return;
         }
+        Minecraft client = Minecraft.getInstance();
+        if (client == null) {
+            endFilm(null, null);
+        } else {
+            FilmProfileOptions.read(client, observedSettings);
+            endFilm(observedSettings, mask -> putBack(client, mask));
+        }
+    }
+
+    static void endFilm(long[] current, LongConsumer restore) {
+        if (!active) {
+            return;
+        }
         try {
+            if (current != null) {
+                restore.accept(checks.finishProfile(current));
+            }
             AssertionError found = failureAtWorldClear;
             failureAtWorldClear = null;
             closeCaptionSpan();
@@ -131,7 +147,11 @@ public final class RuntimeChecks {
                 String id = checks.stage();
                 String failure = "R2 FAIL stage " + id + ": the film ended before its end marker";
                 RecordingEvents.ruleCheck(id, "R2", failure);
-                checks.abandon();
+                String drift = checks.abandon();
+                if (drift != null) {
+                    RecordingEvents.ruleCheck(id, "R6", drift);
+                    failure += "\n" + drift;
+                }
                 throw new AssertionError(failure);
             }
             String drift = checks.outsideProfileFailure();
@@ -142,10 +162,6 @@ public final class RuntimeChecks {
         } finally {
             active = false;
         }
-    }
-
-    static void endFilm(long[] current, LongConsumer restore) {
-        endFilm();
     }
 
     /**

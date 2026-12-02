@@ -163,6 +163,10 @@ final class StageChecks {
         return profile.check(current, open);
     }
 
+    synchronized long finishProfile(long[] current) {
+        return profile.finish(current, open);
+    }
+
     synchronized long heldProfileValue(int setting) {
         return profile.held(setting);
     }
@@ -427,8 +431,8 @@ final class StageChecks {
             return new Verdict(null, "R2 FAIL stage " + id + ": its end marker came with no stage open", null, null, 0);
         }
         if (!id.equals(stage)) {
-            return new Verdict(null,
-                    "R2 FAIL stage " + id + ": its end marker came while stage " + stage + " was open", null, null, 0);
+            String failure = "R2 FAIL stage " + id + ": its end marker came while stage " + stage + " was open";
+            return new Verdict(null, failure, null, abandon(), 0);
         }
         String r1 = judgePresses();
         String r2 = pendingFailure != null ? pendingFailure : openFailure;

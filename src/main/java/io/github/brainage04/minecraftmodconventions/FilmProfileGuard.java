@@ -137,6 +137,18 @@ final class FilmProfileGuard {
         return mask;
     }
 
+    long finish(long[] current, boolean stageOpen) {
+        long mask = check(current, stageOpen);
+        if (begun) {
+            for (int setting = 0; setting < FilmProfile.COUNT; setting++) {
+                if (current[setting] != held[setting]) {
+                    mask |= 1L << setting;
+                }
+            }
+        }
+        return mask;
+    }
+
     /** The R6 failure of the settings that drifted while no stage was open, or null. Called at the take's end. */
     String outsideFailure() {
         if (outside.count == 0) {
