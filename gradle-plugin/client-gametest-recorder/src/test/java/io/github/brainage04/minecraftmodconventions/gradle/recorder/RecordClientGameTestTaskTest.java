@@ -409,6 +409,30 @@ class RecordClientGameTestTaskTest {
     }
 
     @Test
+    void keptStallsOnlyFailForSourceStartsOrTheHardLimit() {
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("gameSoundMaxRenderBatchMs", "67.000");
+        evidence.put("gameSoundLongRenderBatches", "1000:3216:0");
+        evidence.put("gameSoundLongRenderBatchesOmitted", "0");
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(evidence));
+
+        evidence.put("gameSoundLongRenderBatches", "1000:3216:2");
+        List<String> startedFailures = RecordClientGameTestTask.gameSoundFailures(evidence);
+        assertEquals(1, startedFailures.size());
+        assertTrue(startedFailures.get(0).contains("2 sound source(s) started"), startedFailures.get(0));
+
+        evidence.put("gameSoundMaxRenderBatchMs", "250.000");
+        evidence.put("gameSoundLongRenderBatches", "1000:12000:0");
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(evidence));
+
+        evidence.put("gameSoundMaxRenderBatchMs", "250.021");
+        evidence.put("gameSoundLongRenderBatches", "1000:12001:0");
+        List<String> hardFailures = RecordClientGameTestTask.gameSoundFailures(evidence);
+        assertEquals(1, hardFailures.size());
+        assertTrue(hardFailures.get(0).contains("0 sound source(s) started"), hardFailures.get(0));
+    }
+
+    @Test
     void aLongRenderBatchWhollyBeforeTheKeptIntervalPassesWhileTheSameBatchInsideFails() {
         // Selected start is 6.533334 s after captureStartUs (~sample 313600); end is ~sample 4745585.
         Map<String, Object> beforeKept = new LinkedHashMap<>();
