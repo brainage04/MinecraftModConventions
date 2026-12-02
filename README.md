@@ -542,7 +542,7 @@ Two runtime helpers let a client GameTest check its own scenarios before recordi
 
 | Call | What it does |
 | --- | --- |
-| `EnchantmentCoverage.exclusiveTo(registries, itemTag)` | Walks the enchantment registry and returns every enchantment key whose `supportedItems` holder set unwraps to `itemTag` (for example `ItemTags.MACE_ENCHANTABLE` or `ItemTags.TRIDENT_ENCHANTABLE`), ordered by identifier. |
+| `EnchantmentCoverage.exclusiveTo(registries, itemTag)` | Walks the enchantment registry and returns every enchantment key whose resolved `supportedItems` (direct or named) are a nonempty subset of the items in `itemTag` (for example `ItemTags.MACE_ENCHANTABLE` or `ItemTags.TRIDENT_ENCHANTABLE`), ordered by identifier. |
 | `EnchantmentCoverage.requireCovered(scenario, registries, itemTag, shown[, exemptions])` | Fails with an `AssertionError` when any enchantment exclusive to `itemTag` is missing from `shown` and `exemptions`. Every exemption must target an enchantment required for `itemTag`, must not also appear in `shown`, and must carry a non-blank reason. |
 | `SceneGridCheck.requireRegularGrid(scene, positions[, rows, columns], tolerance)` | Fails with an `AssertionError` unless `positions` lies on an evenly spaced rectangular grid on the XZ plane within `tolerance` blocks. Returns `SceneGridCheck.GridMetrics` with the row and column counts, fitted spacings and worst axis deviations. |
 

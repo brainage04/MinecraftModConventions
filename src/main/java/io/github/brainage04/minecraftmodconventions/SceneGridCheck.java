@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -14,8 +15,8 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class SceneGridCheck {
     /**
-     * Adjacent grid lines must be more than twice the tolerance apart so each point belongs
-     * unambiguously to one row and one column.
+     * Adjacent grid lines must be more than twice the tolerance apart so sorting by Z and then X
+     * assigns each point unambiguously to one row and one column for any given grid shape.
      */
     private static final double MIN_SPACING_TOLERANCE_MULTIPLIER = 2.0D;
 
@@ -30,11 +31,14 @@ public final class SceneGridCheck {
 
     private record Evaluation(GridMetrics metrics, String violation) {}
 
+    private record AxisFit(double spacing, double origin) {}
+
     private SceneGridCheck() {}
 
     /**
-     * Infers the grid dimensions by clustering Z coordinates within {@code tolerance} and fails
-     * with an {@link AssertionError} unless {@code positions} forms an evenly spaced grid.
+     * Infers the grid dimensions by checking every rectangular factorization of {@code positions}
+     * and fails with an {@link AssertionError} unless exactly one shape forms an evenly spaced grid
+     * within {@code tolerance}.
      */
     public static GridMetrics requireRegularGrid(
             String scene, Collection<Vec3> positions, double tolerance) {
@@ -64,8 +68,9 @@ public final class SceneGridCheck {
     }
 
     /**
-     * Returns {@code null} when {@code positions} forms an evenly spaced grid within {@code
-     * tolerance}, or a diagnostic message explaining why it does not.
+     * Returns {@code null} when {@code positions} forms an evenly spaced grid with a unique
+     * rectangular shape within {@code tolerance}, or a diagnostic message explaining why it does
+     * not.
      */
     public static String gridViolation(String scene, Collection<Vec3> positions, double tolerance) {
         return evaluateInferred(scene, positions, tolerance).violation();
@@ -88,6 +93,58 @@ public final class SceneGridCheck {
     private static Evaluation evaluateInferred(
             String scene, Collection<Vec3> positions, double tolerance) {
         List<Vec3> points = validateInputs(scene, positions, tolerance);
+        int pointCount = points.size();
+        // Greedy Z clustering merges adjacent rows when row spacing is between 2 * tolerance and
+        // 4 * tolerance. Test every rectangular divisor directly against the exact minimax fit
+        // instead, and reject if more than one shape fits.
+        List<Evaluation> matches = new ArrayList<>();
+        for (int rows = 1; rows <= pointCount; rows++) {
+            if (pointCount % rows != 0) {
+                continue;
+            }
+            Evaluation candidate =
+                    evaluateExplicitValidated(scene, points, rows, pointCount / rows, tolerance);
+            if (candidate.violation() == null) {
+                matches.add(candidate);
+            }
+        }
+        if (matches.size() == 1) {
+            return matches.getFirst();
+        }
+        if (matches.size() > 1) {
+            String shapes =
+                    matches.stream()
+                            .map(match -> match.metrics().rows() + "x" + match.metrics().columns())
+                            .collect(Collectors.joining(", "));
+            return new Evaluation(
+                    null,
+                    String.format(
+                            Locale.ROOT,
+                            "%s: %d positions match multiple grid shapes (%s) within %.4f blocks;"
+                                    + " specify rows and columns explicitly",
+                            scene,
+                            pointCount,
+                            shapes,
+                            tolerance));
+        }
+        int clusteredRows = countZClusters(points, tolerance);
+        if (pointCount % clusteredRows == 0) {
+            return evaluateExplicitValidated(
+                    scene, points, clusteredRows, pointCount / clusteredRows, tolerance);
+        }
+        return new Evaluation(
+                null,
+                String.format(
+                        Locale.ROOT,
+                        "%s: %d positions clustered into %d Z rows and match no rectangular grid"
+                                + " within %.4f blocks",
+                        scene,
+                        pointCount,
+                        clusteredRows,
+                        tolerance));
+    }
+
+    private static int countZClusters(List<Vec3> points, double tolerance) {
         List<Vec3> byZ = new ArrayList<>(points);
         byZ.sort(Comparator.comparingDouble((Vec3 point) -> point.z).thenComparingDouble(p -> p.x));
         double clusterGap = MIN_SPACING_TOLERANCE_MULTIPLIER * tolerance;
@@ -100,19 +157,7 @@ public final class SceneGridCheck {
                 clusterStart = z;
             }
         }
-        if (points.size() % rows != 0) {
-            return new Evaluation(
-                    null,
-                    String.format(
-                            Locale.ROOT,
-                            "%s: %d positions clustered into %d Z rows, which does not form a"
-                                    + " rectangular grid within %.4f blocks",
-                            scene,
-                            points.size(),
-                            rows,
-                            tolerance));
-        }
-        return evaluateExplicit(scene, points, rows, points.size() / rows, tolerance);
+        return rows;
     }
 
     private static Evaluation evaluateExplicit(
@@ -129,6 +174,15 @@ public final class SceneGridCheck {
                             + "x"
                             + expectedColumns);
         }
+        return evaluateExplicitValidated(scene, points, expectedRows, expectedColumns, tolerance);
+    }
+
+    private static Evaluation evaluateExplicitValidated(
+            String scene,
+            List<Vec3> points,
+            int expectedRows,
+            int expectedColumns,
+            double tolerance) {
         int expectedCount = Math.multiplyExact(expectedRows, expectedColumns);
         if (points.size() != expectedCount) {
             return new Evaluation(
@@ -157,9 +211,45 @@ public final class SceneGridCheck {
                 grid[row][col] = slice.get(col);
             }
         }
-        double columnSpacing = fitColumnSpacing(grid, expectedRows, expectedColumns);
-        double rowSpacing = fitRowSpacing(grid, expectedRows, expectedColumns);
+        double[] colMin = new double[expectedColumns];
+        double[] colMax = new double[expectedColumns];
+        for (int col = 0; col < expectedColumns; col++) {
+            double min = Double.POSITIVE_INFINITY;
+            double max = Double.NEGATIVE_INFINITY;
+            for (int row = 0; row < expectedRows; row++) {
+                double x = grid[row][col].x;
+                if (x < min) {
+                    min = x;
+                }
+                if (x > max) {
+                    max = x;
+                }
+            }
+            colMin[col] = min;
+            colMax[col] = max;
+        }
+        double[] rowMin = new double[expectedRows];
+        double[] rowMax = new double[expectedRows];
+        for (int row = 0; row < expectedRows; row++) {
+            double min = Double.POSITIVE_INFINITY;
+            double max = Double.NEGATIVE_INFINITY;
+            for (int col = 0; col < expectedColumns; col++) {
+                double z = grid[row][col].z;
+                if (z < min) {
+                    min = z;
+                }
+                if (z > max) {
+                    max = z;
+                }
+            }
+            rowMin[row] = min;
+            rowMax[row] = max;
+        }
         double minSpacing = MIN_SPACING_TOLERANCE_MULTIPLIER * tolerance;
+        AxisFit columnFit = fitAxis(colMin, colMax, tolerance, minSpacing);
+        AxisFit rowFit = fitAxis(rowMin, rowMax, tolerance, minSpacing);
+        double columnSpacing = columnFit.spacing();
+        double rowSpacing = rowFit.spacing();
         if (expectedColumns > 1 && columnSpacing <= minSpacing) {
             return new Evaluation(
                     null,
@@ -180,8 +270,8 @@ public final class SceneGridCheck {
                             rowSpacing,
                             minSpacing));
         }
-        double originX = optimalOriginX(grid, expectedRows, expectedColumns, columnSpacing);
-        double originZ = optimalOriginZ(grid, expectedRows, expectedColumns, rowSpacing);
+        double originX = columnFit.origin();
+        double originZ = rowFit.origin();
 
         double maxErrorX = 0.0D;
         double maxErrorZ = 0.0D;
@@ -273,86 +363,126 @@ public final class SceneGridCheck {
         return copy;
     }
 
-    private static double fitColumnSpacing(Vec3[][] grid, int rows, int columns) {
-        if (columns <= 1) {
-            return 0.0D;
+    private static AxisFit fitAxis(
+            double[] lo, double[] hi, double tolerance, double minSpacing) {
+        int count = lo.length;
+        if (count <= 1) {
+            return new AxisFit(0.0D, (lo[0] + hi[0]) / 2.0D);
         }
-        double meanCol = (columns - 1) / 2.0D;
-        double meanX = 0.0D;
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < columns; col++) {
-                meanX += grid[row][col].x;
+        // Acceptance uses max error (L-infinity), whereas least squares minimizes L2 error and can
+        // reject valid jittered layouts. For fixed spacing s, min_o max_i |v_i - (o + i * s)| is
+        // E(s) = (max_i(hi[i] - i * s) - min_i(lo[i] - i * s)) / 2, a convex piecewise-linear
+        // function whose unconstrained minimum occurs at a pairwise breakpoint of the upper or lower
+        // envelope. Intersecting the exact feasibility bounds for E(s) <= tolerance also catches
+        // valid spacings above minSpacing when the unconstrained minimum lies at or below it.
+        double toleranceBand = MIN_SPACING_TOLERANCE_MULTIPLIER * tolerance;
+        boolean intraWithinTolerance = true;
+        for (int index = 0; index < count; index++) {
+            if (hi[index] - lo[index] > toleranceBand) {
+                intraWithinTolerance = false;
+                break;
             }
         }
-        meanX /= (double) (rows * columns);
-        double numerator = 0.0D;
-        double denominator = 0.0D;
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < columns; col++) {
-                double dc = col - meanCol;
-                numerator += dc * (grid[row][col].x - meanX);
-                denominator += dc * dc;
+        double feasibleLow = Double.NEGATIVE_INFINITY;
+        double feasibleHigh = Double.POSITIVE_INFINITY;
+        double bestError = Double.POSITIVE_INFINITY;
+        double minBestSpacing = Double.POSITIVE_INFINITY;
+        double maxBestSpacing = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < count; i++) {
+            for (int j = i + 1; j < count; j++) {
+                double span = (double) (j - i);
+                double lower = (hi[j] - lo[i] - toleranceBand) / span;
+                double upper = (lo[j] - hi[i] + toleranceBand) / span;
+                if (lower > feasibleLow) {
+                    feasibleLow = lower;
+                }
+                if (upper < feasibleHigh) {
+                    feasibleHigh = upper;
+                }
+                double hiSlope = (hi[j] - hi[i]) / span;
+                double hiError = evaluateAxisError(lo, hi, hiSlope);
+                if (hiError < bestError) {
+                    bestError = hiError;
+                    minBestSpacing = hiSlope;
+                    maxBestSpacing = hiSlope;
+                } else if (hiError == bestError) {
+                    minBestSpacing = Math.min(minBestSpacing, hiSlope);
+                    maxBestSpacing = Math.max(maxBestSpacing, hiSlope);
+                }
+                double loSlope = (lo[j] - lo[i]) / span;
+                double loError = evaluateAxisError(lo, hi, loSlope);
+                if (loError < bestError) {
+                    bestError = loError;
+                    minBestSpacing = loSlope;
+                    maxBestSpacing = loSlope;
+                } else if (loError == bestError) {
+                    minBestSpacing = Math.min(minBestSpacing, loSlope);
+                    maxBestSpacing = Math.max(maxBestSpacing, loSlope);
+                }
             }
         }
-        return numerator / denominator;
+        double bestSpacing;
+        if (minBestSpacing <= minSpacing && maxBestSpacing > minSpacing) {
+            bestSpacing = (minSpacing + maxBestSpacing) / 2.0D;
+            if (bestSpacing <= minSpacing) {
+                bestSpacing = maxBestSpacing;
+            }
+        } else {
+            bestSpacing = (minBestSpacing + maxBestSpacing) / 2.0D;
+        }
+        boolean feasible =
+                intraWithinTolerance
+                        && feasibleLow <= feasibleHigh
+                        && feasibleHigh > minSpacing;
+        double chosenSpacing;
+        if (feasible) {
+            if (bestSpacing > minSpacing && evaluateAxisError(lo, hi, bestSpacing) <= tolerance) {
+                chosenSpacing = bestSpacing;
+            } else if (feasibleLow > minSpacing) {
+                chosenSpacing = (feasibleLow + feasibleHigh) / 2.0D;
+            } else {
+                chosenSpacing = (minSpacing + feasibleHigh) / 2.0D;
+                if (chosenSpacing <= minSpacing) {
+                    chosenSpacing = feasibleHigh;
+                }
+            }
+        } else {
+            chosenSpacing = bestSpacing;
+        }
+        return new AxisFit(chosenSpacing, optimalOrigin(lo, hi, chosenSpacing));
     }
 
-    private static double fitRowSpacing(Vec3[][] grid, int rows, int columns) {
-        if (rows <= 1) {
-            return 0.0D;
-        }
-        double meanRow = (rows - 1) / 2.0D;
-        double meanZ = 0.0D;
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < columns; col++) {
-                meanZ += grid[row][col].z;
+    private static double evaluateAxisError(double[] lo, double[] hi, double spacing) {
+        double minResidual = Double.POSITIVE_INFINITY;
+        double maxResidual = Double.NEGATIVE_INFINITY;
+        for (int index = 0; index < lo.length; index++) {
+            double offset = index * spacing;
+            double lowResidual = lo[index] - offset;
+            double highResidual = hi[index] - offset;
+            if (lowResidual < minResidual) {
+                minResidual = lowResidual;
+            }
+            if (highResidual > maxResidual) {
+                maxResidual = highResidual;
             }
         }
-        meanZ /= (double) (rows * columns);
-        double numerator = 0.0D;
-        double denominator = 0.0D;
-        for (int row = 0; row < rows; row++) {
-            double dr = row - meanRow;
-            for (int col = 0; col < columns; col++) {
-                numerator += dr * (grid[row][col].z - meanZ);
-                denominator += dr * dr;
-            }
-        }
-        return numerator / denominator;
+        return (maxResidual - minResidual) / 2.0D;
     }
 
-    private static double optimalOriginX(
-            Vec3[][] grid, int rows, int columns, double columnSpacing) {
-        double min = Double.POSITIVE_INFINITY;
-        double max = Double.NEGATIVE_INFINITY;
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < columns; col++) {
-                double residual = grid[row][col].x - col * columnSpacing;
-                if (residual < min) {
-                    min = residual;
-                }
-                if (residual > max) {
-                    max = residual;
-                }
+    private static double optimalOrigin(double[] lo, double[] hi, double spacing) {
+        double minResidual = Double.POSITIVE_INFINITY;
+        double maxResidual = Double.NEGATIVE_INFINITY;
+        for (int index = 0; index < lo.length; index++) {
+            double offset = index * spacing;
+            double lowResidual = lo[index] - offset;
+            double highResidual = hi[index] - offset;
+            if (lowResidual < minResidual) {
+                minResidual = lowResidual;
+            }
+            if (highResidual > maxResidual) {
+                maxResidual = highResidual;
             }
         }
-        return (min + max) / 2.0D;
-    }
-
-    private static double optimalOriginZ(Vec3[][] grid, int rows, int columns, double rowSpacing) {
-        double min = Double.POSITIVE_INFINITY;
-        double max = Double.NEGATIVE_INFINITY;
-        for (int row = 0; row < rows; row++) {
-            for (int col = 0; col < columns; col++) {
-                double residual = grid[row][col].z - row * rowSpacing;
-                if (residual < min) {
-                    min = residual;
-                }
-                if (residual > max) {
-                    max = residual;
-                }
-            }
-        }
-        return (min + max) / 2.0D;
+        return (minResidual + maxResidual) / 2.0D;
     }
 }

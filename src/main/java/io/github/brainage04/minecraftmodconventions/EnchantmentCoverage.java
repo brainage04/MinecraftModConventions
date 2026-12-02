@@ -1,9 +1,12 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -12,6 +15,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.tags.TagKey;
@@ -20,12 +24,11 @@ import net.minecraft.world.item.enchantment.Enchantment;
 
 /**
  * Checks that a weapon showcase or GameTest covers every enchantment exclusive to an item tag,
- * read from the game's own enchantment registry rather than a hard-coded list.
+ * read from the game's own registries rather than a hard-coded list.
  *
- * <p>An enchantment is treated as exclusive to {@code itemTag} when its {@code supportedItems}
- * holder set is that exact tag ({@link Enchantment#getSupportedItems()} unwraps to {@code itemTag},
- * matching vanilla's {@code Enchantments} definitions such as {@code ItemTags.MACE_ENCHANTABLE} and
- * {@code ItemTags.TRIDENT_ENCHANTABLE}).
+ * <p>An enchantment is exclusive to {@code itemTag} when its resolved {@code supportedItems}
+ * ({@link Enchantment#getSupportedItems()}, direct or named) are a nonempty subset of the items in
+ * {@code itemTag}. Enchantments that also support items outside {@code itemTag} are excluded.
  */
 public final class EnchantmentCoverage {
     private static final Comparator<ResourceKey<Enchantment>> BY_IDENTIFIER =
@@ -34,44 +37,85 @@ public final class EnchantmentCoverage {
     private EnchantmentCoverage() {}
 
     /**
-     * Returns every enchantment key in {@code registries} whose {@code supportedItems} is exactly
-     * {@code itemTag}, ordered by identifier.
+     * Returns every enchantment key in {@code registries} whose resolved {@code supportedItems}
+     * are a nonempty subset of {@code itemTag}, ordered by identifier.
      */
     public static Set<ResourceKey<Enchantment>> exclusiveTo(
             HolderLookup.Provider registries, TagKey<Item> itemTag) {
         Objects.requireNonNull(registries, "registries");
         Objects.requireNonNull(itemTag, "itemTag");
-        return exclusiveTo(registries.lookupOrThrow(Registries.ENCHANTMENT), itemTag);
+        return exclusiveTo(
+                registries.lookupOrThrow(Registries.ENCHANTMENT),
+                registries.lookupOrThrow(Registries.ITEM),
+                itemTag);
     }
 
     /**
-     * Returns every enchantment key in {@code enchantments} whose {@code supportedItems} is
-     * exactly {@code itemTag}, ordered by identifier.
+     * Returns every enchantment key in {@code enchantments} whose resolved {@code supportedItems}
+     * are a nonempty subset of {@code itemTag} in {@code items}, ordered by identifier.
      */
     public static Set<ResourceKey<Enchantment>> exclusiveTo(
-            HolderLookup<Enchantment> enchantments, TagKey<Item> itemTag) {
+            HolderLookup<Enchantment> enchantments,
+            HolderLookup<Item> items,
+            TagKey<Item> itemTag) {
         Objects.requireNonNull(enchantments, "enchantments");
+        Objects.requireNonNull(items, "items");
         Objects.requireNonNull(itemTag, "itemTag");
-        Optional<TagKey<Item>> wanted = Optional.of(itemTag);
-        // Enchantment.getSupportedItems() returns the HolderSet<Item> from its definition
-        // (Enchantment.java:121 in 26.3), and a tag-backed HolderSet.Named unwraps to its TagKey
-        // (HolderSet.java:201-203), distinguishing weapon-exclusive tags from broader weapon tags.
+        Optional<HolderSet.Named<Item>> targetTag = items.get(itemTag);
+        if (targetTag.isEmpty() || !targetTag.get().isBound()) {
+            return Set.of();
+        }
+        Set<Item> weaponItems = extractItems(targetTag.get());
+        if (weaponItems.isEmpty()) {
+            return Set.of();
+        }
         Set<ResourceKey<Enchantment>> matches =
                 enchantments
                         .listElements()
-                        .filter(
-                                holder ->
-                                        wanted.equals(
-                                                holder.value().getSupportedItems().unwrapKey()))
+                        .filter(holder -> isExclusiveTo(holder.value(), items, weaponItems))
                         .map(Holder.Reference::key)
                         .sorted(BY_IDENTIFIER)
                         .collect(Collectors.toCollection(LinkedHashSet::new));
         return Collections.unmodifiableSet(matches);
     }
 
+    private static boolean isExclusiveTo(
+            Enchantment enchantment, HolderLookup<Item> items, Set<Item> weaponItems) {
+        Set<Item> supported = resolveSupportedItems(enchantment.getSupportedItems(), items);
+        return !supported.isEmpty() && weaponItems.containsAll(supported);
+    }
+
+    private static Set<Item> resolveSupportedItems(
+            HolderSet<Item> supportedItems, HolderLookup<Item> items) {
+        // Enchantment.isSupportedItem checks membership in definition.supportedItems
+        // (Enchantment.java:133-134 in 26.3), which may be a HolderSet.Named or a
+        // HolderSet.Direct whose unwrapKey() is empty (HolderSet.java:95-97, 100-106).
+        // Compare resolved Item values rather than HolderSet.Named.contains because
+        // Holder.Direct.is(TagKey) always returns false (Holder.java:84-86).
+        Optional<TagKey<Item>> tagKey = supportedItems.unwrapKey();
+        if (tagKey.isPresent()) {
+            Optional<HolderSet.Named<Item>> resolved = items.get(tagKey.get());
+            if (resolved.isPresent() && resolved.get().isBound()) {
+                return extractItems(resolved.get());
+            }
+        }
+        if (supportedItems.isBound()) {
+            return extractItems(supportedItems);
+        }
+        return Set.of();
+    }
+
+    private static Set<Item> extractItems(HolderSet<Item> holders) {
+        Set<Item> resolved = new HashSet<>();
+        for (Holder<Item> holder : holders) {
+            resolved.add(holder.value());
+        }
+        return resolved;
+    }
+
     /**
      * Fails with an {@link AssertionError} unless {@code shown} covers every enchantment in {@code
-     * registries} whose {@code supportedItems} is exactly {@code itemTag}.
+     * registries} exclusive to {@code itemTag}.
      */
     public static void requireCovered(
             String scenario,
@@ -83,9 +127,9 @@ public final class EnchantmentCoverage {
 
     /**
      * Fails with an {@link AssertionError} unless {@code shown} and {@code exemptions} together
-     * cover every enchantment in {@code registries} whose {@code supportedItems} is exactly {@code
-     * itemTag}. Every exemption must name an enchantment required for {@code itemTag}, must not
-     * already be in {@code shown}, and must carry a non-blank reason.
+     * cover every enchantment in {@code registries} exclusive to {@code itemTag}. Every exemption
+     * must name an enchantment required for {@code itemTag}, must not already be in {@code shown},
+     * and must carry a non-blank reason.
      */
     public static void requireCovered(
             String scenario,
@@ -124,16 +168,22 @@ public final class EnchantmentCoverage {
         }
         if (orderedRequired.isEmpty()) {
             return scenario
-                    + ": no enchantments in the registry have supportedItems #"
+                    + ": no enchantments in the registry are exclusive to #"
                     + itemTag.location();
         }
         Set<ResourceKey<Enchantment>> shownSet = new TreeSet<>(BY_IDENTIFIER);
         for (ResourceKey<Enchantment> key : shown) {
             shownSet.add(Objects.requireNonNull(key, "shown enchantment key"));
         }
+        List<Map.Entry<ResourceKey<Enchantment>, String>> orderedExemptions =
+                new ArrayList<>(exemptions.size());
         for (Map.Entry<ResourceKey<Enchantment>, String> entry : exemptions.entrySet()) {
-            ResourceKey<Enchantment> key =
-                    Objects.requireNonNull(entry.getKey(), "exempt enchantment key");
+            Objects.requireNonNull(entry.getKey(), "exempt enchantment key");
+            orderedExemptions.add(entry);
+        }
+        orderedExemptions.sort(Map.Entry.comparingByKey(BY_IDENTIFIER));
+        for (Map.Entry<ResourceKey<Enchantment>, String> entry : orderedExemptions) {
+            ResourceKey<Enchantment> key = entry.getKey();
             String reason = entry.getValue();
             if (reason == null || reason.isBlank()) {
                 return scenario
