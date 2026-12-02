@@ -461,4 +461,37 @@ class InputOverlayStateTest {
 
         assertFalse(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
     }
+
+    @Test
+    void aClickThatSetsTheSameScreenAgainResyncsTheMouseAndShowsNoPointerThere() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+        // The film points at a chat link, as clickChatCommand does.
+        assertTrue(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
+        // The click runs the command, which sets the same chat screen again (Gui.setScreen resyncs the mouse
+        // position to the operating system's pointer, which is not where the film put the cursor).
+        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+
+        assertFalse(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
+    }
+
+    @Test
+    void theCursorShowsAgainWhenItMovesAfterTheScreenWasSetAgain() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+        state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y);
+        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+
+        assertTrue(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
+    }
+
+    @Test
+    void framesOfTheSameScreenWithNoScreenChangeKeepTheCursorShown() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+        state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y);
+
+        assertTrue(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
+        assertTrue(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
+    }
 }
