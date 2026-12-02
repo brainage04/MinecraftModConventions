@@ -769,7 +769,7 @@ class ClipJoinTimingTest(unittest.TestCase):
         audio_source = tone_burst_source(
             [(onset, onset + AUDIO_TONE_DURATION_S) for onset in self.TONE_ONSETS_S]
         )
-        fixture, shown = self.make_stage_fixture(audio_source=audio_source)
+        fixture, _ = self.make_stage_fixture(audio_source=audio_source)
         fixture.cut = fixture.video
         status, printed = fixture.trim()
 
