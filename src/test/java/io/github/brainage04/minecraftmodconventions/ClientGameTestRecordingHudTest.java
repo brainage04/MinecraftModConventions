@@ -3,10 +3,14 @@ package io.github.brainage04.minecraftmodconventions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.function.ToIntFunction;
+
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientGameTestRecordingHudTest {
@@ -26,6 +30,8 @@ class ClientGameTestRecordingHudTest {
     private static final int OVERLAY_HEIGHT = ClientGameTestRecordingHud.panelHeight(3);
     private static final int SHOWCASE_CAPTION_BOTTOM =
             5 + ClientGameTestRecordingHud.panelHeight(ClientGameTestRecordingHud.captionLinesAtMost(true));
+    private static final int CHAR_WIDTH = 6;
+    private static final ToIntFunction<String> MONOSPACE_WIDTH = text -> text.length() * CHAR_WIDTH;
 
     @AfterEach
     void resetPlacement() {
@@ -126,16 +132,31 @@ class ClientGameTestRecordingHudTest {
     }
 
     @Test
+    void aTopLeftOverlaySitsUnderTheTablePanelWhenOneIsShowing() {
+        int tableLines = 5;
+        int tableBottom = 5 + ClientGameTestRecordingHud.panelHeight(tableLines);
+        int[] underTable = ClientGameTestRecordingHud.performancePanel(true, PerformanceOverlayPlacement.TOP_LEFT,
+                SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, tableBottom,
+                OVERLAY_WIDTH, OVERLAY_HEIGHT, false);
+        assertArrayEquals(new int[] {5, tableBottom + 2}, underTable);
+        int[] topRight = ClientGameTestRecordingHud.performancePanel(true, PerformanceOverlayPlacement.TOP_RIGHT,
+                SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, tableBottom,
+                OVERLAY_WIDTH, OVERLAY_HEIGHT, false);
+        assertArrayEquals(panel(PerformanceOverlayPlacement.TOP_RIGHT, false), topRight);
+    }
+
+    @Test
     void noOverlayIsDrawnOutsideARecording() {
         for (PerformanceOverlayPlacement placement : PerformanceOverlayPlacement.values()) {
             assertNull(ClientGameTestRecordingHud.performancePanel(false, placement, SHOWCASE_GUI_WIDTH,
-                    SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, OVERLAY_WIDTH, OVERLAY_HEIGHT, false), placement.name());
+                    SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, ClientGameTestRecordingHud.NO_TABLE,
+                    OVERLAY_WIDTH, OVERLAY_HEIGHT, false), placement.name());
         }
     }
 
     private static int[] panel(PerformanceOverlayPlacement placement, boolean chatOpen) {
         return ClientGameTestRecordingHud.performancePanel(true, placement, SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT,
-                SHOWCASE_CAPTION_BOTTOM, OVERLAY_WIDTH, OVERLAY_HEIGHT, chatOpen);
+                SHOWCASE_CAPTION_BOTTOM, ClientGameTestRecordingHud.NO_TABLE, OVERLAY_WIDTH, OVERLAY_HEIGHT, chatOpen);
     }
 
     @Test
@@ -164,5 +185,72 @@ class ClientGameTestRecordingHudTest {
         // Beyond the maximum the text is shortened with an ellipsis, so the panel stops at 360 plus padding.
         assertTrue(ClientGameTestRecordingHud.panelWidth(1200) == ClientGameTestRecordingHud.panelWidth(WIDEST_TEXT));
         assertTrue(ClientGameTestRecordingHud.panelHeight(6) > ClientGameTestRecordingHud.panelHeight(2));
+    }
+
+    @Test
+    void sixColumnTableSpreadsSpareWidthAcrossGapsToMatchWiderStatus() {
+        List<String> columns = List.of("", "x", "y", "z", "yaw", "pitch");
+        List<List<String>> rows = List.of(
+                List.of("you", "2.500", "64.000", "0.500", "90.0", "0.0"),
+                List.of("friend", "2.500", "64.000", "0.500", "90.0", "0.0"));
+        String status = "Same pos/rot: YES (0.000 blocks, 0.0 deg), tick 19600";
+
+        ClientGameTestRecordingHud.TableLayout layout = ClientGameTestRecordingHud.tableLayout(
+                "Server values", columns, rows, status, MONOSPACE_WIDTH);
+
+        int[] columnWidths = {36, 30, 36, 30, 24, 30};
+        assertEquals(MONOSPACE_WIDTH.applyAsInt(status), layout.innerWidth());
+        assertArrayEquals(new int[] {0, 63, 120, 182, 238, 288}, layout.columnX());
+        int lastColumn = columnWidths.length - 1;
+        assertEquals(layout.innerWidth(), layout.columnX()[lastColumn] + columnWidths[lastColumn]);
+
+        int minGap = Integer.MAX_VALUE;
+        int maxGap = Integer.MIN_VALUE;
+        for (int col = 0; col < lastColumn; col++) {
+            int gap = layout.columnX()[col + 1] - (layout.columnX()[col] + columnWidths[col]);
+            minGap = Math.min(minGap, gap);
+            maxGap = Math.max(maxGap, gap);
+        }
+        assertTrue(minGap >= ClientGameTestRecordingHud.MIN_COLUMN_GAP);
+        assertTrue(maxGap - minGap <= 1);
+    }
+
+    @Test
+    void tableWiderThanStatusUsesMinimumGapBetweenColumns() {
+        List<String> columns = List.of("player", "x", "y", "z");
+        List<List<String>> rows = List.of(List.of("tpaFriend", "1234.500", "64.000", "-987.250"));
+
+        ClientGameTestRecordingHud.TableLayout layout = ClientGameTestRecordingHud.tableLayout(
+                "Stats", columns, rows, "OK", MONOSPACE_WIDTH);
+
+        int[] columnWidths = {54, 48, 36, 48};
+        assertEquals(210, layout.innerWidth());
+        assertArrayEquals(new int[] {0, 62, 118, 162}, layout.columnX());
+        for (int col = 0; col < columnWidths.length - 1; col++) {
+            int gap = layout.columnX()[col + 1] - (layout.columnX()[col] + columnWidths[col]);
+            assertEquals(ClientGameTestRecordingHud.MIN_COLUMN_GAP, gap);
+        }
+    }
+
+    @Test
+    void oneColumnTableStartsAtTheLeftEdge() {
+        String status = "All values within tolerance";
+        ClientGameTestRecordingHud.TableLayout layout = ClientGameTestRecordingHud.tableLayout(
+                "Single", List.of("value"), List.of(List.of("42"), List.of("100")), status, MONOSPACE_WIDTH);
+
+        assertEquals(MONOSPACE_WIDTH.applyAsInt(status), layout.innerWidth());
+        assertArrayEquals(new int[] {0}, layout.columnX());
+    }
+
+    @Test
+    void tableRejectsRowsWithWrongCellCount() {
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestRecorder.showTable(
+                "Header", List.of("a", "b"), List.of(List.of("1")), null, true));
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestRecorder.showTable(
+                "Header", List.of("a", "b"), List.of(List.of("1", "2", "3")), null, true));
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestRecordingHud.tableLayout(
+                "Header", List.of("a", "b"), List.of(List.of("1")), null, MONOSPACE_WIDTH));
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestRecorder.showTable(
+                "Header", List.of(), List.of(), null, true));
     }
 }

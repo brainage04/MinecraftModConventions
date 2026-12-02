@@ -408,6 +408,8 @@ Every mod's recording is reviewed in the same format, so every recorded client G
 
 Every recording is 1920x1080 with GUI scale 3, a 640x360 GUI (`ClientGameTestOptions` sets it and the [film profile](#film-profile) holds it, so a film that changes it fails R6), with the caption panel in the top-right corner 5 pixels from the edge and nothing cut off: the panel is at most 368 pixels wide and a diagnostic step's 10 lines are 116 pixels tall, both inside a 640x360 GUI. On a display that already has the card, the client's window is that same 1920x1080, which vanilla centres on the display (`Window.java:118-119` in the 26.3 sources), and the capture starts at the window's own origin and size, which the recording helper reports from inside the client, so the frame holds the window and not a band of desktop. The recording fails when the display is smaller than 1920x1080, or when the window is not that size or does not lie wholly on the display, naming the sizes involved. Game sound is on at 0.7 master volume with background music off, and the recording fails without it. The same panel position and scale in every mod is the point: a viewer switching between videos sees the same overlay.
 
+A test can also show a table panel in the top-left corner, 5 pixels from the edge, with `ClientGameTestRecorder.showTable` and remove it with `ClientGameTestRecorder.clearTable`. It uses the caption panel's background, padding, line gap and fonts, with a cyan header line, a grey column-heading row, white body rows and an optional status line in green (good) or red (bad). Every column is left-aligned, and any spare width inside the panel spreads evenly across the gaps between columns so the last column's widest cell ends at the inner right edge. When the performance overlay is placed `TOP_LEFT` while a table is showing, the overlay sits right under the table.
+
 ### Film profile
 
 Every film holds one set of client settings, from `startRecording` to `stopRecording`, so every scenario of every video looks alike unless a film says why it must differ. `ClientGameTestRecorder.startRecording` applies the profile in its client callback, before the first stage, in a recording and in a film rehearsal (`GameTestRecorderEnvironment.isFilm`). From then on every client tick compares each setting with its profile value (`RuntimeChecks.startClientTick`). A setting that differs is put back at once, and R6 fails the stage it happened in. The server keeps the render distance and the particle status from the client's last information packet (`Options.buildPlayerInformation`), so a put-back of either is broadcast with `Options.broadcastOptions`.
@@ -419,7 +421,7 @@ A setting has one of two kinds of value. A fixed value is in `FilmProfile`. A la
 | `fov` | 70 | The game's default (`Options.java:804-815`), so every film frames the world with the same lens. |
 | `fovEffectScale` | 0.0 | `AbstractClientPlayer.getFieldOfViewModifier` widens the view for flying (x1.1), a movement speed above the walking speed and a drawn bow, and returns `Mth.lerp(effectScale, 1.0F, modifier)` (`AbstractClientPlayer.java:92-114`), so 0 keeps the lens at `fov`. A spyglass still narrows it. |
 | `bobView` | false | The camera does not sway while the player walks (`GameRenderer.java:759`). |
-| `damageTiltStrength` | 0.0 | A hit does not tilt the camera (`GameRenderer.java:355`). |
+| `damageTiltStrength` | 1.0 | The game's default: a hit tilts the camera as a player sees it (`GameRenderer.java:355`, default in `Options.java:885-892`). |
 | `screenEffectScale` | 0.0 | Nausea and a portal do not spin the picture (`GameRenderer.java:647-650`). The game draws a confusion overlay for nausea at a scale below 1 (`Hud.java:303-306`). |
 | `darknessEffectScale` | 0.0 | The darkness effect does not pulse the brightness (`LightmapRenderStateExtractor.java:68-71`). |
 | `cameraType` | `FIRST_PERSON` | The game's default. |
@@ -472,6 +474,8 @@ A recorded test prints the markers `scripts/trim_stages.py` reads and waits for 
 | `ClientGameTestWaits.holdFor(context, millis)` | Waits by the clock, as the film runs, not by ticks, which run slower under load. |
 | `ClientGameTestRecorder.showStepAndHold(context, id, title, subtitle, holdTicks)` | The caption and its shot length in one call: what is left of the [pacing rule](#pacing) for the text on screen, or `holdTicks` when that is longer. |
 | `ClientGameTestRecorder.placePerformanceOverlay(context, placement)` | Moves the [performance overlay](#shooting-a-recording) to another corner, or hides it with `HIDDEN`, until the next call. |
+| `ClientGameTestRecorder.showTable(header, columns, rows, status, statusGood)` | Shows a table panel in the top-left corner of the recording HUD, replacing any earlier table. Safe to call from the server thread without a `ClientGameTestContext`. |
+| `ClientGameTestRecorder.clearTable()` | Removes the top-left table panel. Safe to call from the server thread without a `ClientGameTestContext`. |
 | `InputOverlay.setEnabled(boolean)` | Turns the [input overlay](#input-overlay) on or off for the rest of the run. |
 
 Each wait fails the test naming what was still missing, so a frame is never filmed half-built.

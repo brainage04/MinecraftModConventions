@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.Window;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.Minecraft;
 
+import java.util.List;
 import java.util.Objects;
 
 public final class ClientGameTestRecorder {
@@ -118,6 +119,32 @@ public final class ClientGameTestRecorder {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(placement, "placement");
         context.runOnClient(_ -> ClientGameTestRecordingHud.placePerformanceOverlay(placement));
+    }
+
+    /**
+     * Shows a table panel in the top-left corner of the recording HUD, replacing any earlier table.
+     * Does not take a {@link ClientGameTestContext} because callers may update it from the server
+     * thread, where no client test context is available.
+     *
+     * @throws IllegalArgumentException if {@code columns} is empty or any row does not have as many
+     *     cells as {@code columns}
+     */
+    public static void showTable(
+            String header,
+            List<String> columns,
+            List<List<String>> rows,
+            String status,
+            boolean statusGood) {
+        ClientGameTestRecordingHud.showTable(header, columns, rows, status, statusGood);
+    }
+
+    /**
+     * Removes the table panel from the top-left corner of the recording HUD. Does not take a
+     * {@link ClientGameTestContext} because callers may clear it from the server thread, where no
+     * client test context is available.
+     */
+    public static void clearTable() {
+        ClientGameTestRecordingHud.clearTable();
     }
 
     private static String clean(String value) {
