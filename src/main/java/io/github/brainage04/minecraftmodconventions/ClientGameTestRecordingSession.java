@@ -12,7 +12,6 @@ import java.util.Properties;
 /** Loader-independent recording protocol. Tick and presentation callbacks come from Minecraft, not tests. */
 public final class ClientGameTestRecordingSession {
     private static final String PREFIX = "CLIENT_GAMETEST_RECORDING_";
-    /** How long the client waits for a recorder signal before it fails the take, in nanoseconds (two minutes). */
     private static final long SIGNAL_TIMEOUT_NANOS = 120_000_000_000L;
     private static final boolean ENABLED = path("START_SIGNAL") != null;
     /** With the trace on, every world present's CPU timestamps go to a file beside the boundaries. */
