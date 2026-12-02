@@ -85,7 +85,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     static final int GAME_SOUND_RATE = 48_000;
 
     /**
-     * Longest single OpenAL loopback render batch allowed after sound writing starts, in milliseconds.
+     * Longest single OpenAL loopback render batch allowed inside the kept recording interval, in milliseconds.
      * A healthy 5 ms cadence stays at 5 to 15 ms, whereas round 11 stalled for 100 to 280 ms and bunched hit sounds.
      */
     static final double MAX_GAME_SOUND_RENDER_BATCH_MS = 40.0;
@@ -813,31 +813,152 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return "Capturing the game failed: " + reason.strip();
     }
 
+    /** Converts an epoch-second timestamp into a 48 kHz recording sample index relative to {@code captureStartUs}. */
+    static long soundSampleIndex(double epochSeconds, long captureStartUs, boolean roundUp) {
+        long wholeSeconds = Math.floorDiv(captureStartUs, 1_000_000L);
+        long remMicros = Math.floorMod(captureStartUs, 1_000_000L);
+        double deltaSeconds = (epochSeconds - wholeSeconds) - remMicros / 1_000_000.0;
+        double exact = deltaSeconds * GAME_SOUND_RATE;
+        return (long) (roundUp ? Math.ceil(exact) : Math.floor(exact));
+    }
+
     /**
      * Failures from the game sound capture's boundary evidence: a loopback render batch longer than
-     * {@value #MAX_GAME_SOUND_RENDER_BATCH_MS} ms (which bunches sounds started during the stall) or any frame
-     * dropped because the sound writer queue filled. Empty when both are healthy or absent (such as on x11grab).
+     * {@value #MAX_GAME_SOUND_RENDER_BATCH_MS} ms overlapping the kept recording interval (which bunches sounds
+     * started during the stall) or any frame dropped because the sound writer queue filled. Empty when both are
+     * healthy or absent (such as on x11grab).
      */
     static List<String> gameSoundFailures(Map<?, ?> evidence) {
         List<String> failures = new ArrayList<>();
+        double maxBatchMs = Double.NaN;
         Object batchValue = evidence.get("gameSoundMaxRenderBatchMs");
         if (batchValue != null) {
             String raw = batchValue.toString().strip();
             if (!raw.isEmpty()) {
                 try {
-                    double batchMs = Double.parseDouble(raw);
-                    if (!Double.isFinite(batchMs) || batchMs < 0.0) {
+                    double parsed = Double.parseDouble(raw);
+                    if (!Double.isFinite(parsed) || parsed < 0.0) {
                         failures.add("Game sound max render batch is invalid: " + raw + ".");
-                    } else if (batchMs > MAX_GAME_SOUND_RENDER_BATCH_MS) {
-                        failures.add(String.format(Locale.ROOT,
-                                "Game sound render batch peaked at %.3f ms (limit %.1f ms): OpenAL loopback"
-                                        + " rendering stalled and may have bunched sounds.",
-                                batchMs, MAX_GAME_SOUND_RENDER_BATCH_MS));
+                    } else {
+                        maxBatchMs = parsed;
                     }
                 } catch (NumberFormatException exception) {
                     failures.add("Game sound max render batch is invalid: " + raw + ".");
                 }
             }
+        }
+        Object longBatchesValue = evidence.get("gameSoundLongRenderBatches");
+        if (longBatchesValue != null) {
+            long keptStartSample = 0L;
+            long keptEndSample = Long.MAX_VALUE;
+            boolean boundsValid = true;
+            Object captureStartObj = evidence.get("captureStartUs");
+            Object selectedStartObj = evidence.get("selectedStartEpochSeconds");
+            if (captureStartObj != null && selectedStartObj != null) {
+                String rawCaptureStart = captureStartObj.toString().strip();
+                String rawSelectedStart = selectedStartObj.toString().strip();
+                try {
+                    long captureStartUs = Long.parseLong(rawCaptureStart);
+                    double selectedStart = Double.parseDouble(rawSelectedStart);
+                    if (!Double.isFinite(selectedStart)) {
+                        failures.add("Game sound kept start boundary is invalid: " + rawSelectedStart + ".");
+                        boundsValid = false;
+                    } else {
+                        keptStartSample = Math.max(0L, soundSampleIndex(selectedStart, captureStartUs, false));
+                        Object selectedEndObj = evidence.get("selectedEndExclusiveEpochSeconds");
+                        if (selectedEndObj != null) {
+                            String rawSelectedEnd = selectedEndObj.toString().strip();
+                            try {
+                                double selectedEnd = Double.parseDouble(rawSelectedEnd);
+                                if (!Double.isFinite(selectedEnd) || selectedEnd < selectedStart) {
+                                    failures.add("Game sound kept end boundary is invalid: " + rawSelectedEnd + ".");
+                                    boundsValid = false;
+                                } else {
+                                    keptEndSample = Math.max(keptStartSample,
+                                            soundSampleIndex(selectedEnd, captureStartUs, true));
+                                }
+                            } catch (NumberFormatException exception) {
+                                failures.add("Game sound kept end boundary is invalid: " + rawSelectedEnd + ".");
+                                boundsValid = false;
+                            }
+                        }
+                    }
+                } catch (NumberFormatException exception) {
+                    failures.add("Game sound kept interval boundary is invalid: captureStartUs="
+                            + rawCaptureStart + ", selectedStartEpochSeconds=" + rawSelectedStart + ".");
+                    boundsValid = false;
+                }
+            }
+            int worstKeptFrames = 0;
+            long worstKeptStart = 0L;
+            int keptOverLimitCount = 0;
+            String rawBatches = longBatchesValue.toString().strip();
+            if (!rawBatches.isEmpty()) {
+                for (String entry : rawBatches.split("\\s+")) {
+                    int colon = entry.indexOf(':');
+                    if (colon <= 0 || colon >= entry.length() - 1 || entry.indexOf(':', colon + 1) >= 0) {
+                        failures.add("Game sound long render batch entry is invalid: " + entry + ".");
+                        continue;
+                    }
+                    try {
+                        long firstIndex = Long.parseLong(entry.substring(0, colon));
+                        int frames = Integer.parseInt(entry.substring(colon + 1));
+                        if (frames <= 0 || firstIndex + frames <= 0) {
+                            failures.add("Game sound long render batch entry is invalid: " + entry + ".");
+                            continue;
+                        }
+                        if (boundsValid && firstIndex + frames > keptStartSample && firstIndex < keptEndSample) {
+                            double batchMs = frames * 1000.0 / GAME_SOUND_RATE;
+                            if (batchMs > MAX_GAME_SOUND_RENDER_BATCH_MS) {
+                                keptOverLimitCount++;
+                                if (frames > worstKeptFrames) {
+                                    worstKeptFrames = frames;
+                                    worstKeptStart = firstIndex;
+                                }
+                            }
+                        }
+                    } catch (NumberFormatException exception) {
+                        failures.add("Game sound long render batch entry is invalid: " + entry + ".");
+                    }
+                }
+            }
+            if (keptOverLimitCount > 0) {
+                failures.add(String.format(Locale.ROOT,
+                        "Game sound render batch inside the kept recording peaked at %.3f ms at sample %d"
+                                + " (%d batch(es) over %.1f ms limit): OpenAL loopback rendering stalled and"
+                                + " may have bunched sounds.",
+                        worstKeptFrames * 1000.0 / GAME_SOUND_RATE, worstKeptStart, keptOverLimitCount,
+                        MAX_GAME_SOUND_RENDER_BATCH_MS));
+            }
+            Object omittedValue = evidence.get("gameSoundLongRenderBatchesOmitted");
+            if (omittedValue != null) {
+                String rawOmitted = omittedValue.toString().strip();
+                if (!rawOmitted.isEmpty()) {
+                    try {
+                        long omitted = Long.parseLong(rawOmitted);
+                        if (omitted < 0L) {
+                            failures.add("Game sound omitted render batch count is invalid: " + rawOmitted + ".");
+                        } else if (omitted > 0L && keptOverLimitCount == 0
+                                && (Double.isNaN(maxBatchMs) || maxBatchMs > MAX_GAME_SOUND_RENDER_BATCH_MS)) {
+                            failures.add(String.format(Locale.ROOT,
+                                    "Game sound render batch log omitted %d long batch(es) while peak reached %s ms"
+                                            + " (limit %.1f ms), so batches inside the kept recording could not all"
+                                            + " be checked.",
+                                    omitted,
+                                    Double.isNaN(maxBatchMs) ? "unknown"
+                                            : String.format(Locale.ROOT, "%.3f", maxBatchMs),
+                                    MAX_GAME_SOUND_RENDER_BATCH_MS));
+                        }
+                    } catch (NumberFormatException exception) {
+                        failures.add("Game sound omitted render batch count is invalid: " + rawOmitted + ".");
+                    }
+                }
+            }
+        } else if (!Double.isNaN(maxBatchMs) && maxBatchMs > MAX_GAME_SOUND_RENDER_BATCH_MS) {
+            failures.add(String.format(Locale.ROOT,
+                    "Game sound render batch peaked at %.3f ms (limit %.1f ms): OpenAL loopback"
+                            + " rendering stalled and may have bunched sounds.",
+                    maxBatchMs, MAX_GAME_SOUND_RENDER_BATCH_MS));
         }
         Object droppedValue = evidence.get("gameSoundDroppedFrames");
         if (droppedValue != null) {

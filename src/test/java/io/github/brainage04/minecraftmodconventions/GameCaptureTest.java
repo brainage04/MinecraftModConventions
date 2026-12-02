@@ -10,8 +10,11 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -207,9 +210,10 @@ class GameCaptureTest {
     }
 
     @Test
-    void soundPipeNeverBlocksTheRendererWhenTheWriterStallsAndCountsDroppedFrames() throws InterruptedException {
+    void soundPipeNeverBlocksTheRendererWhenTheWriterStallsAndRestoresClockAfterDrop() throws InterruptedException {
         CountDownLatch inWrite = new CountDownLatch(1);
         CountDownLatch releaseWrite = new CountDownLatch(1);
+        CountDownLatch drainedInitial = new CountDownLatch(1);
         ByteArrayOutputStream written = new ByteArrayOutputStream();
         OutputStream blocking = new OutputStream() {
             private boolean blockedOnce;
@@ -234,11 +238,17 @@ class GameCaptureTest {
                     }
                 }
                 written.write(b, off, len);
+                if (written.size() >= 12 * GameCaptureAudio.BYTES_PER_FRAME) {
+                    drainedInitial.countDown();
+                }
             }
         };
         GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
         GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(2, 4, () -> blocking, state, true);
         ByteBuffer chunk = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
+        for (int i = 0; i < 4 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
+            chunk.put(i, (byte) 11);
+        }
 
         pipe.enqueue(chunk, 4, 0);
         assertTrue(inWrite.await(2, TimeUnit.SECONDS));
@@ -250,9 +260,250 @@ class GameCaptureTest {
         assertEquals(4L, state.droppedFrames);
 
         releaseWrite.countDown();
+        assertTrue(drainedInitial.await(2, TimeUnit.SECONDS));
+
+        // Enqueue a later chunk after the drop: frames 12..15 must be padded with silence so frame 16 stays aligned.
+        ByteBuffer afterDrop = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
+        for (int i = 0; i < 4 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
+            afterDrop.put(i, (byte) 77);
+        }
+        pipe.enqueue(afterDrop, 4, 16);
+
         assertTrue(pipe.finish(1_000L));
-        assertEquals(12L, state.writtenFrames);
-        assertEquals(12 * GameCaptureAudio.BYTES_PER_FRAME, written.size());
+        assertEquals(4L, state.droppedFrames);
+        assertEquals(4L, state.silentFrames);
+        assertEquals(20L, state.writtenFrames);
+        byte[] bytes = written.toByteArray();
+        assertEquals(20 * GameCaptureAudio.BYTES_PER_FRAME, bytes.length);
+        for (int i = 12 * GameCaptureAudio.BYTES_PER_FRAME; i < 16 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
+            assertEquals(0, bytes[i]);
+        }
+        assertEquals(77, bytes[16 * GameCaptureAudio.BYTES_PER_FRAME]);
+    }
+
+    @Test
+    void aSecondSoundPipeReusesPipeStateAcrossADeviceReload() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        AtomicInteger opens = new AtomicInteger();
+        GameCaptureAudio.StreamOpener opener = () -> {
+            opens.incrementAndGet();
+            return out;
+        };
+        GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
+
+        GameCaptureAudio.SoundPipe firstDevice = new GameCaptureAudio.SoundPipe(4, 4, opener, state, true);
+        ByteBuffer first = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
+        for (int i = 0; i < 4 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
+            first.put(i, (byte) 21);
+        }
+        firstDevice.enqueue(first, 4, 0);
+        assertTrue(firstDevice.finish(1_000L));
+        assertEquals(1, opens.get());
+        assertEquals(4L, state.writtenFrames);
+
+        GameCaptureAudio.SoundPipe reloadedDevice = new GameCaptureAudio.SoundPipe(4, 4, opener, state, true);
+        ByteBuffer second = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
+        for (int i = 0; i < 4 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
+            second.put(i, (byte) 42);
+        }
+        // Frames 4..5 are a 2-frame reload gap; the reused PipeState pads them with silence without reopening.
+        reloadedDevice.enqueue(second, 4, 6);
+        assertTrue(reloadedDevice.finish(1_000L));
+
+        assertEquals(1, opens.get());
+        assertEquals(10L, state.writtenFrames);
+        assertEquals(2L, state.silentFrames);
+        assertEquals(0L, state.droppedFrames);
+        byte[] bytes = out.toByteArray();
+        assertEquals(10 * GameCaptureAudio.BYTES_PER_FRAME, bytes.length);
+        assertEquals(21, bytes[0]);
+        for (int i = 4 * GameCaptureAudio.BYTES_PER_FRAME; i < 6 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
+            assertEquals(0, bytes[i]);
+        }
+        assertEquals(42, bytes[6 * GameCaptureAudio.BYTES_PER_FRAME]);
+    }
+
+    @Test
+    void enqueueSplitsBatchesLargerThanAChunkAndCountsPartialMidBatchDrops() throws IOException {
+        ByteBuffer batch = ByteBuffer.allocateDirect(10 * GameCaptureAudio.BYTES_PER_FRAME);
+        for (int i = 0; i < 10 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
+            batch.put(i, (byte) (i + 1));
+        }
+
+        ByteArrayOutputStream fullOut = new ByteArrayOutputStream();
+        GameCaptureAudio.PipeState fullState = new GameCaptureAudio.PipeState();
+        GameCaptureAudio.SoundPipe fullPipe = new GameCaptureAudio.SoundPipe(4, 4, () -> fullOut, fullState, false);
+        fullPipe.enqueue(batch, 10, 0);
+        assertEquals(0L, fullState.droppedFrames);
+        while (fullPipe.drainOne()) {
+            // Drain all split chunks (4 + 4 + 2 frames).
+        }
+        assertEquals(10L, fullState.writtenFrames);
+        byte[] fullBytes = fullOut.toByteArray();
+        assertEquals(10 * GameCaptureAudio.BYTES_PER_FRAME, fullBytes.length);
+        for (int i = 0; i < fullBytes.length; i++) {
+            assertEquals((byte) (i + 1), fullBytes[i]);
+        }
+
+        ByteArrayOutputStream partialOut = new ByteArrayOutputStream();
+        GameCaptureAudio.PipeState partialState = new GameCaptureAudio.PipeState();
+        // Queue capacity 2 of 4-frame chunks holds 8 frames; the final 2 frames of a 10-frame batch drop mid-batch.
+        GameCaptureAudio.SoundPipe partialPipe = new GameCaptureAudio.SoundPipe(2, 4, () -> partialOut, partialState, false);
+        partialPipe.enqueue(batch, 10, 0);
+        assertEquals(2L, partialState.droppedFrames);
+        while (partialPipe.drainOne()) {
+            // Drain the 2 chunks that fit before the mid-batch overflow.
+        }
+        assertEquals(8L, partialState.writtenFrames);
+        byte[] partialBytes = partialOut.toByteArray();
+        assertEquals(8 * GameCaptureAudio.BYTES_PER_FRAME, partialBytes.length);
+        for (int i = 0; i < partialBytes.length; i++) {
+            assertEquals((byte) (i + 1), partialBytes[i]);
+        }
+    }
+
+    @Test
+    void finishReturnsFalseWhileTheWriterIsBlocked() throws InterruptedException {
+        CountDownLatch inWrite = new CountDownLatch(1);
+        CountDownLatch releaseWrite = new CountDownLatch(1);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        OutputStream blocking = new OutputStream() {
+            @Override
+            public void write(int b) {
+                out.write(b);
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) throws IOException {
+                inWrite.countDown();
+                try {
+                    if (!releaseWrite.await(5, TimeUnit.SECONDS)) {
+                        throw new IOException("test timed out waiting to release write");
+                    }
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(exception);
+                }
+                out.write(b, off, len);
+            }
+        };
+        GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
+        GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(2, 4, () -> blocking, state, true);
+        ByteBuffer chunk = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
+
+        pipe.enqueue(chunk, 4, 0);
+        assertTrue(inWrite.await(2, TimeUnit.SECONDS));
+        assertFalse(pipe.finish(50L));
+
+        releaseWrite.countDown();
+        assertTrue(pipe.finish(1_000L));
+        assertEquals(4L, state.writtenFrames);
+    }
+
+    @Test
+    void soundSessionRecoversAfterATransientWriterFinishTimeoutOnReload() throws InterruptedException {
+        CountDownLatch inWrite = new CountDownLatch(1);
+        CountDownLatch releaseWrite = new CountDownLatch(1);
+        CountDownLatch firstWriteDone = new CountDownLatch(1);
+        CountDownLatch secondEnqueued = new CountDownLatch(1);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        OutputStream blocking = new OutputStream() {
+            private boolean blockedOnce;
+
+            @Override
+            public void write(int b) {
+                out.write(b);
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) throws IOException {
+                if (!blockedOnce) {
+                    blockedOnce = true;
+                    inWrite.countDown();
+                    try {
+                        if (!releaseWrite.await(5, TimeUnit.SECONDS)) {
+                            throw new IOException("test timed out waiting to release write");
+                        }
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(exception);
+                    }
+                    out.write(b, off, len);
+                    firstWriteDone.countDown();
+                    return;
+                }
+                out.write(b, off, len);
+            }
+        };
+        GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
+        GameCaptureAudio.SoundSession session = new GameCaptureAudio.SoundSession(100L);
+        ByteBuffer first = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
+        ByteBuffer second = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
+        for (int i = 0; i < 4 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
+            first.put(i, (byte) 11);
+            second.put(i, (byte) 55);
+        }
+
+        assertTrue(session.start(
+                () -> new GameCaptureAudio.SoundPipe(2, 4, () -> blocking, state, true),
+                pipe -> {
+                    pipe.enqueue(first, 4, 0);
+                    while (session.isRunning()) {
+                        LockSupport.parkNanos(5_000_000L);
+                    }
+                }));
+        assertTrue(inWrite.await(2, TimeUnit.SECONDS));
+
+        // Stopping times out while the writer is blocked, leaving the session stuck so no second writer starts.
+        assertFalse(session.stop());
+        assertTrue(session.isStuck());
+        AtomicInteger refusedStarts = new AtomicInteger();
+        assertFalse(session.start(
+                () -> new GameCaptureAudio.SoundPipe(2, 4, () -> blocking, state, true),
+                pipe -> refusedStarts.incrementAndGet()));
+        assertEquals(0, refusedStarts.get());
+
+        // Once the blocked writer finishes, the next device reload clears the old pipe and starts cleanly.
+        releaseWrite.countDown();
+        assertTrue(firstWriteDone.await(2, TimeUnit.SECONDS));
+        assertTrue(session.start(
+                () -> new GameCaptureAudio.SoundPipe(2, 4, () -> blocking, state, true),
+                pipe -> {
+                    pipe.enqueue(second, 4, 4);
+                    secondEnqueued.countDown();
+                    while (session.isRunning()) {
+                        LockSupport.parkNanos(5_000_000L);
+                    }
+                }));
+        assertTrue(secondEnqueued.await(2, TimeUnit.SECONDS));
+        assertTrue(session.stop());
+        assertFalse(session.isStuck());
+        assertEquals(8L, state.writtenFrames);
+        byte[] bytes = out.toByteArray();
+        assertEquals(11, bytes[0]);
+        assertEquals(55, bytes[4 * GameCaptureAudio.BYTES_PER_FRAME]);
+    }
+
+    @Test
+    void longRenderBatchesIgnoresPreCaptureBatchesAndCapsTheLog() {
+        GameCaptureAudio.LongRenderBatches log = new GameCaptureAudio.LongRenderBatches(
+                GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES, 2);
+
+        // Wholly before sample 0 (offset + first + count <= 0): ignored for both max and the log.
+        log.record(-5_000L, 4_800);
+        // Normal short render inside the recording: raises max only.
+        log.record(0L, 240);
+        // Straddles sample 0 (firstIndex + count > 0) and exceeds the floor: logged.
+        log.record(-100L, 2_400);
+        log.record(10_000L, 1_920);
+        // Third long batch exceeds the 2-entry cap: counted in omitted and still updates overall max.
+        log.record(20_000L, 3_000);
+
+        Properties evidence = new Properties();
+        log.describe(evidence);
+        assertEquals("62.500", evidence.getProperty("gameSoundMaxRenderBatchMs"));
+        assertEquals("-100:2400 10000:1920", evidence.getProperty("gameSoundLongRenderBatches"));
+        assertEquals("1", evidence.getProperty("gameSoundLongRenderBatchesOmitted"));
     }
 
     @Test
