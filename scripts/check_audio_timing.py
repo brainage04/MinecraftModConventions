@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that hit-sound onsets in a raw recording match the spacing and causality of attack inputs.
 
-usage: check_audio_timing.py [--stride STAGE=N ...] VIDEO.mp4 [EVENTS.jsonl] [META.json]
+usage: check_audio_timing.py [--stride STAGE=N[:PHASE] ...] VIDEO.mp4 [EVENTS.jsonl] [META.json]
 
 For every marked stage with at least MIN_STAGE_INPUTS regularly spaced attack inputs (`key.mouse.left`
 presses in the event log), decodes mono 48 kHz PCM from VIDEO.mp4 with PTS alignment, detects sharp
@@ -11,8 +11,9 @@ hit-sound onsets, and fails when:
   (c) any consecutive onset gap differs from the expected input spacing by more than MAX_GAP_DEVIATION_MS, or
   (d) the spread (max - min) of consecutive onset gaps exceeds MAX_GAP_SPREAD_MS.
 
-By default every attack press is expected to produce one hit sound (stride 1). Pass `--stride STAGE=2`
-for a stage where only every second press lands a hit (such as vanilla invulnerability frames).
+By default every attack press is expected to produce one hit sound (stride 1, phase 0). Pass
+`--stride STAGE=2` for a stage where every second press starting at press 0 lands a hit (such as vanilla
+invulnerability frames), or `--stride STAGE=2:1` when the audible hits start at press 1 (0 <= PHASE < N).
 
 When EVENTS.jsonl or META.json is omitted, looks beside VIDEO.mp4 for `<stem>.events.jsonl` and
 `<stem>.json` (using META.json's `events` path first when it exists). Exits 0 only when at least one
@@ -48,6 +49,7 @@ ATTACK_KEY = "key.mouse.left"
 MIN_STAGE_INPUTS = 4
 MIN_EVALUABLE_HITS = 2
 DEFAULT_STRIDE = 1
+DEFAULT_PHASE = 0
 # At 30 fps, 5-tick presses alternate 233 and 267 ms (+/-17 ms around 250 ms). Round 11 regular attack
 # stages stayed within 230 to 270 ms (max deviation 20 ms).
 INPUT_REGULARITY_TOLERANCE_MS = 45.0
@@ -80,12 +82,10 @@ MIN_PEAK = 0.05
 MIN_DMAX = 0.04
 REL_PEAK_FRACTION = 0.60
 REL_DMAX_FRACTION = 0.55
-# Pick the upper-quartile rank (at least the second-loudest) among the top expected-hit-count separated
-# peaks: skipping the single loudest resists one merged double-amplitude burst (round 11 cooldown-off
-# Hit 5+6 reached peak 0.309 vs 0.165 normal), while bounding by expected hit count keeps sparse or long
-# stages from collapsing the threshold into hurt-groan tails.
-REF_PEAK_RANK_FRACTION = 0.25
 QUIET_PRE_RATIO = 0.45
+# Round 11 real hits reached prev_pk/pk <= 0.054 when unblocked and <= 0.454 when bunched on top of a
+# previous hurt groan, whereas internal steps inside sustained hit tails measured 0.969 to 1.122.
+QUIET_PRE_PEAK_RATIO = 0.70
 REFINE_THRESHOLD_RATIO = 0.45
 # Round 11's tightest bunched hit pairs were 46.3 ms (thorns-on) and 71.0 ms (cooldown-on).
 MIN_ONSET_GAP_MS = 45.0
@@ -129,31 +129,65 @@ class StageResult(NamedTuple):
     reason: str | None = None
 
 
-def expected_hit_count(press_count: int, stride: int) -> int:
-    """Expected audible hit count when every stride-th press (starting at press 0) lands."""
-    return (press_count + stride - 1) // stride
+class StrideSpec(NamedTuple):
+    stride: int = DEFAULT_STRIDE
+    phase: int = DEFAULT_PHASE
 
 
-def parse_strides(raw_strides: list[str]) -> dict[str, int]:
-    """Parses repeatable `--stride STAGE=N` specs into a stage-id to stride mapping."""
-    strides: dict[str, int] = {}
+DEFAULT_STRIDE_SPEC = StrideSpec(DEFAULT_STRIDE, DEFAULT_PHASE)
+
+
+def format_stride_spec(spec: StrideSpec) -> str:
+    return f"{spec.stride}" if spec.phase == DEFAULT_PHASE else f"{spec.stride}:{spec.phase}"
+
+
+def expected_hit_count(press_count: int, stride: int, phase: int = DEFAULT_PHASE) -> int:
+    """Expected audible hit count when every stride-th press starting at `phase` lands."""
+    if press_count <= phase:
+        return 0
+    return (press_count - phase + stride - 1) // stride
+
+
+def parse_strides(raw_strides: list[str]) -> dict[str, StrideSpec]:
+    """Parses repeatable `--stride STAGE=N[:PHASE]` specs into a stage-id to StrideSpec mapping."""
+    strides: dict[str, StrideSpec] = {}
     for spec in raw_strides:
         if "=" not in spec:
-            raise InputError(f"invalid --stride value {spec!r}: expected STAGE=N")
-        stage_id, raw_n = spec.split("=", 1)
+            raise InputError(f"invalid --stride value {spec!r}: expected STAGE=N[:PHASE]")
+        stage_id, raw_value = spec.split("=", 1)
         stage_id = stage_id.strip()
-        raw_n = raw_n.strip()
+        raw_value = raw_value.strip()
         if not stage_id:
             raise InputError(f"invalid --stride value {spec!r}: stage id is empty")
+        parts = raw_value.split(":")
+        if len(parts) > 2:
+            raise InputError(f"invalid --stride value {spec!r}: expected STAGE=N[:PHASE]")
+        raw_n = parts[0].strip()
         try:
             stride = int(raw_n)
         except ValueError as exc:
             raise InputError(f"invalid --stride value {spec!r}: stride must be a positive integer") from exc
         if stride < 1:
             raise InputError(f"invalid --stride value {spec!r}: stride must be >= 1")
-        if stage_id in strides and strides[stage_id] != stride:
-            raise InputError(f"conflicting --stride values for {stage_id}: {strides[stage_id]} and {stride}")
-        strides[stage_id] = stride
+        if len(parts) == 2:
+            raw_phase = parts[1].strip()
+            try:
+                phase = int(raw_phase)
+            except ValueError as exc:
+                raise InputError(f"invalid --stride value {spec!r}: phase must be an integer") from exc
+            if phase < 0 or phase >= stride:
+                raise InputError(
+                    f"invalid --stride value {spec!r}: phase must satisfy 0 <= phase < stride ({stride})"
+                )
+        else:
+            phase = DEFAULT_PHASE
+        parsed = StrideSpec(stride, phase)
+        if stage_id in strides and strides[stage_id] != parsed:
+            raise InputError(
+                f"conflicting --stride values for {stage_id}: "
+                f"{format_stride_spec(strides[stage_id])} and {format_stride_spec(parsed)}"
+            )
+        strides[stage_id] = parsed
     return strides
 
 
@@ -209,7 +243,7 @@ def decode_mono_pcm(video: Path) -> array.array:
 def read_meta(meta_path: Path) -> dict:
     try:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise InputError(f"could not read metadata {meta_path}: {exc}") from exc
     if not isinstance(meta, dict):
         raise InputError(f"metadata {meta_path} must be a JSON object")
@@ -235,7 +269,7 @@ def load_stages(events_path: Path, selected_start_ms: float) -> list[Stage]:
     last_time_s = 0.0
     try:
         lines = events_path.read_text(encoding="utf-8").splitlines()
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         raise InputError(f"could not read event log {events_path}: {exc}") from exc
     for line_no, raw_line in enumerate(lines, 1):
         if not raw_line.strip():
@@ -334,12 +368,7 @@ def _top_separated_peaks(
 
 
 def _reference_level(top_peaks: list[float]) -> float:
-    if not top_peaks:
-        return 0.0
-    if len(top_peaks) == 1:
-        return top_peaks[0]
-    rank = min(len(top_peaks) - 1, max(1, int(len(top_peaks) * REF_PEAK_RANK_FRACTION)))
-    return top_peaks[rank]
+    return statistics.median(top_peaks) if top_peaks else 0.0
 
 
 def detect_onsets(
@@ -380,6 +409,9 @@ def detect_onsets(
         if i / SAMPLE_RATE < start_s:
             continue
         if pk < pk_thresh or dm < dm_thresh:
+            continue
+        prev_pk = max(frames[m][1] for m in range(idx - pre_start, idx - pre_end))
+        if prev_pk >= pk * QUIET_PRE_PEAK_RATIO:
             continue
         prev_dm = max(frames[m][2] for m in range(idx - pre_start, idx - pre_end))
         if prev_dm >= dm * QUIET_PRE_RATIO:
@@ -445,26 +477,22 @@ def _monotonic_match(onsets: list[float], press_times: list[float], ref_lag_s: f
 
 
 def pair_onsets_to_presses(
-    onsets: list[float], press_times: list[float], stride: int
+    onsets: list[float], press_times: list[float], stride: int, phase: int = DEFAULT_PHASE
 ) -> list[tuple[float, float]]:
-    if not onsets or not press_times:
+    expected_presses = press_times[phase::stride]
+    if not onsets or not expected_presses:
         return []
-    ref_lag_s = _estimate_ref_lag_s(onsets, press_times)
-    if stride > 1:
-        subsets = [press_times[phase::stride] for phase in range(stride)]
-        candidates = [sub for sub in subsets if len(sub) >= len(onsets)]
-        if candidates:
-            matches = [_monotonic_match(onsets, sub, ref_lag_s) for sub in candidates]
-            return min(matches, key=lambda pairs: sum(abs(a - (p + ref_lag_s)) for a, p in pairs))
-    if len(onsets) <= len(press_times):
-        return _monotonic_match(onsets, press_times, ref_lag_s)
-    return [(onset, min(press_times, key=lambda pt: abs(onset - (pt + ref_lag_s)))) for onset in onsets]
+    ref_lag_s = _estimate_ref_lag_s(onsets, expected_presses)
+    if len(onsets) <= len(expected_presses):
+        return _monotonic_match(onsets, expected_presses, ref_lag_s)
+    return [(onset, min(expected_presses, key=lambda pt: abs(onset - (pt + ref_lag_s)))) for onset in onsets]
 
 
 def check_stage(
     samples: array.array,
     stage: Stage,
     stride: int = DEFAULT_STRIDE,
+    phase: int = DEFAULT_PHASE,
     prev_stage_end_s: float = 0.0,
 ) -> StageResult | None:
     """Checks one stage; returns None if the stage does not have >= 4 regularly spaced attack inputs."""
@@ -472,20 +500,21 @@ def check_stage(
     if nominal_ms is None:
         return None
     press_times = [p.time_s for p in stage.presses]
-    exp_hits = expected_hit_count(len(press_times), stride)
+    exp_hits = expected_hit_count(len(press_times), stride, phase)
     expected_gap_ms = nominal_ms * stride
+    stride_desc = f"stride {stride}" if phase == DEFAULT_PHASE else f"stride {stride} phase {phase}"
     if exp_hits < MIN_EVALUABLE_HITS:
         return StageResult(
             stage.stage_id, STATUS_NOT_EVALUATED, len(press_times), exp_hits, 0,
             expected_gap_ms, None, None, None, [],
             reason=(
-                f"expected {exp_hits} hit(s) for {len(press_times)} presses with stride {stride}; "
+                f"expected {exp_hits} hit(s) for {len(press_times)} presses with {stride_desc}; "
                 f"need at least {MIN_EVALUABLE_HITS} to check spacing"
             ),
         )
 
-    # Search before the first press regardless of stage.start_s (bounded by the previous stage's end)
-    # so an early Hit 1 is not clipped when stage_start sits just milliseconds before press 0.
+    # Search before the first press regardless of stage.start_s (bounded by the previous checked stage's
+    # end) so an early Hit 1 is not clipped when stage_start sits just milliseconds before press 0.
     win_start = max(0.0, prev_stage_end_s, press_times[0] - PRE_SEARCH_S)
     win_end = min(
         stage.end_s + POST_SEARCH_S,
@@ -500,12 +529,12 @@ def check_stage(
             extra = f" (stage presses outside 0.0..{video_duration_s:.3f} s video duration)"
         failures.append(
             f"missing or merged hits: detected {len(onsets)} onset(s), expected {exp_hits} "
-            f"({len(press_times)} presses, stride {stride}){extra}"
+            f"({len(press_times)} presses, {stride_desc}){extra}"
         )
     elif len(onsets) > exp_hits:
         failures.append(
             f"extra hits: detected {len(onsets)} onset(s), expected {exp_hits} "
-            f"({len(press_times)} presses, stride {stride})"
+            f"({len(press_times)} presses, {stride_desc})"
         )
 
     min_lag_ms: float | None = None
@@ -513,7 +542,7 @@ def check_stage(
     spread_ms: float | None = None
 
     if onsets:
-        pairs = pair_onsets_to_presses(onsets, press_times, stride)
+        pairs = pair_onsets_to_presses(onsets, press_times, stride, phase)
         lags_ms = [(onset - press) * MILLIS_PER_SECOND for onset, press in pairs]
         min_lag_ms = min(lags_ms)
         early_hits = [(idx + 1, lag) for idx, lag in enumerate(lags_ms) if lag < -MAX_EARLY_MS]
@@ -576,7 +605,7 @@ def check_recording(
     video: Path,
     events: Path,
     meta: Path,
-    strides: dict[str, int] | None = None,
+    strides: dict[str, StrideSpec] | None = None,
     loaded_meta: dict | None = None,
 ) -> list[StageResult]:
     stride_map = strides or {}
@@ -587,19 +616,21 @@ def check_recording(
     checked_ids: set[str] = set()
     prev_end_s = 0.0
     for stage in stages:
-        stride = stride_map.get(stage.stage_id, DEFAULT_STRIDE)
-        result = check_stage(samples, stage, stride=stride, prev_stage_end_s=prev_end_s)
+        spec = stride_map.get(stage.stage_id, DEFAULT_STRIDE_SPEC)
+        result = check_stage(
+            samples, stage, stride=spec.stride, phase=spec.phase, prev_stage_end_s=prev_end_s
+        )
         if result is not None:
             results.append(result)
             checked_ids.add(stage.stage_id)
-        prev_end_s = max(prev_end_s, stage.end_s)
-    for stage_id, stride in stride_map.items():
+            prev_end_s = max(prev_end_s, stage.end_s)
+    for stage_id, spec in stride_map.items():
         if stage_id not in checked_ids:
             results.append(StageResult(
                 stage_id, STATUS_NOT_EVALUATED, 0, 0, 0, 0.0, None, None, None, [],
                 reason=(
-                    f"requested by --stride {stage_id}={stride}, but stage was not found "
-                    f"or lacked at least {MIN_STAGE_INPUTS} regularly spaced presses"
+                    f"requested by --stride {stage_id}={format_stride_spec(spec)}, "
+                    f"but stage was not found or lacked at least {MIN_STAGE_INPUTS} regularly spaced presses"
                 ),
             ))
     return results
@@ -613,8 +644,11 @@ def arguments(argv: list[str]) -> argparse.Namespace:
         "--stride",
         action="append",
         default=[],
-        metavar="STAGE=N",
-        help="Expected attack-press stride for STAGE (default 1; pass STAGE=2 for vanilla i-frames).",
+        metavar="STAGE=N[:PHASE]",
+        help=(
+            "Expected attack-press stride and optional 0-based starting phase for STAGE "
+            "(default 1:0; pass STAGE=2 for vanilla i-frames starting at press 0, or STAGE=2:1 for press 1)."
+        ),
     )
     parser.add_argument("video", type=Path)
     parser.add_argument("events", type=Path, nargs="?")

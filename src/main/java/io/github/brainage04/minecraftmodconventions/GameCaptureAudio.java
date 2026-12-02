@@ -48,10 +48,11 @@ public final class GameCaptureAudio {
     static final int QUEUED_CHUNKS = 600;
     /** Extra pooled chunks beyond the queue: one being filled by the renderer, one being written by the writer. */
     private static final int POOL_EXTRA_CHUNKS = 2;
-    private static final int LONG_RENDER_BATCH_FLOOR_MS = 20;
+    /** Matches RecordClientGameTestTask.MAX_GAME_SOUND_RENDER_BATCH_MS so sub-limit batches never fill the log. */
+    private static final int LONG_RENDER_BATCH_FLOOR_MS = 40;
     /**
-     * Render batches at or above this length (20 ms at 48 kHz) are logged in boundary evidence with their first
-     * recording sample index so the recorder can check only batches overlapping the kept interval.
+     * Render batches strictly longer than this limit (40 ms at 48 kHz) are logged in boundary evidence with their
+     * first recording sample index so the recorder can check only batches overlapping the kept interval.
      */
     static final int LONG_RENDER_BATCH_FLOOR_FRAMES = SAMPLE_RATE * LONG_RENDER_BATCH_FLOOR_MS / 1000;
     /** Maximum number of long render batches listed in boundary evidence; any further ones are counted. */
@@ -259,8 +260,8 @@ public final class GameCaptureAudio {
 
     /**
      * Records render batches whose samples land in the recording ({@code firstIndex + count > 0}): the overall peak
-     * batch length and every batch at or above {@code logFloorFrames}, capped at {@code logLimit} entries with a count
-     * of any further ones. Pre-allocated arrays keep the render thread allocation-free.
+     * batch length and every batch strictly longer than {@code logFloorFrames}, capped at {@code logLimit} entries
+     * with a count of any further ones. Pre-allocated arrays keep the render thread allocation-free.
      */
     static final class LongRenderBatches {
         private final int logFloorFrames;
@@ -280,14 +281,14 @@ public final class GameCaptureAudio {
             if (count <= 0 || firstIndex + count <= 0) {
                 return;
             }
-            if (count <= maxFrames && count < logFloorFrames) {
+            if (count <= maxFrames && count <= logFloorFrames) {
                 return;
             }
             synchronized (this) {
                 if (count > maxFrames) {
                     maxFrames = count;
                 }
-                if (count >= logFloorFrames) {
+                if (count > logFloorFrames) {
                     if (stored < firstIndices.length) {
                         firstIndices[stored] = firstIndex;
                         frameCounts[stored] = count;

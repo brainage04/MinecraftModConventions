@@ -491,38 +491,107 @@ class GameCaptureTest {
 
         // Wholly before sample 0 (offset + first + count <= 0): ignored for both max and the log.
         log.record(-5_000L, 4_800);
-        // Normal short render inside the recording: raises max only.
+        // Normal short render and exact 40 ms boundary (1920 frames): raise max only, never consume log slots.
         log.record(0L, 240);
-        // Straddles sample 0 (firstIndex + count > 0) and exceeds the floor: logged.
+        log.record(5_000L, GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES);
+        // Straddles sample 0 (firstIndex + count > 0) and exceeds 40 ms: logged.
         log.record(-100L, 2_400);
-        log.record(10_000L, 1_920);
-        // Third long batch exceeds the 2-entry cap: counted in omitted and still updates overall max.
+        // Strictly over 40 ms (1921 frames = 40.021 ms): logged in slot 2.
+        log.record(10_000L, GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES + 1);
+        // Third over-limit batch exceeds the 2-entry cap: counted in omitted and still updates overall max.
         log.record(20_000L, 3_000);
 
         Properties evidence = new Properties();
         log.describe(evidence);
         assertEquals("62.500", evidence.getProperty("gameSoundMaxRenderBatchMs"));
-        assertEquals("-100:2400 10000:1920", evidence.getProperty("gameSoundLongRenderBatches"));
+        assertEquals("-100:2400 10000:1921", evidence.getProperty("gameSoundLongRenderBatches"));
         assertEquals("1", evidence.getProperty("gameSoundLongRenderBatchesOmitted"));
     }
 
     @Test
-    void soundPipeStopsWritingWhenThePipeCloses() {
+    void subLimitRenderBatchesDoNotFillTheLogAfterAPreWorldStall() {
+        GameCaptureAudio.LongRenderBatches log = new GameCaptureAudio.LongRenderBatches(
+                GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES,
+                GameCaptureAudio.LONG_RENDER_BATCH_LOG_LIMIT);
+
+        // One 50 ms pre-world stall followed by 80 harmless 25 ms and 39 ms wakeups: none of the sub-limit
+        // batches enter the 64-entry log, so omitted stays 0 and the cleared pre-world stall cannot false-fail.
+        log.record(10_000L, 2_400);
+        for (int i = 0; i < 40; i++) {
+            log.record(400_000L + i * 4_800L, 1_200);
+            log.record(600_000L + i * 4_800L, 1_872);
+        }
+
+        Properties evidence = new Properties();
+        log.describe(evidence);
+        assertEquals("50.000", evidence.getProperty("gameSoundMaxRenderBatchMs"));
+        assertEquals("10000:2400", evidence.getProperty("gameSoundLongRenderBatches"));
+        assertEquals("0", evidence.getProperty("gameSoundLongRenderBatchesOmitted"));
+    }
+
+    @Test
+    void soundPipeStopsWritingWhenThePipeCloses() throws InterruptedException {
+        CountDownLatch inWrite = new CountDownLatch(1);
+        CountDownLatch releaseFail = new CountDownLatch(1);
+        CountDownLatch inCloseLog = new CountDownLatch(1);
+        CountDownLatch enqueuedDuringCloseLog = new CountDownLatch(1);
         OutputStream failing = new OutputStream() {
             @Override
             public void write(int b) throws IOException {
                 throw new IOException("Broken pipe");
             }
+
+            @Override
+            public void write(byte[] b, int off, int len) throws IOException {
+                inWrite.countDown();
+                try {
+                    if (!releaseFail.await(5, TimeUnit.SECONDS)) {
+                        throw new IOException("test timed out waiting to fail write");
+                    }
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException(exception);
+                }
+                throw new IOException() {
+                    @Override
+                    public String getMessage() {
+                        // SoundPipe.runWriter logs exception.getMessage() in its catch block; pause here so the test
+                        // enqueues against a full queue while the writer is closing and logging the pipe error.
+                        inCloseLog.countDown();
+                        try {
+                            enqueuedDuringCloseLog.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException exception) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return "Broken pipe";
+                    }
+                };
+            }
         };
         GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
-        GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(2, 4, () -> failing, state, true);
+        GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(1, 4, () -> failing, state, true);
         ByteBuffer chunk = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
 
         pipe.enqueue(chunk, 4, 0);
-        assertTrue(pipe.finish(1_000L));
-        assertTrue(pipe.isPipeClosed());
-        // Once closed, later enqueues do nothing and are not counted as queue drops.
+        assertTrue(inWrite.await(2, TimeUnit.SECONDS));
+        // Fill the 1-slot queue while the writer is blocked in chunk 0 so the next enqueue would overflow if open.
         pipe.enqueue(chunk, 4, 4);
+
+        releaseFail.countDown();
+        boolean closedDuringLog = false;
+        try {
+            assertTrue(inCloseLog.await(2, TimeUnit.SECONDS));
+            closedDuringLog = pipe.isPipeClosed();
+            pipe.enqueue(chunk, 4, 8);
+        } finally {
+            enqueuedDuringCloseLog.countDown();
+        }
+        assertTrue(pipe.finish(1_000L));
+        assertTrue(closedDuringLog);
+        assertTrue(pipe.isPipeClosed());
+        assertEquals(0L, state.droppedFrames);
+        // Once closed, later enqueues do nothing and are not counted as queue drops.
+        pipe.enqueue(chunk, 4, 12);
         assertEquals(0L, state.droppedFrames);
     }
 
