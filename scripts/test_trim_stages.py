@@ -765,6 +765,20 @@ class ClipJoinTimingTest(unittest.TestCase):
         )
         self.assertLess(post_audio_peak, AUDIO_SILENCE_THRESHOLD)
 
+    def test_trim_onto_its_own_recording_replaces_it(self):
+        audio_source = tone_burst_source(
+            [(onset, onset + AUDIO_TONE_DURATION_S) for onset in self.TONE_ONSETS_S]
+        )
+        fixture, shown = self.make_stage_fixture(audio_source=audio_source)
+        fixture.cut = fixture.video
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        stages = json.loads(fixture.cut.with_suffix(".stages.json").read_text())
+        self.assertEqual(trim_stages.frame_count(fixture.cut), stages[-1]["endFrameExclusive"])
+        self.assertLess(trim_stages.frame_count(fixture.cut), fixture.count)
+        self.assertIsNotNone(trim_stages.audio_stream_info(fixture.cut))
+
 
 if __name__ == "__main__":
     unittest.main()
