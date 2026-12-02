@@ -113,8 +113,8 @@ public final class ClientGameTestCommands {
     }
 
     /**
-     * The chat lines the panel draws now and how long ago the newest of them arrived: each wrapped line counts once,
-     * as drawn, so a message that wraps to three lines is three. A message's lines fade out
+     * The step's chat lines the panel draws now and how long ago the newest arrived: each wrapped line counts once.
+     * Only lines added at or after the last caption's GUI tick belong to the step. A message's lines fade out
      * {@link #CHAT_LINE_VISIBLE_TICKS} client ticks after it arrived, unless the chat screen is open. The scroll
      * position is not read: a film never scrolls the chat.
      */
@@ -133,7 +133,7 @@ public final class ClientGameTestCommands {
                 List<GuiMessage.Line> lines = (List<GuiMessage.Line>) field.get(chat);
                 int[] addedTimes = lines.stream().mapToInt(GuiMessage.Line::addedTime).toArray();
                 return visibleChat(addedTimes, chat.getLinesPerPage(), client.gui.hud.getGuiTicks(),
-                        chat.isChatFocused());
+                        chat.isChatFocused(), ClientGameTestRecordingHud.captionShownGuiTick());
             } catch (ReflectiveOperationException exception) {
                 throw new AssertionError("Cannot read the client's chat lines", exception);
             }
@@ -148,13 +148,14 @@ public final class ClientGameTestCommands {
      * {@link #visibleChat(ClientGameTestContext)} from the lines' arrival ticks, newest line first. The age is that of
      * the newest line drawn, or {@link StepPacing#NO_TEXT} when none is.
      */
-    static VisibleChat visibleChat(int[] addedTimes, int linesPerPage, int guiTicks, boolean focused) {
+    static VisibleChat visibleChat(
+            int[] addedTimes, int linesPerPage, int guiTicks, boolean focused, int stepStartGuiTick) {
         int drawn = Math.min(addedTimes.length, linesPerPage);
         int visible = 0;
         int newestAge = StepPacing.NO_TEXT;
         for (int index = 0; index < drawn; index++) {
             int age = guiTicks - addedTimes[index];
-            if (focused || age < CHAT_LINE_VISIBLE_TICKS) {
+            if (addedTimes[index] >= stepStartGuiTick && (focused || age < CHAT_LINE_VISIBLE_TICKS)) {
                 visible++;
                 newestAge = Math.min(newestAge, age);
             }
@@ -163,8 +164,9 @@ public final class ClientGameTestCommands {
     }
 
     /** How many chat lines the panel draws, from the lines' arrival ticks, newest line first. */
-    static int visibleChatLines(int[] addedTimes, int linesPerPage, int guiTicks, boolean focused) {
-        return visibleChat(addedTimes, linesPerPage, guiTicks, focused).lines();
+    static int visibleChatLines(
+            int[] addedTimes, int linesPerPage, int guiTicks, boolean focused, int stepStartGuiTick) {
+        return visibleChat(addedTimes, linesPerPage, guiTicks, focused, stepStartGuiTick).lines();
     }
 
     /** Waits until each of these texts appears in some chat message, then fails naming what is there. */

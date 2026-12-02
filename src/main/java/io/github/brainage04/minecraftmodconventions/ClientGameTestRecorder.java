@@ -68,7 +68,7 @@ public final class ClientGameTestRecorder {
     public static void stopRecording(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
         try {
-            RuntimeChecks.endFilm();
+            context.runOnClient(client -> RuntimeChecks.endFilm());
         } finally {
             context.runOnClient(client -> {
                 if (ClientGameTestRecordingSession.isEnabled() && client.level != null) {
