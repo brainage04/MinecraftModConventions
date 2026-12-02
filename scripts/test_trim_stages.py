@@ -55,6 +55,9 @@ LATE_AUDIO_DURATION_S = 6.0
 PRE_MARGIN_FPS = 10
 PRE_MARGIN_AUDIO_DURATION_S = 3.08
 SHORT_AUDIO_DURATION_S = 2.9
+DEFAULT_FPS = 30
+DELAYED_CAPTION_LAG_FRAMES = 6
+SOURCE_START_DELTA_MS = 1.0
 
 
 def marker_of(video, index):
@@ -282,6 +285,23 @@ class CaptionRecordStartTest(unittest.TestCase):
 
         self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
         self.assertRegex(printed, r"R5 FAIL stage a: caption 1 is in force at the start marker")
+
+    def test_stages_json_records_source_start_millis_of_a_delayed_opening_caption_frame(self):
+        shown = frame_at_or_after(PUSH_S, DEFAULT_FPS) + DELAYED_CAPTION_LAG_FRAMES
+        fixture = Fixture(self, fps=DEFAULT_FPS, shown=[(shown, 1)])
+        source_times = trim_stages.frame_times(fixture.video)
+        expected_ms = START_MS + source_times[shown] * trim_stages.MILLIS_PER_SECOND
+
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        stages = json.loads(fixture.cut.with_suffix(".stages.json").read_text())
+        self.assertEqual(len(stages), 1)
+        self.assertIn("sourceStartMillis", stages[0])
+        self.assertNotIsInstance(stages[0]["sourceStartMillis"], bool)
+        self.assertIsInstance(stages[0]["sourceStartMillis"], (int, float))
+        self.assertAlmostEqual(stages[0]["sourceStartMillis"], expected_ms, delta=SOURCE_START_DELTA_MS)
+        self.assertGreater(stages[0]["sourceStartMillis"], ms(STAGE_START_S))
 
 
 class ClipEndTest(unittest.TestCase):
