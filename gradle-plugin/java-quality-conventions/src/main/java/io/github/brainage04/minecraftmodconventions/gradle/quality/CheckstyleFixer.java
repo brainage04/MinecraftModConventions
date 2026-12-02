@@ -25,6 +25,7 @@ final class CheckstyleFixer {
 
     private static final String THIS = "this.";
     private static final int TAB_WIDTH = 8;
+    private static final int QUALIFIED_NAME_STEP = 2;
     private static final String OPERATOR_CHARACTERS = "+-*/%&|^<>=!";
     private static final Set<String> ASSIGNMENT_OPERATORS =
             Set.of("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=");
@@ -71,7 +72,7 @@ final class CheckstyleFixer {
                 case FINAL_PARAMETERS -> {
                     Matcher name = PARAMETER_NAME.matcher(violation.message());
                     if (name.find() && !tokens.get(tokenIndex).is("final") && namesParameter(tokens, tokenIndex, name.group(1))
-                            && !reassignedInBody(tokens, tokenIndex, name.group(1))) {
+                            && !reassignedInBody(tokens, tokenIndex, name.group(1), false)) {
                         insertions.putIfAbsent(offset, "final ");
                     }
                 }
@@ -79,7 +80,8 @@ final class CheckstyleFixer {
                     Token token = tokens.get(tokenIndex);
                     int start = token.kind() == Kind.IDENT && token.text().equals(quoted(violation.message()))
                             && !hasOtherDeclarators(tokens, tokenIndex) ? declarationStart(tokens, tokenIndex) : -1;
-                    if (start >= 0) {
+                    if (start >= 0 && (enhancedForColon(tokens, tokenIndex) < 0
+                            || !reassignedInBody(tokens, tokenIndex, token.text(), true))) {
                         insertions.putIfAbsent(tokens.get(start).offset(), "final ");
                     }
                 }
@@ -149,7 +151,7 @@ final class CheckstyleFixer {
      * {@code final} would cover them all, and the others may be assigned again.
      */
     private static boolean hasOtherDeclarators(List<Token> tokens, int nameIndex) {
-        if (nameIndex + 1 < tokens.size() && tokens.get(nameIndex + 1).is(":")) {
+        if (enhancedForColon(tokens, nameIndex) >= 0) {
             return false;
         }
         List<Token> others = new ArrayList<>();
@@ -158,11 +160,11 @@ final class CheckstyleFixer {
     }
 
     /**
-     * Whether the body of the method whose parameter list holds the token at {@code from} assigns {@code name}, with
-     * {@code =}, a compound assignment, {@code ++} or {@code --}. A parameter that the body assigns cannot be
-     * {@code final}. A same-named local or lambda parameter counts too, which only leaves a {@code final} out.
+     * Whether the body after the header holding {@code from} assigns {@code name}. A same-named local or lambda
+     * parameter counts too, which only leaves a {@code final} out. Loop edits require a braced body so an
+     * unrecognized statement cannot hide a reassignment.
      */
-    private static boolean reassignedInBody(List<Token> tokens, int from, String name) {
+    private static boolean reassignedInBody(List<Token> tokens, int from, String name, boolean loop) {
         int depth = 0;
         int index = from;
         while (index < tokens.size() && !(depth == 0 && tokens.get(index).is(")"))) {
@@ -172,6 +174,9 @@ final class CheckstyleFixer {
                 depth--;
             }
             index++;
+        }
+        if (loop && (index + 1 >= tokens.size() || !tokens.get(index + 1).is("{"))) {
+            return true;
         }
         while (index < tokens.size() && !tokens.get(index).is("{") && !tokens.get(index).is(";")) {
             index++;
@@ -240,13 +245,10 @@ final class CheckstyleFixer {
             Token token = tokens.get(index);
             if (token.is(")")) {
                 int open = openingParenthesis(tokens, index);
-                boolean annotation = open >= 2 && tokens.get(open - 1).kind() == Kind.IDENT
-                        && tokens.get(open - 2).is("@");
-                if (!annotation) {
+                if (open < 0 || !CodeConventionsScanner.isAnnotationName(tokens, open - 1)) {
                     break;
                 }
-                start = open - 2;
-                index = open - 3;
+                index = open - 1;
             } else if (token.is(">")) {
                 angle++;
                 start = index--;
@@ -267,9 +269,33 @@ final class CheckstyleFixer {
         boolean startsStatement = boundary < 0 || tokens.get(boundary).is(";") || tokens.get(boundary).is("{")
                 || tokens.get(boundary).is("}") || tokens.get(boundary).is(":");
         boolean startsEnhancedFor = boundary > 0 && tokens.get(boundary).is("(")
-                && tokens.get(boundary - 1).is("for") && nameIndex + 1 < tokens.size()
-                && tokens.get(nameIndex + 1).is(":");
+                && tokens.get(boundary - 1).is("for") && enhancedForColon(tokens, nameIndex) >= 0;
         return (startsStatement || startsEnhancedFor) && !tokens.get(start).is("final") ? start : -1;
+    }
+
+    private static int enhancedForColon(List<Token> tokens, int nameIndex) {
+        int index = nameIndex + 1;
+        while (index < tokens.size()) {
+            if (tokens.get(index).is("[")) {
+                index = JavaTokens.matching(tokens, index) + 1;
+            } else if (tokens.get(index).is("@")) {
+                index++;
+                if (index >= tokens.size() || tokens.get(index).kind() != Kind.IDENT) {
+                    return -1;
+                }
+                index++;
+                while (index + 1 < tokens.size() && tokens.get(index).is(".")
+                        && tokens.get(index + 1).kind() == Kind.IDENT) {
+                    index += QUALIFIED_NAME_STEP;
+                }
+                if (index < tokens.size() && tokens.get(index).is("(")) {
+                    index = JavaTokens.matching(tokens, index) + 1;
+                }
+            } else {
+                return tokens.get(index).is(":") ? index : -1;
+            }
+        }
+        return -1;
     }
 
     private static int openingParenthesis(List<Token> tokens, int close) {

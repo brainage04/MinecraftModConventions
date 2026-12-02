@@ -147,6 +147,22 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                         <property name="applyToPackage" value="false"/>
                         <property name="applyToPrivate" value="false"/>
                     </module>
+                    <!-- Checkstyle 13.9.0 misreports else-assigned iteration variables:
+                         FinalLocalVariableCheck.java:322-336,517-525. Suppress only a write to that loop variable. -->
+                    <module name="SuppressionXpathSingleFilter">
+                        <property name="checks" value="FinalLocalVariable"/>
+                        <property name="query" value="//FOR_EACH_CLAUSE/VARIABLE_DEF/IDENT[
+                            some $write in ancestor::LITERAL_FOR[1]/*[last()]/descendant-or-self::*[
+                                self::INC or self::DEC or self::POST_INC or self::POST_DEC or self::ASSIGN
+                                or self::PLUS_ASSIGN or self::MINUS_ASSIGN or self::STAR_ASSIGN or self::DIV_ASSIGN
+                                or self::MOD_ASSIGN or self::SL_ASSIGN or self::SR_ASSIGN or self::BSR_ASSIGN
+                                or self::BAND_ASSIGN or self::BOR_ASSIGN or self::BXOR_ASSIGN
+                            ]/*[1][self::IDENT]
+                            satisfies $write/@text = @text
+                                and $write/ancestor::LITERAL_FOR[1] is ancestor::LITERAL_FOR[1]
+                                and $write/ancestor::OBJBLOCK[1] is ancestor::OBJBLOCK[1]
+                        ]"/>
+                    </module>
                     <module name="SuppressionXpathSingleFilter">
                         <property name="checks" value="TypeName"/>
                         <property name="query" value="//ENUM_DEF[not(OBJBLOCK/ENUM_CONSTANT_DEF)]/IDENT"/>

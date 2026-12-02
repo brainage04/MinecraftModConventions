@@ -348,7 +348,7 @@ public final class CodeConventionsScanner {
         return false;
     }
 
-    private static boolean isAnnotationName(List<Token> tokens, int last) {
+    static boolean isAnnotationName(List<Token> tokens, int last) {
         int index = last;
         while (index >= 2 && tokens.get(index - 1).is(".") && tokens.get(index - 2).kind() == Kind.IDENT) {
             index -= 2;

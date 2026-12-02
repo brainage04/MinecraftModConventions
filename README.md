@@ -266,7 +266,7 @@ The check belongs to the strict policy: `-PstrictQuality=false` skips it, `-Pstr
 | Module | What it checks | Findings in the fleet | Mods |
 | --- | --- | --- | --- |
 | `FinalParameters` | `final` on constructor and method parameters with a body. Interface methods (default and static ones too), abstract methods and record components are exempt. | 9152 | 26 |
-| `FinalLocalVariable` | `final` on a local that is never reassigned. An enhanced-for variable is exempt, because `fixStyle` cannot add it. | 8775 | 26 |
+| `FinalLocalVariable` | `final` on a local or enhanced-for variable that is never reassigned. | 8775 | 26 |
 | `RequireThis` | `this.` on instance fields and instance method calls, in every class. Static members never take `this.`. | 6243 | 25 |
 | `NeedBraces` | braces on `if`, `else`, `for`, `while` and `do`. | 1491 | 17 |
 | `IllegalImport` | no nullability annotation from `org.jspecify`, `org.checkerframework`, `androidx.annotation`, `edu.umd.cs.findbugs.annotations`, `org.eclipse.jdt.annotation`, and no `javax.annotation` or `jakarta.annotation` `Nullable`, `Nonnull` or `CheckForNull`. `org.jetbrains.annotations` is the one to use. | 31 | 7 |

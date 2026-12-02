@@ -1,0 +1,11 @@
+diff --git a/gradle-plugin/java-quality-conventions/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/quality/CheckstyleFixer.java b/gradle-plugin/java-quality-conventions/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/quality/CheckstyleFixer.java
+--- a/gradle-plugin/java-quality-conventions/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/quality/CheckstyleFixer.java
++++ b/gradle-plugin/java-quality-conventions/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/quality/CheckstyleFixer.java
+@@ -80,6 +80,5 @@
+                     int start = token.kind() == Kind.IDENT && token.text().equals(quoted(violation.message()))
+                             && !hasOtherDeclarators(tokens, tokenIndex) ? declarationStart(tokens, tokenIndex) : -1;
+-                    if (start >= 0 && (enhancedForColon(tokens, tokenIndex) < 0
+-                            || !reassignedInBody(tokens, tokenIndex, token.text(), true))) {
++                    if (start >= 0) {
+                         insertions.putIfAbsent(tokens.get(start).offset(), "final ");
+                     }

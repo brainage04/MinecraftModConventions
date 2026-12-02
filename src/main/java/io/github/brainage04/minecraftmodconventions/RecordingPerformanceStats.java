@@ -95,7 +95,7 @@ final class RecordingPerformanceStats {
             summary.setProperty("perfTpsMin", format(this.tpsMin));
             final List<String> tps = new ArrayList<>();
             final List<String> mspt = new ArrayList<>();
-            for (double[] second : this.seconds) {
+            for (final double[] second : this.seconds) {
                 tps.add(second == null ? "-" : String.format(Locale.ROOT, "%.1f", second[0]));
                 mspt.add(second == null ? "-" : String.format(Locale.ROOT, "%.1f", second[1]));
             }

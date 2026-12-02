@@ -544,6 +544,8 @@ class StyleChecksTest {
         clearSources();
         source("LoopDeclarations", """
                 final class LoopDeclarations {
+                    private int value;
+
                     int sum(final int[][] rows, final int[] values) {
                         int total = 0;
                         for (int row[] : rows) {
@@ -552,7 +554,19 @@ class StyleChecksTest {
                         for (@java.lang.SuppressWarnings("unused") int value : values) {
                             total += value;
                         }
+                        for (int row @LoopDeclarations.Dimension("item") [] : rows) {
+                            total += row.length;
+                        }
+                        for (int value : values) {
+                            this.value++;
+                            total += value;
+                        }
                         return total;
+                    }
+
+                    @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_USE)
+                    @interface Dimension {
+                        String value();
                     }
                 }
                 """);

@@ -56,7 +56,7 @@ final class ServerTickWindow {
         final long stall = running > STALL_SLOTS * slotNanos ? running : 0;
         double busyNanos = stall;
         long maxNanos = stall;
-        for (long[] tick : this.ticks) {
+        for (final long[] tick : this.ticks) {
             busyNanos += Math.max(slotNanos, tick[1]);
             maxNanos = Math.max(maxNanos, tick[1]);
         }
