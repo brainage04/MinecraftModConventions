@@ -475,6 +475,41 @@ class RecordClientGameTestTaskTest {
         assertTrue(straddleFailures.get(0).contains("200.000"), straddleFailures.get(0));
     }
 
+    private static Map<String, Object> keptSoundBatch(String batch) {
+        long captureStartSeconds = 1_800_000_000L;
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("captureStartUs", captureStartSeconds * 1_000_000L);
+        evidence.put("selectedStartEpochSeconds", captureStartSeconds + 1.0);
+        evidence.put("selectedEndExclusiveEpochSeconds", captureStartSeconds + 2.0);
+        evidence.put("gameSoundLongRenderBatches", batch);
+        return evidence;
+    }
+
+    @Test
+    void legacySourceCountsStayUnknownAndOnlyFailInsideTheKeptInterval() {
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(keptSoundBatch("0:3216")));
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(keptSoundBatch("96000:3216")));
+        List<String> failures = RecordClientGameTestTask.gameSoundFailures(keptSoundBatch("50000:3216"));
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0).contains("unknown sound source(s) started"), failures.get(0));
+    }
+
+    @Test
+    void silentAndStartedStallsRespectBothKeptBoundaries() {
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(keptSoundBatch("47000:3216:0")));
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(keptSoundBatch("95000:3216:0")));
+        List<String> started = RecordClientGameTestTask.gameSoundFailures(keptSoundBatch("95000:3216:1"));
+        assertEquals(1, started.size());
+        assertTrue(started.get(0).contains("1 sound source(s) started"), started.get(0));
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(keptSoundBatch("0:12001:0")));
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(keptSoundBatch("96000:12001:0")));
+        for (String batch : List.of("47000:12001:0", "95000:12001:0")) {
+            List<String> failures = RecordClientGameTestTask.gameSoundFailures(keptSoundBatch(batch));
+            assertEquals(1, failures.size());
+            assertTrue(failures.get(0).contains("0 sound source(s) started"), failures.get(0));
+        }
+    }
+
     @Test
     void omittedLongRenderBatchesFailOnlyWhenPeakExceedsLimitWithoutAKeptFailure() {
         Map<String, Object> subThresholdOmitted = new LinkedHashMap<>();
@@ -533,7 +568,7 @@ class RecordClientGameTestTaskTest {
 
     @Test
     void longRenderBatchEntriesRequireNonnegativeSourceStartCounts() {
-        for (String entry : List.of("1000:3216", "1000:3216:-1", "1000:3216:bad", "1000:3216:0:1")) {
+        for (String entry : List.of("1000", "1000:3216:-1", "1000:3216:bad", "1000:3216:0:1")) {
             List<String> failures = RecordClientGameTestTask.gameSoundFailures(
                     Map.of("gameSoundLongRenderBatches", entry));
             assertEquals(1, failures.size());
