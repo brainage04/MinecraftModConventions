@@ -513,7 +513,7 @@ def check_stage(
             ),
         )
 
-    # Search before the first press regardless of stage.start_s (bounded by the previous checked stage's
+    # Search before the first press regardless of stage.start_s (bounded by the previous stage's
     # end) so an early Hit 1 is not clipped when stage_start sits just milliseconds before press 0.
     win_start = max(0.0, prev_stage_end_s, press_times[0] - PRE_SEARCH_S)
     win_end = min(
