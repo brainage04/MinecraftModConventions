@@ -87,8 +87,11 @@ public final class ClientGameTestRecorder {
     }
 
     /**
-     * Shows a step and keeps it on screen for {@code holdTicks}, the length of its shot. The shot is a declared hold:
-     * R3 lets the picture stand still through it ({@link ClientGameTestStages#hold}).
+     * Shows a step and keeps it on screen for its shot: {@link StepPacing}'s hold for the text on screen, or
+     * {@code holdTicks} when that is longer. The shot is a declared hold: R3 lets the picture stand still through it
+     * ({@link ClientGameTestStages#hold}). A film that holds a step at its end with
+     * {@link ClientGameTestStages#endStage(ClientGameTestContext, String)} uses {@link #showStep} here, or the step
+     * holds twice.
      */
     public static void showStepAndHold(
             ClientGameTestContext context, String id, String title, String subtitle, int holdTicks) {
@@ -97,9 +100,7 @@ public final class ClientGameTestRecorder {
             throw new IllegalArgumentException("holdTicks must not be negative: " + holdTicks);
         }
         showStep(context, id, title, subtitle);
-        if (holdTicks > 0) {
-            ClientGameTestStages.hold(context, holdTicks);
-        }
+        ClientGameTestStages.hold(context, ClientGameTestStages.stepHoldTicks(context, holdTicks));
     }
 
     public static void log(ClientGameTestContext context, String message) {

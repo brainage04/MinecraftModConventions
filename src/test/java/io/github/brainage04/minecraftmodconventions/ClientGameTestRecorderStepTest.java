@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
@@ -13,8 +14,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientGameTestRecorderStepTest {
+    @AfterEach
+    void clearCaption() {
+        ClientGameTestRecordingHud.clear();
+    }
+
     @Test
-    void showStepAndHoldShowsTheStepAndHoldsItForItsTicks() {
+    void showStepAndHoldShowsTheStepAndRaisesAShortHoldToTheRuleForItsTwoCaptionLines() {
         RecordingTestContext context = new RecordingTestContext();
 
         String printed = capture(() -> ClientGameTestRecorder.showStepAndHold(
@@ -23,7 +29,28 @@ class ClientGameTestRecorderStepTest {
         assertTrue(
                 printed.startsWith("[CLIENT_GAMETEST_RECORDER] simpletpa.request | Teleport request | You ask Friend"),
                 printed);
-        assertEquals(List.of(15), context.waits());
+        assertEquals(List.of(StepPacing.holdTicks(2)), context.waits());
+    }
+
+    @Test
+    void showStepAndHoldKeepsAHoldLongerThanTheRule() {
+        RecordingTestContext context = new RecordingTestContext();
+        int longer = StepPacing.holdTicks(2) + 1;
+
+        capture(() -> ClientGameTestRecorder.showStepAndHold(
+                context, "simpletpa.request", "Teleport request", "You ask Friend", longer));
+
+        assertEquals(List.of(longer), context.waits());
+    }
+
+    @Test
+    void showStepAndHoldWithNoTicksStillHoldsTheRule() {
+        RecordingTestContext context = new RecordingTestContext();
+
+        capture(() -> ClientGameTestRecorder.showStepAndHold(
+                context, "simpletpa.request", "Teleport request", "", 0));
+
+        assertEquals(List.of(StepPacing.holdTicks(1)), context.waits());
     }
 
     @Test

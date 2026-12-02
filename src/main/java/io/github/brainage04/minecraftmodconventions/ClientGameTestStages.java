@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Options;
 
@@ -30,6 +31,12 @@ public final class ClientGameTestStages {
      * a stage up to its marker, so a caption pushed on the marker's own tick is never drawn.
      */
     public static final int STAGE_TAIL_TICKS = StageChecks.STAGE_TAIL_TICKS;
+
+    /** The picture {@code scripts/trim_stages.py} keeps after an end marker, its {@code TRAIL} (line 29): 0.12 s. */
+    private static final int TRAIL_MILLIS = 120;
+
+    /** The ticks a stage's scene stays as it is after its end marker, so the cut's trail still shows this stage. */
+    static final int TRAIL_TICKS = Math.ceilDiv(TRAIL_MILLIS, SharedConstants.MILLIS_PER_TICK);
 
     private ClientGameTestStages() {
     }
@@ -128,16 +135,39 @@ public final class ClientGameTestStages {
     }
 
     /**
-     * Ends a filmed stage and keeps the scene as it is for a moment: a cut keeps a little picture
-     * after the end marker, and that picture must still show this stage.
+     * Holds the step for {@link StepPacing}'s time as a declared hold, inside the stage because the cut keeps only
+     * a {@link #TRAIL_TICKS} trail after the end marker, then ends the stage and keeps the scene as it is for
+     * {@code holdAfterTicks}: the picture the cut keeps after the marker must still show this stage.
      */
     public static void endStage(ClientGameTestContext context, String id, int holdAfterTicks) {
         Objects.requireNonNull(context, "context");
         if (holdAfterTicks < 0) {
             throw new IllegalArgumentException("holdAfterTicks must not be negative: " + holdAfterTicks);
         }
+        hold(context, stepHoldTicks(context, 0));
         endStage(id);
         context.waitTicks(holdAfterTicks);
+    }
+
+    /**
+     * Ends a filmed stage after {@link StepPacing}'s hold, and leaves the scene as it is for {@link #TRAIL_TICKS}.
+     */
+    public static void endStage(ClientGameTestContext context, String id) {
+        endStage(context, id, TRAIL_TICKS);
+    }
+
+    /**
+     * {@code max(rule, explicit)}: the hold {@link StepPacing} gives a step with {@code captionLines} and
+     * {@code chatLines} lines of text on screen, or {@code explicitTicks} when the film holds longer.
+     */
+    static int stepHoldTicks(int captionLines, int chatLines, int explicitTicks) {
+        return Math.max(StepPacing.holdTicks(Math.addExact(captionLines, chatLines)), explicitTicks);
+    }
+
+    /** {@link #stepHoldTicks(int, int, int)} for the text on screen now: the caption panel's and the chat's. */
+    static int stepHoldTicks(ClientGameTestContext context, int explicitTicks) {
+        return stepHoldTicks(
+                ClientGameTestRecordingHud.captionTextLines(), ClientGameTestCommands.visibleChatLines(context), explicitTicks);
     }
 
     static String markerLine(String marker, long millis, String id) {

@@ -33,6 +33,20 @@ class ClientGameTestRecordingHudTest {
     }
 
     @Test
+    void theCaptionTextBlocksAreItsNonBlankTitleAndSubtitle() {
+        assertEquals(0, ClientGameTestRecordingHud.captionTextLines());
+
+        ClientGameTestRecordingHud.showStep("a", "Rule on: the bed explodes", "Drops go to your inventory");
+        assertEquals(2, ClientGameTestRecordingHud.captionTextLines());
+
+        ClientGameTestRecordingHud.showStep("b", "Rule on: the bed explodes", "  ");
+        assertEquals(1, ClientGameTestRecordingHud.captionTextLines());
+
+        ClientGameTestRecordingHud.clear();
+        assertEquals(0, ClientGameTestRecordingHud.captionTextLines());
+    }
+
+    @Test
     void thePerformancePanelRectangleIsReadOnceAndThenForgotten() {
         ClientGameTestRecordingHud.recordPerformancePanelRect(new int[] {500, 300, 130, 41});
 

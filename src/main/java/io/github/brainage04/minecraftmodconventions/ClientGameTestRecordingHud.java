@@ -44,6 +44,7 @@ public final class ClientGameTestRecordingHud {
     private static volatile Step currentStep;
     /** The step's title and subtitle as one line, kept so the event log reads a string it need not build every tick. */
     private static volatile String caption = "";
+    private static volatile int captionTextLines;
     private static volatile PerformanceOverlayPlacement overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
     private static final AtomicInteger CAPTION_IDS = new AtomicInteger();
     /** The id of the caption this frame's panel drew, or {@link #NO_CAPTION}. */
@@ -76,6 +77,7 @@ public final class ClientGameTestRecordingHud {
         CaptionWording.requireDescribesTheMod(title);
         CaptionWording.requireDescribesTheMod(subtitle);
         String text = captionOf(title, subtitle);
+        captionTextLines = (clean(title).isBlank() ? 0 : 1) + (clean(subtitle).isBlank() ? 0 : 1);
         if (!isEnabledForEnvironment()) {
             RuntimeChecks.caption(id, text);
             return;
@@ -154,6 +156,7 @@ public final class ClientGameTestRecordingHud {
     public static void clear() {
         currentStep = null;
         caption = "";
+        captionTextLines = 0;
         CAPTION_IDS.set(0);
         drawnCaptionId = NO_CAPTION;
         overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
@@ -161,6 +164,16 @@ public final class ClientGameTestRecordingHud {
         synchronized (LOG_LOCK) {
             LOG_LINES.clear();
         }
+    }
+
+    /**
+     * The lines of text the current caption shows a viewer: its title and its subtitle when each is not blank. The
+     * panel draws each on one line, cut with an ellipsis past {@link #MAX_WIDTH}, and its header, scenario id and
+     * log lines are the recorder's own and not counted. Counted from the step even when the panel is not drawn, so a
+     * rehearsal paces as the recording does.
+     */
+    static int captionTextLines() {
+        return captionTextLines;
     }
 
     /** The caption on screen, the title and subtitle of the current step joined by {@code " | "}, or empty. */
