@@ -170,3 +170,8 @@ note = "A-3211 item 5: a stage's end marker is not written before its work is do
 value = 1
 unit = "rule"
 note = "A-3211 item 5: a caption changes only as its stage starts, unless the stage declares a live caption."
+
+[checks.R6]
+value = 1
+unit = "rule"
+note = "A-3499: every film holds one client-settings profile. The harness compares the settings every client tick and writes a rule_check line at each stage end, and one with an empty stage_id for drift outside any stage. A film that changes a setting says so with a setting_opt_out line."

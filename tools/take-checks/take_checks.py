@@ -20,7 +20,7 @@ CHECK_ORDER = (
     "P1", "P2", "P3", "P4", "P5", "P6", "I1", "I3", "I4", "C4",
     "M5", "M1", "M2", "M3", "Path", "Work size", "N3",
     "H1", "H2", "H3", "H4", "H5", "B1", "B6", "B3", "B4", "B5",
-    "M4", "S1", "S2", "R1", "R2", "R4",
+    "M4", "S1", "S2", "R1", "R2", "R4", "R6",
 )
 NOT_IMPLEMENTED = {
     "B1": "needs paired before/after start snapshots from instrumentation step 3",
@@ -33,7 +33,7 @@ EVENT_STREAMS = {
     "goal_reached", "failure", "inventory", "screen_step", "setting_change",
     "action_intent", "action", "damage", "retry", "landing", "death", "stall",
     "wrong_result", "movement_cause", "work_plan", "planned_path", "frame", "audio",
-    "rule_check", "hold", "span", "caption",
+    "rule_check", "hold", "span", "caption", "setting_opt_out",
 }
 REQUIRED_TICK_COLUMNS = {
     "tick", "pos_x", "pos_y", "pos_z", "vel_x", "vel_y", "vel_z", "yaw",
@@ -1371,7 +1371,7 @@ def open_caption_spans(take: Take) -> list[str]:
 
 
 def check_runtime_rule(take: Take, rule: str) -> Result:
-    """R1, R2 and R4: the harness's own verdict on every stage occurrence that ended, from its `rule_check` lines.
+    """R1, R2, R4 and R6: the harness's own verdict on every stage occurrence that ended, from its `rule_check` lines.
     A film with no stage markers has one `span` line per caption, and each is an ended occurrence. A marked stage
     with no end marker, and a caption span that opened (`span_start`) and never closed, fail every rule. A stage id
     that occurs N times needs N verdicts for each rule."""
@@ -1431,6 +1431,7 @@ CHECKS = {
     "R1": lambda take, config: check_runtime_rule(take, "R1"),
     "R2": lambda take, config: check_runtime_rule(take, "R2"),
     "R4": lambda take, config: check_runtime_rule(take, "R4"),
+    "R6": lambda take, config: check_runtime_rule(take, "R6"),
     "M4": check_m4,
     "S1": check_s1,
     "S2": lambda take, config: missing(take, NOT_IMPLEMENTED["S2"]),
