@@ -147,6 +147,13 @@ public final class InputOverlayState {
         }
     }
 
+    /**
+     * Whether the overlay draws its cursor for {@code screen} with the mouse at {@code (x, y)}.
+     */
+    public boolean cursorPointing(Object screen, double x, double y) {
+        return screen != null;
+    }
+
     /** Forgets every key, click and undrawn press, for the start of a recording. */
     public void clear() {
         down.clear();

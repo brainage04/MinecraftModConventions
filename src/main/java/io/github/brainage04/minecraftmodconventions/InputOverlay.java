@@ -209,7 +209,8 @@ public final class InputOverlay {
                 chatColumnWidth(client));
         graphics.nextStratum();
         renderCaps(graphics, client, caps, origin, now, nowNanos);
-        if (hasFreeCursor(client)) {
+        boolean pointing = cursorPointing(client);
+        if (pointing && hasFreeCursor(client)) {
             renderCursor(graphics, client);
         }
     }
@@ -545,6 +546,10 @@ public final class InputOverlay {
         int tailLeft = cursorRowLeft(CURSOR_HEIGHT - 1);
         graphics.fill(x + tailLeft - 1, y + CURSOR_HEIGHT, x + tailLeft + cursorRowWidth(CURSOR_HEIGHT - 1) + 1,
                 y + CURSOR_HEIGHT + 1, CURSOR_OUTLINE_COLOUR);
+    }
+
+    private static boolean cursorPointing(Minecraft client) {
+        return STATE.cursorPointing(client.gui.screen(), client.mouseHandler.xpos(), client.mouseHandler.ypos());
     }
 
     /** Whether a screen has the mouse free, so the overlay draws the cursor. */

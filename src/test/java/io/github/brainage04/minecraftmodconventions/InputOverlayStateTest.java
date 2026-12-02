@@ -378,4 +378,66 @@ class InputOverlayStateTest {
 
         assertEquals(1, presses);
     }
+
+    private static final Object CHAT_SCREEN = new Object();
+    private static final Object INVENTORY_SCREEN = new Object();
+    private static final double WINDOW_CENTRE_X = 960.0;
+    private static final double WINDOW_CENTRE_Y = 540.0;
+    private static final double MOVED_X = 1210.0;
+    private static final double MOVED_Y = 600.0;
+
+    @Test
+    void aScreenJustOpenedWithTheCursorWhereTheGamePutItShowsNoPointer() {
+        InputOverlayState state = new InputOverlayState();
+
+        assertFalse(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
+        assertFalse(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
+    }
+
+    @Test
+    void theCursorShowsOnceItHasMovedOnTheScreen() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+
+        assertTrue(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
+    }
+
+    @Test
+    void theCursorStaysShownWhenItComesBackToWhereItStarted() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+        state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y);
+
+        assertTrue(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
+    }
+
+    @Test
+    void closingTheScreenHidesTheCursorAndTheNextScreenStartsUnmoved() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+        state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y);
+
+        assertFalse(state.cursorPointing(null, MOVED_X, MOVED_Y));
+        assertFalse(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
+    }
+
+    @Test
+    void anotherScreenOpenedWithoutAFrameBetweenStartsUnmoved() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+        state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y);
+
+        assertFalse(state.cursorPointing(INVENTORY_SCREEN, MOVED_X, MOVED_Y));
+        assertTrue(state.cursorPointing(INVENTORY_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
+    }
+
+    @Test
+    void clearingTheStateForgetsTheScreen() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+        state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y);
+        state.clear();
+
+        assertFalse(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
+    }
 }
