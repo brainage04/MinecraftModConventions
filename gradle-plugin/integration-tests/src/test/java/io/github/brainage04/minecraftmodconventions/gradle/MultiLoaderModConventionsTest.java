@@ -102,6 +102,7 @@ class MultiLoaderModConventionsTest {
                         def client = fabric.tasks.named('runProductionClientGameTest').get()
                         assert vanilla.class.name.startsWith(
                                 'io.github.brainage04.minecraftmodconventions.gradle.production.VanillaServerClientGameTestRunTask')
+                        assert client.useXVFB.get() : 'the production client runs on its own X server'
                         assert vanilla.minecraftVersion.get() == '26.3'
                         assert vanilla.versionManifestUrl.get() == 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
                         assert vanilla.serverDir.get().asFile == fabric.layout.buildDirectory.dir('run/vanillaServer').get().asFile
