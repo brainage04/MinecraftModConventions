@@ -30,6 +30,8 @@ public final class ClientGameTestStages {
      */
     public static final int STAGE_TAIL_TICKS = StageChecks.STAGE_TAIL_TICKS;
 
+    static final int TRAIL_TICKS = 3;
+
     private ClientGameTestStages() {
     }
 
@@ -113,6 +115,15 @@ public final class ClientGameTestStages {
         }
         endStage(id);
         context.waitTicks(holdAfterTicks);
+    }
+
+    /** Ends a filmed stage after the rule's hold. */
+    public static void endStage(ClientGameTestContext context, String id) {
+        endStage(id);
+    }
+
+    static int stepHoldTicks(int captionLines, int chatLines, int explicitTicks) {
+        return explicitTicks;
     }
 
     static String markerLine(String marker, long millis, String id) {

@@ -105,6 +105,10 @@ public final class ClientGameTestCommands {
         });
     }
 
+    static int visibleChatLines(int[] addedTimes, int linesPerPage, int guiTicks, boolean focused) {
+        return 0;
+    }
+
     /** Waits until each of these texts appears in some chat message, then fails naming what is there. */
     public static void awaitChat(ClientGameTestContext context, String... expected) {
         awaitChat(context, DEFAULT_CHAT_TIMEOUT_TICKS, expected);

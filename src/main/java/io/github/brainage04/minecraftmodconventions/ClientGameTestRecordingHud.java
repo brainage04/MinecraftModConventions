@@ -163,6 +163,10 @@ public final class ClientGameTestRecordingHud {
         }
     }
 
+    static int captionTextLines() {
+        return 0;
+    }
+
     /** The caption on screen, the title and subtitle of the current step joined by {@code " | "}, or empty. */
     static String caption() {
         return caption;
