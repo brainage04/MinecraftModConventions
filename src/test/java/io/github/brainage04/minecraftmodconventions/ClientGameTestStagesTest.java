@@ -114,7 +114,6 @@ class ClientGameTestStagesTest {
 
     @Test
     void aChatLineThatJustArrivedHoldsEveryBlockMinusItsAgeOverAnOldCaption() {
-        // Five blocks are 60 ticks; the newest of them, a chat line, arrived 5 ticks ago, the caption 100.
         assertEquals(55, ClientGameTestStages.stepHoldTicks(2, 100, 3, 5, 0));
     }
 

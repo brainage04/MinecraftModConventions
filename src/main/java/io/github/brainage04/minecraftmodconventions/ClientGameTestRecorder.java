@@ -92,9 +92,7 @@ public final class ClientGameTestRecorder {
     /**
      * Shows a step and keeps it on screen for its shot: {@link StepPacing}'s hold for the text on screen, or
      * {@code holdTicks} when that is longer. The shot is a declared hold: R3 lets the picture stand still through it
-     * ({@link ClientGameTestStages#hold}). A film that holds a step at its end with
-     * {@link ClientGameTestStages#endStage(ClientGameTestContext, String)} uses {@link #showStep} here, or the step
-     * holds twice.
+     * ({@link ClientGameTestStages#hold}).
      */
     public static void showStepAndHold(
             ClientGameTestContext context, String id, String title, String subtitle, int holdTicks) {
