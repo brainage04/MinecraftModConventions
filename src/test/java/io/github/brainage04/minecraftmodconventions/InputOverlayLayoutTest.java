@@ -269,7 +269,7 @@ class InputOverlayLayoutTest {
     }
 
     @Test
-    void everyCapsInkAndShadowBoxHasTheSameMarginOnBothSidesToOnePixel() throws IOException {
+    void everyCapsInkIsCentredAndItsShadowStaysInsideToOnePixel() throws IOException {
         // Measured from ascii.png (the default font's glyphs): the ink of the last glyph ends one
         // column before its advance, and the shadow sits in the column after the ink.
         BufferedImage atlas;
@@ -297,8 +297,10 @@ class InputOverlayLayoutTest {
             int right = cap.width() - 1 - (start + lastInk + SHADOW_OFFSET);
             assertTrue(left >= 0, label + " ink starts left of its cap");
             assertTrue(right >= 0, label + " shadow ends right of its cap");
+            // An odd spare pixel goes left of the box, which centres the ink itself (without the
+            // shadow column) in the cap.
             assertTrue(
-                    left <= right && right - left <= MAX_MARGIN_DIFFERENCE,
+                    right <= left && left - right <= MAX_MARGIN_DIFFERENCE,
                     label + " in a " + cap.width() + "-pixel cap has " + left + " pixels left and "
                             + right + " right of its ink and shadow");
         }

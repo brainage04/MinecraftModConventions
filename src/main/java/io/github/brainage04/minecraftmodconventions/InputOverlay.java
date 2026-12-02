@@ -451,11 +451,12 @@ public final class InputOverlay {
      * inkWidth) + 1}), the ink is {@code labelWidth - 1} pixels wide and its shadow
      * ({@code GlyphInfo.java:14-15}, one pixel right and down) takes the next column, so the box is
      * {@code labelWidth} wide and starts at {@code labelX}. A 5-pixel {@code W} in a 20-pixel cap
-     * starts at 7 (7 pixels each side of the box). An odd leftover pixel goes to the left, where
-     * BrainageHUD's {@code width / 2 - labelWidth / 2} ({@code KeystrokesHud.java:224-225}) puts it
-     * on the right: LMB, RMB and CTRL in their 31-pixel buttons looked one pixel left of centre that
-     * way. The box ends at {@code labelX + labelWidth}, inside the cap whenever the cap is at least
-     * that wide, so a cap sized by {@link #caps} never clips the shadow.
+     * starts at 7 (7 pixels each side of the box). An odd leftover pixel goes to the left of the box,
+     * which centres the ink itself, without its shadow column: CTRL's ink in a 31-pixel button has 4
+     * pixels each side. BrainageHUD's {@code width / 2 - labelWidth / 2}
+     * ({@code KeystrokesHud.java:224-225}) puts that pixel on the right instead. The box ends at
+     * {@code labelX + labelWidth}, inside the cap whenever the cap is at least that wide, so a cap
+     * sized by {@link #caps} never clips the shadow.
      */
     static int labelX(int capWidth, int labelWidth) {
         return Math.floorDiv(capWidth - labelWidth + 1, 2);
