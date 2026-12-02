@@ -448,6 +448,19 @@ class SyntheticAudioTimingTest(unittest.TestCase):
             self.assertIn("PASS stage.prev: 4/4 onsets", buf_prev.getvalue())
             self.assertIn("PASS stage.tight: 4/4 onsets", buf_prev.getvalue())
 
+            # An unchecked one-press stage with a sound still bounds the next stage's pre-search,
+            # so its click 100 ms before the next press 0 is not counted as the next stage's.
+            video_one, events_one, meta_one = write_synthetic_recording(
+                Path(tmp), "unchecked_prev", 2.8,
+                [("stage.prev", 0.400, 1.450, [1.325]), ("stage.tight", 1.498, 2.6, next_presses)],
+                [1.400] + next_clicks,
+            )
+            buf_one = io.StringIO()
+            with contextlib.redirect_stdout(buf_one):
+                status_one = check_audio_timing.main([str(video_one), str(events_one), str(meta_one)])
+            self.assertEqual(status_one, 0, buf_one.getvalue())
+            self.assertIn("PASS stage.tight: 4/4 onsets", buf_one.getvalue())
+
     def test_sustained_hit_tail_with_sharp_internal_step_is_not_an_extra_onset(self) -> None:
         presses = [0.500, 0.750, 1.000, 1.250, 1.500, 1.750]
         clicks = [p + 0.075 for p in presses]
