@@ -373,13 +373,78 @@ def frame_times(video) -> list:
     return sorted(float(p.strip(",")) for p in probe.stdout.split() if p.strip(",") not in ("", "N/A"))
 
 
+DEFAULT_AUDIO_LAYOUT = "stereo"
+VIDEO_CODEC_ARGS = ("-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p")
+AUDIO_CODEC_ARGS = ("-c:a", "aac", "-b:a", "128k")
+
+
+def audio_stream_info(video):
+    """(sample_rate, channel_layout) of the first audio stream, or None if the file has no audio."""
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=sample_rate,channel_layout", "-of", "csv=p=0", str(video),
+    ], check=True, capture_output=True, text=True)
+    for line in probe.stdout.splitlines():
+        fields = [field.strip() for field in line.strip().strip(",").split(",")]
+        if fields and fields[0]:
+            layout = fields[1] if len(fields) > 1 and fields[1] and fields[1] != "unknown" else DEFAULT_AUDIO_LAYOUT
+            return fields[0], layout
+    return None
+
+
 def cut_clip(video, begin, finish, part):
     subprocess.run([
         "ffmpeg", "-v", "error", "-y",
         "-copyts", "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
-        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k", str(part),
+        *VIDEO_CODEC_ARGS, *AUDIO_CODEC_ARGS, str(part),
     ], check=True)
+
+
+def join_clips(parts: list, part_windows: list, out_path: Path) -> None:
+    """Joins cut parts with the concat filter.
+
+    Each part keeps source timestamps (`-copyts`) so `endpoint_failures` can match frames to the source. That leaves
+    a part's audio starting ~30 ms before its first video frame (AAC priming and cut margin) and ending ~25 ms before
+    its last video frame finishes. Passing those parts to the concat demuxer inserts ~67 ms video PTS gaps and shifts
+    audio across joins, and bare `asetpts=PTS-STARTPTS` bakes in the 30 ms offset. Here `-copyts` preserves the shared
+    source timeline into the filter graph so `atrim` and `apad` align each part's audio to its exact video window.
+    """
+    audio_infos = [audio_stream_info(part) for part in parts]
+    fallback_audio = next((info for info in audio_infos if info is not None), None)
+    with_audio = fallback_audio is not None
+
+    command = ["ffmpeg", "-v", "error", "-y"]
+    if with_audio:
+        command.append("-copyts")
+    for part in parts:
+        command += ["-i", str(part)]
+
+    filters = []
+    concat_inputs = []
+    for index, ((v_start, v_end), audio_info) in enumerate(zip(part_windows, audio_infos)):
+        v_dur = max(0.0, v_end - v_start)
+        filters.append(f"[{index}:v]setpts=PTS-STARTPTS[v{index}]")
+        if with_audio:
+            if audio_info is not None:
+                filters.append(
+                    f"[{index}:a]atrim=start={v_start:.6f}:end={v_end:.6f},"
+                    f"asetpts=PTS-STARTPTS,apad=whole_dur={v_dur:.6f}[a{index}]"
+                )
+            else:
+                rate, layout = fallback_audio
+                filters.append(f"anullsrc=r={rate}:cl={layout},atrim=duration={v_dur:.6f}[a{index}]")
+            concat_inputs.append(f"[v{index}][a{index}]")
+        else:
+            concat_inputs.append(f"[v{index}]")
+
+    if with_audio:
+        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=1[v][a]")
+        command += ["-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]",
+                    *VIDEO_CODEC_ARGS, *AUDIO_CODEC_ARGS, str(out_path)]
+    else:
+        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=0[v]")
+        command += ["-filter_complex", ";".join(filters), "-map", "[v]", *VIDEO_CODEC_ARGS, str(out_path)]
+    subprocess.run(command, check=True)
 
 
 def main(argv) -> int:
@@ -400,12 +465,14 @@ def main(argv) -> int:
     record = read_caption_record(record_path_for(meta, meta_path), frames)
     check_record_ids(record, pushes)
     frame_ms = [video_start_ms + p * MILLIS_PER_SECOND for p in pts]
-    margin = CUT_MARGIN_FRAMES * frame_interval(pts)
+    interval = frame_interval(pts)
+    margin = CUT_MARGIN_FRAMES * interval
     lives = [live_caption(events, start_ms, stage) for start_ms, _, stage in spans]
     windows, failures = windows_from(spans, lives, pushes, record, frame_ms, video_start_ms)
     merged = merge(windows)
 
     parts = []
+    part_windows = []
     counts = []
     for index, clip in enumerate(merged):
         begin, finish, stage, _, last = clip[:5]
@@ -415,16 +482,14 @@ def main(argv) -> int:
         cut_clip(video_path, begin, end, part)
         parts.append(part)
         part_times = frame_times(part)
+        part_end = video_end_seconds(part)
+        if part_times and part_end <= part_times[-1]:
+            part_end = part_times[-1] + interval
+        part_windows.append((part_times[0], part_end) if part_times else (0.0, 0.0))
         counts.append(frame_count(part))
         failures += endpoint_failures(clip, part_times, pts, pushes, record, frame_ms)
 
-    listing = out_path.with_name(f"{out_path.stem}-concat.txt")
-    listing.write_text("".join(f"file '{part.name}'\n" for part in parts))
-    subprocess.run([
-        "ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
-        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k", str(out_path),
-    ], check=True)
+    join_clips(parts, part_windows, out_path)
     stages = []
     frame = 0
     for held, (_, _, stage, *_) in zip(counts, merged):
@@ -436,7 +501,6 @@ def main(argv) -> int:
     out_path.with_suffix(".stages.json").write_text(json.dumps(stages, indent=2) + "\n")
     for part in parts:
         part.unlink()
-    listing.unlink()
     print("wrote", out_path)
     failures += cut_failures(windows, video_end_seconds(video_path), video_end_seconds(out_path))
     failures += cut_frame_failures(merged, stages)
