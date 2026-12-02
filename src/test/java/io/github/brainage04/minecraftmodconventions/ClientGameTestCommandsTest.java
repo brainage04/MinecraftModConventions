@@ -72,6 +72,35 @@ class ClientGameTestCommandsTest {
     }
 
     @Test
+    void aStepCountsOnlyChatAtOrAfterItsCaptionBoundary() {
+        ClientGameTestCommands.VisibleChat chat =
+                ClientGameTestCommands.visibleChat(new int[] {105, 100, 99}, 10, 110, false, 100);
+
+        assertEquals(2, chat.lines());
+        assertEquals(5, chat.newestAgeTicks());
+    }
+
+    @Test
+    void anOpenChatStillExcludesLinesFromBeforeTheStep() {
+        ClientGameTestCommands.VisibleChat chat =
+                ClientGameTestCommands.visibleChat(new int[] {105, 100, 99}, 10, 500, true, 100);
+
+        assertEquals(2, chat.lines());
+        assertEquals(395, chat.newestAgeTicks());
+    }
+
+    @Test
+    void aStepWithOnlyEarlierChatUsesOnlyItsCaptionForPacing() {
+        ClientGameTestCommands.VisibleChat chat =
+                ClientGameTestCommands.visibleChat(new int[] {99}, 10, 110, true, 100);
+
+        assertEquals(0, chat.lines());
+        assertEquals(StepPacing.NO_TEXT, chat.newestAgeTicks());
+        assertEquals(20, ClientGameTestStages.stepHoldTicks(
+                2, 10, chat.lines(), chat.newestAgeTicks(), 0));
+    }
+
+    @Test
     void aCommandIsSentWithoutItsSlash() {
         assertEquals("home", ClientGameTestCommands.commandWithoutSlash("home"));
         assertEquals("home", ClientGameTestCommands.commandWithoutSlash("/home"));
