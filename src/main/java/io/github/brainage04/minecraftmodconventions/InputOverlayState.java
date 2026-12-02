@@ -147,11 +147,33 @@ public final class InputOverlayState {
         }
     }
 
+    private Object cursorScreen;
+    private double cursorStartX;
+    private double cursorStartY;
+    private boolean cursorMoved;
+
     /**
-     * Whether the overlay draws its cursor for {@code screen} with the mouse at {@code (x, y)}.
+     * Whether the overlay draws its cursor, given the open {@code screen} (null for none) and the game's
+     * mouse position. A screen that opens from the world finds the cursor at the window centre, where the
+     * game puts it when it frees the mouse ({@code MouseHandler.java:414-419}), which is the crosshair, so a
+     * screen where nothing points, such as the chat while a command is typed, shows none. The cursor shows
+     * from the first frame it is somewhere other than where the screen found it, and stays until the screen
+     * closes or another opens. Call it every frame, so a closed screen is noticed.
      */
     public boolean cursorPointing(Object screen, double x, double y) {
-        return screen != null;
+        if (screen == null) {
+            cursorScreen = null;
+            return false;
+        }
+        if (screen != cursorScreen) {
+            cursorScreen = screen;
+            cursorStartX = x;
+            cursorStartY = y;
+            cursorMoved = false;
+        } else if (x != cursorStartX || y != cursorStartY) {
+            cursorMoved = true;
+        }
+        return cursorMoved;
     }
 
     /** Forgets every key, click and undrawn press, for the start of a recording. */
@@ -159,5 +181,6 @@ public final class InputOverlayState {
         down.clear();
         clicks.clear();
         undrawn.clear();
+        cursorScreen = null;
     }
 }

@@ -527,9 +527,10 @@ public final class InputOverlay {
     }
 
     /**
-     * The cursor, at the game's own mouse position, whenever a screen has the mouse free. The capture
-     * holds no operating-system cursor, so without this a click on a chat link or an inventory slot
-     * shows nothing moving.
+     * The cursor, at the game's own mouse position, once it has moved on a screen that has the mouse free
+     * ({@link InputOverlayState#cursorPointing}). The capture holds no operating-system cursor, so without
+     * this a click on a chat link or an inventory slot shows nothing moving. A screen that opens with the
+     * cursor still at the window centre, where the game puts it, shows none: it would sit on the crosshair.
      */
     private static void renderCursor(GuiGraphicsExtractor graphics, Minecraft client) {
         int x = (int) client.mouseHandler.getScaledXPos(client.getWindow());
