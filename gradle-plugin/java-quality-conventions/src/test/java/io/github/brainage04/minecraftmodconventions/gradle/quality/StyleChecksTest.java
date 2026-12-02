@@ -511,6 +511,35 @@ class StyleChecksTest {
     }
 
     @Test
+    void enhancedForVariablesAreFinalUnlessReassigned() throws Exception {
+        clearSources();
+        source("EnhancedFor", """
+                final class EnhancedFor {
+                    int sum(final int[] values) {
+                        int total = 0;
+                        for (int value : values) {
+                            total += value;
+                        }
+                        for (int value : values) {
+                            value++;
+                            total += value;
+                        }
+                        return total;
+                    }
+                }
+                """);
+
+        BuildResult broken = runner("checkstyleMain").buildAndFail();
+        assertTrue(broken.getOutput().contains("Variable 'value' should be declared final."), broken.getOutput());
+
+        runner(FIX_STYLE_TASK).build();
+        String fixed = Files.readString(projectDir.resolve("src/main/java/EnhancedFor.java"));
+        assertTrue(fixed.contains("for (final int value : values)"), fixed);
+        assertTrue(fixed.contains("for (int value : values)"), "a reassigned iteration variable stays mutable:\n" + fixed);
+        runner("checkstyleMain").build();
+    }
+
+    @Test
     void oneFixStyleRunOfAMultiLoaderLayoutIsFinal() throws Exception {
         clearSources();
         write("settings.gradle", "rootProject.name = 'fixture'\ninclude 'common', 'loader'\n");
