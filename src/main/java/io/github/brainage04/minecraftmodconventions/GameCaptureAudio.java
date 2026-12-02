@@ -17,6 +17,8 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Records the game's own sound mix. While the recorder captures the game, the sound engine opens an OpenAL Soft
@@ -46,16 +48,21 @@ public final class GameCaptureAudio {
     static final int QUEUED_CHUNKS = 600;
     /** Extra pooled chunks beyond the queue: one being filled by the renderer, one being written by the writer. */
     private static final int POOL_EXTRA_CHUNKS = 2;
+    private static final int LONG_RENDER_BATCH_FLOOR_MS = 20;
+    /**
+     * Render batches at or above this length (20 ms at 48 kHz) are logged in boundary evidence with their first
+     * recording sample index so the recorder can check only batches overlapping the kept interval.
+     */
+    static final int LONG_RENDER_BATCH_FLOOR_FRAMES = SAMPLE_RATE * LONG_RENDER_BATCH_FLOOR_MS / 1000;
+    /** Maximum number of long render batches listed in boundary evidence; any further ones are counted. */
+    static final int LONG_RENDER_BATCH_LOG_LIMIT = 64;
     private static final Path AUDIO = path("CAPTURE_AUDIO");
     private static final Object LOCK = new Object();
 
-    private static Thread renderer;
-    private static SoundPipe pipe;
-    private static volatile boolean running;
-    /** Set when a renderer or writer could not be stopped within its join: it still owns the sound pipe. */
-    private static boolean stuck;
+    private static final SoundSession SESSION = new SoundSession(STOP_JOIN_MS);
     private static volatile long startUs = Long.MIN_VALUE;
-    private static volatile int maxRenderBatchFrames;
+    private static final LongRenderBatches RENDER_BATCHES = new LongRenderBatches(
+            LONG_RENDER_BATCH_FLOOR_FRAMES, LONG_RENDER_BATCH_LOG_LIMIT);
     private static final PipeState PIPE_STATE = new PipeState();
 
     private GameCaptureAudio() {}
@@ -111,26 +118,22 @@ public final class GameCaptureAudio {
 
     /** Starts rendering the device's mix; call once its context is current. */
     public static void deviceOpened(long device) {
+        boolean started;
         synchronized (LOCK) {
-            stopRendering();
-            if (stuck) {
-                return;
-            }
-            SoundPipe currentPipe = AUDIO == null ? null : new SoundPipe(QUEUED_CHUNKS, CHUNK_FRAMES,
-                    () -> new FileOutputStream(AUDIO.toFile()), PIPE_STATE, true);
-            pipe = currentPipe;
-            running = true;
-            renderer = new Thread(() -> render(device, currentPipe), "Recording sound");
-            renderer.setDaemon(true);
-            renderer.start();
+            started = SESSION.start(
+                    () -> AUDIO == null ? null : new SoundPipe(QUEUED_CHUNKS, CHUNK_FRAMES,
+                            () -> new FileOutputStream(AUDIO.toFile()), PIPE_STATE, true),
+                    currentPipe -> render(device, currentPipe));
         }
-        System.out.println("[CLIENT_GAMETEST_RECORDING] Game sound renders into the recording through an OpenAL loopback device");
+        if (started) {
+            System.out.println("[CLIENT_GAMETEST_RECORDING] Game sound renders into the recording through an OpenAL loopback device");
+        }
     }
 
     /** Stops rendering before the sound engine closes the device. */
     public static void deviceClosing() {
         synchronized (LOCK) {
-            stopRendering();
+            SESSION.stop();
         }
     }
 
@@ -146,44 +149,12 @@ public final class GameCaptureAudio {
         }
         evidence.setProperty("gameSoundFramesWritten", Long.toString(PIPE_STATE.writtenFrames));
         evidence.setProperty("gameSoundSilentFrames", Long.toString(PIPE_STATE.silentFrames));
-        evidence.setProperty("gameSoundMaxRenderBatchMs",
-                String.format(Locale.ROOT, "%.3f", renderBatchMs(maxRenderBatchFrames)));
+        RENDER_BATCHES.describe(evidence);
         evidence.setProperty("gameSoundDroppedFrames", Long.toString(PIPE_STATE.droppedFrames));
     }
 
     static double renderBatchMs(int frames) {
         return frames * 1000.0 / SAMPLE_RATE;
-    }
-
-    private static void stopRendering() {
-        running = false;
-        if (renderer != null) {
-            LockSupport.unpark(renderer);
-            try {
-                renderer.join(STOP_JOIN_MS);
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-            }
-            if (renderer.isAlive()) {
-                stuck = true;
-                System.out.println("[CLIENT_GAMETEST_RECORDING] The sound renderer did not stop within a second.");
-                return;
-            }
-            renderer = null;
-        }
-        if (pipe != null) {
-            // The writer can be blocked in out.write on a full pipe; waiting for it without a bound would hang the
-            // client's shutdown behind ffmpeg. It is a daemon thread, and the sound it still writes is the
-            // recording's tail.
-            if (!pipe.finish(STOP_JOIN_MS)) {
-                // It dies with the JVM. A second writer would write into the same pipe behind it, so nothing else
-                // starts one.
-                stuck = true;
-                System.out.println("[CLIENT_GAMETEST_RECORDING] The sound writer did not stop within a second.");
-                return;
-            }
-            pipe = null;
-        }
     }
 
     private static void render(long device, SoundPipe currentPipe) {
@@ -194,9 +165,9 @@ public final class GameCaptureAudio {
         // The recording's sample index of this device's rendered sample 0, once the capture has started.
         long offset = Long.MIN_VALUE;
         try {
-            while (running) {
+            while (SESSION.isRunning()) {
                 long due = (System.nanoTime() - renderStartNanos) * SAMPLE_RATE / 1_000_000_000L;
-                while (running && rendered < due) {
+                while (SESSION.isRunning() && rendered < due) {
                     int count = (int) Math.min(due - rendered, SAMPLE_RATE);
                     buffer.clear();
                     SOFTLoopback.alcRenderSamplesSOFT(device, buffer, count);
@@ -209,15 +180,145 @@ public final class GameCaptureAudio {
                     if (offset == Long.MIN_VALUE) {
                         offset = SoundClock.frameIndex(renderStartUs, captureStart);
                     }
-                    if (count > maxRenderBatchFrames) {
-                        maxRenderBatchFrames = count;
-                    }
-                    currentPipe.enqueue(buffer, count, offset + first);
+                    long firstIndex = offset + first;
+                    RENDER_BATCHES.record(firstIndex, count);
+                    currentPipe.enqueue(buffer, count, firstIndex);
                 }
                 LockSupport.parkNanos(INTERVAL_NANOS);
             }
         } finally {
             MemoryUtil.memFree(buffer);
+        }
+    }
+
+    /**
+     * Owns the active renderer thread and sound pipe across sound device reloads. Stuckness is derived from whether
+     * a previous renderer or writer is still alive after a stop attempt, so a writer that exits moments after a
+     * transient timeout lets the next device start cleanly.
+     */
+    static final class SoundSession {
+        private final long stopJoinMs;
+        private Thread renderer;
+        private SoundPipe pipe;
+        private volatile boolean running;
+
+        SoundSession(long stopJoinMs) {
+            this.stopJoinMs = stopJoinMs;
+        }
+
+        boolean isRunning() {
+            return running;
+        }
+
+        boolean isStuck() {
+            return renderer != null || pipe != null;
+        }
+
+        boolean start(Supplier<SoundPipe> pipeFactory, Consumer<SoundPipe> renderLoop) {
+            if (!stop()) {
+                return false;
+            }
+            SoundPipe currentPipe = pipeFactory.get();
+            pipe = currentPipe;
+            running = true;
+            renderer = new Thread(() -> renderLoop.accept(currentPipe), "Recording sound");
+            renderer.setDaemon(true);
+            renderer.start();
+            return true;
+        }
+
+        boolean stop() {
+            running = false;
+            if (renderer != null) {
+                LockSupport.unpark(renderer);
+                try {
+                    renderer.join(stopJoinMs);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                }
+                if (renderer.isAlive()) {
+                    System.out.println("[CLIENT_GAMETEST_RECORDING] The sound renderer did not stop within a second.");
+                    return false;
+                }
+                renderer = null;
+            }
+            if (pipe != null) {
+                // The writer can be blocked in out.write on a full pipe; waiting for it without a bound would hang the
+                // client's shutdown behind ffmpeg. It is a daemon thread, and the sound it still writes is the
+                // recording's tail.
+                if (!pipe.finish(stopJoinMs)) {
+                    // Leave pipe non-null so a second writer cannot open behind it until this one exits.
+                    System.out.println("[CLIENT_GAMETEST_RECORDING] The sound writer did not stop within a second.");
+                    return false;
+                }
+                pipe = null;
+            }
+            return true;
+        }
+    }
+
+    /**
+     * Records render batches whose samples land in the recording ({@code firstIndex + count > 0}): the overall peak
+     * batch length and every batch at or above {@code logFloorFrames}, capped at {@code logLimit} entries with a count
+     * of any further ones. Pre-allocated arrays keep the render thread allocation-free.
+     */
+    static final class LongRenderBatches {
+        private final int logFloorFrames;
+        private final long[] firstIndices;
+        private final int[] frameCounts;
+        private volatile int maxFrames;
+        private int stored;
+        private int omitted;
+
+        LongRenderBatches(int logFloorFrames, int logLimit) {
+            this.logFloorFrames = logFloorFrames;
+            this.firstIndices = new long[logLimit];
+            this.frameCounts = new int[logLimit];
+        }
+
+        void record(long firstIndex, int count) {
+            if (count <= 0 || firstIndex + count <= 0) {
+                return;
+            }
+            if (count <= maxFrames && count < logFloorFrames) {
+                return;
+            }
+            synchronized (this) {
+                if (count > maxFrames) {
+                    maxFrames = count;
+                }
+                if (count >= logFloorFrames) {
+                    if (stored < firstIndices.length) {
+                        firstIndices[stored] = firstIndex;
+                        frameCounts[stored] = count;
+                        stored++;
+                    } else {
+                        omitted++;
+                    }
+                }
+            }
+        }
+
+        void describe(Properties evidence) {
+            int max;
+            int count;
+            int extra;
+            StringBuilder list = new StringBuilder();
+            synchronized (this) {
+                max = maxFrames;
+                count = stored;
+                extra = omitted;
+                for (int i = 0; i < count; i++) {
+                    if (i > 0) {
+                        list.append(' ');
+                    }
+                    list.append(firstIndices[i]).append(':').append(frameCounts[i]);
+                }
+            }
+            evidence.setProperty("gameSoundMaxRenderBatchMs",
+                    String.format(Locale.ROOT, "%.3f", renderBatchMs(max)));
+            evidence.setProperty("gameSoundLongRenderBatches", list.toString());
+            evidence.setProperty("gameSoundLongRenderBatchesOmitted", Integer.toString(extra));
         }
     }
 
@@ -280,15 +381,17 @@ public final class GameCaptureAudio {
 
         /** Queues {@code count} rendered frames starting at recording index {@code firstIndex} without blocking. */
         void enqueue(ByteBuffer buffer, int count, long firstIndex) {
-            if (state.pipeClosed) {
-                return;
-            }
             int offsetFrames = 0;
             while (offsetFrames < count) {
+                if (state.pipeClosed) {
+                    return;
+                }
                 int piece = Math.min(chunkFrames, count - offsetFrames);
                 Chunk chunk = spare.poll();
                 if (chunk == null) {
-                    state.droppedFrames += count - offsetFrames;
+                    if (!state.pipeClosed) {
+                        state.droppedFrames += count - offsetFrames;
+                    }
                     return;
                 }
                 buffer.get(offsetFrames * BYTES_PER_FRAME, chunk.bytes, 0, piece * BYTES_PER_FRAME);
@@ -296,7 +399,9 @@ public final class GameCaptureAudio {
                 chunk.firstIndex = firstIndex + offsetFrames;
                 if (!queued.offer(chunk)) {
                     spare.offer(chunk);
-                    state.droppedFrames += count - offsetFrames;
+                    if (!state.pipeClosed) {
+                        state.droppedFrames += count - offsetFrames;
+                    }
                     return;
                 }
                 offsetFrames += piece;
@@ -352,9 +457,10 @@ public final class GameCaptureAudio {
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
             } catch (IOException exception) {
+                // Set pipeClosed before logging so a concurrent enqueue does not count drops on a closed pipe.
+                state.pipeClosed = true;
                 // The recorder stops ffmpeg once it has the sound it needs, which closes the pipe.
                 System.out.println("[CLIENT_GAMETEST_RECORDING] The sound pipe closed: " + exception.getMessage());
-                state.pipeClosed = true;
             }
         }
 

@@ -392,19 +392,80 @@ class RecordClientGameTestTaskTest {
         assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(Map.of()));
 
         Map<String, Object> healthy = new LinkedHashMap<>();
+        healthy.put("captureStartUs", 1_796_062_927_166_666L);
+        healthy.put("selectedStartEpochSeconds", 1_796_062_933.7);
+        healthy.put("selectedEndExclusiveEpochSeconds", 1_796_063_026.033);
         healthy.put("gameSoundMaxRenderBatchMs", "12.500");
+        healthy.put("gameSoundLongRenderBatches", "");
+        healthy.put("gameSoundLongRenderBatchesOmitted", "0");
         healthy.put("gameSoundDroppedFrames", "0");
         assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(healthy));
 
-        // Exactly on the 40 ms threshold still passes.
-        Map<String, Object> atLimit = new LinkedHashMap<>();
+        // Exactly on the 40 ms threshold inside the kept interval still passes (1920 frames = 40.000 ms).
+        Map<String, Object> atLimit = new LinkedHashMap<>(healthy);
         atLimit.put("gameSoundMaxRenderBatchMs", "40.000");
-        atLimit.put("gameSoundDroppedFrames", "0");
+        atLimit.put("gameSoundLongRenderBatches", "400000:1920");
         assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(atLimit));
     }
 
     @Test
-    void aGameSoundRenderBatchOverFortyMillisecondsFailsNamingTheValue() {
+    void aLongRenderBatchWhollyBeforeTheKeptIntervalPassesWhileTheSameBatchInsideFails() {
+        // Selected start is 6.533334 s after captureStartUs (~sample 313600); end is ~sample 4745585.
+        Map<String, Object> beforeKept = new LinkedHashMap<>();
+        beforeKept.put("captureStartUs", 1_796_062_927_166_666L);
+        beforeKept.put("selectedStartEpochSeconds", 1_796_062_933.7);
+        beforeKept.put("selectedEndExclusiveEpochSeconds", 1_796_063_026.033);
+        beforeKept.put("gameSoundMaxRenderBatchMs", "200.000");
+        // Sample range [10000, 19600) ends wholly before sample 313600 (pre-world startup).
+        beforeKept.put("gameSoundLongRenderBatches", "10000:9600");
+        beforeKept.put("gameSoundLongRenderBatchesOmitted", "0");
+        beforeKept.put("gameSoundDroppedFrames", "0");
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(beforeKept));
+
+        // A batch wholly after selectedEndExclusiveEpochSeconds also passes.
+        Map<String, Object> afterKept = new LinkedHashMap<>(beforeKept);
+        afterKept.put("gameSoundLongRenderBatches", "4746000:9600");
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(afterKept));
+
+        // The exact same 9600-frame (200 ms) batch inside the kept interval fails naming its value and sample.
+        Map<String, Object> insideKept = new LinkedHashMap<>(beforeKept);
+        insideKept.put("gameSoundLongRenderBatches", "350000:9600");
+        List<String> failures = RecordClientGameTestTask.gameSoundFailures(insideKept);
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0).contains("200.000"), failures.get(0));
+        assertTrue(failures.get(0).contains("350000"), failures.get(0));
+        assertTrue(failures.get(0).contains("40.0"), failures.get(0));
+
+        // A batch that starts before keptStartSample and ends inside the kept interval overlaps it and fails.
+        Map<String, Object> straddlingStart = new LinkedHashMap<>(beforeKept);
+        straddlingStart.put("gameSoundLongRenderBatches", "310000:9600");
+        List<String> straddleFailures = RecordClientGameTestTask.gameSoundFailures(straddlingStart);
+        assertEquals(1, straddleFailures.size());
+        assertTrue(straddleFailures.get(0).contains("200.000"), straddleFailures.get(0));
+    }
+
+    @Test
+    void omittedLongRenderBatchesFailOnlyWhenPeakExceedsLimitWithoutAKeptFailure() {
+        Map<String, Object> subThresholdOmitted = new LinkedHashMap<>();
+        subThresholdOmitted.put("captureStartUs", 1_796_062_927_166_666L);
+        subThresholdOmitted.put("selectedStartEpochSeconds", 1_796_062_933.7);
+        subThresholdOmitted.put("selectedEndExclusiveEpochSeconds", 1_796_063_026.033);
+        subThresholdOmitted.put("gameSoundMaxRenderBatchMs", "25.000");
+        subThresholdOmitted.put("gameSoundLongRenderBatches", "10000:1200");
+        subThresholdOmitted.put("gameSoundLongRenderBatchesOmitted", "5");
+        subThresholdOmitted.put("gameSoundDroppedFrames", "0");
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(subThresholdOmitted));
+
+        Map<String, Object> overThresholdOmitted = new LinkedHashMap<>(subThresholdOmitted);
+        overThresholdOmitted.put("gameSoundMaxRenderBatchMs", "90.000");
+        List<String> failures = RecordClientGameTestTask.gameSoundFailures(overThresholdOmitted);
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0).contains("5"), failures.get(0));
+        assertTrue(failures.get(0).contains("90.000"), failures.get(0));
+    }
+
+    @Test
+    void aLegacyMaxRenderBatchWithoutLongBatchListStillFailsNamingTheValue() {
         Map<String, Object> evidence = new LinkedHashMap<>();
         evidence.put("gameSoundMaxRenderBatchMs", "185.250");
         evidence.put("gameSoundDroppedFrames", "0");
@@ -419,6 +480,8 @@ class RecordClientGameTestTaskTest {
     void droppedGameSoundFramesFailNamingTheCountAndCombineWithBatchStalls() {
         Map<String, Object> droppedOnly = new LinkedHashMap<>();
         droppedOnly.put("gameSoundMaxRenderBatchMs", "10.000");
+        droppedOnly.put("gameSoundLongRenderBatches", "");
+        droppedOnly.put("gameSoundLongRenderBatchesOmitted", "0");
         droppedOnly.put("gameSoundDroppedFrames", "480");
 
         List<String> dropFailures = RecordClientGameTestTask.gameSoundFailures(droppedOnly);
@@ -426,12 +489,14 @@ class RecordClientGameTestTaskTest {
         assertTrue(dropFailures.get(0).contains("480"), dropFailures.get(0));
 
         Map<String, Object> both = new LinkedHashMap<>();
-        both.put("gameSoundMaxRenderBatchMs", "40.001");
+        both.put("gameSoundMaxRenderBatchMs", "40.021");
+        both.put("gameSoundLongRenderBatches", "1000:1921");
+        both.put("gameSoundLongRenderBatchesOmitted", "0");
         both.put("gameSoundDroppedFrames", "1");
 
         List<String> bothFailures = RecordClientGameTestTask.gameSoundFailures(both);
         assertEquals(2, bothFailures.size());
-        assertTrue(bothFailures.get(0).contains("40.001"), bothFailures.get(0));
+        assertTrue(bothFailures.get(0).contains("40.021"), bothFailures.get(0));
         assertTrue(bothFailures.get(1).contains("1"), bothFailures.get(1));
     }
 
@@ -439,12 +504,16 @@ class RecordClientGameTestTaskTest {
     void invalidGameSoundTelemetryFailsNamingTheRawValue() {
         Map<String, Object> bad = new LinkedHashMap<>();
         bad.put("gameSoundMaxRenderBatchMs", "NaN");
+        bad.put("gameSoundLongRenderBatches", "broken");
+        bad.put("gameSoundLongRenderBatchesOmitted", "-2");
         bad.put("gameSoundDroppedFrames", "-5");
 
         List<String> failures = RecordClientGameTestTask.gameSoundFailures(bad);
-        assertEquals(2, failures.size());
+        assertEquals(4, failures.size());
         assertTrue(failures.get(0).contains("NaN"), failures.get(0));
-        assertTrue(failures.get(1).contains("-5"), failures.get(1));
+        assertTrue(failures.get(1).contains("broken"), failures.get(1));
+        assertTrue(failures.get(2).contains("-2"), failures.get(2));
+        assertTrue(failures.get(3).contains("-5"), failures.get(3));
     }
 
     @Test
