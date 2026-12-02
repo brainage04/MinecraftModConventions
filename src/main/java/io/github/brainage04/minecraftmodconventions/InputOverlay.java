@@ -446,18 +446,19 @@ public final class InputOverlay {
 
     /**
      * Where a label starts inside its cap, from the cap's left edge: it centres the label's ink and
-     * its drop shadow as one box and rounds toward the left. With the default font's glyphs, which
+     * its drop shadow as one box and rounds toward the right. With the default font's glyphs, which
      * advance by their ink width plus one ({@code BitmapProvider.java}, {@code (int) (0.5 +
      * inkWidth) + 1}), the ink is {@code labelWidth - 1} pixels wide and its shadow
      * ({@code GlyphInfo.java:14-15}, one pixel right and down) takes the next column, so the box is
      * {@code labelWidth} wide and starts at {@code labelX}. A 5-pixel {@code W} in a 20-pixel cap
-     * starts at 7 (7 pixels each side of the box), the same x as BrainageHUD's
-     * {@code width / 2 - labelWidth / 2} ({@code KeystrokesHud.java:224-225}); an odd leftover pixel
-     * goes to the right. The box ends at {@code labelX + labelWidth}, inside the cap whenever the cap is
-     * at least that wide, so a cap sized by {@link #caps} never clips the shadow.
+     * starts at 7 (7 pixels each side of the box). An odd leftover pixel goes to the left, where
+     * BrainageHUD's {@code width / 2 - labelWidth / 2} ({@code KeystrokesHud.java:224-225}) puts it
+     * on the right: LMB, RMB and CTRL in their 31-pixel buttons looked one pixel left of centre that
+     * way. The box ends at {@code labelX + labelWidth}, inside the cap whenever the cap is at least
+     * that wide, so a cap sized by {@link #caps} never clips the shadow.
      */
     static int labelX(int capWidth, int labelWidth) {
-        return Math.floorDiv(capWidth - labelWidth, 2);
+        return Math.floorDiv(capWidth - labelWidth + 1, 2);
     }
 
     /**

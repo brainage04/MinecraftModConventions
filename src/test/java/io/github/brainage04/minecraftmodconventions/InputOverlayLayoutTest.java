@@ -252,19 +252,20 @@ class InputOverlayLayoutTest {
     }
 
     @Test
-    void aLabelsInkAndShadowAreCentredAsOneBoxRoundedTowardsTheLeft() {
+    void aLabelsInkAndShadowAreCentredAsOneBoxRoundedTowardsTheRight() {
         // The label's ink is labelWidth - 1 wide and its drop shadow takes the next column, so the
         // box is labelWidth wide. A 5-pixel W in a 20-pixel cap has 7 pixels each side; BrainageHUD's
         // width / 2 - labelWidth / 2 (KeystrokesHud.java:224-225) gives the same 7.
         assertEquals(7, InputOverlay.labelX(20, 6));
         assertEquals(20 / 2 - 6 / 2, InputOverlay.labelX(20, 6));
-        // CTRL (24), Shift (23) and LMB (18) in a 31-pixel button: the odd pixel goes to the right.
-        assertEquals(3, InputOverlay.labelX(31, 24));
+        // CTRL (24) and LMB (18) in a 31-pixel button leave an odd pixel, which goes to the left, so
+        // they sit one pixel right of BrainageHUD's spot. Shift (23) leaves an even 8 and stays at 4.
+        assertEquals(4, InputOverlay.labelX(31, 24));
         assertEquals(4, InputOverlay.labelX(31, 23));
-        assertEquals(6, InputOverlay.labelX(31, 18));
-        // A label wider than its cap spills evenly, rounding toward the left.
+        assertEquals(7, InputOverlay.labelX(31, 18));
+        // A label wider than its cap spills evenly, rounding toward the right.
         assertEquals(-2, InputOverlay.labelX(64, 68));
-        assertEquals(-2, InputOverlay.labelX(64, 67));
+        assertEquals(-1, InputOverlay.labelX(64, 67));
     }
 
     @Test
