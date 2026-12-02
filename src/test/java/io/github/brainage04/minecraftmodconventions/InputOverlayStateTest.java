@@ -440,4 +440,25 @@ class InputOverlayStateTest {
 
         assertFalse(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
     }
+
+    @Test
+    void aCursorMovedBeforeTheScreensFirstFrameShows() {
+        InputOverlayState state = new InputOverlayState();
+        // A film opens the chat and sets the cursor over a link in one phase, before any frame draws.
+        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+
+        assertTrue(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
+    }
+
+    @Test
+    void aScreenOpenedWhileNoFrameDrewItStartsUnmovedWhateverEarlierMovesShowed() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+        state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y);
+        // The overlay is off while the screen closes and the same screen opens again, so no frame saw the gap.
+        state.cursorScreenChanged(null, MOVED_X, MOVED_Y);
+        state.cursorScreenChanged(CHAT_SCREEN, MOVED_X, MOVED_Y);
+
+        assertFalse(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
+    }
 }

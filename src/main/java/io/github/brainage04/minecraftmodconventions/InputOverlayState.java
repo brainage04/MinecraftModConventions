@@ -152,6 +152,10 @@ public final class InputOverlayState {
     private double cursorStartY;
     private boolean cursorMoved;
 
+    /** A screen opened or closed, with the mouse at {@code (x, y)}; null for none. */
+    public void cursorScreenChanged(Object screen, double x, double y) {
+    }
+
     /**
      * Whether the overlay draws its cursor, given the open {@code screen} (null for none) and the game's
      * mouse position. A screen that opens from the world finds the cursor at the window centre, where the
