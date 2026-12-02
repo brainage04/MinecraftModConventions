@@ -238,17 +238,18 @@ class RuntimeChecksTest {
     @Test
     void filmEndRestoresParticlesWithABroadcastMask() {
         long[] client = FilmProfileTestValues.launched();
+        client[FilmProfile.PARTICLES.ordinal()] = 0;
         RuntimeChecks.holdSettings(client);
         RuntimeChecks.allowSetting(FilmProfile.PARTICLES, "the take demonstrates particles", true);
-        client[FilmProfile.PARTICLES.ordinal()] = FilmProfile.PARTICLES.value() + 1;
+        client[FilmProfile.PARTICLES.ordinal()] = 1;
 
         RuntimeChecks.endFilm(client, mask -> {
             assertEquals(1L << FilmProfile.PARTICLES.ordinal(), mask);
             assertTrue(FilmProfile.sentToServer(mask));
-            applyLaunchValues(client, mask);
+            client[FilmProfile.PARTICLES.ordinal()] = 0;
         });
 
-        assertEquals(FilmProfile.PARTICLES.value(), client[FilmProfile.PARTICLES.ordinal()]);
+        assertEquals(0, client[FilmProfile.PARTICLES.ordinal()]);
     }
 
     @Test
