@@ -410,7 +410,7 @@ Every recording is 1920x1080 with GUI scale 3, a 640x360 GUI (`ClientGameTestOpt
 
 ### Film profile
 
-Every film holds one set of client settings, from `startRecording` to `stopRecording`, so every scenario of every video looks alike unless a film says why it must differ. `ClientGameTestRecorder.prepareRecording` applies the profile on the client thread before the first stage, in a recording and in a film rehearsal (`GameTestRecorderEnvironment.isFilm`). From then on every client tick compares each setting with its profile value (`RuntimeChecks.startClientTick`). A setting that differs is put back at once, and R6 fails the stage it happened in.
+Every film holds one set of client settings, from `startRecording` to `stopRecording`, so every scenario of every video looks alike unless a film says why it must differ. `ClientGameTestRecorder.prepareRecording` applies the profile on the client thread before the first stage, in a recording and in a film rehearsal (`GameTestRecorderEnvironment.isFilm`). From then on every client tick compares each setting with its profile value (`RuntimeChecks.startClientTick`). A setting that differs is put back at once, and R6 fails the stage it happened in. The server keeps the render distance and the particle status from the client's last information packet (`Options.buildPlayerInformation`), so a put-back of either is broadcast with `Options.broadcastOptions`.
 
 A setting has one of two kinds of value. A fixed value is in `FilmProfile`. A launch value is the one the game loaded from the options file that `ClientGameTestOptions` wrote before launch, so those numbers stay in one place. The table gives a recording's launch values.
 
@@ -454,7 +454,7 @@ A film opts out by name, with a reason, and the event log lists the opt-out (`se
 
 #### Failing the take
 
-At a stage's end marker R6 names each setting that differed, in the stage's `rule_check` line and in the `AssertionError`, for example `R6 FAIL stage showcase.long-drop: fov was 30, the film profile holds 70 (opt out with ClientGameTestStages.allowSetting(context, "fov", reason))`. A setting that differs while no stage is open fails the take at `stopRecording`, naming `allowSettingForTake`. A setting is reported once per stage, with the first value seen. The take checker reads the verdicts as rule R6.
+At a stage's end marker R6 names each setting that differed, in the stage's `rule_check` line and in the `AssertionError`, for example `R6 FAIL stage showcase.long-drop: fov was 30, the film profile holds 70 (opt out with ClientGameTestStages.allowSetting(context, "fov", reason))`. A setting that differs while no stage is open fails the take at `stopRecording`, naming `allowSettingForTake`. A setting is reported once per stage, with the first value seen. A caption span that a film's first `markStage` ends is judged at that point, and its drift fails the take naming the span. The take checker reads the verdicts as rule R6.
 
 ### Stage markers, waits and captions
 

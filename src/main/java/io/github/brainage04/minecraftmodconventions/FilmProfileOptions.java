@@ -16,7 +16,13 @@ final class FilmProfileOptions {
 
     /** Fills {@code out}, indexed by {@link FilmProfile#ordinal()}, with every setting's current value. */
     static void read(Minecraft client, long[] out) {
-        Options options = client.options;
+        readOptions(client.options, out);
+        out[FilmProfile.HIDE_GUI.ordinal()] = FilmProfile.encode(client.gui != null && client.gui.hud.isHidden());
+        out[FilmProfile.SMART_CULL.ordinal()] = FilmProfile.encode(client.smartCull);
+    }
+
+    /** The settings that live in {@link Options}, which is every one but {@code hideGui} and {@code smartCull}. */
+    static void readOptions(Options options, long[] out) {
         out[FilmProfile.FOV.ordinal()] = options.fov().get();
         out[FilmProfile.FOV_EFFECT_SCALE.ordinal()] = FilmProfile.encode(options.fovEffectScale().get());
         out[FilmProfile.BOB_VIEW.ordinal()] = FilmProfile.encode(options.bobView().get());
@@ -25,8 +31,6 @@ final class FilmProfileOptions {
         out[FilmProfile.DARKNESS_EFFECT_SCALE.ordinal()] = FilmProfile.encode(options.darknessEffectScale().get());
         out[FilmProfile.CAMERA_TYPE.ordinal()] = options.getCameraType().ordinal();
         out[FilmProfile.NOTIFICATION_DISPLAY_TIME.ordinal()] = FilmProfile.encode(options.notificationDisplayTime().get());
-        out[FilmProfile.HIDE_GUI.ordinal()] = FilmProfile.encode(client.gui != null && client.gui.hud.isHidden());
-        out[FilmProfile.SMART_CULL.ordinal()] = FilmProfile.encode(client.smartCull);
         out[FilmProfile.AUTO_SUGGESTIONS.ordinal()] = FilmProfile.encode(options.autoSuggestions().get());
         out[FilmProfile.GAMMA.ordinal()] = FilmProfile.encode(options.gamma().get());
         out[FilmProfile.GUI_SCALE.ordinal()] = options.guiScale().get();
@@ -40,10 +44,6 @@ final class FilmProfileOptions {
         out[FilmProfile.AMBIENT_OCCLUSION.ordinal()] = FilmProfile.encode(options.ambientOcclusion().get());
         out[FilmProfile.ENTITY_SHADOWS.ordinal()] = FilmProfile.encode(options.entityShadows().get());
         out[FilmProfile.WEATHER_RADIUS.ordinal()] = options.weatherRadius().get();
-    }
-
-    /** Stub: the {@link Options}-backed settings of {@link #read}. */
-    static void readOptions(Options options, long[] out) {
     }
 
     /** Puts {@code setting} back to {@code value}, which allocates: it runs only when a setting drifted. */

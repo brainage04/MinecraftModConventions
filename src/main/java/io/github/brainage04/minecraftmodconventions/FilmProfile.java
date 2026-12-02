@@ -48,6 +48,8 @@ enum FilmProfile {
     static final FilmProfile[] ALL = values();
     static final int COUNT = ALL.length;
 
+    private static final long SENT_TO_SERVER = 1L << RENDER_DISTANCE.ordinal() | 1L << PARTICLES.ordinal();
+
     private final String id;
     private final Kind kind;
     private final boolean heldFromLaunch;
@@ -135,9 +137,13 @@ enum FilmProfile {
         throw new IllegalArgumentException("Unknown film setting \"" + id + "\". The film profile holds: " + ids());
     }
 
-    /** Stub: whether a batch of put-back settings includes one the client tells the server. */
+    /**
+     * Whether {@code mask}, one bit per {@link #ordinal()}, holds a setting the client tells the server. Of the profile's
+     * settings only the render distance and the particle status are in the client information that
+     * {@code Options.buildPlayerInformation} builds, so a put-back of either has to be broadcast to take effect there.
+     */
     static boolean sentToServer(long mask) {
-        return false;
+        return (mask & SENT_TO_SERVER) != 0;
     }
 
     /** The setting a film opts out of: {@code id} must be a name of the profile and {@code reason} must say why. */

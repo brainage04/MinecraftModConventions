@@ -201,11 +201,12 @@ final class StageChecks {
         return open && clientTick - startTick <= CAPTION_SETTLE_TICKS ? stage : null;
     }
 
-    /** Drops the open stage with no verdict, and with it the presses and arrivals it collected. */
-    synchronized void abandon() {
-        if (open) {
-            profile.closeStage(stage);
-        }
+    /**
+     * Drops the open stage with no verdict, and with it the presses and arrivals it collected. Returns the stage's R6
+     * failure, which the caller reports, or null.
+     */
+    synchronized String abandon() {
+        String drift = open ? profile.closeStage(stage) : null;
         open = false;
         stageSerial++;
         Arrays.fill(pressKeys, 0, presses, null);
@@ -213,6 +214,7 @@ final class StageChecks {
         Arrays.fill(arrivalKinds, 0, arrivals, null);
         presses = 0;
         arrivals = 0;
+        return drift;
     }
 
     /** Starts a stage. Returns the R2 failure when another stage is still open, which the new stage then replaces. */

@@ -13,14 +13,18 @@ public final class ClientGameTestRecorder {
 
     public static void startRecording(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
-        context.runOnClient(ClientGameTestRecorder::prepareRecording);
+        context.runOnClient(client -> {
+            prepareRecording(client);
+            RuntimeChecks.holdProfile(client);
+        });
         ClientGameTestRecordingSession.start(context::waitTick, windowRect(context));
     }
 
     /**
      * Clears the previous run's HUD and overlay state, and begins the runtime checks when this run is a film
      * ({@link GameTestRecorderEnvironment#isFilm}): every client test that uses {@code ClientGameTestServers} gets here,
-     * and only a film is judged.
+     * and only a film is judged. {@link #startRecording} then applies the film profile
+     * ({@link RuntimeChecks#holdProfile}), which needs the client's options.
      */
     static void prepareRecording(Minecraft client) {
         if (ClientGameTestRecordingSession.isEnabled()
@@ -31,7 +35,6 @@ public final class ClientGameTestRecorder {
         InputOverlay.clear();
         if (GameTestRecorderEnvironment.isFilm()) {
             RuntimeChecks.beginFilm();
-            RuntimeChecks.holdProfile(client);
         }
     }
 

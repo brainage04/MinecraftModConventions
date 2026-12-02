@@ -278,10 +278,17 @@ public final class RuntimeChecks {
         return active ? checks.checkProfile(current) : 0;
     }
 
+    /**
+     * Writes the settings in {@code mask} back to their held values. The server keeps the render distance and the
+     * particle status from the client's last information packet, so a put-back of either is broadcast once.
+     */
     private static void putBack(Minecraft client, long mask) {
         for (long rest = mask; rest != 0; rest &= rest - 1) {
             int setting = Long.numberOfTrailingZeros(rest);
             FilmProfileOptions.write(client, FilmProfile.ALL[setting], checks.heldProfileValue(setting));
+        }
+        if (FilmProfile.sentToServer(mask)) {
+            client.options.broadcastOptions();
         }
     }
 
@@ -303,7 +310,12 @@ public final class RuntimeChecks {
         explicitSeen = true;
         if (captionSpanOpen) {
             captionSpanOpen = false;
-            checks.abandon();
+            String span = checks.stage();
+            String drift = checks.abandon();
+            if (drift != null) {
+                RecordingEvents.ruleCheck(span, "R6", drift);
+                throw new AssertionError(drift);
+            }
         }
         clientSeenServerTick = serverTick;
         String failure = checks.open(id, options, clientTick);
