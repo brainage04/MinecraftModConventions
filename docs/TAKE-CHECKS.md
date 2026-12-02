@@ -159,6 +159,13 @@ MMC's stage helper prints `STAGE_START <epoch ms> <id>` and `STAGE_END <epoch ms
 | R4 | A caption changes only as its stage starts | Implemented from `rule_check` lines, as R1. |
 | R6 | Every client setting of the film profile stays at its profile value, unless the film opted out of it | Implemented from `rule_check` lines, as R1. A verdict with an empty `stage_id` is drift outside every stage and fails the rule. |
 
+## Audio timing checks
+
+Two checks guard against bunched or early hit sounds caused by OpenAL loopback render stalls:
+
+- **Recorder telemetry (`RecordClientGameTestTask`).** `GameCaptureAudio` records `gameSoundMaxRenderBatchMs` (longest single `alcRenderSamplesSOFT` batch after sound writing starts) and `gameSoundDroppedFrames` (frames dropped when the 600-chunk writer queue fills) in the recording's boundary evidence. `recordClientGameTest` fails the take when `gameSoundMaxRenderBatchMs` exceeds `MAX_GAME_SOUND_RENDER_BATCH_MS` (40 ms) or `gameSoundDroppedFrames` is greater than 0.
+- **Film audio against inputs (`scripts/check_audio_timing.py`).** Run `python3 scripts/check_audio_timing.py VIDEO.mp4 [EVENTS.jsonl] [META.json]` on a recording. For every marked stage with at least 4 regularly spaced `key.mouse.left` presses in `EVENTS.jsonl`, the script decodes mono 48 kHz PCM with PTS alignment, detects sharp hit-sound onsets and fails (exit 1) when any onset starts more than 5 ms before its press, when any consecutive onset gap differs from the expected input spacing by more than 60 ms, or when the onset gap spread exceeds 80 ms. Stages where every second swing lands a hit (vanilla invulnerability frames) are checked against twice the input spacing. Exit 0 means all checked stages passed, and exit 2 means invalid arguments or malformed inputs. Run its synthetic ffmpeg suite with `python3 -m unittest discover -s scripts -p 'test_check_audio_timing.py' -v`.
+
 ## Tests
 
 ```shell

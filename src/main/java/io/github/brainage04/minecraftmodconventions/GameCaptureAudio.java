@@ -11,7 +11,11 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Properties;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
 /**
@@ -25,23 +29,34 @@ import java.util.concurrent.locks.LockSupport;
 public final class GameCaptureAudio {
     public static final int SAMPLE_RATE = 48_000;
     private static final int CHANNELS = 2;
-    private static final int BYTES_PER_FRAME = CHANNELS * Short.BYTES;
+    static final int BYTES_PER_FRAME = CHANNELS * Short.BYTES;
     private static final long INTERVAL_NANOS = 5_000_000L;
+    private static final long STOP_JOIN_MS = 1_000L;
+    private static final long WRITER_POLL_MS = 5L;
+    /**
+     * Frames per pooled chunk (10 ms at 48 kHz): fits a normal 5 ms render wakeup with scheduling headroom without
+     * splitting, and breaks any larger catch-up render into fixed-size pieces.
+     */
+    static final int CHUNK_FRAMES = 480;
+    /**
+     * Rendered chunks buffered between OpenAL rendering and FIFO writes. At the 5 ms render cadence, 600 chunks absorb
+     * at least 3 s of ffmpeg backpressure in about 1.1 MiB, covering libx264 lookahead stalls (about 1.4 s at startup
+     * and 0.3 s in steady state in round 11) so pipe writes never block {@code alcRenderSamplesSOFT}.
+     */
+    static final int QUEUED_CHUNKS = 600;
+    /** Extra pooled chunks beyond the queue: one being filled by the renderer, one being written by the writer. */
+    private static final int POOL_EXTRA_CHUNKS = 2;
     private static final Path AUDIO = path("CAPTURE_AUDIO");
     private static final Object LOCK = new Object();
-    private static final Object WRITE_LOCK = new Object();
 
     private static Thread renderer;
+    private static SoundPipe pipe;
     private static volatile boolean running;
-    /** Set when a renderer could not be stopped within its join: it still owns the sound pipe. */
+    /** Set when a renderer or writer could not be stopped within its join: it still owns the sound pipe. */
     private static boolean stuck;
     private static volatile long startUs = Long.MIN_VALUE;
-    /** The sound pipe, shared by every device the sound engine opens, so a reload does not end the stream. */
-    private static OutputStream out;
-    // Written under WRITE_LOCK, read without it: the sound writer holds that lock while it waits on the pipe, and the
-    // test thread that describes the recording must not wait for ffmpeg.
-    private static volatile long writtenFrames;
-    private static volatile long silentFrames;
+    private static volatile int maxRenderBatchFrames;
+    private static final PipeState PIPE_STATE = new PipeState();
 
     private GameCaptureAudio() {}
 
@@ -101,8 +116,11 @@ public final class GameCaptureAudio {
             if (stuck) {
                 return;
             }
+            SoundPipe currentPipe = AUDIO == null ? null : new SoundPipe(QUEUED_CHUNKS, CHUNK_FRAMES,
+                    () -> new FileOutputStream(AUDIO.toFile()), PIPE_STATE, true);
+            pipe = currentPipe;
             running = true;
-            renderer = new Thread(() -> render(device), "Recording sound");
+            renderer = new Thread(() -> render(device, currentPipe), "Recording sound");
             renderer.setDaemon(true);
             renderer.start();
         }
@@ -126,64 +144,75 @@ public final class GameCaptureAudio {
         if (startUs == Long.MIN_VALUE) {
             return;
         }
-        evidence.setProperty("gameSoundFramesWritten", Long.toString(writtenFrames));
-        evidence.setProperty("gameSoundSilentFrames", Long.toString(silentFrames));
+        evidence.setProperty("gameSoundFramesWritten", Long.toString(PIPE_STATE.writtenFrames));
+        evidence.setProperty("gameSoundSilentFrames", Long.toString(PIPE_STATE.silentFrames));
+        evidence.setProperty("gameSoundMaxRenderBatchMs",
+                String.format(Locale.ROOT, "%.3f", renderBatchMs(maxRenderBatchFrames)));
+        evidence.setProperty("gameSoundDroppedFrames", Long.toString(PIPE_STATE.droppedFrames));
+    }
+
+    static double renderBatchMs(int frames) {
+        return frames * 1000.0 / SAMPLE_RATE;
     }
 
     private static void stopRendering() {
         running = false;
         if (renderer != null) {
+            LockSupport.unpark(renderer);
             try {
-                // The writer can be blocked in out.write on a full pipe while holding WRITE_LOCK; waiting for it
-                // without a bound would hang the client's shutdown behind ffmpeg. It is a daemon thread, and the
-                // sound it still writes is the recording's tail.
-                renderer.join(1000L);
+                renderer.join(STOP_JOIN_MS);
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
             }
             if (renderer.isAlive()) {
-                // It dies with the JVM. A second renderer would write into the same pipe behind it, and the sound
-                // it still writes is the recording's tail, so nothing else starts one.
                 stuck = true;
-                System.out.println("[CLIENT_GAMETEST_RECORDING] The sound writer did not stop within a second.");
+                System.out.println("[CLIENT_GAMETEST_RECORDING] The sound renderer did not stop within a second.");
                 return;
             }
             renderer = null;
         }
+        if (pipe != null) {
+            // The writer can be blocked in out.write on a full pipe; waiting for it without a bound would hang the
+            // client's shutdown behind ffmpeg. It is a daemon thread, and the sound it still writes is the
+            // recording's tail.
+            if (!pipe.finish(STOP_JOIN_MS)) {
+                // It dies with the JVM. A second writer would write into the same pipe behind it, so nothing else
+                // starts one.
+                stuck = true;
+                System.out.println("[CLIENT_GAMETEST_RECORDING] The sound writer did not stop within a second.");
+                return;
+            }
+            pipe = null;
+        }
     }
 
-    private static void render(long device) {
+    private static void render(long device, SoundPipe currentPipe) {
         long renderStartUs = epochMicros();
         long renderStartNanos = System.nanoTime();
         ByteBuffer buffer = MemoryUtil.memAlloc(SAMPLE_RATE * BYTES_PER_FRAME);
-        byte[] bytes = new byte[buffer.capacity()];
         long rendered = 0;
         // The recording's sample index of this device's rendered sample 0, once the capture has started.
         long offset = Long.MIN_VALUE;
-        boolean writing = true;
         try {
             while (running) {
                 long due = (System.nanoTime() - renderStartNanos) * SAMPLE_RATE / 1_000_000_000L;
-                while (rendered < due) {
+                while (running && rendered < due) {
                     int count = (int) Math.min(due - rendered, SAMPLE_RATE);
                     buffer.clear();
                     SOFTLoopback.alcRenderSamplesSOFT(device, buffer, count);
                     long first = rendered;
                     rendered += count;
                     long captureStart = startUs;
-                    if (!writing || captureStart == Long.MIN_VALUE || AUDIO == null) {
+                    if (captureStart == Long.MIN_VALUE || currentPipe == null || currentPipe.isPipeClosed()) {
                         continue;
                     }
                     if (offset == Long.MIN_VALUE) {
                         offset = SoundClock.frameIndex(renderStartUs, captureStart);
                     }
-                    try {
-                        write(buffer, bytes, count, offset + first);
-                    } catch (IOException exception) {
-                        // The recorder stops ffmpeg once it has the sound it needs, which closes the pipe.
-                        System.out.println("[CLIENT_GAMETEST_RECORDING] The sound pipe closed: " + exception.getMessage());
-                        writing = false;
+                    if (count > maxRenderBatchFrames) {
+                        maxRenderBatchFrames = count;
                     }
+                    currentPipe.enqueue(buffer, count, offset + first);
                 }
                 LockSupport.parkNanos(INTERVAL_NANOS);
             }
@@ -192,33 +221,170 @@ public final class GameCaptureAudio {
         }
     }
 
+    @FunctionalInterface
+    interface StreamOpener {
+        OutputStream open() throws IOException;
+    }
+
+    /** Mutable state shared across sound device reloads so a reload keeps the same pipe and counts. */
+    static final class PipeState {
+        /** The sound pipe, shared by every device the sound engine opens, so a reload does not end the stream. */
+        OutputStream out;
+        volatile long writtenFrames;
+        volatile long silentFrames;
+        volatile long droppedFrames;
+        volatile boolean pipeClosed;
+    }
+
+    private static final class Chunk {
+        final byte[] bytes;
+        int count;
+        long firstIndex;
+
+        Chunk(int capacityFrames) {
+            this.bytes = new byte[capacityFrames * BYTES_PER_FRAME];
+        }
+    }
+
     /**
-     * Writes rendered frames whose recording index is {@code firstIndex} onwards: frames before the capture's start
-     * are dropped, and a gap before the first rendered frame is filled with silence, so the recording's sample
-     * {@code n} stays at {@code t0 + n / rate}.
+     * Decouples OpenAL loopback rendering from blocking FIFO writes with a pool of fixed buffers. The render thread
+     * never blocks on I/O: when the queue fills, incoming frames are dropped and counted rather than stalling
+     * {@code alcRenderSamplesSOFT}.
      */
-    private static void write(ByteBuffer buffer, byte[] bytes, int count, long firstIndex) throws IOException {
-        synchronized (WRITE_LOCK) {
-            if (out == null) {
-                out = new FileOutputStream(AUDIO.toFile());
+    static final class SoundPipe {
+        private final BlockingQueue<Chunk> spare;
+        private final BlockingQueue<Chunk> queued;
+        private final int chunkFrames;
+        private final StreamOpener opener;
+        private final PipeState state;
+        private final Thread writer;
+        private volatile boolean closing;
+
+        SoundPipe(int queueCapacity, int chunkFrames, StreamOpener opener, PipeState state, boolean startThread) {
+            this.chunkFrames = chunkFrames;
+            this.opener = opener;
+            this.state = state;
+            this.spare = new ArrayBlockingQueue<>(queueCapacity + POOL_EXTRA_CHUNKS);
+            this.queued = new ArrayBlockingQueue<>(queueCapacity);
+            for (int i = 0; i < queueCapacity + POOL_EXTRA_CHUNKS; i++) {
+                this.spare.add(new Chunk(chunkFrames));
             }
-            long gap = firstIndex - writtenFrames;
+            if (startThread) {
+                this.writer = new Thread(this::runWriter, "Recording sound writer");
+                this.writer.setDaemon(true);
+                this.writer.start();
+            } else {
+                this.writer = null;
+            }
+        }
+
+        /** Queues {@code count} rendered frames starting at recording index {@code firstIndex} without blocking. */
+        void enqueue(ByteBuffer buffer, int count, long firstIndex) {
+            if (state.pipeClosed) {
+                return;
+            }
+            int offsetFrames = 0;
+            while (offsetFrames < count) {
+                int piece = Math.min(chunkFrames, count - offsetFrames);
+                Chunk chunk = spare.poll();
+                if (chunk == null) {
+                    state.droppedFrames += count - offsetFrames;
+                    return;
+                }
+                buffer.get(offsetFrames * BYTES_PER_FRAME, chunk.bytes, 0, piece * BYTES_PER_FRAME);
+                chunk.count = piece;
+                chunk.firstIndex = firstIndex + offsetFrames;
+                if (!queued.offer(chunk)) {
+                    spare.offer(chunk);
+                    state.droppedFrames += count - offsetFrames;
+                    return;
+                }
+                offsetFrames += piece;
+            }
+        }
+
+        boolean isPipeClosed() {
+            return state.pipeClosed;
+        }
+
+        boolean finish(long timeoutMs) {
+            closing = true;
+            if (writer == null) {
+                return true;
+            }
+            try {
+                writer.join(timeoutMs);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+            return !writer.isAlive();
+        }
+
+        boolean drainOne() throws IOException {
+            Chunk chunk = queued.poll();
+            if (chunk == null) {
+                return false;
+            }
+            try {
+                writeChunk(chunk);
+            } finally {
+                spare.offer(chunk);
+            }
+            return true;
+        }
+
+        private void runWriter() {
+            if (state.pipeClosed) {
+                return;
+            }
+            try {
+                while (!closing || !queued.isEmpty()) {
+                    Chunk chunk = queued.poll(WRITER_POLL_MS, TimeUnit.MILLISECONDS);
+                    if (chunk == null) {
+                        continue;
+                    }
+                    try {
+                        writeChunk(chunk);
+                    } finally {
+                        spare.offer(chunk);
+                    }
+                }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            } catch (IOException exception) {
+                // The recorder stops ffmpeg once it has the sound it needs, which closes the pipe.
+                System.out.println("[CLIENT_GAMETEST_RECORDING] The sound pipe closed: " + exception.getMessage());
+                state.pipeClosed = true;
+            }
+        }
+
+        /**
+         * Writes rendered frames whose recording index is {@code chunk.firstIndex} onwards: frames before the
+         * capture's start are dropped, and a gap before the first rendered frame is filled with silence, so the
+         * recording's sample {@code n} stays at {@code t0 + n / rate}.
+         */
+        private void writeChunk(Chunk chunk) throws IOException {
+            if (state.out == null) {
+                state.out = opener.open();
+            }
+            long firstIndex = chunk.firstIndex;
+            int count = chunk.count;
+            long gap = firstIndex - state.writtenFrames;
             if (gap > 0) {
                 byte[] silence = new byte[(int) Math.min(gap, SAMPLE_RATE) * BYTES_PER_FRAME];
                 for (long left = gap; left > 0; left -= SAMPLE_RATE) {
-                    out.write(silence, 0, (int) Math.min(left, SAMPLE_RATE) * BYTES_PER_FRAME);
+                    state.out.write(silence, 0, (int) Math.min(left, SAMPLE_RATE) * BYTES_PER_FRAME);
                 }
-                writtenFrames += gap;
-                silentFrames += gap;
+                state.writtenFrames += gap;
+                state.silentFrames += gap;
             }
-            long skip = writtenFrames - firstIndex;
+            long skip = state.writtenFrames - firstIndex;
             if (skip >= count) {
                 return;
             }
             int length = (count - (int) skip) * BYTES_PER_FRAME;
-            buffer.get((int) skip * BYTES_PER_FRAME, bytes, 0, length);
-            out.write(bytes, 0, length);
-            writtenFrames += count - skip;
+            state.out.write(chunk.bytes, (int) skip * BYTES_PER_FRAME, length);
+            state.writtenFrames += count - skip;
         }
     }
 

@@ -84,6 +84,12 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     /** The sample rate of the game's sound, which the client renders into the recording (its GameCaptureAudio). */
     static final int GAME_SOUND_RATE = 48_000;
 
+    /**
+     * Longest single OpenAL loopback render batch allowed after sound writing starts, in milliseconds.
+     * A healthy 5 ms cadence stays at 5 to 15 ms, whereas round 11 stalled for 100 to 280 ms and bunched hit sounds.
+     */
+    static final double MAX_GAME_SOUND_RENDER_BATCH_MS = 40.0;
+
     /** The line the client logs once its sound plays into the recording's loopback device. */
     static final String GAME_SOUND_LINE = "Game sound renders into the recording through an OpenAL loopback device";
 
@@ -545,6 +551,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             // A capture that stopped working still writes metadata; the take itself must not pass as recorded.
             recordingFailures.add(gameCaptureFailure);
         }
+        recordingFailures.addAll(gameSoundFailures(boundaryEvidence));
         if (!audioRouteVerified || !soundInitialized.get() || soundFailed.get() || !audioDecoded) {
             recordingFailures.add(gameCapture
                     ? "Game audio must render into the recording through an OpenAL loopback device and decode to PCM samples."
@@ -686,7 +693,11 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
      */
     static List<String> videoEncoder(String name) {
         return switch (name) {
-            case "libx264" -> List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p");
+            // zerolatency turns off libx264 B-frame and lookahead buffering on the intermediate raw capture so ffmpeg
+            // drains the audio pipe continuously instead of stalling it in bursts. trimToWorldBoundaries re-encodes
+            // the final mp4 separately.
+            case "libx264" -> List.of(
+                    "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-crf", "18", "-pix_fmt", "yuv420p");
             case "h264_nvenc" -> List.of("-c:v", "h264_nvenc", "-preset", "p4", "-rc", "constqp", "-qp", "18");
             default -> throw new GradleException(VIDEO_ENCODER_ENV + " must be libx264 or h264_nvenc, not " + name);
         };
@@ -800,6 +811,52 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             return null;
         }
         return "Capturing the game failed: " + reason.strip();
+    }
+
+    /**
+     * Failures from the game sound capture's boundary evidence: a loopback render batch longer than
+     * {@value #MAX_GAME_SOUND_RENDER_BATCH_MS} ms (which bunches sounds started during the stall) or any frame
+     * dropped because the sound writer queue filled. Empty when both are healthy or absent (such as on x11grab).
+     */
+    static List<String> gameSoundFailures(Map<?, ?> evidence) {
+        List<String> failures = new ArrayList<>();
+        Object batchValue = evidence.get("gameSoundMaxRenderBatchMs");
+        if (batchValue != null) {
+            String raw = batchValue.toString().strip();
+            if (!raw.isEmpty()) {
+                try {
+                    double batchMs = Double.parseDouble(raw);
+                    if (!Double.isFinite(batchMs) || batchMs < 0.0) {
+                        failures.add("Game sound max render batch is invalid: " + raw + ".");
+                    } else if (batchMs > MAX_GAME_SOUND_RENDER_BATCH_MS) {
+                        failures.add(String.format(Locale.ROOT,
+                                "Game sound render batch peaked at %.3f ms (limit %.1f ms): OpenAL loopback"
+                                        + " rendering stalled and may have bunched sounds.",
+                                batchMs, MAX_GAME_SOUND_RENDER_BATCH_MS));
+                    }
+                } catch (NumberFormatException exception) {
+                    failures.add("Game sound max render batch is invalid: " + raw + ".");
+                }
+            }
+        }
+        Object droppedValue = evidence.get("gameSoundDroppedFrames");
+        if (droppedValue != null) {
+            String raw = droppedValue.toString().strip();
+            if (!raw.isEmpty()) {
+                try {
+                    long droppedFrames = Long.parseLong(raw);
+                    if (droppedFrames < 0L) {
+                        failures.add("Game sound dropped frame count is invalid: " + raw + ".");
+                    } else if (droppedFrames > 0L) {
+                        failures.add("Game sound dropped " + droppedFrames
+                                + " frame(s) because the sound writer queue filled.");
+                    }
+                } catch (NumberFormatException exception) {
+                    failures.add("Game sound dropped frame count is invalid: " + raw + ".");
+                }
+            }
+        }
+        return failures;
     }
 
     /**

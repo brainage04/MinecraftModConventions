@@ -214,7 +214,10 @@ class RecordClientGameTestTaskTest {
         assertEquals("h264_nvenc", nvenc.get(nvenc.indexOf("-c:v") + 1));
         // NVENC converts the capture's frames itself, so the CPU does no pixel format conversion.
         assertFalse(nvenc.contains("-pix_fmt"));
-        assertEquals("libx264", RecordClientGameTestTask.videoEncoder("libx264").get(1));
+        List<String> x264 = RecordClientGameTestTask.videoEncoder("libx264");
+        assertEquals("libx264", x264.get(1));
+        assertTrue(x264.contains("-tune") && "zerolatency".equals(x264.get(x264.indexOf("-tune") + 1)),
+                "live libx264 capture must use -tune zerolatency so ffmpeg drains the audio pipe continuously: " + x264);
         assertThrows(GradleException.class, () -> RecordClientGameTestTask.videoEncoder("hevc_vaapi"));
     }
 
@@ -382,6 +385,66 @@ class RecordClientGameTestTaskTest {
         assertTrue(message.contains("the video was not saved"), message);
         assertTrue(message.contains("R2 and R3"), message);
         assertTrue(message.contains(RecordClientGameTestTask.FLIPBOOK_ENV + "=false"), message);
+    }
+
+    @Test
+    void healthyOrAbsentGameSoundTelemetryPasses() {
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(Map.of()));
+
+        Map<String, Object> healthy = new LinkedHashMap<>();
+        healthy.put("gameSoundMaxRenderBatchMs", "12.500");
+        healthy.put("gameSoundDroppedFrames", "0");
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(healthy));
+
+        // Exactly on the 40 ms threshold still passes.
+        Map<String, Object> atLimit = new LinkedHashMap<>();
+        atLimit.put("gameSoundMaxRenderBatchMs", "40.000");
+        atLimit.put("gameSoundDroppedFrames", "0");
+        assertEquals(List.of(), RecordClientGameTestTask.gameSoundFailures(atLimit));
+    }
+
+    @Test
+    void aGameSoundRenderBatchOverFortyMillisecondsFailsNamingTheValue() {
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("gameSoundMaxRenderBatchMs", "185.250");
+        evidence.put("gameSoundDroppedFrames", "0");
+
+        List<String> failures = RecordClientGameTestTask.gameSoundFailures(evidence);
+        assertEquals(1, failures.size());
+        assertTrue(failures.get(0).contains("185.250"), failures.get(0));
+        assertTrue(failures.get(0).contains("40.0"), failures.get(0));
+    }
+
+    @Test
+    void droppedGameSoundFramesFailNamingTheCountAndCombineWithBatchStalls() {
+        Map<String, Object> droppedOnly = new LinkedHashMap<>();
+        droppedOnly.put("gameSoundMaxRenderBatchMs", "10.000");
+        droppedOnly.put("gameSoundDroppedFrames", "480");
+
+        List<String> dropFailures = RecordClientGameTestTask.gameSoundFailures(droppedOnly);
+        assertEquals(1, dropFailures.size());
+        assertTrue(dropFailures.get(0).contains("480"), dropFailures.get(0));
+
+        Map<String, Object> both = new LinkedHashMap<>();
+        both.put("gameSoundMaxRenderBatchMs", "40.001");
+        both.put("gameSoundDroppedFrames", "1");
+
+        List<String> bothFailures = RecordClientGameTestTask.gameSoundFailures(both);
+        assertEquals(2, bothFailures.size());
+        assertTrue(bothFailures.get(0).contains("40.001"), bothFailures.get(0));
+        assertTrue(bothFailures.get(1).contains("1"), bothFailures.get(1));
+    }
+
+    @Test
+    void invalidGameSoundTelemetryFailsNamingTheRawValue() {
+        Map<String, Object> bad = new LinkedHashMap<>();
+        bad.put("gameSoundMaxRenderBatchMs", "NaN");
+        bad.put("gameSoundDroppedFrames", "-5");
+
+        List<String> failures = RecordClientGameTestTask.gameSoundFailures(bad);
+        assertEquals(2, failures.size());
+        assertTrue(failures.get(0).contains("NaN"), failures.get(0));
+        assertTrue(failures.get(1).contains("-5"), failures.get(1));
     }
 
     @Test

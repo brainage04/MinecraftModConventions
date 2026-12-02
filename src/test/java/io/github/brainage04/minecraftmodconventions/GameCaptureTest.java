@@ -3,13 +3,19 @@ package io.github.brainage04.minecraftmodconventions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -162,5 +168,137 @@ class GameCaptureTest {
         attributes.get(values);
         // ALC_FORMAT_CHANNELS_SOFT stereo, ALC_FORMAT_TYPE_SOFT short, ALC_FREQUENCY 48 kHz.
         assertArrayEquals(new int[] {0x1990, 0x1501, 0x1991, 0x1402, 0x1007, 48_000, 6554, 1, 0}, values);
+    }
+
+    @Test
+    void soundPipeSkipsFramesBeforeCaptureStartAndPadsGapsWithSilence() {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
+        GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(4, 4, () -> out, state, true);
+
+        ByteBuffer first = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
+        for (int i = 0; i < 4 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
+            first.put(i, (byte) (i + 1));
+        }
+        // Frames -2 and -1 lie before sample 0 and are skipped; frames 0 and 1 are written.
+        pipe.enqueue(first, 4, -2);
+
+        ByteBuffer second = ByteBuffer.allocateDirect(2 * GameCaptureAudio.BYTES_PER_FRAME);
+        for (int i = 0; i < 2 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
+            second.put(i, (byte) (100 + i));
+        }
+        // Frames 2..4 are missing, so 3 silent frames are written before frames 5 and 6.
+        pipe.enqueue(second, 2, 5);
+
+        assertTrue(pipe.finish(1_000L));
+        assertEquals(7L, state.writtenFrames);
+        assertEquals(3L, state.silentFrames);
+        assertEquals(0L, state.droppedFrames);
+        byte[] written = out.toByteArray();
+        assertEquals(7 * GameCaptureAudio.BYTES_PER_FRAME, written.length);
+        // Frame 0 starts at byte 8 of the first buffer (value 9).
+        assertEquals(9, written[0]);
+        // Silent gap covers bytes 8..19.
+        for (int i = 2 * GameCaptureAudio.BYTES_PER_FRAME; i < 5 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
+            assertEquals(0, written[i]);
+        }
+        // Frame 5 starts with value 100.
+        assertEquals(100, written[5 * GameCaptureAudio.BYTES_PER_FRAME]);
+    }
+
+    @Test
+    void soundPipeNeverBlocksTheRendererWhenTheWriterStallsAndCountsDroppedFrames() throws InterruptedException {
+        CountDownLatch inWrite = new CountDownLatch(1);
+        CountDownLatch releaseWrite = new CountDownLatch(1);
+        ByteArrayOutputStream written = new ByteArrayOutputStream();
+        OutputStream blocking = new OutputStream() {
+            private boolean blockedOnce;
+
+            @Override
+            public void write(int b) {
+                written.write(b);
+            }
+
+            @Override
+            public void write(byte[] b, int off, int len) throws IOException {
+                if (!blockedOnce) {
+                    blockedOnce = true;
+                    inWrite.countDown();
+                    try {
+                        if (!releaseWrite.await(5, TimeUnit.SECONDS)) {
+                            throw new IOException("test timed out waiting to release write");
+                        }
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(exception);
+                    }
+                }
+                written.write(b, off, len);
+            }
+        };
+        GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
+        GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(2, 4, () -> blocking, state, true);
+        ByteBuffer chunk = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
+
+        pipe.enqueue(chunk, 4, 0);
+        assertTrue(inWrite.await(2, TimeUnit.SECONDS));
+        // Queue capacity is 2: these two chunks fill the queue while the writer is blocked in chunk 0.
+        pipe.enqueue(chunk, 4, 4);
+        pipe.enqueue(chunk, 4, 8);
+        // This chunk overflows and must be dropped without blocking.
+        pipe.enqueue(chunk, 4, 12);
+        assertEquals(4L, state.droppedFrames);
+
+        releaseWrite.countDown();
+        assertTrue(pipe.finish(1_000L));
+        assertEquals(12L, state.writtenFrames);
+        assertEquals(12 * GameCaptureAudio.BYTES_PER_FRAME, written.size());
+    }
+
+    @Test
+    void soundPipeStopsWritingWhenThePipeCloses() {
+        OutputStream failing = new OutputStream() {
+            @Override
+            public void write(int b) throws IOException {
+                throw new IOException("Broken pipe");
+            }
+        };
+        GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
+        GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(2, 4, () -> failing, state, true);
+        ByteBuffer chunk = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
+
+        pipe.enqueue(chunk, 4, 0);
+        assertTrue(pipe.finish(1_000L));
+        assertTrue(pipe.isPipeClosed());
+        // Once closed, later enqueues do nothing and are not counted as queue drops.
+        pipe.enqueue(chunk, 4, 4);
+        assertEquals(0L, state.droppedFrames);
+    }
+
+    @Test
+    void queuingAndDrainingSoundChunksReusesBuffersWithoutAllocating() {
+        GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
+        GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(
+                4, GameCaptureAudio.CHUNK_FRAMES, OutputStream::nullOutputStream, state, false);
+        ByteBuffer source = ByteBuffer.allocateDirect(GameCaptureAudio.CHUNK_FRAMES * GameCaptureAudio.BYTES_PER_FRAME);
+        long[] index = {0L};
+
+        AllocationProbe.assertAllocatesNothing("queuing and draining a rendered sound chunk", () -> {
+            pipe.enqueue(source, 240, index[0]);
+            index[0] += 240;
+            try {
+                pipe.drainOne();
+            } catch (IOException exception) {
+                throw new AssertionError(exception);
+            }
+        });
+        assertFalse(pipe.isPipeClosed());
+        assertEquals(0L, state.droppedFrames);
+    }
+
+    @Test
+    void renderBatchMsConvertsFramesAtFortyEightKilohertz() {
+        assertEquals(5.0, GameCaptureAudio.renderBatchMs(240), 1e-6);
+        assertEquals(40.0, GameCaptureAudio.renderBatchMs(1920), 1e-6);
     }
 }
