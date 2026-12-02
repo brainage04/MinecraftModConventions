@@ -412,8 +412,8 @@ class SyntheticAudioTimingTest(unittest.TestCase):
             self.assertIn("FAIL stage.tight: early sound", output_h1)
             self.assertNotIn("missing or merged hits", output_h1)
 
-            # A silent touching zero-press stage does not clamp the next stage's 150 ms pre-search,
-            # so an early Hit 1 at -50 ms (inside the silent stage) is detected as early sound.
+            # A touching zero-press stage still bounds the next stage's pre-search, so an early
+            # Hit 1 at -50 ms inside it is clipped: the take fails on the missing hit.
             clicks_hit1_in_silent = [presses[0] - 0.050] + [p + 0.075 for p in presses[1:]]
             video_silent_prev, events_silent_prev, meta_silent_prev = write_synthetic_recording(
                 Path(tmp), "silent_prev", 2.8,
@@ -427,8 +427,7 @@ class SyntheticAudioTimingTest(unittest.TestCase):
                 ])
             output_silent_prev = buf_silent_prev.getvalue()
             self.assertEqual(status_silent_prev, 1, output_silent_prev)
-            self.assertIn("FAIL stage.tight: early sound", output_silent_prev)
-            self.assertNotIn("missing or merged hits", output_silent_prev)
+            self.assertIn("FAIL stage.tight: missing or merged hits", output_silent_prev)
 
             # A click inside a checked previous stage within PRE_SEARCH_S stays excluded by its end boundary.
             # Last prev click sits at 1.400 s, 100 ms before next_presses[0] = 1.500 s (inside PRE_SEARCH_S = 150 ms).
@@ -460,6 +459,19 @@ class SyntheticAudioTimingTest(unittest.TestCase):
                 status_one = check_audio_timing.main([str(video_one), str(events_one), str(meta_one)])
             self.assertEqual(status_one, 0, buf_one.getvalue())
             self.assertIn("PASS stage.tight: 4/4 onsets", buf_one.getvalue())
+
+            # The same holds for a zero-press stage that owns a sound: its click 100 ms before the
+            # next press 0 is not counted as the next stage's.
+            video_zero, events_zero, meta_zero = write_synthetic_recording(
+                Path(tmp), "zero_press_prev", 2.8,
+                [("stage.prev", 0.400, 1.450, []), ("stage.tight", 1.498, 2.6, next_presses)],
+                [1.400] + next_clicks,
+            )
+            buf_zero = io.StringIO()
+            with contextlib.redirect_stdout(buf_zero):
+                status_zero = check_audio_timing.main([str(video_zero), str(events_zero), str(meta_zero)])
+            self.assertEqual(status_zero, 0, buf_zero.getvalue())
+            self.assertIn("PASS stage.tight: 4/4 onsets", buf_zero.getvalue())
 
     def test_sustained_hit_tail_with_sharp_internal_step_is_not_an_extra_onset(self) -> None:
         presses = [0.500, 0.750, 1.000, 1.250, 1.500, 1.750]
