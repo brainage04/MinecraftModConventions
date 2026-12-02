@@ -167,8 +167,9 @@ public final class ClientGameTestStages {
      */
     static int stepHoldTicks(
             int captionLines, int captionAgeTicks, int chatLines, int chatAgeTicks, int explicitTicks) {
-        int blocks = Math.addExact(captionLines, chatLines);
-        return Math.max(StepPacing.remainingHoldTicks(blocks, Math.min(captionAgeTicks, chatAgeTicks)), explicitTicks);
+        int newestAge = Math.min(captionLines > 0 ? captionAgeTicks : StepPacing.NO_TEXT,
+                chatLines > 0 ? chatAgeTicks : StepPacing.NO_TEXT);
+        return Math.max(StepPacing.remainingHoldTicks(Math.addExact(captionLines, chatLines), newestAge), explicitTicks);
     }
 
     /** {@link #stepHoldTicks(int, int, int, int, int)} for the text on screen now: the caption panel's and the chat's. */

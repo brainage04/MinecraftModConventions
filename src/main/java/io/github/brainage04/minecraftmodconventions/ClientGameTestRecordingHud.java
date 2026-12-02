@@ -45,6 +45,7 @@ public final class ClientGameTestRecordingHud {
     /** The step's title and subtitle as one line, kept so the event log reads a string it need not build every tick. */
     private static volatile String caption = "";
     private static volatile int captionTextLines;
+    private static volatile int captionShownTick;
     private static volatile PerformanceOverlayPlacement overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
     private static final AtomicInteger CAPTION_IDS = new AtomicInteger();
     /** The id of the caption this frame's panel drew, or {@link #NO_CAPTION}. */
@@ -78,6 +79,7 @@ public final class ClientGameTestRecordingHud {
         CaptionWording.requireDescribesTheMod(subtitle);
         String text = captionOf(title, subtitle);
         captionTextLines = (clean(title).isBlank() ? 0 : 1) + (clean(subtitle).isBlank() ? 0 : 1);
+        captionShownTick = RuntimeChecks.clientTicks();
         if (!isEnabledForEnvironment()) {
             RuntimeChecks.caption(id, text);
             return;
@@ -157,6 +159,7 @@ public final class ClientGameTestRecordingHud {
         currentStep = null;
         caption = "";
         captionTextLines = 0;
+        captionShownTick = 0;
         CAPTION_IDS.set(0);
         drawnCaptionId = NO_CAPTION;
         overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
@@ -176,9 +179,9 @@ public final class ClientGameTestRecordingHud {
         return captionTextLines;
     }
 
-    /** Client ticks since the current caption was shown. */
+    /** The client ticks since the current caption was shown, from the run's client tick count. */
     static int captionAgeTicks() {
-        return 0;
+        return Math.max(0, RuntimeChecks.clientTicks() - captionShownTick);
     }
 
     /** The caption on screen, the title and subtitle of the current step joined by {@code " | "}, or empty. */
