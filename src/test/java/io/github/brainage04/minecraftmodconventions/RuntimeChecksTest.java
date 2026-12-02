@@ -163,11 +163,20 @@ class RuntimeChecksTest {
         long[] client = FilmProfileTestValues.launched();
         client[FilmProfile.FOV.ordinal()] = FilmProfileTestValues.DRIFTED_FOV;
         assertEquals(0, RuntimeChecks.observeSettings(client));
+        tickPastTheStageTail();
         RuntimeChecks.caption("second", "Second");
 
         assertEquals(1L << FilmProfile.FOV.ordinal(), RuntimeChecks.observeSettings(client));
 
+        tickPastTheStageTail();
         RuntimeChecks.endFilm();
+    }
+
+    /** Client ticks with no settings comparison, enough for a caption to have been on screen long enough (R2). */
+    private static void tickPastTheStageTail() {
+        for (int tick = 0; tick < StageChecks.STAGE_TAIL_TICKS; tick++) {
+            RuntimeChecks.startClientTick();
+        }
     }
 
     @Test
