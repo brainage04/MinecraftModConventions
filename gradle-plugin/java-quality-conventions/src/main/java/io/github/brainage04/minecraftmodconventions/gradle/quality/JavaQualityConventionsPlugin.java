@@ -242,8 +242,7 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         TaskProvider<Task> spotlessApply = project.getTasks().named("spotlessApply");
         // spotlessApply only aggregates: the tasks that compute and write the formatting are named spotless<Format>
         // and spotless<Format>Apply, and they must see the residual edits too.
-        project.getTasks().matching(task -> task.getName().startsWith("spotless") && !task.getName().endsWith("Check"))
-                .configureEach(task -> task.mustRunAfter(residual));
+        orderFixStyleAcrossProjects(project);
         if (rewrite == null) {
             root.getTasks().matching(task -> task.getName().equals(FIX_STYLE_TASK))
                     .configureEach(task -> task.dependsOn(residual, spotlessApply));

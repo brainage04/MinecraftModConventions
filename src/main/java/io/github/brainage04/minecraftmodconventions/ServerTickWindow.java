@@ -33,43 +33,43 @@ final class ServerTickWindow {
      * The window after the server was seen at {@code now} with {@code tickCount} ticks started and its recorded
      * {@code tickTimesNanos}, at a tick rate of {@code tickRate} a second.
      */
-    Reading sample(long now, int tickCount, long[] tickTimesNanos, double tickRate) {
+    Reading sample(final long now, final int tickCount, final long[] tickTimesNanos, final double tickRate) {
         if (this.tickCount < 0 || tickCount < this.tickCount) {
-            ticks.clear();
+            this.ticks.clear();
             this.tickCount = Math.max(0, tickCount - 1);
-            countSeenNanos = now;
+            this.countSeenNanos = now;
         }
         if (tickCount != this.tickCount) {
             for (int tick = Math.max(this.tickCount, tickCount - RECORDED_TICKS); tick < tickCount; tick++) {
-                lastTickNanos = tickTimesNanos[tick % RECORDED_TICKS];
-                ticks.addLast(new long[] {now, lastTickNanos});
+                this.lastTickNanos = tickTimesNanos[tick % RECORDED_TICKS];
+                this.ticks.addLast(new long[] {now, this.lastTickNanos});
             }
             this.tickCount = tickCount;
-            countSeenNanos = now;
+            this.countSeenNanos = now;
         }
-        while (!ticks.isEmpty() && ticks.peekFirst()[0] <= now - WINDOW_NANOS) {
-            ticks.removeFirst();
+        while (!this.ticks.isEmpty() && this.ticks.peekFirst()[0] <= now - WINDOW_NANOS) {
+            this.ticks.removeFirst();
         }
 
-        double slotNanos = 1_000_000_000.0 / tickRate;
-        long running = now - countSeenNanos;
-        long stall = running > STALL_SLOTS * slotNanos ? running : 0;
+        final double slotNanos = 1_000_000_000.0 / tickRate;
+        final long running = now - this.countSeenNanos;
+        final long stall = running > STALL_SLOTS * slotNanos ? running : 0;
         double busyNanos = stall;
         long maxNanos = stall;
-        for (long[] tick : ticks) {
+        for (long[] tick : this.ticks) {
             busyNanos += Math.max(slotNanos, tick[1]);
             maxNanos = Math.max(maxNanos, tick[1]);
         }
-        double tps = busyNanos == 0 ? tickRate : Math.min(tickRate, ticks.size() * 1_000_000_000.0 / busyNanos);
-        return new Reading(tps, millis(stall > 0 ? stall : lastTickNanos), millis(maxNanos));
+        final double tps = busyNanos == 0 ? tickRate : Math.min(tickRate, this.ticks.size() * 1_000_000_000.0 / busyNanos);
+        return new Reading(tps, millis(stall > 0 ? stall : this.lastTickNanos), millis(maxNanos));
     }
 
     /** Forgets the time since the last count, for a server that does not tick while it is paused. */
-    void paused(long now) {
-        countSeenNanos = now;
+    void paused(final long now) {
+        this.countSeenNanos = now;
     }
 
-    private static double millis(long nanos) {
+    private static double millis(final long nanos) {
         return nanos / 1_000_000.0;
     }
 

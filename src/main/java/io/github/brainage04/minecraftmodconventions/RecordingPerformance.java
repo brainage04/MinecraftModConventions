@@ -20,7 +20,7 @@ public final class RecordingPerformance {
     }
 
     /** The dedicated server whose ticks the overlay reports while the client plays on it. */
-    public static void trackServer(MinecraftServer server) {
+    public static void trackServer(final MinecraftServer server) {
         dedicatedServer = server;
     }
 
@@ -35,13 +35,13 @@ public final class RecordingPerformance {
     }
 
     /** Samples the current frame for the metadata and returns the overlay's lines. Call on the client thread. */
-    static List<String> sample(Minecraft client) {
-        IntegratedServer singleplayer = client.getSingleplayerServer();
-        MinecraftServer server = singleplayer != null ? singleplayer : dedicatedServer;
-        long now = System.nanoTime();
+    static List<String> sample(final Minecraft client) {
+        final IntegratedServer singleplayer = client.getSingleplayerServer();
+        final MinecraftServer server = singleplayer != null ? singleplayer : dedicatedServer;
+        final long now = System.nanoTime();
         // The singleplayer server stops counting ticks while a pause screen is open (IntegratedServer.java:130-140
         // in the 26.3 client sources); that is not a stall.
-        boolean paused = singleplayer != null && singleplayer.isPaused();
+        final boolean paused = singleplayer != null && singleplayer.isPaused();
         ServerTickWindow.Reading ticks = null;
         if (paused) {
             windowFor(server).paused(now);
@@ -49,16 +49,16 @@ public final class RecordingPerformance {
             ticks = windowFor(server).sample(now, server.getTickCount(), server.getTickTimesNanos(),
                     server.tickRateManager().tickrate());
         }
-        double frameTimeMs = client.getFrameTimeNs() / 1_000_000.0;
-        Runtime runtime = Runtime.getRuntime();
-        long used = runtime.totalMemory() - runtime.freeMemory();
+        final double frameTimeMs = client.getFrameTimeNs() / 1_000_000.0;
+        final Runtime runtime = Runtime.getRuntime();
+        final long used = runtime.totalMemory() - runtime.freeMemory();
         ClientGameTestRecordingSession.recordPerformance(client.getFps(), frameTimeMs, ticks, used, runtime.maxMemory());
         return RecordingPerformanceStats.overlayLines(
                 client.getFps(), frameTimeMs, ticks, paused, used, runtime.maxMemory());
     }
 
     /** The tick window of {@code server}, a fresh one when the last sampled server was another one or none. */
-    static ServerTickWindow windowFor(Object server) {
+    static ServerTickWindow windowFor(final Object server) {
         TrackedWindow current = tracked;
         if (current == null || current.server() != server) {
             current = new TrackedWindow(server, new ServerTickWindow());

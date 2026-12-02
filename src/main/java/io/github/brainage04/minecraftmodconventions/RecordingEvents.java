@@ -21,7 +21,7 @@ public final class RecordingEvents {
     private RecordingEvents() {
     }
 
-    static void open(Path file, String takeId) {
+    static void open(final Path file, final String takeId) {
         try {
             Files.createDirectories(file.toAbsolutePath().getParent());
             log = new RecordingEventLog(new FileOutputStream(file.toFile()), takeId, System.currentTimeMillis());
@@ -31,15 +31,15 @@ public final class RecordingEvents {
     }
 
     static void close() {
-        RecordingEventLog closing = log;
+        final RecordingEventLog closing = log;
         log = null;
         if (closing != null) {
             closing.close(System.currentTimeMillis());
         }
     }
 
-    static void key(String id, int action) {
-        RecordingEventLog active = log;
+    static void key(final String id, final int action) {
+        final RecordingEventLog active = log;
         if (active == null) {
             return;
         }
@@ -55,67 +55,67 @@ public final class RecordingEvents {
      * world and no pause ({@code Minecraft.java:1814-1826}), so the ticks of a paused game and of a screen
      * with no world are lines too, and input in them keeps its tick.
      */
-    public static void tick(Minecraft client) {
-        RecordingEventLog active = log;
+    public static void tick(final Minecraft client) {
+        final RecordingEventLog active = log;
         if (active == null) {
             return;
         }
-        Entity camera = client.getCameraEntity();
-        active.serverTick(RuntimeChecks.pairedServerTick());
+        final Entity camera = client.getCameraEntity();
+        active.serverTick(RecordingHooks.pairedServerTick());
         active.tick(ClientGameTestRecordingSession.worldTickCount(), System.currentTimeMillis(),
                 camera == null ? Float.NaN : camera.getYRot(),
                 camera == null ? Float.NaN : camera.getXRot(),
-                ClientGameTestRecordingHud.caption());
+                RecordingHooks.caption());
     }
 
-    public static void chat(Component message) {
-        RecordingEventLog active = log;
+    public static void chat(final Component message) {
+        final RecordingEventLog active = log;
         if (active != null) {
             active.chat(System.currentTimeMillis(), message.getString());
         }
     }
 
     /** A caption span that starts at {@code startMillis}, now. */
-    static void spanStart(long startMillis, String stageId) {
-        RecordingEventLog active = log;
+    static void spanStart(final long startMillis, final String stageId) {
+        final RecordingEventLog active = log;
         if (active != null) {
             active.spanStart(startMillis, stageId);
         }
     }
 
     /** A caption span that ends now, which started at {@code startMillis}. */
-    static void span(long startMillis, String stageId) {
-        RecordingEventLog active = log;
+    static void span(final long startMillis, final String stageId) {
+        final RecordingEventLog active = log;
         if (active != null) {
             active.span(startMillis, System.currentTimeMillis(), stageId);
         }
     }
 
     /** A stage's verdict on a rule, written at its end marker. */
-    static void ruleCheck(String stageId, String rule, String failure) {
-        RecordingEventLog active = log;
+    static void ruleCheck(final String stageId, final String rule, final String failure) {
+        final RecordingEventLog active = log;
         if (active != null) {
             active.ruleCheck(System.currentTimeMillis(), rule, stageId, failure);
         }
     }
 
-    static void hold(boolean start, int ticks) {
-        RecordingEventLog active = log;
+    static void hold(final boolean start, final int ticks) {
+        final RecordingEventLog active = log;
         if (active != null) {
             active.hold(System.currentTimeMillis(), start, ticks);
         }
     }
 
-    static void stage(boolean start, long millis, String stageId, boolean liveCaption) {
-        RecordingEventLog active = log;
+    static void stage(final boolean start, final long millis, final String stageId, final boolean liveCaption) {
+        final RecordingEventLog active = log;
         if (active != null) {
             active.stage(start, millis, stageId, liveCaption);
         }
     }
 
     /** A caption pushed now, with the id the frame record names it by and the marked stage it opens, or null. */
-    static void caption(int captionId, String text, String stageId) {
-        RecordingEventLog active = log;
+    static void caption(final int captionId, final String text, final String stageId) {
+        final RecordingEventLog active = log;
         if (active != null) {
             active.caption(System.currentTimeMillis(), captionId, text, stageId);
         }

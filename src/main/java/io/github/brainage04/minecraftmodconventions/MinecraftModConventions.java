@@ -10,6 +10,7 @@ public final class MinecraftModConventions implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        RecordingHooks.install(new FabricRecordingHooks());
         InputOverlay.initialize();
         ClientGameTestRecordingHud.initialize();
         ClientStartupSignal.initialize();

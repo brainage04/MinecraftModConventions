@@ -80,21 +80,21 @@ public final class GameCapture {
     /** Set when the writer sees the pipe close: the recording has ended and no more frames are wanted. */
     private volatile boolean stopped;
 
-    private GameCapture(Clock clock) {
+    private GameCapture(final Clock clock) {
         this.clock = clock;
-        long nanos = System.nanoTime();
+        final long nanos = System.nanoTime();
         this.epochBaseUs = epochMicros();
         this.nanoBase = nanos;
-        long size = (long) clock.width() * clock.height() * BYTES_PER_PIXEL;
+        final long size = (long) clock.width() * clock.height() * BYTES_PER_PIXEL;
         for (int i = 0; i < BUFFERS; i++) {
-            buffers[i] = RenderSystem.getDevice().createBuffer(() -> "Recording capture", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
+            this.buffers[i] = RenderSystem.getDevice().createBuffer(() -> "Recording capture", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
         }
         for (int i = 0; i < QUEUED_FRAMES + 2; i++) {
-            spare.add(new byte[(int) size]);
+            this.spare.add(new byte[(int) size]);
         }
-        writer = new Thread(this::write, "Recording capture writer");
-        writer.setDaemon(true);
-        writer.start();
+        this.writer = new Thread(this::write, "Recording capture writer");
+        this.writer.setDaemon(true);
+        this.writer.start();
     }
 
     /** True when the recorder captures the game's own picture and sound instead of grabbing the screen. */
@@ -109,10 +109,10 @@ public final class GameCapture {
      * with the reason. The frame carries the id of the caption the HUD drew into it, which the writer records for
      * every slot the frame fills.
      */
-    public static void beforePresent(RenderTarget target) {
-        int captionId = ClientGameTestRecordingHud.consumeDrawnCaptionId();
-        GameCapture capture = capture();
-        GpuTexture texture = target.getColorTexture();
+    public static void beforePresent(final RenderTarget target) {
+        final int captionId = RecordingHooks.consumeDrawnCaptionId();
+        final GameCapture capture = capture();
+        final GpuTexture texture = target.getColorTexture();
         if (capture == null || texture == null || capture.failure != null || capture.stopped) {
             return;
         }
@@ -121,7 +121,7 @@ public final class GameCapture {
                     + capture.clock.width() + "x" + capture.clock.height());
             return;
         }
-        String formatProblem = captureFormatProblem(texture.getFormat().blockSize());
+        final String formatProblem = captureFormatProblem(texture.getFormat().blockSize());
         if (formatProblem != null) {
             capture.fail(formatProblem);
             return;
@@ -130,8 +130,8 @@ public final class GameCapture {
     }
 
     /** Adds the capture's counts to the recording's boundary evidence; nothing when the game is not captured. */
-    public static void describe(Properties evidence) {
-        GameCapture capture;
+    public static void describe(final Properties evidence) {
+        final GameCapture capture;
         synchronized (LOCK) {
             capture = active;
         }
@@ -167,11 +167,11 @@ public final class GameCapture {
             if (!CLOCK_POLL.due(System.nanoTime()) || !Files.isRegularFile(CLOCK)) {
                 return null;
             }
-            Clock clock = readClock(CLOCK);
+            final Clock clock = readClock(CLOCK);
             if (clock == null) {
                 return null;
             }
-            String backendProblem = backendProblem(RenderSystem.getDevice().getDeviceInfo().backendName());
+            final String backendProblem = backendProblem(RenderSystem.getDevice().getDeviceInfo().backendName());
             if (backendProblem != null) {
                 startFailure = backendProblem;
                 reportFailure(startFailure);
@@ -188,8 +188,8 @@ public final class GameCapture {
      * one move, but a poll may still catch it missing, empty or part-read, and the next poll must retry: an exception
      * here would be thrown out of {@code Minecraft.renderFrame} on the render thread and crash the client.
      */
-    static Clock readClock(Path file) {
-        String text;
+    static Clock readClock(final Path file) {
+        final String text;
         try {
             text = Files.readString(file);
         } catch (IOException exception) {
@@ -204,9 +204,9 @@ public final class GameCapture {
 
     /** Waits for the time {@link Clock#presentAtUs} gives and returns the present's time. */
     private long awaitPresentTime() {
-        long now = nowUs();
-        long waitUs = clock.presentAtUs(lastPresentUs, now) - now;
-        long until = System.nanoTime() + waitUs * 1000L;
+        final long now = this.nowUs();
+        final long waitUs = this.clock.presentAtUs(this.lastPresentUs, now) - now;
+        final long until = System.nanoTime() + waitUs * 1000L;
         long remaining;
         while ((remaining = until - System.nanoTime()) > 0) {
             if (remaining > SPIN_NANOS) {
@@ -215,8 +215,8 @@ public final class GameCapture {
                 Thread.onSpinWait();
             }
         }
-        lastPresentUs = nowUs();
-        return lastPresentUs;
+        this.lastPresentUs = this.nowUs();
+        return this.lastPresentUs;
     }
 
     /**
@@ -225,109 +225,109 @@ public final class GameCapture {
      * otherwise move the video timeline against the sound by the size of the step.
      */
     private long nowUs() {
-        return anchoredUs(epochBaseUs, nanoBase, System.nanoTime());
+        return anchoredUs(this.epochBaseUs, this.nanoBase, System.nanoTime());
     }
 
     /** The wall-clock microsecond time {@code nowNanos} of a clock anchored at {@code epochBaseUs}/{@code nanoBase}. */
-    static long anchoredUs(long epochBaseUs, long nanoBase, long nowNanos) {
+    static long anchoredUs(final long epochBaseUs, final long nanoBase, final long nowNanos) {
         return epochBaseUs + (nowNanos - nanoBase) / 1000L;
     }
 
-    private synchronized void frame(GpuTexture texture, long presentTimeUs, int captionId) {
-        if (stopped) {
+    private synchronized void frame(final GpuTexture texture, final long presentTimeUs, final int captionId) {
+        if (this.stopped) {
             return;
         }
         for (int pass = 0; pass < BUFFERS; pass++) {
             int oldest = -1;
             for (int i = 0; i < BUFFERS; i++) {
-                if (states[i] == 2 && (oldest < 0 || issued[i] < issued[oldest])) {
+                if (this.states[i] == 2 && (oldest < 0 || this.issued[i] < this.issued[oldest])) {
                     oldest = i;
                 }
             }
             if (oldest < 0) {
                 break;
             }
-            hand(oldest);
+            this.hand(oldest);
         }
         int slot = -1;
         for (int i = 0; i < BUFFERS; i++) {
-            if (states[i] == 0) {
+            if (this.states[i] == 0) {
                 slot = i;
                 break;
             }
         }
-        frameCount++;
+        this.frameCount++;
         if (slot < 0) {
-            dropped++;
+            this.dropped++;
             return;
         }
-        int index = slot;
-        states[index] = 1;
-        presentUs[index] = presentTimeUs;
-        captionIds[index] = captionId;
-        issued[index] = frameCount;
-        RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buffers[index], 0L, () -> {
+        final int index = slot;
+        this.states[index] = 1;
+        this.presentUs[index] = presentTimeUs;
+        this.captionIds[index] = captionId;
+        this.issued[index] = this.frameCount;
+        RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, this.buffers[index], 0L, () -> {
             synchronized (this) {
-                states[index] = 2;
+                this.states[index] = 2;
             }
         }, 0);
     }
 
-    private void hand(int index) {
-        byte[] bytes = spare.poll();
+    private void hand(final int index) {
+        final byte[] bytes = this.spare.poll();
         if (bytes == null) {
-            dropped++;
+            this.dropped++;
         } else {
-            long start = System.nanoTime();
-            try (GpuBufferSlice.MappedView view = buffers[index].map(true, false)) {
+            final long start = System.nanoTime();
+            try (GpuBufferSlice.MappedView view = this.buffers[index].map(true, false)) {
                 view.data().get(0, bytes);
             }
-            long took = System.nanoTime() - start;
-            readbacks++;
-            readbackNanosTotal += took;
-            readbackNanosMax = Math.max(readbackNanosMax, took);
-            if (!frames.offer(new Frame(bytes, presentUs[index], captionIds[index]))) {
-                spare.add(bytes);
-                dropped++;
+            final long took = System.nanoTime() - start;
+            this.readbacks++;
+            this.readbackNanosTotal += took;
+            this.readbackNanosMax = Math.max(this.readbackNanosMax, took);
+            if (!this.frames.offer(new Frame(bytes, this.presentUs[index], this.captionIds[index]))) {
+                this.spare.add(bytes);
+                this.dropped++;
             }
         }
-        states[index] = 0;
+        this.states[index] = 0;
     }
 
     private void write() {
-        long periodNanos = 1_000_000_000L / clock.framesPerSecond();
+        final long periodNanos = 1_000_000_000L / this.clock.framesPerSecond();
         try (OutputStream out = new FileOutputStream(VIDEO.toFile());
                 OutputStream captionOut = CAPTIONS == null ? OutputStream.nullOutputStream()
                         : new FileOutputStream(CAPTIONS.toFile())) {
-            CaptionRecord captions = new CaptionRecord(captionOut);
+            final CaptionRecord captions = new CaptionRecord(captionOut);
             byte[] shown = null;
-            int shownCaptionId = ClientGameTestRecordingHud.NO_CAPTION;
+            int shownCaptionId = RecordingHooks.NO_CAPTION;
             boolean shownWritten = false;
             long slot = 0;
             while (true) {
-                Frame frame = frames.poll(periodNanos, TimeUnit.NANOSECONDS);
+                final Frame frame = this.frames.poll(periodNanos, TimeUnit.NANOSECONDS);
                 if (frame == null && shown == null) {
                     continue;
                 }
                 // Every slot before this frame's present shows the frame before it (the first frame for the slots
                 // before any frame arrived).
-                long until = clock.slotsToFill(frame == null ? null : frame.presentUs(), nowUs());
-                byte[] fill = shown == null ? frame.bytes() : shown;
-                int fillCaptionId = shown == null ? frame.captionId() : shownCaptionId;
+                final long until = this.clock.slotsToFill(frame == null ? null : frame.presentUs(), this.nowUs());
+                final byte[] fill = shown == null ? frame.bytes() : shown;
+                final int fillCaptionId = shown == null ? frame.captionId() : shownCaptionId;
                 for (; slot < until; slot++) {
                     out.write(fill);
                     captions.append(fillCaptionId);
-                    slotsWritten++;
+                    this.slotsWritten++;
                     if (fill == shown) {
                         if (shownWritten) {
-                            repeatedSlots++;
+                            this.repeatedSlots++;
                         }
                         shownWritten = true;
                     }
                 }
                 if (frame != null) {
                     if (shown != null) {
-                        spare.add(shown);
+                        this.spare.add(shown);
                     }
                     shown = frame.bytes();
                     shownCaptionId = frame.captionId();
@@ -341,7 +341,7 @@ public final class GameCapture {
             // a capture that ends early fails in the recorder, which sees the video stop.
             System.out.println("[CLIENT_GAMETEST_RECORDING] The capture pipe closed: " + exception.getMessage());
         } finally {
-            stopped = true;
+            this.stopped = true;
         }
     }
 
@@ -350,7 +350,7 @@ public final class GameCapture {
      * hold four bytes a pixel and ffmpeg is told {@code rgba}, the main target's format ({@code MainTarget.java:18}
      * in the 26.3 sources) and the size vanilla's screenshot asks the format for ({@code Screenshot.java:85}).
      */
-    static String captureFormatProblem(int blockSize) {
+    static String captureFormatProblem(final int blockSize) {
         if (blockSize == BYTES_PER_PIXEL) {
             return null;
         }
@@ -365,7 +365,7 @@ public final class GameCapture {
      * has checked what {@code VulkanCommandEncoder.copyTextureToBuffer} hands back, so a game take refuses a
      * backend it has not been tried on instead of shipping a picture that may be upside down.
      */
-    static String backendProblem(String backendName) {
+    static String backendProblem(final String backendName) {
         if ("OpenGL".equals(backendName)) {
             return null;
         }
@@ -375,15 +375,15 @@ public final class GameCapture {
                 + "GTR_RECORDING_CAPTURE=x11grab, or run the client on OpenGL.";
     }
 
-    private void fail(String message) {
-        if (failure == null) {
-            failure = message;
+    private void fail(final String message) {
+        if (this.failure == null) {
+            this.failure = message;
             reportFailure(message);
         }
     }
 
     /** Prints the reason on the recorder's failure line, which fails the take with it. */
-    private static void reportFailure(String message) {
+    private static void reportFailure(final String message) {
         // The recorder reads this line from the client's output; see RecordClientGameTestTask.CAPTURE_FAILURE_LINE.
         System.err.println("[CLIENT_GAMETEST_RECORDING] CAPTURE_FAILURE: " + message);
     }
@@ -392,8 +392,8 @@ public final class GameCapture {
 
     /** The capture's start, rate and frame size, as the recorder writes them: {@code t0Us fps width height}. */
     record Clock(long startUs, int framesPerSecond, int width, int height) {
-        static Clock parse(String text) {
-            String[] fields = text.strip().split("\\s+");
+        static Clock parse(final String text) {
+            final String[] fields = text.strip().split("\\s+");
             if (fields.length != 4) {
                 throw new IllegalArgumentException("Expected 't0Us fps width height' in the capture clock, not " + text);
             }
@@ -402,7 +402,7 @@ public final class GameCapture {
         }
 
         /** The slots at or before {@code timeUs}: slot {@code k} is at {@code startUs + k / fps}. */
-        static long slotsBefore(long timeUs, long startUs, int framesPerSecond) {
+        static long slotsBefore(final long timeUs, final long startUs, final int framesPerSecond) {
             if (timeUs < startUs) {
                 return 0;
             }
@@ -415,20 +415,20 @@ public final class GameCapture {
          * repeat the frame shown the way a screen grab would. Without them ffmpeg, which reads its two inputs
          * interleaved, stops reading the sound, and the sound writer blocks with it.
          */
-        long slotsToFill(Long presentUs, long nowUs) {
-            return slotsBefore(presentUs != null ? presentUs : nowUs - HOLD_US, startUs, framesPerSecond);
+        long slotsToFill(final Long presentUs, final long nowUs) {
+            return slotsBefore(presentUs != null ? presentUs : nowUs - HOLD_US, this.startUs, this.framesPerSecond);
         }
 
         /**
          * When a present may go: now, unless the present before it ({@code Long.MIN_VALUE} for none) falls between
          * the same two slots as now, and then at the next slot, so every present gets a slot of its own.
          */
-        long presentAtUs(long lastPresentUs, long nowUs) {
-            if (lastPresentUs == Long.MIN_VALUE || lastPresentUs < startUs) {
+        long presentAtUs(final long lastPresentUs, final long nowUs) {
+            if (lastPresentUs == Long.MIN_VALUE || lastPresentUs < this.startUs) {
                 return nowUs;
             }
-            long slot = (lastPresentUs - startUs) * framesPerSecond / 1_000_000L;
-            return Math.max(nowUs, startUs + Math.ceilDiv((slot + 1) * 1_000_000L, framesPerSecond));
+            final long slot = (lastPresentUs - this.startUs) * this.framesPerSecond / 1_000_000L;
+            return Math.max(nowUs, this.startUs + Math.ceilDiv((slot + 1) * 1_000_000L, this.framesPerSecond));
         }
     }
 
@@ -437,26 +437,26 @@ public final class GameCapture {
         private final long intervalNanos;
         private long nextNanos = Long.MIN_VALUE;
 
-        Poll(long intervalNanos) {
+        Poll(final long intervalNanos) {
             this.intervalNanos = intervalNanos;
         }
 
-        boolean due(long nowNanos) {
-            if (nextNanos != Long.MIN_VALUE && nowNanos - nextNanos < 0) {
+        boolean due(final long nowNanos) {
+            if (this.nextNanos != Long.MIN_VALUE && nowNanos - this.nextNanos < 0) {
                 return false;
             }
-            nextNanos = nowNanos + intervalNanos;
+            this.nextNanos = nowNanos + this.intervalNanos;
             return true;
         }
     }
 
     private static long epochMicros() {
-        Instant now = Instant.now();
+        final Instant now = Instant.now();
         return now.getEpochSecond() * 1_000_000L + now.getNano() / 1000L;
     }
 
-    private static Path path(String suffix) {
-        String value = System.getenv(PREFIX + suffix);
+    private static Path path(final String suffix) {
+        final String value = System.getenv(PREFIX + suffix);
         return value == null || value.isBlank() ? null : Path.of(value);
     }
 }

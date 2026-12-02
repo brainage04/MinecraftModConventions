@@ -61,7 +61,7 @@ public final class GameTestRecorderEnvironment {
         return disabledDuringRecording(DISABLE_ADVANCEMENT_CHAT_MESSAGES_PROPERTY);
     }
 
-    private static boolean disabledDuringRecording(String property) {
+    private static boolean disabledDuringRecording(final String property) {
         return isEnabled() && Boolean.parseBoolean(System.getProperty(property, "true"));
     }
 }

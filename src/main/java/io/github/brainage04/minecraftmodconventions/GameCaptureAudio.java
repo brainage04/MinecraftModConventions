@@ -54,7 +54,7 @@ public final class GameCaptureAudio {
      * The context attributes a loopback device needs: its sample format and rate, then {@code attributes} (a
      * zero-terminated list), in a buffer that lives as long as {@code memory}'s frame.
      */
-    public static IntBuffer loopbackAttributes(IntBuffer attributes, IntBuffer memory) {
+    public static IntBuffer loopbackAttributes(final IntBuffer attributes, final IntBuffer memory) {
         memory.put(SOFTLoopback.ALC_FORMAT_CHANNELS_SOFT).put(SOFTLoopback.ALC_STEREO_SOFT);
         memory.put(SOFTLoopback.ALC_FORMAT_TYPE_SOFT).put(SOFTLoopback.ALC_SHORT_SOFT);
         memory.put(ALC10.ALC_FREQUENCY).put(SAMPLE_RATE);
@@ -65,13 +65,13 @@ public final class GameCaptureAudio {
     }
 
     /** The number of ints {@link #loopbackAttributes} may write for {@code attributes}. */
-    public static int loopbackAttributeCapacity(IntBuffer attributes) {
+    public static int loopbackAttributeCapacity(final IntBuffer attributes) {
         return attributes.remaining() + 7;
     }
 
     /** Opens a loopback device that renders 48 kHz 16-bit stereo; 0 when OpenAL Soft cannot. */
     public static long openDevice() {
-        long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((CharSequence) null);
+        final long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((CharSequence) null);
         if (device != 0 && !SOFTLoopback.alcIsRenderFormatSupportedSOFT(device, SAMPLE_RATE,
                 SOFTLoopback.ALC_STEREO_SOFT, SOFTLoopback.ALC_SHORT_SOFT)) {
             ALC10.alcCloseDevice(device);
@@ -86,7 +86,7 @@ public final class GameCaptureAudio {
      * recording route that does not need it. Printed on the recorder's failure line, which fails the take at once.
      */
     public static IllegalStateException loopbackUnavailable() {
-        String message = "Failed to open OpenAL device: the recording renders the game's own mix through an OpenAL"
+        final String message = "Failed to open OpenAL device: the recording renders the game's own mix through an OpenAL"
                 + " Soft loopback device (ALC_SOFT_loopback), and this libopenal does not offer one. Record with"
                 + " GTR_RECORDING_CAPTURE=x11grab, whose sound comes from a PulseAudio sink's monitor, or use a"
                 + " libopenal built with the extension.";
@@ -95,7 +95,7 @@ public final class GameCaptureAudio {
     }
 
     /** Starts rendering the device's mix; call once its context is current. */
-    public static void deviceOpened(long device) {
+    public static void deviceOpened(final long device) {
         synchronized (LOCK) {
             stopRendering();
             if (stuck) {
@@ -117,12 +117,12 @@ public final class GameCaptureAudio {
     }
 
     /** From now on the rendered mix goes to the recording, sample 0 at {@code captureStartUs}. */
-    static void startWriting(long captureStartUs) {
+    static void startWriting(final long captureStartUs) {
         startUs = captureStartUs;
     }
 
     /** Adds the sound capture's counts to the recording's boundary evidence. */
-    static void describe(Properties evidence) {
+    static void describe(final Properties evidence) {
         if (startUs == Long.MIN_VALUE) {
             return;
         }
@@ -152,25 +152,25 @@ public final class GameCaptureAudio {
         }
     }
 
-    private static void render(long device) {
-        long renderStartUs = epochMicros();
-        long renderStartNanos = System.nanoTime();
-        ByteBuffer buffer = MemoryUtil.memAlloc(SAMPLE_RATE * BYTES_PER_FRAME);
-        byte[] bytes = new byte[buffer.capacity()];
+    private static void render(final long device) {
+        final long renderStartUs = epochMicros();
+        final long renderStartNanos = System.nanoTime();
+        final ByteBuffer buffer = MemoryUtil.memAlloc(SAMPLE_RATE * BYTES_PER_FRAME);
+        final byte[] bytes = new byte[buffer.capacity()];
         long rendered = 0;
         // The recording's sample index of this device's rendered sample 0, once the capture has started.
         long offset = Long.MIN_VALUE;
         boolean writing = true;
         try {
             while (running) {
-                long due = (System.nanoTime() - renderStartNanos) * SAMPLE_RATE / 1_000_000_000L;
+                final long due = (System.nanoTime() - renderStartNanos) * SAMPLE_RATE / 1_000_000_000L;
                 while (rendered < due) {
-                    int count = (int) Math.min(due - rendered, SAMPLE_RATE);
+                    final int count = (int) Math.min(due - rendered, SAMPLE_RATE);
                     buffer.clear();
                     SOFTLoopback.alcRenderSamplesSOFT(device, buffer, count);
-                    long first = rendered;
+                    final long first = rendered;
                     rendered += count;
-                    long captureStart = startUs;
+                    final long captureStart = startUs;
                     if (!writing || captureStart == Long.MIN_VALUE || AUDIO == null) {
                         continue;
                     }
@@ -197,25 +197,25 @@ public final class GameCaptureAudio {
      * are dropped, and a gap before the first rendered frame is filled with silence, so the recording's sample
      * {@code n} stays at {@code t0 + n / rate}.
      */
-    private static void write(ByteBuffer buffer, byte[] bytes, int count, long firstIndex) throws IOException {
+    private static void write(final ByteBuffer buffer, final byte[] bytes, final int count, final long firstIndex) throws IOException {
         synchronized (WRITE_LOCK) {
             if (out == null) {
                 out = new FileOutputStream(AUDIO.toFile());
             }
-            long gap = firstIndex - writtenFrames;
+            final long gap = firstIndex - writtenFrames;
             if (gap > 0) {
-                byte[] silence = new byte[(int) Math.min(gap, SAMPLE_RATE) * BYTES_PER_FRAME];
+                final byte[] silence = new byte[(int) Math.min(gap, SAMPLE_RATE) * BYTES_PER_FRAME];
                 for (long left = gap; left > 0; left -= SAMPLE_RATE) {
                     out.write(silence, 0, (int) Math.min(left, SAMPLE_RATE) * BYTES_PER_FRAME);
                 }
                 writtenFrames += gap;
                 silentFrames += gap;
             }
-            long skip = writtenFrames - firstIndex;
+            final long skip = writtenFrames - firstIndex;
             if (skip >= count) {
                 return;
             }
-            int length = (count - (int) skip) * BYTES_PER_FRAME;
+            final int length = (count - (int) skip) * BYTES_PER_FRAME;
             buffer.get((int) skip * BYTES_PER_FRAME, bytes, 0, length);
             out.write(bytes, 0, length);
             writtenFrames += count - skip;
@@ -227,18 +227,18 @@ public final class GameCaptureAudio {
         private SoundClock() {}
 
         /** The index of the sample at {@code timeUs} in a recording whose sample 0 is at {@code startUs}. */
-        static long frameIndex(long timeUs, long startUs) {
+        static long frameIndex(final long timeUs, final long startUs) {
             return Math.floorDiv((timeUs - startUs) * SAMPLE_RATE, 1_000_000L);
         }
     }
 
     private static long epochMicros() {
-        Instant now = Instant.now();
+        final Instant now = Instant.now();
         return now.getEpochSecond() * 1_000_000L + now.getNano() / 1000L;
     }
 
-    private static Path path(String suffix) {
-        String value = System.getenv("CLIENT_GAMETEST_RECORDING_" + suffix);
+    private static Path path(final String suffix) {
+        final String value = System.getenv("CLIENT_GAMETEST_RECORDING_" + suffix);
         return value == null || value.isBlank() ? null : Path.of(value);
     }
 }

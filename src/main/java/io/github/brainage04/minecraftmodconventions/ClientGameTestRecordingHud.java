@@ -38,7 +38,7 @@ public final class ClientGameTestRecordingHud {
     private static final int SUBTITLE_COLOR = 0xFF90EE90;
     private static final int LOG_COLOR = 0xFFFFD54F;
     /** The id of a frame in which no caption was drawn; every caption has an id of 1 or more. */
-    static final int NO_CAPTION = 0;
+    static final int NO_CAPTION = RecordingHooks.NO_CAPTION;
     private static final Object LOG_LOCK = new Object();
     private static final ArrayDeque<String> LOG_LINES = new ArrayDeque<>(MAX_LOG_LINES);
     private static volatile Step currentStep;
