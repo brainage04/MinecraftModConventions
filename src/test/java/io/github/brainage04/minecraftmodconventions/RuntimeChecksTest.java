@@ -107,10 +107,60 @@ class RuntimeChecksTest {
 
     @Test
     void aStagesVerdictIsOneLineInTheRunsLogWhetherItPassedOrFailed() {
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass presses=3",
-                RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict(null, null, null, 3)));
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL presses=0",
-                RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict("R1 FAIL", null, "R4 FAIL", 0)));
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass R6=pass presses=3",
+                RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict(null, null, null, null, 3)));
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL R6=FAIL presses=0",
+                RuntimeChecks.verdictLine(STAGE,
+                        new StageChecks.Verdict("R1 FAIL", null, "R4 FAIL", "R6 FAIL", 0)));
+    }
+
+    @Test
+    void aStageThatDriftedASettingFailsTheTakeAtItsEndMarkerNamingR6() {
+        RuntimeChecks.holdSettings(FilmProfileTestValues.launched());
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        long[] client = FilmProfileTestValues.launched();
+        client[FilmProfile.FOV.ordinal()] = FilmProfileTestValues.DRIFTED_FOV;
+        assertEquals(1L << FilmProfile.FOV.ordinal(), RuntimeChecks.observeSettings(client));
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().startsWith("R6 FAIL stage " + STAGE + ": fov was 30"), failure.getMessage());
+    }
+
+    @Test
+    void aSettingThatDriftedBetweenStagesFailsTheTakeWhenTheFilmEnds() {
+        RuntimeChecks.holdSettings(FilmProfileTestValues.launched());
+        long[] client = FilmProfileTestValues.launched();
+        client[FilmProfile.FOV.ordinal()] = FilmProfileTestValues.DRIFTED_FOV;
+        RuntimeChecks.observeSettings(client);
+
+        AssertionError failure = assertThrows(AssertionError.class, RuntimeChecks::endFilm);
+
+        assertTrue(failure.getMessage().startsWith("R6 FAIL outside any stage: fov was 30"), failure.getMessage());
+    }
+
+    @Test
+    void aSettingOptedOutOfForTheTakeNeverFailsIt() {
+        RuntimeChecks.holdSettings(FilmProfileTestValues.launched());
+        RuntimeChecks.allowSetting(FilmProfile.CAMERA_TYPE, "the film is shot in third person", true);
+        long[] client = FilmProfileTestValues.launched();
+        client[FilmProfile.CAMERA_TYPE.ordinal()] = 1;
+        assertEquals(0, RuntimeChecks.observeSettings(client));
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        assertEquals(0, RuntimeChecks.observeSettings(client));
+        RuntimeChecks.close(STAGE);
+
+        RuntimeChecks.endFilm();
+    }
+
+    @Test
+    void theProfileIsNotHeldOutsideAFilm() {
+        RuntimeChecks.reset();
+        long[] client = FilmProfileTestValues.launched();
+        client[FilmProfile.FOV.ordinal()] = FilmProfileTestValues.DRIFTED_FOV;
+
+        assertEquals(0, RuntimeChecks.holdSettings(client));
+        assertEquals(0, RuntimeChecks.observeSettings(client));
     }
 
     @Test

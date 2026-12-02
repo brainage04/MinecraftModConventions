@@ -41,7 +41,8 @@ import java.util.List;
 final class RecordingEventLog {
     static final String SCHEMA = "mmc-events-1";
 
-    static final List<String> STREAMS = List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span", "caption");
+    static final List<String> STREAMS = List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span", "caption",
+            "setting_opt_out");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";
@@ -53,6 +54,9 @@ final class RecordingEventLog {
     static final String EVENT_SPAN = "span";
     static final String EVENT_SPAN_START = "span_start";
     static final String EVENT_CAPTION = "caption";
+    static final String EVENT_SETTING_OPT_OUT = "setting_opt_out";
+    static final String SCOPE_STAGE = "stage";
+    static final String SCOPE_TAKE = "take";
     static final String EVENT_HOLD_START = "hold_start";
     static final String EVENT_HOLD_END = "hold_end";
     /** The {@code server_tick} of a client tick that has no server to pair with: the field is left out. */
@@ -258,6 +262,27 @@ final class RecordingEventLog {
             line.append(",\"text\":");
             string(line, failure);
         }
+        end(timeMillis, true);
+    }
+
+    /**
+     * A film lets {@code setting} differ from the film profile, for the stage {@code stageId}, or for the whole take
+     * when {@code stageId} is null, which leaves {@code stage_id} out and writes {@code "scope":"take"}. Flushed at once.
+     */
+    synchronized void settingOptOut(long timeMillis, String stageId, String setting, String reason) {
+        if (closed) {
+            return;
+        }
+        begin(EVENT_SETTING_OPT_OUT, clientTicks + 1, timeMillis);
+        line.append(",\"scope\":\"").append(stageId == null ? SCOPE_TAKE : SCOPE_STAGE).append('"');
+        if (stageId != null) {
+            line.append(",\"stage_id\":");
+            string(line, stageId);
+        }
+        line.append(",\"setting\":");
+        string(line, setting);
+        line.append(",\"reason\":");
+        string(line, reason);
         end(timeMillis, true);
     }
 

@@ -91,14 +91,14 @@ final class StageChecks {
      * The rules' verdict at an end marker: a message for each broken rule, or null for a rule that held, and how many
      * presses R1 judged, so a pass that judged none can be told from one that judged some.
      */
-    record Verdict(String r1, String r2, String r4, int presses) {
+    record Verdict(String r1, String r2, String r4, String r6, int presses) {
         boolean ok() {
-            return r1 == null && r2 == null && r4 == null;
+            return r1 == null && r2 == null && r4 == null && r6 == null;
         }
 
         String failures() {
             StringBuilder text = new StringBuilder();
-            for (String failure : new String[] {r1, r2, r4}) {
+            for (String failure : new String[] {r1, r2, r4, r6}) {
                 if (failure != null) {
                     text.append(text.isEmpty() ? "" : "\n").append(failure);
                 }
@@ -148,6 +148,37 @@ final class StageChecks {
     private String caption = "";
     private int lastCaptionChange = NOT_SET;
     private String captionFailure;
+    private final FilmProfileGuard profile = new FilmProfileGuard();
+
+    /**
+     * Starts holding the film profile: the settings held from launch take {@code launch}, and the mask of the
+     * settings whose value differs from what is now held, which the caller writes, comes back.
+     */
+    synchronized long beginProfile(long[] launch) {
+        return profile.begin(launch);
+    }
+
+    /** The mask of settings that {@code current} has drifted on and the caller puts back; see {@link FilmProfileGuard#check}. */
+    synchronized long checkProfile(long[] current) {
+        return profile.check(current, open);
+    }
+
+    synchronized long heldProfileValue(int setting) {
+        return profile.held(setting);
+    }
+
+    /** Lets the film change {@code setting} for the open stage, or for the whole take when {@code forTake}. */
+    synchronized void allowSetting(FilmProfile setting, boolean forTake) {
+        if (!forTake && !open) {
+            throw new IllegalStateException("No stage is open to allow " + setting.id() + " in");
+        }
+        profile.allow(setting, forTake);
+    }
+
+    /** The R6 failure of drift outside every stage, at the take's end, or null. */
+    synchronized String outsideProfileFailure() {
+        return profile.outsideFailure();
+    }
 
     synchronized boolean isOpen() {
         return open;
@@ -172,6 +203,9 @@ final class StageChecks {
 
     /** Drops the open stage with no verdict, and with it the presses and arrivals it collected. */
     synchronized void abandon() {
+        if (open) {
+            profile.closeStage(stage);
+        }
         open = false;
         stageSerial++;
         Arrays.fill(pressKeys, 0, presses, null);
@@ -188,6 +222,7 @@ final class StageChecks {
                 : null;
         open = true;
         stageSerial++;
+        profile.openStage();
         stage = id;
         options = stageOptions;
         startTick = clientTick;
@@ -387,11 +422,11 @@ final class StageChecks {
     /** Ends the stage at client tick {@code clientTick} and returns what each rule found. */
     synchronized Verdict close(String id, int clientTick) {
         if (!open) {
-            return new Verdict(null, "R2 FAIL stage " + id + ": its end marker came with no stage open", null, 0);
+            return new Verdict(null, "R2 FAIL stage " + id + ": its end marker came with no stage open", null, null, 0);
         }
         if (!id.equals(stage)) {
             return new Verdict(null,
-                    "R2 FAIL stage " + id + ": its end marker came while stage " + stage + " was open", null, 0);
+                    "R2 FAIL stage " + id + ": its end marker came while stage " + stage + " was open", null, null, 0);
         }
         String r1 = judgePresses();
         String r2 = pendingFailure != null ? pendingFailure : openFailure;
@@ -405,7 +440,7 @@ final class StageChecks {
                     "R2 FAIL stage %s: its last caption changed %d ticks before the end marker, it needs %d on screen",
                     stage, clientTick - lastCaptionChange, STAGE_TAIL_TICKS);
         }
-        Verdict verdict = new Verdict(r1, r2, captionFailure, judgedPresses());
+        Verdict verdict = new Verdict(r1, r2, captionFailure, profile.closeStage(stage), judgedPresses());
         open = false;
         stageSerial++;
         Arrays.fill(pressKeys, 0, presses, null);

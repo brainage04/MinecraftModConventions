@@ -16,8 +16,9 @@ import java.util.function.Function;
  *
  * <p>Between its two markers a stage is also checked by the runtime rules ({@link StageChecks}): R1 every scripted
  * press reaches the server on its planned tick, R2 the end marker is not written before the stage's work is done,
- * R4 the caption changes only as the stage starts. A broken rule fails the test with an {@link AssertionError}
- * that names it. A film declares what its stage needs with {@link StageOptions}, {@link #pressCadence} and
+ * R4 the caption changes only as the stage starts, R6 the client settings stay at the film profile
+ * ({@link FilmProfile}) unless the film opts out by name ({@link #allowSetting}, {@link #allowSettingForTake}). A
+ * broken rule fails the test with an {@link AssertionError} that names it. A film declares what its stage needs with {@link StageOptions}, {@link #pressCadence} and
  * {@link #hold}.
  */
 public final class ClientGameTestStages {
@@ -63,6 +64,30 @@ public final class ClientGameTestStages {
             KeyMapping mapping = key.apply(client.options);
             RuntimeChecks.cadence(mapping.saveString(), RuntimeChecks.kindOf(client.options, mapping), gapTicks);
         });
+    }
+
+    /**
+     * Lets the film change the client setting {@code setting} (a name of the film profile, for example {@code "fov"})
+     * until the open stage ends, and says why in the event log. The profile value is put back when the stage ends. Any
+     * other change to a profile setting fails R6. Fails when no stage is open (use {@link #allowSettingForTake} for a
+     * setting the whole film changes), when the name is unknown or when the reason is blank.
+     */
+    public static void allowSetting(ClientGameTestContext context, String setting, String reason) {
+        allow(context, setting, reason, false);
+    }
+
+    /**
+     * As {@link #allowSetting}, for the whole take: the setting may differ from the film profile from now until the
+     * recording stops, in every stage.
+     */
+    public static void allowSettingForTake(ClientGameTestContext context, String setting, String reason) {
+        allow(context, setting, reason, true);
+    }
+
+    private static void allow(ClientGameTestContext context, String setting, String reason, boolean forTake) {
+        Objects.requireNonNull(context, "context");
+        FilmProfile profile = FilmProfile.forOptOut(setting, reason);
+        context.runOnClient(_ -> RuntimeChecks.allowSetting(profile, reason.strip(), forTake));
     }
 
     /**

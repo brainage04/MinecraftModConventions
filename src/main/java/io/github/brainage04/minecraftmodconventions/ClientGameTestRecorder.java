@@ -31,6 +31,7 @@ public final class ClientGameTestRecorder {
         InputOverlay.clear();
         if (GameTestRecorderEnvironment.isFilm()) {
             RuntimeChecks.beginFilm();
+            RuntimeChecks.holdProfile(client);
         }
     }
 

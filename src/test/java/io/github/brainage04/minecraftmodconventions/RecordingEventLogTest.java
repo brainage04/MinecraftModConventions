@@ -203,6 +203,29 @@ class RecordingEventLogTest {
     }
 
     @Test
+    void theManifestListsTheSettingOptOutStream() {
+        assertTrue(RecordingEventLog.STREAMS.contains("setting_opt_out"));
+    }
+
+    @Test
+    void aSettingOptOutLineNamesTheSettingTheReasonAndTheStageOrTheTake() {
+        RecordingEventLog log = open();
+        log.settingOptOut(now, "showcase.long-drop", "fov", "the stage is about a zoom");
+        log.settingOptOut(now, null, "cameraType", "the film is shot in third person");
+        log.close(now);
+
+        List<JsonObject> opts = lines().stream().filter(line -> "setting_opt_out".equals(line.get("event").getAsString())).toList();
+        assertEquals(2, opts.size());
+        assertEquals("stage", opts.get(0).get("scope").getAsString());
+        assertEquals("showcase.long-drop", opts.get(0).get("stage_id").getAsString());
+        assertEquals("fov", opts.get(0).get("setting").getAsString());
+        assertEquals("the stage is about a zoom", opts.get(0).get("reason").getAsString());
+        assertEquals("take", opts.get(1).get("scope").getAsString());
+        assertFalse(opts.get(1).has("stage_id"));
+        assertEquals("cameraType", opts.get(1).get("setting").getAsString());
+    }
+
+    @Test
     void aHoldIsAStartAndAnEndLineWithItsLengthInTicks() {
         RecordingEventLog log = open();
         tick(log);

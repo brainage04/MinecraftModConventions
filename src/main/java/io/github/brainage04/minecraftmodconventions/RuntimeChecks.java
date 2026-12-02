@@ -37,6 +37,9 @@ public final class RuntimeChecks {
     /** How long a client tick waits for the server to start its tick before the take fails. */
     static final long GUARD_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
 
+    /** The {@code stage_id} of the R6 verdict for drift while no stage was open. */
+    static final String OUTSIDE_ANY_STAGE = "";
+
     /** The attack, use, pick and hotbar presses waiting to be settled; presses beyond it are left judged. */
     static final int MAX_PENDING_PRESSES = 64;
 
@@ -58,6 +61,7 @@ public final class RuntimeChecks {
     private static final int[] pendingPayloads = new int[MAX_PENDING_PRESSES];
     private static final int[] pendingTicks = new int[MAX_PENDING_PRESSES];
     private static int pendingCount;
+    private static final long[] observedSettings = new long[FilmProfile.COUNT];
     private static volatile int attackPacketsThisTick;
     private static volatile int useGroupsThisTick;
     private static volatile int pickPacketsThisTick;
@@ -128,6 +132,11 @@ public final class RuntimeChecks {
                 RecordingEvents.ruleCheck(id, "R2", failure);
                 checks.abandon();
                 throw new AssertionError(failure);
+            }
+            String drift = checks.outsideProfileFailure();
+            if (drift != null) {
+                RecordingEvents.ruleCheck(OUTSIDE_ANY_STAGE, "R6", drift);
+                throw new AssertionError(drift);
             }
         } finally {
             active = false;
@@ -223,6 +232,10 @@ public final class RuntimeChecks {
         if (player != null) {
             filmingPlayer = player.getUUID();
         }
+        if (client != null) {
+            FilmProfileOptions.read(client, observedSettings);
+            putBack(client, observeSettings(observedSettings));
+        }
         StageChecks current = checks;
         if (current.isOpen() && serverTick != StageChecks.NO_SERVER_TICK) {
             long deadline = System.nanoTime() + guardTimeoutNanos;
@@ -239,6 +252,46 @@ public final class RuntimeChecks {
         int server = serverTick;
         clientSeenServerTick = server;
         current.pairTick(tick, server);
+    }
+
+    // The film profile: the client settings every film holds (R6).
+
+    /**
+     * Starts holding the film profile for the take, on the client thread: a setting held from launch keeps the value
+     * the game has now, and a setting the profile fixes is written at once, without a violation.
+     */
+    static void holdProfile(Minecraft client) {
+        if (!active) {
+            return;
+        }
+        FilmProfileOptions.read(client, observedSettings);
+        putBack(client, holdSettings(observedSettings));
+    }
+
+    /** {@link #holdProfile} with the values given: the mask of settings to write back. */
+    static long holdSettings(long[] launch) {
+        return active ? checks.beginProfile(launch) : 0;
+    }
+
+    /** One client tick's comparison: the mask of settings that drifted and must be written back. */
+    static long observeSettings(long[] current) {
+        return active ? checks.checkProfile(current) : 0;
+    }
+
+    private static void putBack(Minecraft client, long mask) {
+        for (long rest = mask; rest != 0; rest &= rest - 1) {
+            int setting = Long.numberOfTrailingZeros(rest);
+            FilmProfileOptions.write(client, FilmProfile.ALL[setting], checks.heldProfileValue(setting));
+        }
+    }
+
+    /** Lets the film change {@code setting} until the open stage ends, or until the take ends when {@code forTake}. */
+    static void allowSetting(FilmProfile setting, String reason, boolean forTake) {
+        if (!active) {
+            return;
+        }
+        checks.allowSetting(setting, forTake);
+        RecordingEvents.settingOptOut(forTake ? null : checks.stage(), setting.id(), reason);
     }
 
     // The stages.
@@ -268,6 +321,7 @@ public final class RuntimeChecks {
         RecordingEvents.ruleCheck(id, "R1", verdict.r1());
         RecordingEvents.ruleCheck(id, "R2", verdict.r2());
         RecordingEvents.ruleCheck(id, "R4", verdict.r4());
+        RecordingEvents.ruleCheck(id, "R6", verdict.r6());
         System.out.println(verdictLine(id, verdict));
         if (!verdict.ok()) {
             throw new AssertionError(verdict.failures());
@@ -276,9 +330,9 @@ public final class RuntimeChecks {
 
     /** The stage's verdict as the one line the run's log keeps, so a pass is as visible as a failure. */
     static String verdictLine(String id, StageChecks.Verdict verdict) {
-        return String.format(Locale.ROOT, "[RUNTIME_CHECKS] stage=%s R1=%s R2=%s R4=%s presses=%d", id,
+        return String.format(Locale.ROOT, "[RUNTIME_CHECKS] stage=%s R1=%s R2=%s R4=%s R6=%s presses=%d", id,
                 verdict.r1() == null ? "pass" : "FAIL", verdict.r2() == null ? "pass" : "FAIL",
-                verdict.r4() == null ? "pass" : "FAIL", verdict.presses());
+                verdict.r4() == null ? "pass" : "FAIL", verdict.r6() == null ? "pass" : "FAIL", verdict.presses());
     }
 
     /**

@@ -1,0 +1,81 @@
+package io.github.brainage04.minecraftmodconventions;
+
+import net.minecraft.client.CameraType;
+import net.minecraft.client.CloudStatus;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.server.level.ParticleStatus;
+
+/**
+ * Reads and writes the {@link FilmProfile} settings on the client, on the client thread. {@link #read} allocates
+ * nothing: an option's {@code get()} returns the boxed value the option already holds.
+ */
+final class FilmProfileOptions {
+    private FilmProfileOptions() {
+    }
+
+    /** Fills {@code out}, indexed by {@link FilmProfile#ordinal()}, with every setting's current value. */
+    static void read(Minecraft client, long[] out) {
+        Options options = client.options;
+        out[FilmProfile.FOV.ordinal()] = options.fov().get();
+        out[FilmProfile.FOV_EFFECT_SCALE.ordinal()] = FilmProfile.encode(options.fovEffectScale().get());
+        out[FilmProfile.BOB_VIEW.ordinal()] = FilmProfile.encode(options.bobView().get());
+        out[FilmProfile.DAMAGE_TILT_STRENGTH.ordinal()] = FilmProfile.encode(options.damageTiltStrength().get());
+        out[FilmProfile.SCREEN_EFFECT_SCALE.ordinal()] = FilmProfile.encode(options.screenEffectScale().get());
+        out[FilmProfile.DARKNESS_EFFECT_SCALE.ordinal()] = FilmProfile.encode(options.darknessEffectScale().get());
+        out[FilmProfile.CAMERA_TYPE.ordinal()] = options.getCameraType().ordinal();
+        out[FilmProfile.NOTIFICATION_DISPLAY_TIME.ordinal()] = FilmProfile.encode(options.notificationDisplayTime().get());
+        out[FilmProfile.HIDE_GUI.ordinal()] = FilmProfile.encode(client.gui != null && client.gui.hud.isHidden());
+        out[FilmProfile.SMART_CULL.ordinal()] = FilmProfile.encode(client.smartCull);
+        out[FilmProfile.AUTO_SUGGESTIONS.ordinal()] = FilmProfile.encode(options.autoSuggestions().get());
+        out[FilmProfile.GAMMA.ordinal()] = FilmProfile.encode(options.gamma().get());
+        out[FilmProfile.GUI_SCALE.ordinal()] = options.guiScale().get();
+        out[FilmProfile.RENDER_DISTANCE.ordinal()] = options.renderDistance().get();
+        out[FilmProfile.SIMULATION_DISTANCE.ordinal()] = options.simulationDistance().get();
+        out[FilmProfile.PARTICLES.ordinal()] = options.particles().get().ordinal();
+        out[FilmProfile.CHUNK_SECTION_FADE_IN_TIME.ordinal()] = FilmProfile.encode(options.chunkSectionFadeInTime().get());
+        out[FilmProfile.ENTITY_DISTANCE_SCALING.ordinal()] = FilmProfile.encode(options.entityDistanceScaling().get());
+        out[FilmProfile.CLOUD_STATUS.ordinal()] = options.cloudStatus().get().ordinal();
+        out[FilmProfile.BIOME_BLEND_RADIUS.ordinal()] = options.biomeBlendRadius().get();
+        out[FilmProfile.AMBIENT_OCCLUSION.ordinal()] = FilmProfile.encode(options.ambientOcclusion().get());
+        out[FilmProfile.ENTITY_SHADOWS.ordinal()] = FilmProfile.encode(options.entityShadows().get());
+        out[FilmProfile.WEATHER_RADIUS.ordinal()] = options.weatherRadius().get();
+    }
+
+    /** Puts {@code setting} back to {@code value}, which allocates: it runs only when a setting drifted. */
+    static void write(Minecraft client, FilmProfile setting, long value) {
+        Options options = client.options;
+        boolean flag = value != 0;
+        int number = (int) value;
+        double real = Double.longBitsToDouble(value);
+        switch (setting) {
+            case FOV -> options.fov().set(number);
+            case FOV_EFFECT_SCALE -> options.fovEffectScale().set(real);
+            case BOB_VIEW -> options.bobView().set(flag);
+            case DAMAGE_TILT_STRENGTH -> options.damageTiltStrength().set(real);
+            case SCREEN_EFFECT_SCALE -> options.screenEffectScale().set(real);
+            case DARKNESS_EFFECT_SCALE -> options.darknessEffectScale().set(real);
+            case CAMERA_TYPE -> options.setCameraType(CameraType.values()[number]);
+            case NOTIFICATION_DISPLAY_TIME -> options.notificationDisplayTime().set(real);
+            case HIDE_GUI -> {
+                if (client.gui != null && client.gui.hud.isHidden() != flag) {
+                    client.gui.hud.toggle();
+                }
+            }
+            case SMART_CULL -> client.smartCull = flag;
+            case AUTO_SUGGESTIONS -> options.autoSuggestions().set(flag);
+            case GAMMA -> options.gamma().set(real);
+            case GUI_SCALE -> options.guiScale().set(number);
+            case RENDER_DISTANCE -> options.renderDistance().set(number);
+            case SIMULATION_DISTANCE -> options.simulationDistance().set(number);
+            case PARTICLES -> options.particles().set(ParticleStatus.values()[number]);
+            case CHUNK_SECTION_FADE_IN_TIME -> options.chunkSectionFadeInTime().set(real);
+            case ENTITY_DISTANCE_SCALING -> options.entityDistanceScaling().set(real);
+            case CLOUD_STATUS -> options.cloudStatus().set(CloudStatus.values()[number]);
+            case BIOME_BLEND_RADIUS -> options.biomeBlendRadius().set(number);
+            case AMBIENT_OCCLUSION -> options.ambientOcclusion().set(flag);
+            case ENTITY_SHADOWS -> options.entityShadows().set(flag);
+            case WEATHER_RADIUS -> options.weatherRadius().set(number);
+        }
+    }
+}

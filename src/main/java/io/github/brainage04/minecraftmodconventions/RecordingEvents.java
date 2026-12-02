@@ -99,6 +99,14 @@ public final class RecordingEvents {
         }
     }
 
+    /** A film lets a setting differ from the film profile: for the stage {@code stageId}, or the whole take when null. */
+    static void settingOptOut(String stageId, String setting, String reason) {
+        RecordingEventLog active = log;
+        if (active != null) {
+            active.settingOptOut(System.currentTimeMillis(), stageId, setting, reason);
+        }
+    }
+
     static void hold(boolean start, int ticks) {
         RecordingEventLog active = log;
         if (active != null) {

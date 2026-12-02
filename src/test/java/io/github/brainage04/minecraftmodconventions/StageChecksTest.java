@@ -9,10 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The runtime rules R1, R2 and R4 of a stage, with no client: a test drives the ticks, the presses and the
+ * The runtime rules R1, R2, R4 and R6 of a stage, with no client: a test drives the ticks, the presses and the
  * server's arrivals the way the game's hooks do, and reads the verdict at the end marker.
  */
 class StageChecksTest {
@@ -1042,6 +1043,58 @@ class StageChecksTest {
         checks.close(STAGE, client);
 
         assertNull(checks.stageOpenedByCaption(client));
+    }
+
+    // R6: the film profile
+
+    @Test
+    void aStageThatDriftedASettingFailsR6AtItsEndNamingTheSettingTheValueAndTheProfile() {
+        checks.beginProfile(FilmProfileTestValues.launched());
+        open(StageOptions.DEFAULT);
+        long[] observed = FilmProfileTestValues.launched();
+        observed[FilmProfile.FOV.ordinal()] = FilmProfileTestValues.DRIFTED_FOV;
+        assertEquals(1L << FilmProfile.FOV.ordinal(), checks.checkProfile(observed));
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertEquals("R6 FAIL stage " + STAGE + ": fov was 30, the film profile holds 70 (opt out with"
+                + " ClientGameTestStages.allowSetting(context, \"fov\", reason))", verdict.r6());
+        assertFalse(verdict.ok());
+        assertTrue(verdict.failures().contains("R6 FAIL stage " + STAGE));
+        assertNull(verdict.r1());
+    }
+
+    @Test
+    void aStageThatKeptTheProfilePassesR6() {
+        checks.beginProfile(FilmProfileTestValues.launched());
+        open(StageOptions.DEFAULT);
+        assertEquals(0, checks.checkProfile(FilmProfileTestValues.launched()));
+
+        StageChecks.Verdict verdict = checks.close(STAGE, client);
+
+        assertNull(verdict.r6());
+        assertTrue(verdict.ok());
+    }
+
+    @Test
+    void aSettingTheStageOptedOutOfDoesNotFailR6() {
+        checks.beginProfile(FilmProfileTestValues.launched());
+        open(StageOptions.DEFAULT);
+        checks.allowSetting(FilmProfile.FOV, false);
+        long[] observed = FilmProfileTestValues.launched();
+        observed[FilmProfile.FOV.ordinal()] = FilmProfileTestValues.DRIFTED_FOV;
+        assertEquals(0, checks.checkProfile(observed));
+
+        assertNull(checks.close(STAGE, client).r6());
+    }
+
+    @Test
+    void anOptOutForAStageNeedsAnOpenStageAndAnOptOutForTheTakeDoesNot() {
+        checks.beginProfile(FilmProfileTestValues.launched());
+
+        assertThrows(IllegalStateException.class,
+                () -> checks.allowSetting(FilmProfile.FOV, false));
+        checks.allowSetting(FilmProfile.CAMERA_TYPE, true);
     }
 
     // The per-tick path
