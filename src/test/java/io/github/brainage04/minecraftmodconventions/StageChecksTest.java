@@ -1085,6 +1085,23 @@ class StageChecksTest {
     }
 
     @Test
+    void aMismatchedEndMarkerClosesTheProfileStageAndKeepsItsDrift() {
+        checks.beginProfile(FilmProfileTestValues.launched());
+        open(StageOptions.DEFAULT);
+        checks.allowSetting(FilmProfile.RENDER_DISTANCE, false);
+        long[] observed = FilmProfileTestValues.launched();
+        observed[FilmProfile.FOV.ordinal()] = FilmProfileTestValues.DRIFTED_FOV;
+        checks.checkProfile(observed);
+
+        StageChecks.Verdict verdict = checks.close("showcase.bow", client);
+
+        assertNotNull(verdict.r6());
+        assertTrue(verdict.r6().contains("R6 FAIL stage " + STAGE + ": fov was 30"), verdict.r6());
+        assertFalse(checks.isOpen());
+        assertThrows(IllegalStateException.class, () -> checks.allowSetting(FilmProfile.FOV, false));
+    }
+
+    @Test
     void anOptOutForAStageNeedsAnOpenStageAndAnOptOutForTheTakeDoesNot() {
         checks.beginProfile(FilmProfileTestValues.launched());
 

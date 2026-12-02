@@ -22,6 +22,7 @@ class RuntimeChecksTest {
     private static final int FIRST_SERVER_TICK = 100;
     private static final UUID PLAYER = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final UUID OTHER_PLAYER = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    private static final long OPTED_OUT_RENDER_DISTANCE = 32;
 
     @BeforeEach
     void activate() {
@@ -191,6 +192,98 @@ class RuntimeChecksTest {
         RuntimeChecks.close(STAGE);
 
         RuntimeChecks.endFilm();
+    }
+
+    @Test
+    void aTakeOptOutIsRestoredBeforeTheNextFilmCapturesItsLaunchSettings() {
+        long[] client = FilmProfileTestValues.launched();
+        RuntimeChecks.holdSettings(client);
+        RuntimeChecks.allowSetting(FilmProfile.RENDER_DISTANCE, "the take demonstrates distance", true);
+        client[FilmProfile.RENDER_DISTANCE.ordinal()] = OPTED_OUT_RENDER_DISTANCE;
+        assertEquals(0, RuntimeChecks.observeSettings(client));
+
+        long[] restored = new long[1];
+        RuntimeChecks.endFilm(client, mask -> {
+            restored[0] = mask;
+            applyLaunchValues(client, mask);
+        });
+
+        assertEquals(1L << FilmProfile.RENDER_DISTANCE.ordinal(), restored[0]);
+        assertTrue(FilmProfile.sentToServer(restored[0]));
+        assertEquals(FilmProfileTestValues.LAUNCH_RENDER_DISTANCE, client[FilmProfile.RENDER_DISTANCE.ordinal()]);
+        RuntimeChecks.beginFilm();
+        RuntimeChecks.holdSettings(client);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        client[FilmProfile.RENDER_DISTANCE.ordinal()] = OPTED_OUT_RENDER_DISTANCE;
+        assertEquals(1L << FilmProfile.RENDER_DISTANCE.ordinal(), RuntimeChecks.observeSettings(client));
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+        assertTrue(failure.getMessage().contains("the film profile holds 12"), failure.getMessage());
+    }
+
+    @Test
+    void aStageOptOutLeftAtAPlainEndMarkerIsRestoredAtFilmEnd() {
+        long[] client = FilmProfileTestValues.launched();
+        RuntimeChecks.holdSettings(client);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.allowSetting(FilmProfile.RENDER_DISTANCE, "the stage demonstrates distance", false);
+        client[FilmProfile.RENDER_DISTANCE.ordinal()] = OPTED_OUT_RENDER_DISTANCE;
+        assertEquals(0, RuntimeChecks.observeSettings(client));
+        RuntimeChecks.close(STAGE);
+
+        RuntimeChecks.endFilm(client, mask -> applyLaunchValues(client, mask));
+
+        assertEquals(FilmProfileTestValues.LAUNCH_RENDER_DISTANCE, client[FilmProfile.RENDER_DISTANCE.ordinal()]);
+    }
+
+    @Test
+    void filmEndRestoresParticlesWithABroadcastMask() {
+        long[] client = FilmProfileTestValues.launched();
+        RuntimeChecks.holdSettings(client);
+        RuntimeChecks.allowSetting(FilmProfile.PARTICLES, "the take demonstrates particles", true);
+        client[FilmProfile.PARTICLES.ordinal()] = FilmProfile.PARTICLES.value() + 1;
+
+        RuntimeChecks.endFilm(client, mask -> {
+            assertEquals(1L << FilmProfile.PARTICLES.ordinal(), mask);
+            assertTrue(FilmProfile.sentToServer(mask));
+            applyLaunchValues(client, mask);
+        });
+
+        assertEquals(FilmProfile.PARTICLES.value(), client[FilmProfile.PARTICLES.ordinal()]);
+    }
+
+    @Test
+    void filmEndRestoresUnauthorizedDriftBeforeFailingIt() {
+        long[] client = FilmProfileTestValues.launched();
+        RuntimeChecks.holdSettings(client);
+        client[FilmProfile.FOV.ordinal()] = FilmProfileTestValues.DRIFTED_FOV;
+
+        AssertionError failure = assertThrows(AssertionError.class,
+                () -> RuntimeChecks.endFilm(client, mask -> applyLaunchValues(client, mask)));
+
+        assertEquals(FilmProfile.FOV.value(), client[FilmProfile.FOV.ordinal()]);
+        assertTrue(failure.getMessage().contains("R6 FAIL outside any stage: fov was 30"), failure.getMessage());
+    }
+
+    @Test
+    void anOpenStageReportsItsR6DriftAsWellAsItsMissingEndMarker() {
+        long[] client = FilmProfileTestValues.launched();
+        RuntimeChecks.holdSettings(client);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        client[FilmProfile.FOV.ordinal()] = FilmProfileTestValues.DRIFTED_FOV;
+        RuntimeChecks.observeSettings(client);
+
+        AssertionError failure = assertThrows(AssertionError.class, RuntimeChecks::endFilm);
+
+        assertTrue(failure.getMessage().contains("R2 FAIL stage " + STAGE), failure.getMessage());
+        assertTrue(failure.getMessage().contains("R6 FAIL stage " + STAGE + ": fov was 30"), failure.getMessage());
+    }
+
+    private static void applyLaunchValues(long[] client, long mask) {
+        long[] launch = FilmProfileTestValues.launched();
+        for (long rest = mask; rest != 0; rest &= rest - 1) {
+            int setting = Long.numberOfTrailingZeros(rest);
+            client[setting] = launch[setting];
+        }
     }
 
     @Test

@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongConsumer;
 
 /**
  * The game side of the runtime rules ({@link StageChecks}): it feeds them the client and server ticks, the keys
@@ -141,6 +142,10 @@ public final class RuntimeChecks {
         } finally {
             active = false;
         }
+    }
+
+    static void endFilm(long[] current, LongConsumer restore) {
+        endFilm();
     }
 
     /**
