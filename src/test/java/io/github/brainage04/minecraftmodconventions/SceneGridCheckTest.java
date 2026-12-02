@@ -241,6 +241,18 @@ class SceneGridCheckTest {
     }
 
     @Test
+    void inferredGridFailsWhenSeveralShapesFit() {
+        List<Vec3> diagonalPair =
+                List.of(new Vec3(0.0D, FLOOR_Y, 0.0D), new Vec3(0.08D, FLOOR_Y, 0.08D));
+
+        String violation =
+                SceneGridCheck.gridViolation("showcase.pair", diagonalPair, GRID_TOLERANCE);
+
+        assertNotNull(violation);
+        assertTrue(violation.contains("multiple grid shapes (1x2, 2x1)"), violation);
+    }
+
+    @Test
     void singleRowAndSingleColumnGridsPass() {
         List<Vec3> singleRow =
                 List.of(

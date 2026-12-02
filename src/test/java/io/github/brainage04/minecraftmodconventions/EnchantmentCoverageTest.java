@@ -107,6 +107,10 @@ class EnchantmentCoverageTest {
                 Enchantments.SHARPNESS,
                 HolderSet.direct(List.of(mace, diamondSword)));
         registerEnchantment(enchantments, Enchantments.UNBREAKING, HolderSet.empty());
+        TagKey<Item> unknownTag =
+                TagKey.create(Registries.ITEM, Identifier.fromNamespaceAndPath("test", "unknown"));
+        registerEnchantment(
+                enchantments, Enchantments.IMPALING, HolderSet.emptyNamed(items, unknownTag));
         enchantments.freeze();
         HolderLookup.Provider registries =
                 HolderLookup.Provider.create(
@@ -117,6 +121,7 @@ class EnchantmentCoverageTest {
         assertEquals(
                 List.of(Enchantments.BREACH, Enchantments.DENSITY, Enchantments.WIND_BURST),
                 List.copyOf(matched));
+        assertEquals(Set.of(), EnchantmentCoverage.exclusiveTo(registries, unknownTag));
     }
 
     @Test
