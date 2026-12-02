@@ -415,17 +415,58 @@ A recorded test prints the markers `scripts/trim_stages.py` reads and waits for 
 | Call | What it does |
 | --- | --- |
 | `ClientGameTestStages.markStage(id)`, `endStage(id)` | Prints `STAGE_START <epoch ms> <id>` and `STAGE_END <epoch ms> <id>`, the one format the trim scripts parse. The id is one non-blank token. |
-| `ClientGameTestStages.endStage(context, id, holdAfterTicks)` | The end marker, then leaves the scene as it is for that many ticks, for the picture a cut keeps after the end. |
+| `ClientGameTestStages.endStage(context, id)` | Holds the step by the [pacing rule](#pacing), ends the stage, then leaves the scene as it is for `TRAIL_TICKS` (3 ticks, the 0.12 s the cut keeps after the end marker). |
+| `ClientGameTestStages.endStage(context, id, holdAfterTicks)` | The same hold and end marker, then leaves the scene as it is for `holdAfterTicks`, for the picture a cut keeps after the end. |
 | `ClientGameTestWaits.waitForChunkWindow(context, radius, timeoutTicks)` | Polls the client's chunk cache until every chunk in a circle of `radius` chunks around the player is fully loaded; pass the server's view distance minus two. |
 | `ClientGameTestWaits.waitForRenderSettled(context, idleTicks, timeoutTicks)` | Until the renderer has finished every chunk mesh for that many idle ticks. |
 | `ClientGameTestWaits.waitForRegionLoaded(context, minChunkX, minChunkZ, maxChunkX, maxChunkZ, timeoutTicks)` | The same for a rectangle a camera looks at. |
 | `ClientGameTestWaits.waitForServer(context, server, condition, timeoutTicks, description)` | Until the server satisfies a predicate, for state the client's own copy does not prove, such as the drops after a break. |
 | `ClientGameTestWaits.holdFor(context, millis)` | Waits by the clock, as the film runs, not by ticks, which run slower under load. |
-| `ClientGameTestRecorder.showStepAndHold(context, id, title, subtitle, holdTicks)` | The caption and its shot length in one call. |
+| `ClientGameTestRecorder.showStepAndHold(context, id, title, subtitle, holdTicks)` | The caption and its shot length in one call: the [pacing rule](#pacing)'s hold for the text on screen, or `holdTicks` when that is longer. |
 | `ClientGameTestRecorder.placePerformanceOverlay(context, placement)` | Moves the [performance overlay](#shooting-a-recording) to another corner, or hides it with `HIDDEN`, until the next call. |
 | `InputOverlay.setEnabled(boolean)` | Turns the [input overlay](#input-overlay) on or off for the rest of the run. |
 
 Each wait fails the test naming what was still missing, so a frame is never filmed half-built.
+
+#### Pacing
+
+One rule holds every filmed step still, so a viewer can read what is on screen before the picture moves on (the owner's rule, A-3500). A step holds half a second, and half a second more for each block of text on screen. `StepPacing.holdTicks(blocks)` is `STEP_BASE_HOLD + blocks * STEP_HOLD_PER_TEXT_BLOCK`, rounded up to a multiple of `STEP_HOLD_QUANTUM`. All three constants are 10 ticks, half a second at the game's 20 ticks a second (`SharedConstants.TICKS_PER_SECOND`), so the hold is 10 ticks with no text, 20 with one block, 30 with two.
+
+`endStage(context, id)` and `endStage(context, id, holdAfterTicks)` count the blocks on screen when the stage ends, hold the step for the rule's ticks as a declared `hold` (R3 lets the picture stand still through it), and only then write the end marker. The hold goes before the marker because the cut keeps only `TRAIL` (0.12 s, `scripts/trim_stages.py`) after it: a hold written after the marker is in the full recording, and the cut drops all of it but that trail. `showStepAndHold` holds right after the caption shows, for the rule's ticks or its own `holdTicks` when that is longer, including a `holdTicks` of 0. A film that ends a step with `endStage` shows its caption with `showStep`, or the step holds twice.
+
+A block of text is one line of text a viewer reads, as drawn:
+
+- The caption panel's title and its subtitle are one block each when they are not blank. The panel draws each on one line and cuts it with an ellipsis past 360 pixels. Its header, scenario id and log lines are the recorder's own and are not counted.
+- Each chat line the panel draws is one block, so a message that wraps to three lines is three. A message's lines are drawn for 200 client ticks after it arrives (`ChatComponent.java:494` in the 26.3 sources), or for as long as the chat screen is open. `ClientGameTestCommands.visibleChatLines(context)` counts the lines among the newest `getLinesPerPage()` that are still drawn. It does not read the scroll position, which a film never changes.
+
+The rule is not a reading time. Silent reading of English by adults takes 238 words a minute for non-fiction and 260 for fiction (Brysbaert, "How many words do we read per minute? A review and meta-analysis of reading rate", Journal of Memory and Language 109, 104047, 2019, abstract). The BBC's subtitle guidelines recommend 160 to 180 words a minute, a minimum of about 0.3 s a word, and Netflix's US English timed text guide allows up to 20 characters a second for adult programs. A block of 8 words takes 2 s to read at 238 words a minute, against the 0.5 s the rule adds for it. The caption and the chat lines are on screen through the whole stage while the action runs, and the hold comes after that, so a stage's text is read over its length plus the hold. The table below puts the rule beside the reading time of each SimpleTPA step.
+
+SimpleTPA at `60af197`, stage by stage. Caption lines are the title and subtitle, which every step has. Chat lines are the lines the take's chat messages wrap to at the 320-pixel chat width, from the chat events of `recording-3-simpletpa` (take `client-gametest-20261130-121351`), checked against the take's frames for `clickdeny`, `landingoff` and `magma`. The film clears the chat before each stage, so a stage's chat is what arrived since the last end marker. Still today is the ticks from the stage's last chat line to its end marker (for `title`, the stage's length); the film also holds 6 ticks after the marker, of which the cut keeps 0.12 s. The rule holds before the marker and so adds to that still. Words count the caption and the chat lines.
+
+| Step | Caption lines | Chat lines | Blocks | Rule hold | Still today | Words | Reading time at 238 wpm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `title` | 2 | 0 | 2 | 30 (1.5 s) | 14 (0.70 s) | 8 | 2.0 s |
+| `deny` | 2 | 3 | 5 | 60 (3.0 s) | 15 (0.75 s) | 26 | 6.6 s |
+| `accept` | 2 | 3 | 5 | 60 (3.0 s) | 15 (0.75 s) | 26 | 6.6 s |
+| `clickdeny` | 2 | 4 | 6 | 70 (3.5 s) | 22 (1.10 s) | 40 | 10.1 s |
+| `clickaccept` | 2 | 4 | 6 | 70 (3.5 s) | 40 (2.00 s) | 40 | 10.1 s |
+| `waiting` | 2 | 3 | 5 | 60 (3.0 s) | 15 (0.75 s) | 35 | 8.8 s |
+| `autoaccept` | 2 | 4 | 6 | 70 (3.5 s) | 12 (0.60 s) | 34 | 8.6 s |
+| `nolanding` | 2 | 3 | 5 | 60 (3.0 s) | 16 (0.80 s) | 35 | 8.8 s |
+| `landingoff` | 2 | 5 | 7 | 80 (4.0 s) | 45 (2.25 s) | 48 | 12.1 s |
+| `flyingtarget` | 2 | 3 | 5 | 60 (3.0 s) | 18 (0.90 s) | 29 | 7.3 s |
+| `happyghast` | 2 | 2 | 4 | 50 (2.5 s) | 22 (1.10 s) | 21 | 5.3 s |
+| `longdrop` | 2 | 6 | 8 | 90 (4.5 s) | 28 (1.40 s) | 56 | 14.1 s |
+| `shortdrop` | 2 | 2 | 4 | 50 (2.5 s) | 16 (0.80 s) | 19 | 4.8 s |
+| `magma` | 2 | 3 | 5 | 60 (3.0 s) | 18 (0.90 s) | 32 | 8.1 s |
+| `creative` | 2 | 2 | 4 | 50 (2.5 s) | 16 (0.80 s) | 18 | 4.5 s |
+| `powdersnow` | 2 | 3 | 5 | 60 (3.0 s) | 16 (0.80 s) | 33 | 8.3 s |
+| `landingchecksoff` | 2 | 3 | 5 | 60 (3.0 s) | 17 (0.85 s) | 27 | 6.8 s |
+| `resetfalloff` | 2 | 6 | 8 | 90 (4.5 s) | 20 (1.00 s) | 56 | 14.1 s |
+| `resetfallon` | 2 | 3 | 5 | 60 (3.0 s) | 16 (0.80 s) | 30 | 7.6 s |
+| Total | | | | 1190 (59.5 s) | | | |
+
+The long-drop warning is two chat messages that draw as three lines (one, then two). With the friend's automatic acceptance and the request line, `longdrop` shows six chat lines at its end.
 
 ### Commands and chat
 
@@ -437,6 +478,7 @@ Each wait fails the test naming what was still missing, so a frame is never film
 | `ClientGameTestCommands.clearChat(context)` | Clears the chat panel before a stage. |
 | `ClientGameTestCommands.awaitChat(context[, timeoutTicks], texts…)` | Waits until each text appears in some chat message, then fails naming what the panel holds instead. |
 | `ClientGameTestCommands.chatLines(context)` | The text of every message the panel holds. |
+| `ClientGameTestCommands.visibleChatLines(context)` | How many chat lines the panel draws now, each wrapped line counted once, which the [pacing rule](#pacing) uses. |
 | `ClientGameTestCommands.clickChatCommand(context, command, settleTicks)` | Clicks a chat line's run-command link, such as `[ACCEPT]`, with the cursor resting over it first. |
 
 ### Input overlay
