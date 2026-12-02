@@ -1,10 +1,12 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -42,13 +44,51 @@ class ClientGameTestStagesTest {
                 "unexpected stage marker: " + printed);
     }
 
+    @AfterEach
+    void clearCaption() {
+        ClientGameTestRecordingHud.clear();
+    }
+
     @Test
-    void endStageHoldsTheSceneForItsTicks() {
+    void endStageHoldsAStepWithNoTextForTheBaseThenTheSceneForItsTicks() {
         RecordingTestContext context = new RecordingTestContext();
 
         ClientGameTestStages.endStage(context, "iceskates.spawn", 6);
 
-        assertEquals(6, context.waitedTicks());
+        assertEquals(List.of(StepPacing.holdTicks(0), 6), context.waits());
+    }
+
+    @Test
+    void endStageWithoutTicksHoldsAStepByItsTwoCaptionLinesThenLeavesTheTrail() {
+        RecordingTestContext context = new RecordingTestContext();
+        ClientGameTestRecordingHud.showStep("iceskates.spawn", "Rule on: the bed explodes", "Drops go to your inventory");
+
+        ClientGameTestStages.endStage(context, "iceskates.spawn");
+
+        assertEquals(List.of(StepPacing.holdTicks(2), ClientGameTestStages.TRAIL_TICKS), context.waits());
+        assertEquals(30, StepPacing.holdTicks(2));
+    }
+
+    @Test
+    void aCaptionWithNoSubtitleIsOneBlock() {
+        RecordingTestContext context = new RecordingTestContext();
+        ClientGameTestRecordingHud.showStep("iceskates.spawn", "Rule on: the bed explodes", "");
+
+        ClientGameTestStages.endStage(context, "iceskates.spawn");
+
+        assertEquals(List.of(StepPacing.holdTicks(1), ClientGameTestStages.TRAIL_TICKS), context.waits());
+    }
+
+    @Test
+    void aStepHoldIsTheRuleOverTheCaptionAndChatLinesWhenTheExplicitHoldIsShorter() {
+        assertEquals(StepPacing.holdTicks(5), ClientGameTestStages.stepHoldTicks(2, 3, 0));
+        assertEquals(60, ClientGameTestStages.stepHoldTicks(2, 3, 15));
+    }
+
+    @Test
+    void aStepHoldKeepsAnExplicitHoldLongerThanTheRule() {
+        assertEquals(100, ClientGameTestStages.stepHoldTicks(2, 3, 100));
+        assertEquals(60, ClientGameTestStages.stepHoldTicks(2, 3, 60));
     }
 
     @Test

@@ -12,6 +12,34 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ClientGameTestCommandsTest {
     private static final double DELTA = 1.0e-9D;
 
+    /** A chat line fades out 200 client ticks after its message arrived (ChatComponent.AlphaCalculator.timeBased). */
+    private static final int CHAT_LINE_LIFETIME_TICKS = 200;
+
+    @Test
+    void aThreeLineChatMessageIsThreeVisibleLines() {
+        int[] addedTimes = {100, 100, 100};
+
+        assertEquals(3, ClientGameTestCommands.visibleChatLines(addedTimes, 10, 105, false));
+    }
+
+    @Test
+    void aChatLineStopsCountingOnceItsMessageIsTwoHundredTicksOldUnlessTheChatIsOpen() {
+        int[] addedTimes = {300, 100};
+        int tick = 100 + CHAT_LINE_LIFETIME_TICKS;
+
+        assertEquals(2, ClientGameTestCommands.visibleChatLines(addedTimes, 10, tick - 1, false));
+        assertEquals(1, ClientGameTestCommands.visibleChatLines(addedTimes, 10, tick, false));
+        assertEquals(2, ClientGameTestCommands.visibleChatLines(addedTimes, 10, tick, true));
+    }
+
+    @Test
+    void theChatPanelDrawsOnlyItsLinesPerPageNewestFirst() {
+        int[] addedTimes = {50, 50, 50, 50, 50, 50};
+
+        assertEquals(4, ClientGameTestCommands.visibleChatLines(addedTimes, 4, 60, false));
+        assertEquals(0, ClientGameTestCommands.visibleChatLines(new int[0], 4, 60, false));
+    }
+
     @Test
     void aCommandIsSentWithoutItsSlash() {
         assertEquals("home", ClientGameTestCommands.commandWithoutSlash("home"));
