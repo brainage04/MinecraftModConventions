@@ -214,6 +214,53 @@ class FilmProfileGuardTest {
     }
 
     @Test
+    void aValueAnEndedStageLeftOutstandingIsPutBackQuietlyEvenWhenTheNextStageOpensFirst() {
+        begin();
+        guard.openStage();
+        guard.allow(FilmProfile.FOV, false);
+        setFov(FilmProfileTestValues.DRIFTED_FOV);
+        assertEquals(0, guard.check(client, true));
+        assertNull(guard.closeStage("a"));
+        guard.openStage();
+
+        assertEquals(FOV_BIT, guard.check(client, true), "the leftover is put back");
+        assertNull(guard.closeStage("b"), "the next stage did not change it");
+    }
+
+    @Test
+    void aValueOtherThanTheOneTheEndedStageLeftIsANewUnauthorizedChange() {
+        begin();
+        guard.openStage();
+        guard.allow(FilmProfile.FOV, false);
+        setFov(FilmProfileTestValues.DRIFTED_FOV);
+        guard.check(client, true);
+        assertNull(guard.closeStage("a"));
+        guard.openStage();
+        setFov(FilmProfileTestValues.DRIFTED_FOV_AGAIN);
+
+        assertEquals(FOV_BIT, guard.check(client, true));
+        assertEquals(drift("b", "fov", "31", "70"), guard.closeStage("b"));
+    }
+
+    @Test
+    void theLeftoverIsForgivenOnceAndAChangeToItAgainIsReported() {
+        begin();
+        guard.openStage();
+        guard.allow(FilmProfile.FOV, false);
+        setFov(FilmProfileTestValues.DRIFTED_FOV);
+        guard.check(client, true);
+        assertNull(guard.closeStage("a"));
+        guard.openStage();
+        guard.check(client, true);
+        setFov(70);
+        guard.check(client, true);
+        setFov(FilmProfileTestValues.DRIFTED_FOV);
+
+        assertEquals(FOV_BIT, guard.check(client, true));
+        assertEquals(drift("b", "fov", "30", "70"), guard.closeStage("b"));
+    }
+
+    @Test
     void theComparisonOnAClientTickAllocatesNothing() {
         begin();
         guard.openStage();

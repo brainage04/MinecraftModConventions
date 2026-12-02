@@ -156,6 +156,21 @@ class RuntimeChecksTest {
     }
 
     @Test
+    void aValueACaptionSpanLeftOptedOutIsPutBackQuietlyWhenTheNextSpanReplacesItWithNoComparisonBetween() {
+        RuntimeChecks.holdSettings(FilmProfileTestValues.launched());
+        RuntimeChecks.caption("first", "First");
+        RuntimeChecks.allowSetting(FilmProfile.FOV, "the span is about a zoom", false);
+        long[] client = FilmProfileTestValues.launched();
+        client[FilmProfile.FOV.ordinal()] = FilmProfileTestValues.DRIFTED_FOV;
+        assertEquals(0, RuntimeChecks.observeSettings(client));
+        RuntimeChecks.caption("second", "Second");
+
+        assertEquals(1L << FilmProfile.FOV.ordinal(), RuntimeChecks.observeSettings(client));
+
+        RuntimeChecks.endFilm();
+    }
+
+    @Test
     void aSettingOptedOutOfForTheTakeNeverFailsIt() {
         RuntimeChecks.holdSettings(FilmProfileTestValues.launched());
         RuntimeChecks.allowSetting(FilmProfile.CAMERA_TYPE, "the film is shot in third person", true);
