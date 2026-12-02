@@ -61,7 +61,7 @@ public final class GameCaptureAudio {
     private static final Path AUDIO = path("CAPTURE_AUDIO");
     private static final Object LOCK = new Object();
     private static final Object SOURCE_LOCK = new Object();
-    private static long sourceStarts;
+    private static final SourceStarts SOURCE_STARTS = new SourceStarts();
 
     private static final SoundSession SESSION = new SoundSession(STOP_JOIN_MS);
     private static volatile long startUs = Long.MIN_VALUE;
@@ -127,7 +127,7 @@ public final class GameCaptureAudio {
         }
         synchronized (SOURCE_LOCK) {
             AL10.alSourcePlay(source);
-            sourceStarts++;
+            SOURCE_STARTS.started();
         }
     }
 
@@ -135,6 +135,9 @@ public final class GameCaptureAudio {
     public static void deviceOpened(long device) {
         boolean started;
         synchronized (LOCK) {
+            synchronized (SOURCE_LOCK) {
+                SOURCE_STARTS.drain();
+            }
             started = SESSION.start(
                     () -> AUDIO == null ? null : new SoundPipe(QUEUED_CHUNKS, CHUNK_FRAMES,
                             () -> new FileOutputStream(AUDIO.toFile()), PIPE_STATE, true),
@@ -189,8 +192,7 @@ public final class GameCaptureAudio {
                     // Source starts and rendering share a boundary, so a racing start belongs to exactly one batch.
                     synchronized (SOURCE_LOCK) {
                         SOFTLoopback.alcRenderSamplesSOFT(device, buffer, count);
-                        starts = sourceStarts;
-                        sourceStarts = 0;
+                        starts = SOURCE_STARTS.drain();
                     }
                     long first = rendered;
                     rendered += count;
@@ -209,6 +211,20 @@ public final class GameCaptureAudio {
             }
         } finally {
             MemoryUtil.memFree(buffer);
+        }
+    }
+
+    static final class SourceStarts {
+        private long count;
+
+        void started() {
+            count++;
+        }
+
+        long drain() {
+            long starts = count;
+            count = 0;
+            return starts;
         }
     }
 

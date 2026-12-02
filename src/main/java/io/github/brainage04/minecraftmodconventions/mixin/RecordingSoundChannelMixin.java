@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 @Mixin(Channel.class)
 public abstract class RecordingSoundChannelMixin {
-    @Redirect(method = {"play", "unpause"}, at = @At(value = "INVOKE",
+    @Redirect(method = {"play", "unpause"}, require = 2, at = @At(value = "INVOKE",
             target = "Lorg/lwjgl/openal/AL10;alSourcePlay(I)V"))
     private void recordingPlaySource(int source) {
         GameCaptureAudio.playSource(source);

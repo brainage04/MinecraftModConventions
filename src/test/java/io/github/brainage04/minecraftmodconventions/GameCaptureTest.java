@@ -485,6 +485,19 @@ class GameCaptureTest {
     }
 
     @Test
+    void sourceStartsAccumulateAndDrainOncePerRenderBatch() {
+        GameCaptureAudio.SourceStarts starts = new GameCaptureAudio.SourceStarts();
+        assertEquals(0, starts.drain());
+        starts.started();
+        starts.started();
+        assertEquals(2, starts.drain());
+        assertEquals(0, starts.drain());
+        starts.started();
+        assertEquals(1, starts.drain());
+        assertEquals(0, starts.drain());
+    }
+
+    @Test
     void longRenderBatchesIgnoresPreCaptureBatchesAndCapsTheLog() {
         GameCaptureAudio.LongRenderBatches log = new GameCaptureAudio.LongRenderBatches(
                 GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES, 2);
