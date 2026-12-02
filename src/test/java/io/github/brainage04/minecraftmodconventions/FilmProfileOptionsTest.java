@@ -1,6 +1,9 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.client.Options;
+import net.minecraft.server.Bootstrap;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -19,6 +22,12 @@ class FilmProfileOptionsTest {
 
     @TempDir
     Path directory;
+
+    @BeforeAll
+    static void bootstrapTheGameRegistries() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
 
     private long[] read() {
         long[] values = new long[FilmProfile.COUNT];
