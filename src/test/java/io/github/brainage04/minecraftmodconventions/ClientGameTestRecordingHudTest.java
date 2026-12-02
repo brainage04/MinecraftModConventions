@@ -237,8 +237,9 @@ class ClientGameTestRecordingHudTest {
     @Test
     void oneColumnTableStartsAtTheLeftEdge() {
         String status = "All values within tolerance";
-        // The render path reuses a buffer sized for the widest table so far.
-        int[] columnX = {-1, -1};
+        // The render path reuses a buffer sized for the widest table so far; values left in it from an
+        // earlier, wider table must not leak into this layout.
+        int[] columnX = {1_000, 1_000};
         int innerWidth = ClientGameTestRecordingHud.tableLayout(
                 "Single", List.of("value"), List.of(List.of("42"), List.of("100")), status, MONOSPACE_WIDTH, columnX);
 
