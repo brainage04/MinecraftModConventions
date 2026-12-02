@@ -551,20 +551,24 @@ def main(argv) -> int:
         counts.append(frame_count(part))
         failures += endpoint_failures(clip, part_times, pts, pushes, record, frame_ms)
 
-    join_clips(video_path, parts, part_windows, out_path)
+    # The join reads the source's audio, so it cannot write over the source itself (OUT.mp4 may be VIDEO.mp4).
+    joining = out_path.with_name(f"{out_path.stem}-joining{out_path.suffix}")
+    join_clips(video_path, parts, part_windows, joining)
     stages = []
     frame = 0
     for held, (_, _, stage, *_) in zip(counts, merged):
         stages.append({"stage": stage, "startFrame": frame, "endFrameExclusive": frame + held})
         frame += held
-    joined = frame_count(out_path)
+    joined = frame_count(joining)
     if joined != frame:
         raise SystemExit(f"the joined video has {joined} frames but its clips add up to {frame}; stage frames would be wrong")
+    source_end = video_end_seconds(video_path)
+    joining.replace(out_path)
     out_path.with_suffix(".stages.json").write_text(json.dumps(stages, indent=2) + "\n")
     for part in parts:
         part.unlink()
     print("wrote", out_path)
-    failures += cut_failures(windows, video_end_seconds(video_path), video_end_seconds(out_path))
+    failures += cut_failures(windows, source_end, video_end_seconds(out_path))
     failures += cut_frame_failures(merged, stages)
     for failure in failures:
         print(failure)
