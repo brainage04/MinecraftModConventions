@@ -556,8 +556,13 @@ def main(argv) -> int:
     join_clips(video_path, parts, part_windows, joining)
     stages = []
     frame = 0
-    for held, (_, _, stage, *_) in zip(counts, merged):
-        stages.append({"stage": stage, "startFrame": frame, "endFrameExclusive": frame + held})
+    for held, (part_start, _), (_, _, stage, *_) in zip(counts, part_windows, merged):
+        stages.append({
+            "stage": stage,
+            "startFrame": frame,
+            "endFrameExclusive": frame + held,
+            "sourceStartMillis": video_start_ms + part_start * MILLIS_PER_SECOND,
+        })
         frame += held
     joined = frame_count(joining)
     if joined != frame:
