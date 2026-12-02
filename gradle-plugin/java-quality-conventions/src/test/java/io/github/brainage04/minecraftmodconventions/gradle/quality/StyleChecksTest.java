@@ -590,6 +590,14 @@ class StyleChecksTest {
                                 total += value;
                             }
                         }
+                        for (int value : values) {
+                            (value)++;
+                            total += value;
+                        }
+                        for (int value : values) {
+                            ++(value);
+                            total += value;
+                        }
                         return total;
                     }
                 }

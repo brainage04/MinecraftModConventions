@@ -118,7 +118,8 @@ class CheckstyleFixerTest {
     @Test
     void aMutableOrUnrecognizedEnhancedForBodyIsNotFinalized() {
         String header = "class A { void run(int[] values) { for (int value : values) ";
-        for (String body : List.of("{ if (values.length == 0) {} else { value++; } }", "value++;")) {
+        for (String body : List.of("{ if (values.length == 0) {} else { value++; } }",
+                "{ (value)++; }", "{ ++(value); }", "value++;")) {
             String source = header + body + " } }";
             Violation violation = new Violation(CheckstyleFixer.FINAL_LOCAL_VARIABLE,
                     1, header.indexOf("value :") + 1, "Variable 'value' should be declared final.");
