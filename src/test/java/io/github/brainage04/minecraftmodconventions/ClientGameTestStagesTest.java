@@ -4,9 +4,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import net.minecraft.SharedConstants;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -89,6 +96,31 @@ class ClientGameTestStagesTest {
     void aStepHoldKeepsAnExplicitHoldLongerThanTheRule() {
         assertEquals(100, ClientGameTestStages.stepHoldTicks(2, 3, 100));
         assertEquals(60, ClientGameTestStages.stepHoldTicks(2, 3, 60));
+    }
+
+    @Test
+    void theWaitAfterTheEndMarkerCoversTheFlipbooksStageTailAndTheTrimTrail() throws IOException {
+        // scripts/flipbook.py fails R2 for a stage whose end marker and STAGE_TAIL_MS are not both in the video,
+        // and scripts/trim_stages.py keeps TRAIL seconds after the marker.
+        int tailMillis = Integer.parseInt(scriptConstant("flipbook.py", "STAGE_TAIL_MS", "\\d+"));
+        double trailMillis = Double.parseDouble(scriptConstant("trim_stages.py", "TRAIL", "[0-9.]+")) * 1000;
+        RecordingTestContext context = new RecordingTestContext();
+
+        ClientGameTestStages.endStage(context, "iceskates.spawn");
+
+        int afterMarker = context.waits().getLast();
+        long afterMarkerMillis = (long) afterMarker * SharedConstants.MILLIS_PER_TICK;
+        assertTrue(afterMarkerMillis >= tailMillis, afterMarker + " ticks are " + afterMarkerMillis
+                + " ms, under the flipbook's " + tailMillis + " ms stage tail");
+        assertTrue(afterMarkerMillis >= trailMillis, afterMarkerMillis + " ms are under the cut's " + trailMillis
+                + " ms trail");
+    }
+
+    private static String scriptConstant(String script, String name, String valuePattern) throws IOException {
+        String source = Files.readString(Path.of("scripts", script));
+        Matcher match = Pattern.compile("^" + name + " = (" + valuePattern + ")$", Pattern.MULTILINE).matcher(source);
+        assertTrue(match.find(), script + " has no top-level " + name);
+        return match.group(1);
     }
 
     @Test
