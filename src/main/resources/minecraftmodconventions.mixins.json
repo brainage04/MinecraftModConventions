@@ -15,6 +15,7 @@
     "RecordingKeyboardHandlerMixin",
     "RecordingMinecraftMixin",
     "RecordingMouseHandlerMixin",
+    "RecordingSoundChannelMixin",
     "RecordingSoundEngineMixin",
     "RecordingSoundLibraryMixin",
     "RuntimeChecksMinecraftMixin",

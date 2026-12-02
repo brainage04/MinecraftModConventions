@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.ALC10;
 import org.lwjgl.openal.SOFTLoopback;
 import org.lwjgl.system.MemoryUtil;
@@ -59,6 +60,8 @@ public final class GameCaptureAudio {
     static final int LONG_RENDER_BATCH_LOG_LIMIT = 64;
     private static final Path AUDIO = path("CAPTURE_AUDIO");
     private static final Object LOCK = new Object();
+    private static final Object SOURCE_LOCK = new Object();
+    private static long sourceStarts;
 
     private static final SoundSession SESSION = new SoundSession(STOP_JOIN_MS);
     private static volatile long startUs = Long.MIN_VALUE;
@@ -117,6 +120,17 @@ public final class GameCaptureAudio {
         return new IllegalStateException(message);
     }
 
+    public static void playSource(int source) {
+        if (!isEnabled()) {
+            AL10.alSourcePlay(source);
+            return;
+        }
+        synchronized (SOURCE_LOCK) {
+            AL10.alSourcePlay(source);
+            sourceStarts++;
+        }
+    }
+
     /** Starts rendering the device's mix; call once its context is current. */
     public static void deviceOpened(long device) {
         boolean started;
@@ -171,7 +185,13 @@ public final class GameCaptureAudio {
                 while (SESSION.isRunning() && rendered < due) {
                     int count = (int) Math.min(due - rendered, SAMPLE_RATE);
                     buffer.clear();
-                    SOFTLoopback.alcRenderSamplesSOFT(device, buffer, count);
+                    long starts;
+                    // Source starts and rendering share a boundary, so a racing start belongs to exactly one batch.
+                    synchronized (SOURCE_LOCK) {
+                        SOFTLoopback.alcRenderSamplesSOFT(device, buffer, count);
+                        starts = sourceStarts;
+                        sourceStarts = 0;
+                    }
                     long first = rendered;
                     rendered += count;
                     long captureStart = startUs;
@@ -182,7 +202,7 @@ public final class GameCaptureAudio {
                         offset = SoundClock.frameIndex(renderStartUs, captureStart);
                     }
                     long firstIndex = offset + first;
-                    RENDER_BATCHES.record(firstIndex, count);
+                    RENDER_BATCHES.record(firstIndex, count, starts);
                     currentPipe.enqueue(buffer, count, firstIndex);
                 }
                 LockSupport.parkNanos(INTERVAL_NANOS);
@@ -267,6 +287,7 @@ public final class GameCaptureAudio {
         private final int logFloorFrames;
         private final long[] firstIndices;
         private final int[] frameCounts;
+        private final long[] startCounts;
         private volatile int maxFrames;
         private int stored;
         private int omitted;
@@ -275,9 +296,10 @@ public final class GameCaptureAudio {
             this.logFloorFrames = logFloorFrames;
             this.firstIndices = new long[logLimit];
             this.frameCounts = new int[logLimit];
+            this.startCounts = new long[logLimit];
         }
 
-        void record(long firstIndex, int count) {
+        void record(long firstIndex, int count, long starts) {
             if (count <= 0 || firstIndex + count <= 0) {
                 return;
             }
@@ -292,6 +314,7 @@ public final class GameCaptureAudio {
                     if (stored < firstIndices.length) {
                         firstIndices[stored] = firstIndex;
                         frameCounts[stored] = count;
+                        startCounts[stored] = starts;
                         stored++;
                     } else {
                         omitted++;
@@ -313,7 +336,8 @@ public final class GameCaptureAudio {
                     if (i > 0) {
                         list.append(' ');
                     }
-                    list.append(firstIndices[i]).append(':').append(frameCounts[i]);
+                    list.append(firstIndices[i]).append(':').append(frameCounts[i])
+                            .append(':').append(startCounts[i]);
                 }
             }
             evidence.setProperty("gameSoundMaxRenderBatchMs",

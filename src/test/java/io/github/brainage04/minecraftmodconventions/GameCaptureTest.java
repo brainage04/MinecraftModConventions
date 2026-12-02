@@ -490,21 +490,21 @@ class GameCaptureTest {
                 GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES, 2);
 
         // Wholly before sample 0 (offset + first + count <= 0): ignored for both max and the log.
-        log.record(-5_000L, 4_800);
+        log.record(-5_000L, 4_800, 9);
         // Normal short render and exact 40 ms boundary (1920 frames): raise max only, never consume log slots.
-        log.record(0L, 240);
-        log.record(5_000L, GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES);
+        log.record(0L, 240, 1);
+        log.record(5_000L, GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES, 0);
         // Straddles sample 0 (firstIndex + count > 0) and exceeds 40 ms: logged.
-        log.record(-100L, 2_400);
+        log.record(-100L, 2_400, 2);
         // Strictly over 40 ms (1921 frames = 40.021 ms): logged in slot 2.
-        log.record(10_000L, GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES + 1);
+        log.record(10_000L, GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES + 1, 0);
         // Third over-limit batch exceeds the 2-entry cap: counted in omitted and still updates overall max.
-        log.record(20_000L, 3_000);
+        log.record(20_000L, 3_000, 3);
 
         Properties evidence = new Properties();
         log.describe(evidence);
         assertEquals("62.500", evidence.getProperty("gameSoundMaxRenderBatchMs"));
-        assertEquals("-100:2400 10000:1921", evidence.getProperty("gameSoundLongRenderBatches"));
+        assertEquals("-100:2400:2 10000:1921:0", evidence.getProperty("gameSoundLongRenderBatches"));
         assertEquals("1", evidence.getProperty("gameSoundLongRenderBatchesOmitted"));
     }
 
@@ -516,16 +516,16 @@ class GameCaptureTest {
 
         // One 50 ms pre-world stall followed by 80 harmless 25 ms and 39 ms wakeups: none of the sub-limit
         // batches enter the 64-entry log, so omitted stays 0 and the cleared pre-world stall cannot false-fail.
-        log.record(10_000L, 2_400);
+        log.record(10_000L, 2_400, 1);
         for (int i = 0; i < 40; i++) {
-            log.record(400_000L + i * 4_800L, 1_200);
-            log.record(600_000L + i * 4_800L, 1_872);
+            log.record(400_000L + i * 4_800L, 1_200, 0);
+            log.record(600_000L + i * 4_800L, 1_872, 0);
         }
 
         Properties evidence = new Properties();
         log.describe(evidence);
         assertEquals("50.000", evidence.getProperty("gameSoundMaxRenderBatchMs"));
-        assertEquals("10000:2400", evidence.getProperty("gameSoundLongRenderBatches"));
+        assertEquals("10000:2400:1", evidence.getProperty("gameSoundLongRenderBatches"));
         assertEquals("0", evidence.getProperty("gameSoundLongRenderBatchesOmitted"));
     }
 
