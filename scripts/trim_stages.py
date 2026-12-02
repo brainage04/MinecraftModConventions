@@ -376,6 +376,12 @@ def frame_times(video) -> list:
 DEFAULT_AUDIO_LAYOUT = "stereo"
 VIDEO_CODEC_ARGS = ("-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p")
 AUDIO_CODEC_ARGS = ("-c:a", "aac", "-b:a", "128k")
+# Seek this far outside each clip's video window when reading source audio so the AAC decoder has warm-up packets
+# before `atrim` starts and still covers the full final video frame.
+AUDIO_SEEK_MARGIN_S = 0.1
+# Require at least two samples of overlap between decoded source audio and a clip's [v_start, v_end] window so
+# `atrim` cannot emit zero frames after 6-decimal timestamp formatting.
+MIN_AUDIO_OVERLAP_SAMPLES = 2
 
 
 def audio_stream_info(video):
@@ -392,26 +398,72 @@ def audio_stream_info(video):
     return None
 
 
+def audio_frame_spans(video, sample_rate: int) -> list:
+    """[(start s, end s)] for every decoded audio frame of `a:0`, sorted by start time."""
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_frames", "-show_entries", "frame=best_effort_timestamp_time,duration_time,nb_samples",
+        "-of", "csv=p=0", str(video),
+    ], check=True, capture_output=True, text=True)
+    spans = []
+    for line in probe.stdout.splitlines():
+        fields = [field.strip() for field in line.strip().strip(",").split(",")]
+        if not fields or fields[0] in ("", "N/A"):
+            continue
+        start = float(fields[0])
+        if len(fields) > 1 and fields[1] not in ("", "N/A"):
+            duration = float(fields[1])
+        elif len(fields) > 2 and fields[2] not in ("", "N/A") and sample_rate > 0:
+            duration = int(fields[2]) / sample_rate
+        else:
+            duration = 0.0
+        if duration > 0.0:
+            spans.append((start, start + duration))
+    spans.sort()
+    return spans
+
+
+def audio_overlaps(spans: list, start_s: float, end_s: float, min_overlap_s: float) -> bool:
+    """Whether decoded audio frames cover at least `min_overlap_s` inside `[start_s, end_s]`."""
+    overlap = 0.0
+    for frame_start, frame_end in spans:
+        if frame_end <= start_s:
+            continue
+        if frame_start >= end_s:
+            break
+        overlap += min(frame_end, end_s) - max(frame_start, start_s)
+        if overlap >= min_overlap_s:
+            return True
+    return False
+
+
 def cut_clip(video, begin, finish, part):
     subprocess.run([
         "ffmpeg", "-v", "error", "-y",
         "-copyts", "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
-        *VIDEO_CODEC_ARGS, *AUDIO_CODEC_ARGS, str(part),
+        "-an", *VIDEO_CODEC_ARGS, str(part),
     ], check=True)
 
 
-def join_clips(parts: list, part_windows: list, out_path: Path) -> None:
-    """Joins cut parts with the concat filter.
+def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Path) -> None:
+    """Joins cut video parts with the concat filter and source audio aligned to each part's video window.
 
-    Each part keeps source timestamps (`-copyts`) so `endpoint_failures` can match frames to the source. That leaves
-    a part's audio starting ~30 ms before its first video frame (AAC priming and cut margin) and ending ~25 ms before
-    its last video frame finishes. Passing those parts to the concat demuxer inserts ~67 ms video PTS gaps and shifts
-    audio across joins, and bare `asetpts=PTS-STARTPTS` bakes in the 30 ms offset. Here `-copyts` preserves the shared
-    source timeline into the filter graph so `atrim` and `apad` align each part's audio to its exact video window.
+    Video parts keep source timestamps (`-copyts`) so `endpoint_failures` can match frames to the source; here
+    `setpts=PTS-STARTPTS` resets each part's video to start at 0. Audio is read from `source_video` across the full
+    `[v_start, v_end]` video window rather than the truncated part audio, shifted against `v_start` so late-starting
+    audio keeps its leading silence via `aresample=first_pts=0`, and padded at the tail with `apad` only where source
+    audio ends before `v_end`. Parts whose window does not overlap source audio use `anullsrc` so `atrim` never runs on
+    zero frames.
     """
-    audio_infos = [audio_stream_info(part) for part in parts]
-    fallback_audio = next((info for info in audio_infos if info is not None), None)
-    with_audio = fallback_audio is not None
+    audio_info = audio_stream_info(source_video)
+    with_audio = audio_info is not None
+    if with_audio:
+        rate, layout = audio_info
+        audio_spans = audio_frame_spans(source_video, int(rate))
+        min_overlap_s = MIN_AUDIO_OVERLAP_SAMPLES / int(rate)
+    else:
+        audio_spans = []
+        min_overlap_s = 0.0
 
     command = ["ffmpeg", "-v", "error", "-y"]
     if with_audio:
@@ -421,17 +473,27 @@ def join_clips(parts: list, part_windows: list, out_path: Path) -> None:
 
     filters = []
     concat_inputs = []
-    for index, ((v_start, v_end), audio_info) in enumerate(zip(part_windows, audio_infos)):
-        v_dur = max(0.0, v_end - v_start)
+    next_input = len(parts)
+    for index, (v_start, v_end) in enumerate(part_windows):
+        v_start_s = float(f"{v_start:.6f}")
+        v_end_s = float(f"{v_end:.6f}")
+        v_dur = max(0.0, v_end_s - v_start_s)
         filters.append(f"[{index}:v]setpts=PTS-STARTPTS[v{index}]")
         if with_audio:
-            if audio_info is not None:
+            if audio_overlaps(audio_spans, v_start_s, v_end_s, min_overlap_s):
+                seek_start = max(0.0, v_start_s - AUDIO_SEEK_MARGIN_S)
+                seek_end = v_end_s + AUDIO_SEEK_MARGIN_S
+                command += ["-vn"]
+                if seek_start > 0.0:
+                    command += ["-ss", f"{seek_start:.6f}"]
+                command += ["-to", f"{seek_end:.6f}", "-i", str(source_video)]
                 filters.append(
-                    f"[{index}:a]atrim=start={v_start:.6f}:end={v_end:.6f},"
-                    f"asetpts=PTS-STARTPTS,apad=whole_dur={v_dur:.6f}[a{index}]"
+                    f"[{next_input}:a]atrim=start={v_start_s:.6f}:end={v_end_s:.6f},"
+                    f"asetpts=PTS-{v_start_s:.6f}/TB,aresample=first_pts=0,"
+                    f"apad=whole_dur={v_dur:.6f}[a{index}]"
                 )
+                next_input += 1
             else:
-                rate, layout = fallback_audio
                 filters.append(f"anullsrc=r={rate}:cl={layout},atrim=duration={v_dur:.6f}[a{index}]")
             concat_inputs.append(f"[v{index}][a{index}]")
         else:
@@ -489,7 +551,7 @@ def main(argv) -> int:
         counts.append(frame_count(part))
         failures += endpoint_failures(clip, part_times, pts, pushes, record, frame_ms)
 
-    join_clips(parts, part_windows, out_path)
+    join_clips(video_path, parts, part_windows, out_path)
     stages = []
     frame = 0
     for held, (_, _, stage, *_) in zip(counts, merged):
