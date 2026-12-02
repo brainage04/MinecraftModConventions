@@ -195,19 +195,20 @@ class ClientGameTestRecordingHudTest {
                 List.of("friend", "2.500", "64.000", "0.500", "90.0", "0.0"));
         String status = "Same pos/rot: YES (0.000 blocks, 0.0 deg), tick 19600";
 
-        ClientGameTestRecordingHud.TableLayout layout = ClientGameTestRecordingHud.tableLayout(
-                "Server values", columns, rows, status, MONOSPACE_WIDTH);
+        int[] columnX = new int[columns.size()];
+        int innerWidth = ClientGameTestRecordingHud.tableLayout(
+                "Server values", columns, rows, status, MONOSPACE_WIDTH, columnX);
 
         int[] columnWidths = {36, 30, 36, 30, 24, 30};
-        assertEquals(MONOSPACE_WIDTH.applyAsInt(status), layout.innerWidth());
-        assertArrayEquals(new int[] {0, 63, 120, 182, 238, 288}, layout.columnX());
+        assertEquals(MONOSPACE_WIDTH.applyAsInt(status), innerWidth);
+        assertArrayEquals(new int[] {0, 63, 120, 182, 238, 288}, columnX);
         int lastColumn = columnWidths.length - 1;
-        assertEquals(layout.innerWidth(), layout.columnX()[lastColumn] + columnWidths[lastColumn]);
+        assertEquals(innerWidth, columnX[lastColumn] + columnWidths[lastColumn]);
 
         int minGap = Integer.MAX_VALUE;
         int maxGap = Integer.MIN_VALUE;
         for (int col = 0; col < lastColumn; col++) {
-            int gap = layout.columnX()[col + 1] - (layout.columnX()[col] + columnWidths[col]);
+            int gap = columnX[col + 1] - (columnX[col] + columnWidths[col]);
             minGap = Math.min(minGap, gap);
             maxGap = Math.max(maxGap, gap);
         }
@@ -220,14 +221,15 @@ class ClientGameTestRecordingHudTest {
         List<String> columns = List.of("player", "x", "y", "z");
         List<List<String>> rows = List.of(List.of("tpaFriend", "1234.500", "64.000", "-987.250"));
 
-        ClientGameTestRecordingHud.TableLayout layout = ClientGameTestRecordingHud.tableLayout(
-                "Stats", columns, rows, "OK", MONOSPACE_WIDTH);
+        int[] columnX = new int[columns.size()];
+        int innerWidth = ClientGameTestRecordingHud.tableLayout(
+                "Stats", columns, rows, "OK", MONOSPACE_WIDTH, columnX);
 
         int[] columnWidths = {54, 48, 36, 48};
-        assertEquals(210, layout.innerWidth());
-        assertArrayEquals(new int[] {0, 62, 118, 162}, layout.columnX());
+        assertEquals(210, innerWidth);
+        assertArrayEquals(new int[] {0, 62, 118, 162}, columnX);
         for (int col = 0; col < columnWidths.length - 1; col++) {
-            int gap = layout.columnX()[col + 1] - (layout.columnX()[col] + columnWidths[col]);
+            int gap = columnX[col + 1] - (columnX[col] + columnWidths[col]);
             assertEquals(ClientGameTestRecordingHud.MIN_COLUMN_GAP, gap);
         }
     }
@@ -235,11 +237,13 @@ class ClientGameTestRecordingHudTest {
     @Test
     void oneColumnTableStartsAtTheLeftEdge() {
         String status = "All values within tolerance";
-        ClientGameTestRecordingHud.TableLayout layout = ClientGameTestRecordingHud.tableLayout(
-                "Single", List.of("value"), List.of(List.of("42"), List.of("100")), status, MONOSPACE_WIDTH);
+        // The render path reuses a buffer sized for the widest table so far.
+        int[] columnX = {-1, -1};
+        int innerWidth = ClientGameTestRecordingHud.tableLayout(
+                "Single", List.of("value"), List.of(List.of("42"), List.of("100")), status, MONOSPACE_WIDTH, columnX);
 
-        assertEquals(MONOSPACE_WIDTH.applyAsInt(status), layout.innerWidth());
-        assertArrayEquals(new int[] {0}, layout.columnX());
+        assertEquals(MONOSPACE_WIDTH.applyAsInt(status), innerWidth);
+        assertEquals(0, columnX[0]);
     }
 
     @Test
@@ -249,7 +253,7 @@ class ClientGameTestRecordingHudTest {
         assertThrows(IllegalArgumentException.class, () -> ClientGameTestRecorder.showTable(
                 "Header", List.of("a", "b"), List.of(List.of("1", "2", "3")), null, true));
         assertThrows(IllegalArgumentException.class, () -> ClientGameTestRecordingHud.tableLayout(
-                "Header", List.of("a", "b"), List.of(List.of("1")), null, MONOSPACE_WIDTH));
+                "Header", List.of("a", "b"), List.of(List.of("1")), null, MONOSPACE_WIDTH, new int[2]));
         assertThrows(IllegalArgumentException.class, () -> ClientGameTestRecorder.showTable(
                 "Header", List.of(), List.of(), null, true));
     }

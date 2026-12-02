@@ -30,9 +30,7 @@ public final class ClientGameTestRecordingHud {
     static final int CHAT_INPUT_HEIGHT = 14;
     /** Minecraft's default font line height, which the panel's height is computed from. */
     static final int FONT_LINE_HEIGHT = 9;
-    /** Minimum horizontal gap in GUI pixels between adjacent table columns. */
     static final int MIN_COLUMN_GAP = 8;
-    /** Passed as {@code tableBottom} when no table panel is showing. */
     static final int NO_TABLE = 0;
     private static final int MAX_WIDTH = 360;
     private static final int MAX_LOG_LINES = 6;
@@ -49,7 +47,8 @@ public final class ClientGameTestRecordingHud {
     private static final ArrayDeque<String> LOG_LINES = new ArrayDeque<>(MAX_LOG_LINES);
     private static volatile Step currentStep;
     private static volatile HudTable currentTable;
-    private static volatile TableCache tableCache;
+    /** The table's column x positions, written by each frame's layout on the render thread. */
+    private static int[] tableColumnX = new int[0];
     /** The step's title and subtitle as one line, kept so the event log reads a string it need not build every tick. */
     private static volatile String caption = "";
     private static volatile int captionTextLines;
@@ -194,7 +193,6 @@ public final class ClientGameTestRecordingHud {
     public static void clear() {
         currentStep = null;
         currentTable = null;
-        tableCache = null;
         caption = "";
         captionTextLines = 0;
         captionShownTick = 0;
@@ -282,20 +280,19 @@ public final class ClientGameTestRecordingHud {
     private static int renderTable(GuiGraphicsExtractor graphics, Font font) {
         HudTable table = currentTable;
         if (table == null) {
-            tableCache = null;
             return NO_TABLE;
         }
-        TableCache cache = tableCache;
-        TableLayout layout;
-        if (cache != null && cache.table() == table && cache.font() == font) {
-            layout = cache.layout();
-        } else {
-            layout = tableLayout(table.header(), table.columns(), table.rows(), table.status(), font::width);
-            tableCache = new TableCache(table, font, layout);
+        // Measured every frame, as the caption is: a resource reload or a font option changes the widths
+        // inside the same Font object (FontManager.java:201-233).
+        List<String> columns = table.columns();
+        if (tableColumnX.length < columns.size()) {
+            tableColumnX = new int[columns.size()];
         }
+        int[] columnX = tableColumnX;
+        int innerWidth = tableLayout(table.header(), columns, table.rows(), table.status(), font::width, columnX);
 
         int lineCount = tableLineCount(table);
-        int panelWidth = layout.innerWidth() + PANEL_PADDING * 2;
+        int panelWidth = innerWidth + PANEL_PADDING * 2;
         int panelHeight = panelHeight(lineCount);
         int panelX = SCREEN_MARGIN;
         int panelY = SCREEN_MARGIN;
@@ -308,8 +305,6 @@ public final class ClientGameTestRecordingHud {
             graphics.text(font, table.header(), textX, textY, HEADER_COLOR, true);
             textY += lineHeight;
         }
-        int[] columnX = layout.columnX();
-        List<String> columns = table.columns();
         for (int col = 0; col < columns.size(); col++) {
             String heading = columns.get(col);
             if (!heading.isEmpty()) {
@@ -343,18 +338,19 @@ public final class ClientGameTestRecordingHud {
     }
 
     /**
-     * Computes the inner width and left-aligned column x positions for a table panel. The inner
-     * width is the widest of the header, the status line and the table's natural width (each
-     * column's widest cell including its heading, plus {@link #MIN_COLUMN_GAP} between columns).
-     * Spare width spreads evenly across the gaps between columns, with any remainder added to the
-     * first gaps, so the last column's widest cell ends at the inner right edge.
+     * Writes each column's left x into {@code columnX} and returns the table's inner width: the widest of the header,
+     * the status line and the table's natural width (each column's widest cell including its heading, plus
+     * {@link #MIN_COLUMN_GAP} between columns). Every column is left-aligned. With two or more columns the spare width
+     * spreads evenly across the gaps, with any remainder added to the first gaps, so the last column's widest cell
+     * ends at the inner right edge. A single column stays at the left edge.
      */
-    static TableLayout tableLayout(
+    static int tableLayout(
             String header,
             List<String> columns,
             List<List<String>> rows,
             String status,
-            ToIntFunction<String> textWidth) {
+            ToIntFunction<String> textWidth,
+            int[] columnX) {
         Objects.requireNonNull(columns, "columns");
         Objects.requireNonNull(rows, "rows");
         Objects.requireNonNull(textWidth, "textWidth");
@@ -363,9 +359,9 @@ public final class ClientGameTestRecordingHud {
         }
 
         int columnCount = columns.size();
-        int[] columnWidths = new int[columnCount];
+        // columnX holds each column's width until the positions are known.
         for (int col = 0; col < columnCount; col++) {
-            columnWidths[col] = widthOf(columns.get(col), textWidth);
+            columnX[col] = widthOf(columns.get(col), textWidth);
         }
         for (int rowIndex = 0; rowIndex < rows.size(); rowIndex++) {
             List<String> row = Objects.requireNonNull(rows.get(rowIndex), "row");
@@ -374,13 +370,13 @@ public final class ClientGameTestRecordingHud {
                         "Row " + rowIndex + " has " + row.size() + " cells, expected " + columnCount);
             }
             for (int col = 0; col < columnCount; col++) {
-                columnWidths[col] = Math.max(columnWidths[col], widthOf(row.get(col), textWidth));
+                columnX[col] = Math.max(columnX[col], widthOf(row.get(col), textWidth));
             }
         }
 
         int totalColumnWidth = 0;
-        for (int width : columnWidths) {
-            totalColumnWidth += width;
+        for (int col = 0; col < columnCount; col++) {
+            totalColumnWidth += columnX[col];
         }
         int gapCount = columnCount - 1;
         int naturalWidth = totalColumnWidth + gapCount * MIN_COLUMN_GAP;
@@ -388,17 +384,16 @@ public final class ClientGameTestRecordingHud {
         int statusWidth = widthOf(status, textWidth);
         int innerWidth = Math.max(naturalWidth, Math.max(headerWidth, statusWidth));
 
-        int[] columnX = new int[columnCount];
-        if (gapCount > 0) {
-            int spareWidth = innerWidth - naturalWidth;
-            int extraGap = spareWidth / gapCount;
-            int remainder = spareWidth % gapCount;
-            for (int col = 1; col < columnCount; col++) {
-                int gapWidth = MIN_COLUMN_GAP + extraGap + (col - 1 < remainder ? 1 : 0);
-                columnX[col] = columnX[col - 1] + columnWidths[col - 1] + gapWidth;
-            }
+        int spareWidth = innerWidth - naturalWidth;
+        int extraGap = gapCount > 0 ? spareWidth / gapCount : 0;
+        int remainder = gapCount > 0 ? spareWidth % gapCount : 0;
+        int x = 0;
+        for (int col = 0; col < columnCount; col++) {
+            int width = columnX[col];
+            columnX[col] = x;
+            x += width + MIN_COLUMN_GAP + extraGap + (col < remainder ? 1 : 0);
         }
-        return new TableLayout(innerWidth, columnX);
+        return innerWidth;
     }
 
     private static int widthOf(String value, ToIntFunction<String> textWidth) {
@@ -576,18 +571,12 @@ public final class ClientGameTestRecordingHud {
         return String.join(" ", parts);
     }
 
-    record TableLayout(int innerWidth, int[] columnX) {
-    }
-
     private record HudTable(
             String header,
             List<String> columns,
             List<List<String>> rows,
             String status,
             boolean statusGood) {
-    }
-
-    private record TableCache(HudTable table, Font font, TableLayout layout) {
     }
 
     private record Step(String id, String title, String subtitle, int captionId) {
