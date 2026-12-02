@@ -152,29 +152,38 @@ public final class InputOverlayState {
     private double cursorStartY;
     private boolean cursorMoved;
 
-    /** A screen opened or closed, with the mouse at {@code (x, y)}; null for none. */
-    public void cursorScreenChanged(Object screen, double x, double y) {
-    }
-
     /**
-     * Whether the overlay draws its cursor, given the open {@code screen} (null for none) and the game's
-     * mouse position. A screen that opens from the world finds the cursor at the window centre, where the
-     * game puts it when it frees the mouse ({@code MouseHandler.java:414-419}), which is the crosshair, so a
-     * screen where nothing points, such as the chat while a command is typed, shows none. The cursor shows
-     * from the first frame it is somewhere other than where the screen found it, and stays until the screen
-     * closes or another opens. Call it every frame, so a closed screen is noticed.
+     * A screen opened or closed, with the mouse at {@code (x, y)} (null for no screen), called from the game's
+     * own screen change so a cursor moved before the screen's first frame still counts as moved, and a screen
+     * that closes and opens again while the overlay draws nothing still starts unmoved. A screen that is
+     * already the open one changes nothing.
      */
-    public boolean cursorPointing(Object screen, double x, double y) {
+    public void cursorScreenChanged(Object screen, double x, double y) {
         if (screen == null) {
             cursorScreen = null;
-            return false;
-        }
-        if (screen != cursorScreen) {
+        } else if (screen != cursorScreen) {
             cursorScreen = screen;
             cursorStartX = x;
             cursorStartY = y;
             cursorMoved = false;
-        } else if (x != cursorStartX || y != cursorStartY) {
+        }
+    }
+
+    /**
+     * Whether the overlay draws its cursor, given the open {@code screen} (null for none) and the game's
+     * mouse position. A screen that opens from the world finds the cursor where the game and the window put
+     * it, which is the crosshair when the game frees the mouse ({@code MouseHandler.java:414-419}), so a
+     * screen where nothing points, such as the chat while a command is typed, shows none. The cursor shows
+     * from the first frame it is somewhere other than where the screen found it, and stays until the screen
+     * closes or another opens. Call it every frame the overlay draws. A screen the game's change did not
+     * report counts as opened at this frame.
+     */
+    public boolean cursorPointing(Object screen, double x, double y) {
+        cursorScreenChanged(screen, x, y);
+        if (screen == null) {
+            return false;
+        }
+        if (x != cursorStartX || y != cursorStartY) {
             cursorMoved = true;
         }
         return cursorMoved;

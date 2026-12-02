@@ -549,6 +549,11 @@ public final class InputOverlay {
                 y + CURSOR_HEIGHT + 1, CURSOR_OUTLINE_COLOUR);
     }
 
+    /** The game opened, replaced or closed a screen; called by {@code RecordingGuiMixin}, whatever the overlay shows. */
+    public static void onScreenChanged(Minecraft client) {
+        STATE.cursorScreenChanged(client.gui.screen(), client.mouseHandler.xpos(), client.mouseHandler.ypos());
+    }
+
     private static boolean cursorPointing(Minecraft client) {
         return STATE.cursorPointing(client.gui.screen(), client.mouseHandler.xpos(), client.mouseHandler.ypos());
     }
