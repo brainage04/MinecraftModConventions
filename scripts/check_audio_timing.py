@@ -601,6 +601,22 @@ def resolve_sidecars(
     return events_path, meta_path, loaded_meta
 
 
+def stage_bounds_next(samples: array.array, stage: Stage) -> bool:
+    """Whether a stage's end limits the next stage's pre-search.
+
+    A stage with presses, or with sound before its last PRE_SEARCH_S, may leave a sound just
+    before the next stage's first press, so its end bounds that search. A press-free stage that is
+    silent until then does not: a sound in its last PRE_SEARCH_S can only be the next stage's
+    early hit.
+    """
+    if stage.presses:
+        return True
+    start = max(0, int(stage.start_s * SAMPLE_RATE))
+    end = min(len(samples), int((stage.end_s - PRE_SEARCH_S) * SAMPLE_RATE))
+    peak = max((abs(x) for x in samples[start:end]), default=0)
+    return peak / INT16_FULL_SCALE >= MIN_PEAK
+
+
 def check_recording(
     video: Path,
     events: Path,
@@ -623,6 +639,8 @@ def check_recording(
         if result is not None:
             results.append(result)
             checked_ids.add(stage.stage_id)
+        # An unchecked stage can still leave a sound inside the next stage's pre-search.
+        if result is not None or stage_bounds_next(samples, stage):
             prev_end_s = max(prev_end_s, stage.end_s)
     for stage_id, spec in stride_map.items():
         if stage_id not in checked_ids:
