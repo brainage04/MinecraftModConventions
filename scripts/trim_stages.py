@@ -373,13 +373,140 @@ def frame_times(video) -> list:
     return sorted(float(p.strip(",")) for p in probe.stdout.split() if p.strip(",") not in ("", "N/A"))
 
 
+DEFAULT_AUDIO_LAYOUT = "stereo"
+VIDEO_CODEC_ARGS = ("-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p")
+AUDIO_CODEC_ARGS = ("-c:a", "aac", "-b:a", "128k")
+# Seek this far outside each clip's video window when reading source audio so the AAC decoder has warm-up packets
+# before `atrim` starts and still covers the full final video frame.
+AUDIO_SEEK_MARGIN_S = 0.1
+# Require at least two samples of overlap between decoded source audio and a clip's [v_start, v_end] window so
+# `atrim` cannot emit zero frames after 6-decimal timestamp formatting.
+MIN_AUDIO_OVERLAP_SAMPLES = 2
+
+
+def audio_stream_info(video):
+    """(sample_rate, channel_layout) of the first audio stream, or None if the file has no audio."""
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=sample_rate,channel_layout", "-of", "csv=p=0", str(video),
+    ], check=True, capture_output=True, text=True)
+    for line in probe.stdout.splitlines():
+        fields = [field.strip() for field in line.strip().strip(",").split(",")]
+        if fields and fields[0]:
+            layout = fields[1] if len(fields) > 1 and fields[1] and fields[1] != "unknown" else DEFAULT_AUDIO_LAYOUT
+            return fields[0], layout
+    return None
+
+
+def audio_frame_spans(video, sample_rate: int) -> list:
+    """[(start s, end s)] for every decoded audio frame of `a:0`, sorted by start time."""
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_frames", "-show_entries", "frame=best_effort_timestamp_time,duration_time,nb_samples",
+        "-of", "csv=p=0", str(video),
+    ], check=True, capture_output=True, text=True)
+    spans = []
+    for line in probe.stdout.splitlines():
+        fields = [field.strip() for field in line.strip().strip(",").split(",")]
+        if not fields or fields[0] in ("", "N/A"):
+            continue
+        start = float(fields[0])
+        if len(fields) > 1 and fields[1] not in ("", "N/A"):
+            duration = float(fields[1])
+        elif len(fields) > 2 and fields[2] not in ("", "N/A") and sample_rate > 0:
+            duration = int(fields[2]) / sample_rate
+        else:
+            duration = 0.0
+        if duration > 0.0:
+            spans.append((start, start + duration))
+    spans.sort()
+    return spans
+
+
+def audio_overlaps(spans: list, start_s: float, end_s: float, min_overlap_s: float) -> bool:
+    """Whether decoded audio frames cover at least `min_overlap_s` inside `[start_s, end_s]`."""
+    overlap = 0.0
+    for frame_start, frame_end in spans:
+        if frame_end <= start_s:
+            continue
+        if frame_start >= end_s:
+            break
+        overlap += min(frame_end, end_s) - max(frame_start, start_s)
+        if overlap >= min_overlap_s:
+            return True
+    return False
+
+
 def cut_clip(video, begin, finish, part):
     subprocess.run([
         "ffmpeg", "-v", "error", "-y",
         "-copyts", "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
-        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k", str(part),
+        "-an", *VIDEO_CODEC_ARGS, str(part),
     ], check=True)
+
+
+def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Path) -> None:
+    """Joins cut video parts with the concat filter and source audio aligned to each part's video window.
+
+    Video parts keep source timestamps (`-copyts`) so `endpoint_failures` can match frames to the source; here
+    `setpts=PTS-STARTPTS` resets each part's video to start at 0. Audio is read from `source_video` across the full
+    `[v_start, v_end]` video window rather than the truncated part audio, shifted against `v_start` so late-starting
+    audio keeps its leading silence via `aresample=first_pts=0`, and padded at the tail with `apad` only where source
+    audio ends before `v_end`. Parts whose window does not overlap source audio use `anullsrc` so `atrim` never runs on
+    zero frames.
+    """
+    audio_info = audio_stream_info(source_video)
+    with_audio = audio_info is not None
+    if with_audio:
+        rate, layout = audio_info
+        audio_spans = audio_frame_spans(source_video, int(rate))
+        min_overlap_s = MIN_AUDIO_OVERLAP_SAMPLES / int(rate)
+    else:
+        audio_spans = []
+        min_overlap_s = 0.0
+
+    command = ["ffmpeg", "-v", "error", "-y"]
+    if with_audio:
+        command.append("-copyts")
+    for part in parts:
+        command += ["-i", str(part)]
+
+    filters = []
+    concat_inputs = []
+    next_input = len(parts)
+    for index, (v_start, v_end) in enumerate(part_windows):
+        v_start_s = float(f"{v_start:.6f}")
+        v_end_s = float(f"{v_end:.6f}")
+        v_dur = max(0.0, v_end_s - v_start_s)
+        filters.append(f"[{index}:v]setpts=PTS-STARTPTS[v{index}]")
+        if with_audio:
+            if audio_overlaps(audio_spans, v_start_s, v_end_s, min_overlap_s):
+                seek_start = max(0.0, v_start_s - AUDIO_SEEK_MARGIN_S)
+                seek_end = v_end_s + AUDIO_SEEK_MARGIN_S
+                command += ["-vn"]
+                if seek_start > 0.0:
+                    command += ["-ss", f"{seek_start:.6f}"]
+                command += ["-to", f"{seek_end:.6f}", "-i", str(source_video)]
+                filters.append(
+                    f"[{next_input}:a]atrim=start={v_start_s:.6f}:end={v_end_s:.6f},"
+                    f"asetpts=PTS-{v_start_s:.6f}/TB,aresample=first_pts=0,"
+                    f"apad=whole_dur={v_dur:.6f}[a{index}]"
+                )
+                next_input += 1
+            else:
+                filters.append(f"anullsrc=r={rate}:cl={layout},atrim=duration={v_dur:.6f}[a{index}]")
+            concat_inputs.append(f"[v{index}][a{index}]")
+        else:
+            concat_inputs.append(f"[v{index}]")
+
+    if with_audio:
+        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=1[v][a]")
+        command += ["-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]",
+                    *VIDEO_CODEC_ARGS, *AUDIO_CODEC_ARGS, str(out_path)]
+    else:
+        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=0[v]")
+        command += ["-filter_complex", ";".join(filters), "-map", "[v]", *VIDEO_CODEC_ARGS, str(out_path)]
+    subprocess.run(command, check=True)
 
 
 def main(argv) -> int:
@@ -400,12 +527,14 @@ def main(argv) -> int:
     record = read_caption_record(record_path_for(meta, meta_path), frames)
     check_record_ids(record, pushes)
     frame_ms = [video_start_ms + p * MILLIS_PER_SECOND for p in pts]
-    margin = CUT_MARGIN_FRAMES * frame_interval(pts)
+    interval = frame_interval(pts)
+    margin = CUT_MARGIN_FRAMES * interval
     lives = [live_caption(events, start_ms, stage) for start_ms, _, stage in spans]
     windows, failures = windows_from(spans, lives, pushes, record, frame_ms, video_start_ms)
     merged = merge(windows)
 
     parts = []
+    part_windows = []
     counts = []
     for index, clip in enumerate(merged):
         begin, finish, stage, _, last = clip[:5]
@@ -415,30 +544,31 @@ def main(argv) -> int:
         cut_clip(video_path, begin, end, part)
         parts.append(part)
         part_times = frame_times(part)
+        part_end = video_end_seconds(part)
+        if part_times and part_end <= part_times[-1]:
+            part_end = part_times[-1] + interval
+        part_windows.append((part_times[0], part_end) if part_times else (0.0, 0.0))
         counts.append(frame_count(part))
         failures += endpoint_failures(clip, part_times, pts, pushes, record, frame_ms)
 
-    listing = out_path.with_name(f"{out_path.stem}-concat.txt")
-    listing.write_text("".join(f"file '{part.name}'\n" for part in parts))
-    subprocess.run([
-        "ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
-        "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-        "-c:a", "aac", "-b:a", "128k", str(out_path),
-    ], check=True)
+    # The join reads the source's audio, so it cannot write over the source itself (OUT.mp4 may be VIDEO.mp4).
+    joining = out_path.with_name(f"{out_path.stem}-joining{out_path.suffix}")
+    join_clips(video_path, parts, part_windows, joining)
     stages = []
     frame = 0
     for held, (_, _, stage, *_) in zip(counts, merged):
         stages.append({"stage": stage, "startFrame": frame, "endFrameExclusive": frame + held})
         frame += held
-    joined = frame_count(out_path)
+    joined = frame_count(joining)
     if joined != frame:
         raise SystemExit(f"the joined video has {joined} frames but its clips add up to {frame}; stage frames would be wrong")
+    source_end = video_end_seconds(video_path)
+    joining.replace(out_path)
     out_path.with_suffix(".stages.json").write_text(json.dumps(stages, indent=2) + "\n")
     for part in parts:
         part.unlink()
-    listing.unlink()
     print("wrote", out_path)
-    failures += cut_failures(windows, video_end_seconds(video_path), video_end_seconds(out_path))
+    failures += cut_failures(windows, source_end, video_end_seconds(out_path))
     failures += cut_frame_failures(merged, stages)
     for failure in failures:
         print(failure)

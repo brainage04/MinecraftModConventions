@@ -32,6 +32,31 @@ MARKER_SPAN = 216
 MARKER_BASE = 16
 
 
+AUDIO_SAMPLE_RATE = 48_000
+AUDIO_TONE_HZ = 1000
+AUDIO_TONE_AMPLITUDE = 0.8
+AUDIO_TONE_DURATION_S = 0.3
+AUDIO_ONSET_THRESHOLD = 0.1
+AUDIO_SILENCE_THRESHOLD = 0.02
+AUDIO_SCAN_WINDOW_SAMPLES = 48
+FLOAT32_BYTES = 4
+PUSH_OFFSET_S = 0.005
+MAX_PTS_GAP_FRAMES = 1.5
+MAX_AV_SHIFT_S = 0.010
+MAX_AV_DURATION_DIFF_S = 0.05
+AUDIO_TAIL_LEAD_S = 0.20
+AUDIO_TAIL_OVERSHOOT_S = 0.20
+AUDIO_TAIL_CHECK_WINDOW_S = 0.020
+AUDIO_TAIL_EDGE_MARGIN_S = 0.002
+AUDIO_POST_JOIN_DELAY_S = 0.015
+AUDIO_POST_JOIN_WINDOW_S = 0.100
+LATE_AUDIO_OFFSET_S = 1.2
+LATE_AUDIO_DURATION_S = 6.0
+PRE_MARGIN_FPS = 10
+PRE_MARGIN_AUDIO_DURATION_S = 3.08
+SHORT_AUDIO_DURATION_S = 2.9
+
+
 def marker_of(video, index):
     return subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf",
                            f"select=eq(n\\,{index}),crop={MARKER_SIZE}:{MARKER_SIZE}:0:0,scale=1:1",
@@ -39,17 +64,20 @@ def marker_of(video, index):
                           check=True, capture_output=True).stdout[0]
 
 
-def make_video(path, fps, audio_seconds=0, static=False):
+def make_video(path, fps, audio_seconds=0, static=False, audio_source=None, audio_offset_s=0.0):
     """With `static`, every frame is the same grey picture, so only timestamps can tell the frames apart."""
     source = f"color=c=gray:s={WIDTH}x{HEIGHT}:r={fps}:d={FILM_SECONDS}" if static \
         else f"testsrc2=s={WIDTH}x{HEIGHT}:r={fps}:d={FILM_SECONDS}"
     command = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", source]
-    if audio_seconds:
-        command += ["-f", "lavfi", "-i", f"sine=d={audio_seconds}"]
+    audio_input = audio_source or (f"sine=d={audio_seconds}" if audio_seconds else None)
+    if audio_input:
+        if audio_offset_s:
+            command += ["-itsoffset", f"{audio_offset_s:.6f}"]
+        command += ["-f", "lavfi", "-i", audio_input]
     command += ["-vf", "null" if static else f"geq=lum='if(lt(X,{MARKER_SIZE})*lt(Y,{MARKER_SIZE}),mod(N*{MARKER_STEP},{MARKER_SPAN})"
                        f"+{MARKER_BASE},lum(X,Y))':cb='cb(X,Y)':cr='cr(X,Y)'",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "10"]
-    if audio_seconds:
+    if audio_input:
         command += ["-c:a", "aac"]
     subprocess.run(command + [str(path)], check=True)
 
@@ -83,12 +111,12 @@ class Fixture:
     """
 
     def __init__(self, test, fps=30, stages=None, captions=None, shown=None, tick_from_s=2.5, tick_until_s=7.0,
-                 audio_seconds=0, key_record=True, static=False):
+                 audio_seconds=0, key_record=True, static=False, audio_source=None, audio_offset_s=0.0):
         self.dir = Path(tempfile.mkdtemp())
         test.addCleanup(shutil.rmtree, self.dir)
         self.fps = fps
         self.video = self.dir / "film.mp4"
-        make_video(self.video, fps, audio_seconds, static)
+        make_video(self.video, fps, audio_seconds, static, audio_source, audio_offset_s)
         self.count = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
                                          "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(self.video)],
                                         check=True, capture_output=True, text=True).stdout.strip())
@@ -500,6 +528,256 @@ class VideoStreamEndTest(unittest.TestCase):
         status, printed = self.trim(7.0)
 
         self.assertEqual(status, 0, printed)
+
+
+def decoded_frame_times(video, stream):
+    output = subprocess.run([
+        "ffprobe", "-v", "error", "-select_streams", stream,
+        "-show_frames", "-show_entries", "frame=best_effort_timestamp_time",
+        "-of", "csv=p=0", str(video),
+    ], check=True, capture_output=True, text=True).stdout
+    return [float(line.strip().split(",")[0]) for line in output.splitlines() if line.strip()]
+
+
+def decoded_audio_samples(video):
+    raw = subprocess.run([
+        "ffmpeg", "-v", "error", "-i", str(video),
+        "-vn", "-ac", "1", "-ar", str(AUDIO_SAMPLE_RATE), "-f", "f32le", "-",
+    ], check=True, capture_output=True).stdout
+    samples = struct.unpack(f"<{len(raw) // FLOAT32_BYTES}f", raw)
+    return decoded_frame_times(video, "a:0")[0], samples
+
+
+def audio_end_seconds(video):
+    output = subprocess.run([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_frames", "-show_entries", "frame=best_effort_timestamp_time,duration_time",
+        "-of", "csv=p=0", str(video),
+    ], check=True, capture_output=True, text=True).stdout
+    end = 0.0
+    for line in output.splitlines():
+        fields = [field.strip() for field in line.strip().split(",")]
+        if len(fields) >= 2 and fields[0] not in ("", "N/A") and fields[1] not in ("", "N/A"):
+            end = max(end, float(fields[0]) + float(fields[1]))
+    return end
+
+
+def audio_window_peak(audio_start, samples, start_s, end_s):
+    first = max(0, int(round((start_s - audio_start) * AUDIO_SAMPLE_RATE)))
+    last = min(len(samples), int(round((end_s - audio_start) * AUDIO_SAMPLE_RATE)))
+    return max((abs(sample) for sample in samples[first:last]), default=0.0)
+
+
+def tone_burst_onsets(video):
+    audio_start, samples = decoded_audio_samples(video)
+    onsets = []
+    in_tone = False
+    for index in range(0, len(samples), AUDIO_SCAN_WINDOW_SAMPLES):
+        peak = max(abs(sample) for sample in samples[index:index + AUDIO_SCAN_WINDOW_SAMPLES])
+        if peak > AUDIO_ONSET_THRESHOLD and not in_tone:
+            end = min(len(samples), index + AUDIO_SCAN_WINDOW_SAMPLES)
+            onset_sample = next(i for i in range(index, end) if abs(samples[i]) > AUDIO_ONSET_THRESHOLD)
+            onsets.append(audio_start + onset_sample / AUDIO_SAMPLE_RATE)
+            in_tone = True
+        elif peak < AUDIO_SILENCE_THRESHOLD and in_tone:
+            in_tone = False
+    return onsets
+
+
+def tone_burst_source(intervals, duration_s=FILM_SECONDS):
+    gate = "+".join(f"between(t,{start:.3f},{end:.3f})" for start, end in intervals)
+    return (
+        f"aevalsrc='if({gate},{AUDIO_TONE_AMPLITUDE}*sin(2*PI*{AUDIO_TONE_HZ}*t),0)'"
+        f":s={AUDIO_SAMPLE_RATE}:d={duration_s}"
+    )
+
+
+class ClipJoinTimingTest(unittest.TestCase):
+    """Joining separate clips leaves no video PTS gap and keeps audio aligned with video across every join."""
+    FPS = 30
+    STAGES = [("a", 1.0, 2.5, False), ("b", 3.5, 5.0, False), ("c", 6.0, 7.2, False)]
+    TONE_ONSETS_S = (1.5, 4.0, 6.5)
+
+    def make_stage_fixture(self, stages=None, audio_source=None, audio_offset_s=0.0, fps=None):
+        fps = self.FPS if fps is None else fps
+        stages = self.STAGES if stages is None else stages
+        captions = [
+            (index, start + PUSH_OFFSET_S, stage) for index, (stage, start, _, _) in enumerate(stages, start=1)
+        ]
+        shown = [(frame_at_or_after(at_s, fps), caption_id) for caption_id, at_s, _ in captions]
+        fixture = Fixture(self, fps=fps, stages=stages, captions=captions, shown=shown,
+                          tick_from_s=0.5, tick_until_s=7.5, audio_source=audio_source,
+                          audio_offset_s=audio_offset_s)
+        return fixture, shown
+
+    def assert_pts_steps_within_limit(self, video_pts, fps=None):
+        fps = self.FPS if fps is None else fps
+        steps = [later - earlier for earlier, later in zip(video_pts, video_pts[1:])]
+        max_step = max(steps)
+        limit_s = MAX_PTS_GAP_FRAMES / fps
+        self.assertLessEqual(
+            max_step, limit_s,
+            f"largest video PTS step is {max_step * trim_stages.MILLIS_PER_SECOND:.3f} ms "
+            f"(limit {limit_s * trim_stages.MILLIS_PER_SECOND:.3f} ms)",
+        )
+
+    def assert_audio_onsets_match_video(self, fixture, shown, stages, video_pts, expected_onsets_s):
+        onsets = tone_burst_onsets(fixture.cut)
+        self.assertEqual(len(onsets), len(expected_onsets_s),
+                         f"expected {len(expected_onsets_s)} tone bursts, got {onsets}")
+        for (first_src_frame, _), stage_span, source_onset_s, cut_onset_s in zip(
+            shown, stages, expected_onsets_s, onsets
+        ):
+            source_frame = round(source_onset_s * fixture.fps)
+            cut_frame = stage_span["startFrame"] + (source_frame - first_src_frame)
+            self.assertTrue(fixture.cut_frame_is(cut_frame, source_frame),
+                            f"stage {stage_span['stage']} frame {cut_frame} is not source frame {source_frame}")
+            shift_s = abs(cut_onset_s - video_pts[cut_frame])
+            with self.subTest(stage=stage_span["stage"]):
+                self.assertLessEqual(
+                    shift_s, MAX_AV_SHIFT_S,
+                    f"stage {stage_span['stage']} A/V shift is {shift_s * trim_stages.MILLIS_PER_SECOND:.3f} ms "
+                    f"(audio {cut_onset_s:.6f} s vs video {video_pts[cut_frame]:.6f} s)",
+                )
+
+    def test_joined_clips_have_no_pts_gap_and_keep_audio_aligned_at_every_join(self):
+        audio_source = tone_burst_source(
+            [(onset, onset + AUDIO_TONE_DURATION_S) for onset in self.TONE_ONSETS_S]
+        )
+        fixture, shown = self.make_stage_fixture(audio_source=audio_source)
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        video_pts = decoded_frame_times(fixture.cut, "v:0")
+        with self.subTest("video_pts_steps"):
+            self.assert_pts_steps_within_limit(video_pts)
+        stages = json.loads(fixture.cut.with_suffix(".stages.json").read_text())
+        self.assert_audio_onsets_match_video(fixture, shown, stages, video_pts, self.TONE_ONSETS_S)
+
+    def test_tone_tail_crossing_a_clips_last_kept_frame_survives_the_join(self):
+        clip_a_finish_s = self.STAGES[0][2] + trim_stages.TRAIL
+        audio_source = tone_burst_source(
+            [(clip_a_finish_s - AUDIO_TAIL_LEAD_S, clip_a_finish_s + AUDIO_TAIL_OVERSHOOT_S)]
+        )
+        fixture, _ = self.make_stage_fixture(audio_source=audio_source)
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        video_pts = decoded_frame_times(fixture.cut, "v:0")
+        self.assert_pts_steps_within_limit(video_pts)
+        stages = json.loads(fixture.cut.with_suffix(".stages.json").read_text())
+        join_time_s = video_pts[stages[0]["endFrameExclusive"]]
+        audio_start, samples = decoded_audio_samples(fixture.cut)
+        tail_peak = audio_window_peak(
+            audio_start, samples,
+            join_time_s - AUDIO_TAIL_CHECK_WINDOW_S,
+            join_time_s - AUDIO_TAIL_EDGE_MARGIN_S,
+        )
+        self.assertGreater(
+            tail_peak, AUDIO_ONSET_THRESHOLD,
+            f"clip a final {AUDIO_TAIL_CHECK_WINDOW_S * trim_stages.MILLIS_PER_SECOND:.0f} ms before join "
+            f"dropped to peak {tail_peak:.4f}",
+        )
+        post_join_peak = audio_window_peak(
+            audio_start, samples,
+            join_time_s + AUDIO_POST_JOIN_DELAY_S,
+            join_time_s + AUDIO_POST_JOIN_DELAY_S + AUDIO_POST_JOIN_WINDOW_S,
+        )
+        self.assertLess(
+            post_join_peak, AUDIO_SILENCE_THRESHOLD,
+            f"clip a tail bled past join into clip b (peak {post_join_peak:.4f})",
+        )
+
+    def test_late_starting_audio_keeps_leading_silence_aligned_to_video_start(self):
+        local_intervals = [
+            (onset - LATE_AUDIO_OFFSET_S, onset - LATE_AUDIO_OFFSET_S + AUDIO_TONE_DURATION_S)
+            for onset in self.TONE_ONSETS_S
+        ]
+        audio_source = tone_burst_source(local_intervals, duration_s=LATE_AUDIO_DURATION_S)
+        fixture, shown = self.make_stage_fixture(audio_source=audio_source, audio_offset_s=LATE_AUDIO_OFFSET_S)
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        video_pts = decoded_frame_times(fixture.cut, "v:0")
+        self.assert_pts_steps_within_limit(video_pts)
+        stages = json.loads(fixture.cut.with_suffix(".stages.json").read_text())
+        self.assert_audio_onsets_match_video(fixture, shown, stages, video_pts, self.TONE_ONSETS_S)
+
+    def test_audio_ending_inside_a_parts_pre_margin_does_not_crash_or_corrupt_duration(self):
+        stages_def = [("a", 1.0, 2.0, False), ("b", 3.0, 4.5, False), ("c", 5.5, 6.8, False)]
+        audio_source = tone_burst_source(
+            [(self.TONE_ONSETS_S[0], self.TONE_ONSETS_S[0] + AUDIO_TONE_DURATION_S)],
+            duration_s=PRE_MARGIN_AUDIO_DURATION_S,
+        )
+        fixture, shown = self.make_stage_fixture(
+            stages=stages_def, audio_source=audio_source, fps=PRE_MARGIN_FPS,
+        )
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        video_pts = decoded_frame_times(fixture.cut, "v:0")
+        self.assert_pts_steps_within_limit(video_pts, fps=PRE_MARGIN_FPS)
+        stages = json.loads(fixture.cut.with_suffix(".stages.json").read_text())
+        self.assert_audio_onsets_match_video(fixture, shown[:1], stages[:1], video_pts, self.TONE_ONSETS_S[:1])
+        self.assertAlmostEqual(
+            audio_end_seconds(fixture.cut), trim_stages.video_end_seconds(fixture.cut),
+            delta=MAX_AV_DURATION_DIFF_S,
+        )
+
+    def test_multi_clip_video_only_join_keeps_frames_and_has_no_pts_gap(self):
+        fixture, shown = self.make_stage_fixture(audio_source=None)
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        self.assertIsNone(trim_stages.audio_stream_info(fixture.cut))
+        video_pts = decoded_frame_times(fixture.cut, "v:0")
+        self.assert_pts_steps_within_limit(video_pts)
+        stages = json.loads(fixture.cut.with_suffix(".stages.json").read_text())
+        self.assertEqual(len(stages), len(self.STAGES))
+        for (first_src_frame, _), stage_span in zip(shown, stages):
+            self.assertTrue(
+                fixture.cut_frame_is(stage_span["startFrame"], first_src_frame),
+                f"stage {stage_span['stage']} does not open on source frame {first_src_frame}",
+            )
+
+    def test_anullsrc_pads_parts_past_the_end_of_source_audio(self):
+        audio_source = tone_burst_source(
+            [(self.TONE_ONSETS_S[0], self.TONE_ONSETS_S[0] + AUDIO_TONE_DURATION_S)],
+            duration_s=SHORT_AUDIO_DURATION_S,
+        )
+        fixture, shown = self.make_stage_fixture(audio_source=audio_source)
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        video_pts = decoded_frame_times(fixture.cut, "v:0")
+        self.assert_pts_steps_within_limit(video_pts)
+        stages = json.loads(fixture.cut.with_suffix(".stages.json").read_text())
+        self.assert_audio_onsets_match_video(fixture, shown[:1], stages[:1], video_pts, self.TONE_ONSETS_S[:1])
+        self.assertAlmostEqual(
+            audio_end_seconds(fixture.cut), trim_stages.video_end_seconds(fixture.cut),
+            delta=MAX_AV_DURATION_DIFF_S,
+        )
+        audio_start, samples = decoded_audio_samples(fixture.cut)
+        post_audio_peak = audio_window_peak(
+            audio_start, samples,
+            video_pts[stages[1]["startFrame"]] + AUDIO_POST_JOIN_DELAY_S,
+            video_pts[-1],
+        )
+        self.assertLess(post_audio_peak, AUDIO_SILENCE_THRESHOLD)
+
+    def test_trim_onto_its_own_recording_replaces_it(self):
+        audio_source = tone_burst_source(
+            [(onset, onset + AUDIO_TONE_DURATION_S) for onset in self.TONE_ONSETS_S]
+        )
+        fixture, _ = self.make_stage_fixture(audio_source=audio_source)
+        fixture.cut = fixture.video
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        stages = json.loads(fixture.cut.with_suffix(".stages.json").read_text())
+        self.assertEqual(trim_stages.frame_count(fixture.cut), stages[-1]["endFrameExclusive"])
+        self.assertLess(trim_stages.frame_count(fixture.cut), fixture.count)
+        self.assertIsNotNone(trim_stages.audio_stream_info(fixture.cut))
 
 
 if __name__ == "__main__":
