@@ -54,6 +54,13 @@ class ClientGameTestStagesTest {
     @AfterEach
     void clearCaption() {
         ClientGameTestRecordingHud.clear();
+        RuntimeChecks.reset();
+    }
+
+    private static void ticks(int count) {
+        for (int tick = 0; tick < count; tick++) {
+            RuntimeChecks.startClientTick();
+        }
     }
 
     @Test
@@ -87,15 +94,61 @@ class ClientGameTestStagesTest {
     }
 
     @Test
-    void aStepHoldIsTheRuleOverTheCaptionAndChatLinesWhenTheExplicitHoldIsShorter() {
-        assertEquals(StepPacing.holdTicks(5), ClientGameTestStages.stepHoldTicks(2, 3, 0));
-        assertEquals(60, ClientGameTestStages.stepHoldTicks(2, 3, 15));
+    void aStepHoldIsTheFullRuleForTextThatJustAppearedWhenTheExplicitHoldIsShorter() {
+        assertEquals(StepPacing.holdTicks(5), ClientGameTestStages.stepHoldTicks(2, 0, 3, 0, 0));
+        assertEquals(60, ClientGameTestStages.stepHoldTicks(2, 0, 3, 0, 15));
     }
 
     @Test
     void aStepHoldKeepsAnExplicitHoldLongerThanTheRule() {
-        assertEquals(100, ClientGameTestStages.stepHoldTicks(2, 3, 100));
-        assertEquals(60, ClientGameTestStages.stepHoldTicks(2, 3, 60));
+        assertEquals(100, ClientGameTestStages.stepHoldTicks(2, 0, 3, 0, 100));
+        assertEquals(60, ClientGameTestStages.stepHoldTicks(2, 0, 3, 0, 60));
+        assertEquals(7, ClientGameTestStages.stepHoldTicks(2, 100, 0, StepPacing.NO_TEXT, 7));
+    }
+
+    @Test
+    void aStepHoldIsWhatIsLeftOfTheRuleSinceTheCaptionAppeared() {
+        assertEquals(18, ClientGameTestStages.stepHoldTicks(2, 12, 0, StepPacing.NO_TEXT, 0));
+        assertEquals(0, ClientGameTestStages.stepHoldTicks(2, 30, 0, StepPacing.NO_TEXT, 0));
+    }
+
+    @Test
+    void aChatLineThatJustArrivedHoldsEveryBlockMinusItsAgeOverAnOldCaption() {
+        // Five blocks are 60 ticks; the newest of them, a chat line, arrived 5 ticks ago, the caption 100.
+        assertEquals(55, ClientGameTestStages.stepHoldTicks(2, 100, 3, 5, 0));
+    }
+
+    @Test
+    void endStageHoldsOnlyWhatIsLeftOfTheRuleSinceTheCaptionAppeared() {
+        RecordingTestContext context = new RecordingTestContext();
+        ClientGameTestRecordingHud.showStep("iceskates.spawn", "Rule on: the bed explodes", "Drops go to your inventory");
+        ticks(12);
+
+        ClientGameTestStages.endStage(context, "iceskates.spawn");
+
+        assertEquals(List.of(StepPacing.holdTicks(2) - 12, ClientGameTestStages.TRAIL_TICKS), context.waits());
+    }
+
+    @Test
+    void endStageAfterACaptionHasBeenUpTheWholeRuleAsksForNoHold() {
+        RecordingTestContext context = new RecordingTestContext();
+        ClientGameTestRecordingHud.showStep("iceskates.spawn", "Rule on: the bed explodes", "Drops go to your inventory");
+        ticks(StepPacing.holdTicks(2));
+
+        ClientGameTestStages.endStage(context, "iceskates.spawn");
+
+        assertEquals(List.of(ClientGameTestStages.TRAIL_TICKS), context.waits());
+    }
+
+    @Test
+    void endStageWithAnOldCaptionKeepsItsOwnAfterWaitAndHoldsNothing() {
+        RecordingTestContext context = new RecordingTestContext();
+        ClientGameTestRecordingHud.showStep("iceskates.spawn", "Rule on: the bed explodes", "");
+        ticks(100);
+
+        ClientGameTestStages.endStage(context, "iceskates.spawn", 6);
+
+        assertEquals(List.of(6), context.waits());
     }
 
     @Test

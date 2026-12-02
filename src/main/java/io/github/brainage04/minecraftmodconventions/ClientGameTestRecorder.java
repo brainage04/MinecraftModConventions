@@ -103,7 +103,7 @@ public final class ClientGameTestRecorder {
             throw new IllegalArgumentException("holdTicks must not be negative: " + holdTicks);
         }
         showStep(context, id, title, subtitle);
-        ClientGameTestStages.hold(context, ClientGameTestStages.stepHoldTicks(context, holdTicks));
+        ClientGameTestStages.holdStep(context, ClientGameTestStages.stepHoldTicks(context, holdTicks));
     }
 
     public static void log(ClientGameTestContext context, String message) {

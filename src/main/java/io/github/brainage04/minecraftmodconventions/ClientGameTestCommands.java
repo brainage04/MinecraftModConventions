@@ -117,11 +117,12 @@ public final class ClientGameTestCommands {
      * to three lines is three. A message's lines fade out {@link #CHAT_LINE_VISIBLE_TICKS} client ticks after it
      * arrived, unless the chat screen is open. The scroll position is not read: a film never scrolls the chat.
      */
-    public static int visibleChatLines(ClientGameTestContext context) {
+    static VisibleChat visibleChat(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
         return context.computeOnClient(client -> {
             if (client == null) {
-                return 0; // a context without a client, such as the unit tests' RecordingTestContext, draws no chat
+                // a context without a client, such as the unit tests' RecordingTestContext, draws no chat
+                return new VisibleChat(0, StepPacing.NO_TEXT);
             }
             ChatComponent chat = client.gui.hud.getChat();
             try {
@@ -130,7 +131,7 @@ public final class ClientGameTestCommands {
                 @SuppressWarnings("unchecked")
                 List<GuiMessage.Line> lines = (List<GuiMessage.Line>) field.get(chat);
                 int[] addedTimes = lines.stream().mapToInt(GuiMessage.Line::addedTime).toArray();
-                return visibleChatLines(addedTimes, chat.getLinesPerPage(), client.gui.hud.getGuiTicks(),
+                return visibleChat(addedTimes, chat.getLinesPerPage(), client.gui.hud.getGuiTicks(),
                         chat.isChatFocused());
             } catch (ReflectiveOperationException exception) {
                 throw new AssertionError("Cannot read the client's chat lines", exception);
@@ -138,7 +139,16 @@ public final class ClientGameTestCommands {
         });
     }
 
-    /** {@link #visibleChatLines(ClientGameTestContext)} from the lines' arrival ticks, newest line first. */
+    /** The chat lines the panel draws and how long ago the newest of them arrived. */
+    record VisibleChat(int lines, int newestAgeTicks) {
+    }
+
+    /** {@link #visibleChat(ClientGameTestContext)} from the lines' arrival ticks, newest line first. */
+    static VisibleChat visibleChat(int[] addedTimes, int linesPerPage, int guiTicks, boolean focused) {
+        return new VisibleChat(visibleChatLines(addedTimes, linesPerPage, guiTicks, focused), 0);
+    }
+
+    /** How many chat lines the panel draws, from the lines' arrival ticks, newest line first. */
     static int visibleChatLines(int[] addedTimes, int linesPerPage, int guiTicks, boolean focused) {
         int drawn = Math.min(addedTimes.length, linesPerPage);
         int visible = 0;

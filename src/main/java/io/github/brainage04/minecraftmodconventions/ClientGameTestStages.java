@@ -149,7 +149,7 @@ public final class ClientGameTestStages {
         if (holdAfterTicks < 0) {
             throw new IllegalArgumentException("holdAfterTicks must not be negative: " + holdAfterTicks);
         }
-        hold(context, stepHoldTicks(context, 0));
+        holdStep(context, stepHoldTicks(context, 0));
         endStage(id);
         context.waitTicks(holdAfterTicks);
     }
@@ -162,17 +162,27 @@ public final class ClientGameTestStages {
     }
 
     /**
-     * {@code max(rule, explicit)}: the hold {@link StepPacing} gives a step with {@code captionLines} and
-     * {@code chatLines} lines of text on screen, or {@code explicitTicks} when the film holds longer.
+     * {@code max(remaining rule hold, explicit)} for a step with {@code captionLines} lines of caption shown
+     * {@code captionAgeTicks} ago and {@code chatLines} lines of chat whose newest arrived {@code chatAgeTicks} ago.
      */
-    static int stepHoldTicks(int captionLines, int chatLines, int explicitTicks) {
-        return Math.max(StepPacing.holdTicks(Math.addExact(captionLines, chatLines)), explicitTicks);
+    static int stepHoldTicks(
+            int captionLines, int captionAgeTicks, int chatLines, int chatAgeTicks, int explicitTicks) {
+        int blocks = Math.addExact(captionLines, chatLines);
+        return Math.max(StepPacing.remainingHoldTicks(blocks, Math.min(captionAgeTicks, chatAgeTicks)), explicitTicks);
     }
 
-    /** {@link #stepHoldTicks(int, int, int)} for the text on screen now: the caption panel's and the chat's. */
+    /** {@link #stepHoldTicks(int, int, int, int, int)} for the text on screen now: the caption panel's and the chat's. */
     static int stepHoldTicks(ClientGameTestContext context, int explicitTicks) {
-        return stepHoldTicks(
-                ClientGameTestRecordingHud.captionTextLines(), ClientGameTestCommands.visibleChatLines(context), explicitTicks);
+        ClientGameTestCommands.VisibleChat chat = ClientGameTestCommands.visibleChat(context);
+        return stepHoldTicks(ClientGameTestRecordingHud.captionTextLines(), ClientGameTestRecordingHud.captionAgeTicks(),
+                chat.lines(), chat.newestAgeTicks(), explicitTicks);
+    }
+
+    /** Holds {@code ticks} as a declared hold, or nothing when none are left. */
+    static void holdStep(ClientGameTestContext context, int ticks) {
+        if (ticks > 0) {
+            hold(context, ticks);
+        }
     }
 
     static String markerLine(String marker, long millis, String id) {

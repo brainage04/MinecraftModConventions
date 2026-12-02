@@ -41,6 +41,37 @@ class ClientGameTestCommandsTest {
     }
 
     @Test
+    void theNewestVisibleChatLineSetsTheAgeOfTheChat() {
+        int[] addedTimes = {95, 95, 40};
+
+        ClientGameTestCommands.VisibleChat chat = ClientGameTestCommands.visibleChat(addedTimes, 10, 100, false);
+
+        assertEquals(3, chat.lines());
+        assertEquals(5, chat.newestAgeTicks());
+    }
+
+    @Test
+    void aLineThatHasFadedDoesNotSetTheAgeAndAnEmptyChatHasNoText() {
+        int[] addedTimes = {250, 100};
+
+        assertEquals(50, ClientGameTestCommands.visibleChat(addedTimes, 10, 300, false).newestAgeTicks());
+        assertEquals(1, ClientGameTestCommands.visibleChat(addedTimes, 10, 300, false).lines());
+        assertEquals(StepPacing.NO_TEXT, ClientGameTestCommands.visibleChat(addedTimes, 10, 460, false).newestAgeTicks());
+        assertEquals(0, ClientGameTestCommands.visibleChat(addedTimes, 10, 460, false).lines());
+        assertEquals(StepPacing.NO_TEXT, ClientGameTestCommands.visibleChat(new int[0], 10, 100, false).newestAgeTicks());
+        assertEquals(0, ClientGameTestCommands.visibleChat(new int[0], 10, 100, false).lines());
+    }
+
+    @Test
+    void anOpenChatCountsAnOldLineAndItsAge() {
+        ClientGameTestCommands.VisibleChat chat =
+                ClientGameTestCommands.visibleChat(new int[] {10}, 10, 500, true);
+
+        assertEquals(1, chat.lines());
+        assertEquals(490, chat.newestAgeTicks());
+    }
+
+    @Test
     void aCommandIsSentWithoutItsSlash() {
         assertEquals("home", ClientGameTestCommands.commandWithoutSlash("home"));
         assertEquals("home", ClientGameTestCommands.commandWithoutSlash("/home"));

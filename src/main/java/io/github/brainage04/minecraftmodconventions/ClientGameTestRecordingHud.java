@@ -176,6 +176,11 @@ public final class ClientGameTestRecordingHud {
         return captionTextLines;
     }
 
+    /** Client ticks since the current caption was shown. */
+    static int captionAgeTicks() {
+        return 0;
+    }
+
     /** The caption on screen, the title and subtitle of the current step joined by {@code " | "}, or empty. */
     static String caption() {
         return caption;

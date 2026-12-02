@@ -17,6 +17,9 @@ public final class StepPacing {
     /** What each block of text adds. The owner's rule, A-3500. */
     public static final int STEP_HOLD_PER_TEXT_BLOCK = STEP_HOLD_QUANTUM;
 
+    /** The age of text that is not on screen. */
+    public static final int NO_TEXT = Integer.MAX_VALUE;
+
     private StepPacing() {
     }
 
@@ -26,6 +29,11 @@ public final class StepPacing {
             throw new IllegalArgumentException("textBlocks must not be negative: " + textBlocks);
         }
         return roundUpToStep(Math.addExact(STEP_BASE_HOLD, Math.multiplyExact(textBlocks, STEP_HOLD_PER_TEXT_BLOCK)));
+    }
+
+    /** What is left of a step's hold. */
+    public static int remainingHoldTicks(int textBlocks, int newestTextAgeTicks) {
+        return holdTicks(textBlocks);
     }
 
     /** {@code ticks} rounded up to a multiple of {@link #STEP_HOLD_QUANTUM}. */

@@ -47,6 +47,22 @@ class ClientGameTestRecordingHudTest {
     }
 
     @Test
+    void theCaptionAgeCountsClientTicksSinceItWasShown() {
+        RuntimeChecks.reset();
+        ClientGameTestRecordingHud.showStep("a", "Rule on: the bed explodes", "");
+        assertEquals(0, ClientGameTestRecordingHud.captionAgeTicks());
+
+        for (int tick = 0; tick < 7; tick++) {
+            RuntimeChecks.startClientTick();
+        }
+        assertEquals(7, ClientGameTestRecordingHud.captionAgeTicks());
+
+        ClientGameTestRecordingHud.showStep("b", "Rule on: the bed explodes", "");
+        assertEquals(0, ClientGameTestRecordingHud.captionAgeTicks());
+        RuntimeChecks.reset();
+    }
+
+    @Test
     void thePerformancePanelRectangleIsReadOnceAndThenForgotten() {
         ClientGameTestRecordingHud.recordPerformancePanelRect(new int[] {500, 300, 130, 41});
 

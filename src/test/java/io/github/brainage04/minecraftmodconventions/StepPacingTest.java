@@ -42,4 +42,32 @@ class StepPacingTest {
         assertThrows(IllegalArgumentException.class, () -> StepPacing.holdTicks(-1));
         assertThrows(IllegalArgumentException.class, () -> StepPacing.roundUpToStep(-1));
     }
+
+    @Test
+    void textThatJustAppearedGetsTheFullHold() {
+        assertEquals(StepPacing.holdTicks(2), StepPacing.remainingHoldTicks(2, 0));
+    }
+
+    @Test
+    void textThatHasBeenUpLongEnoughGetsNoHold() {
+        assertEquals(0, StepPacing.remainingHoldTicks(2, StepPacing.holdTicks(2)));
+        assertEquals(0, StepPacing.remainingHoldTicks(2, 10 * StepPacing.holdTicks(2)));
+    }
+
+    @Test
+    void textUpForPartOfItsTimeGetsTheRest() {
+        assertEquals(StepPacing.holdTicks(2) - 12, StepPacing.remainingHoldTicks(2, 12));
+        assertEquals(1, StepPacing.remainingHoldTicks(2, StepPacing.holdTicks(2) - 1));
+    }
+
+    @Test
+    void aStepWithNoTextHoldsTheBaseInFull() {
+        assertEquals(StepPacing.STEP_BASE_HOLD, StepPacing.remainingHoldTicks(0, StepPacing.NO_TEXT));
+    }
+
+    @Test
+    void aNegativeAgeIsRejected() {
+        assertThrows(IllegalArgumentException.class, () -> StepPacing.remainingHoldTicks(2, -1));
+        assertThrows(IllegalArgumentException.class, () -> StepPacing.remainingHoldTicks(-1, 0));
+    }
 }
