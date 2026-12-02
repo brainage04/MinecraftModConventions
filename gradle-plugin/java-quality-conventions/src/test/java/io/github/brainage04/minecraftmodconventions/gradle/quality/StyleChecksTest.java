@@ -540,6 +540,28 @@ class StyleChecksTest {
     }
 
     @Test
+    void enhancedForArrayDimensionsAndQualifiedAnnotationsAreFinal() throws Exception {
+        clearSources();
+        source("LoopDeclarations", """
+                final class LoopDeclarations {
+                    int sum(final int[][] rows, final int[] values) {
+                        int total = 0;
+                        for (int row[] : rows) {
+                            total += row.length;
+                        }
+                        for (@java.lang.SuppressWarnings("unused") int value : values) {
+                            total += value;
+                        }
+                        return total;
+                    }
+                }
+                """);
+
+        runner(FIX_STYLE_TASK).build();
+        runner("checkstyleMain").build();
+    }
+
+    @Test
     void fixStyleKeepsAnEnhancedForVariableReassignedInElseMutable() throws Exception {
         clearSources();
         source("ConditionalLoop", """
@@ -561,6 +583,7 @@ class StyleChecksTest {
 
         runner(FIX_STYLE_TASK).build();
         runner("compileJava").build();
+        runner("checkstyleMain").build();
         String fixed = Files.readString(projectDir.resolve("src/main/java/ConditionalLoop.java"));
         assertTrue(fixed.contains("for (int value : values)"), fixed);
     }
