@@ -10,3 +10,5 @@ io/github/brainage04/minecraftmodconventions/RecordingPerformance.java
 io/github/brainage04/minecraftmodconventions/RecordingPerformanceStats.java
 io/github/brainage04/minecraftmodconventions/ServerTickWindow.java
 io/github/brainage04/minecraftmodconventions/mixin/RecordingMinecraftMixin.java
+io/github/brainage04/minecraftmodconventions/mixin/RecordingSoundEngineMixin.java
+io/github/brainage04/minecraftmodconventions/mixin/RecordingSoundLibraryMixin.java

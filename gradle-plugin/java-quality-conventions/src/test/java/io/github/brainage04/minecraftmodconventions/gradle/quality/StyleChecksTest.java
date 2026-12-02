@@ -560,6 +560,39 @@ class StyleChecksTest {
     }
 
     @Test
+    void fixStyleKeepsTheRecipesOfTheProjectsOwnRewriteYml() throws Exception {
+        clearSources();
+        write("rewrite.yml", """
+                type: specs.openrewrite.org/v1beta/recipe
+                name: fixture.Lowercase
+                recipeList:
+                  - org.openrewrite.java.ChangeMethodName:
+                      methodPattern: java.lang.String toUpperCase()
+                      newMethodName: toLowerCase
+                """);
+        write("src/main/java/Stars.java", """
+                import java.util.*;
+
+                final class Stars {
+                    private final List<String> names = new ArrayList<>();
+
+                    String first() {
+                        return this.names.get(0).toUpperCase();
+                    }
+                }
+                """);
+        write("build.gradle", Files.readString(projectDir.resolve("build.gradle"))
+                + "\nrewrite { activeRecipe('fixture.Lowercase') }\n");
+
+        runner(FIX_STYLE_TASK).build();
+
+        String fixed = Files.readString(projectDir.resolve("src/main/java/Stars.java"));
+        assertTrue(fixed.contains("toLowerCase()"), "the project's own recipe ran:\n" + fixed);
+        assertTrue(fixed.contains("import java.util.ArrayList;") && fixed.contains("import java.util.List;"),
+                "the star import was expanded:\n" + fixed);
+    }
+
+    @Test
     void fixStyleReplacesAStarImportWithTheTypesTheFileUses() throws Exception {
         clearSources();
         write("src/main/java/Stars.java", """

@@ -14,6 +14,10 @@ import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.openrewrite.gradle.RewriteExtension;
 
+import java.io.File;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -274,13 +278,26 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         project.getDependencies().add("rewrite", REWRITE_RECIPES_DEPENDENCY);
         rewrite.activeRecipe(REWRITE_RECIPES.toArray(String[]::new));
         rewrite.activeStyle(IMPORT_STYLE_NAME);
-        rewrite.setConfigFile(project.getResources().getText().fromString(IMPORT_STYLE).asFile());
+        rewrite.setConfigFile(project.getResources().getText().fromString(
+                withImportStyle(rewrite.getConfigFile())).asFile());
         project.getTasks().register(FIX_STYLE_TASK, task -> {
             task.setGroup("formatting");
             task.setDescription("Adds final, this. and braces to the sources with OpenRewrite and Checkstyle's own "
                     + "findings, then formats them with Spotless.");
             task.dependsOn(rewriteRun, residual, spotlessApply);
         });
+    }
+
+    /** The project's own {@code rewrite.yml}, when it has one, followed by the import style, so neither is lost. */
+    private static String withImportStyle(File projectConfig) {
+        if (!projectConfig.isFile()) {
+            return IMPORT_STYLE;
+        }
+        try {
+            return Files.readString(projectConfig.toPath()) + "\n---\n" + IMPORT_STYLE;
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read " + projectConfig, e);
+        }
     }
 
     /**

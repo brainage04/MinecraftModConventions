@@ -75,11 +75,13 @@ class NeoForgeRecordingRuntimeTest {
     }
 
     @Test
-    void theListNamesTheSessionTheMixinAndEverySourceTheyNeed() throws IOException {
+    void theListNamesTheSessionAndTheThreeMixinsAndEverySourceTheyNeed() throws IOException {
         List<String> names = Files.readAllLines(Path.of(LIST));
 
         assertTrue(names.contains("io/github/brainage04/minecraftmodconventions/ClientGameTestRecordingSession.java"));
-        assertTrue(names.contains("io/github/brainage04/minecraftmodconventions/mixin/RecordingMinecraftMixin.java"));
+        for (String mixin : List.of("RecordingMinecraftMixin", "RecordingSoundEngineMixin", "RecordingSoundLibraryMixin")) {
+            assertTrue(names.contains("io/github/brainage04/minecraftmodconventions/mixin/" + mixin + ".java"), mixin);
+        }
         assertEquals(names.stream().distinct().count(), names.size(), "a source is listed once");
         assertFalse(names.stream().anyMatch(name -> Files.notExists(Path.of(SOURCES + name))), "every entry exists");
     }

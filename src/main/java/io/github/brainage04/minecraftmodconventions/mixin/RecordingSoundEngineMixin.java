@@ -19,12 +19,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(SoundEngine.class)
 public abstract class RecordingSoundEngineMixin {
     @Inject(method = "play", at = @At("HEAD"))
-    private void recordingNotePlayedSound(SoundInstance instance, CallbackInfoReturnable<SoundEngine.PlayResult> cir) {
+    private void recordingNotePlayedSound(
+            final SoundInstance instance, final CallbackInfoReturnable<SoundEngine.PlayResult> cir) {
         ClientGameTestRecordingSession.notePlayedSound(instance.getIdentifier().toString());
     }
 
     @Inject(method = "shouldChangeDevice", at = @At("HEAD"), cancellable = true)
-    private void recordingKeepLoopback(CallbackInfoReturnable<Boolean> cir) {
+    private void recordingKeepLoopback(final CallbackInfoReturnable<Boolean> cir) {
         if (GameCaptureAudio.isEnabled()) {
             cir.setReturnValue(false);
         }
