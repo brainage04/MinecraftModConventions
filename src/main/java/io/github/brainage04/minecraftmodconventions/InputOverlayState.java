@@ -169,6 +169,10 @@ public final class InputOverlayState {
         }
     }
 
+    /** The game is about to set a screen, with the mouse at {@code (x, y)}. */
+    public void cursorScreenChanging(double x, double y) {
+    }
+
     private void openCursorScreen(Object screen, double x, double y) {
         cursorScreen = screen;
         cursorStartX = x;

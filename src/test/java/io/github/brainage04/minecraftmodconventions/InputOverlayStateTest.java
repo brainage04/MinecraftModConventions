@@ -494,4 +494,27 @@ class InputOverlayStateTest {
         assertTrue(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
         assertTrue(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
     }
+
+    @Test
+    void aClickThatSetsTheSameScreenAgainWithTheMouseWhereItWasKeepsThePointer() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+        assertTrue(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
+        // A player's operating-system pointer is still on the link, so the resync reads the same position.
+        state.cursorScreenChanging(MOVED_X, MOVED_Y);
+        state.cursorScreenChanged(CHAT_SCREEN, MOVED_X, MOVED_Y);
+
+        assertTrue(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
+    }
+
+    @Test
+    void aSameScreenSetWhereTheResyncMovedTheMouseHidesThePointer() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+        state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y);
+        state.cursorScreenChanging(MOVED_X, MOVED_Y);
+        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+
+        assertFalse(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
+    }
 }
