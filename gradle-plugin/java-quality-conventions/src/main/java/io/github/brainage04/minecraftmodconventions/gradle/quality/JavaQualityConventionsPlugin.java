@@ -124,6 +124,7 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                     <module name="FinalParameters">
                     </module>
                     <module name="FinalLocalVariable">
+                        <property name="validateEnhancedForLoopVariable" value="true"/>
                     </module>
                     <module name="RequireThis">
                         <property name="validateOnlyOverlapping" value="false"/>

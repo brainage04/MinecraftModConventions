@@ -149,6 +149,9 @@ final class CheckstyleFixer {
      * {@code final} would cover them all, and the others may be assigned again.
      */
     private static boolean hasOtherDeclarators(List<Token> tokens, int nameIndex) {
+        if (nameIndex + 1 < tokens.size() && tokens.get(nameIndex + 1).is(":")) {
+            return false;
+        }
         List<Token> others = new ArrayList<>();
         CodeConventionsScanner.collectDeclarators(tokens, nameIndex + 1, tokens.size(), others);
         return !others.isEmpty();
@@ -226,8 +229,8 @@ final class CheckstyleFixer {
 
     /**
      * The index of the first token of the local variable declaration whose name is at {@code nameIndex}: its
-     * annotations, then its type. It is -1 when the declaration does not start a statement, such as one in a
-     * {@code for} header, or when it declares several variables and this one is not the first.
+     * annotations, then its type. It is -1 outside a statement or enhanced-for declaration, or when the
+     * declaration has several variables and this one is not the first.
      */
     private static int declarationStart(List<Token> tokens, int nameIndex) {
         int start = -1;
@@ -263,7 +266,10 @@ final class CheckstyleFixer {
         int boundary = start - 1;
         boolean startsStatement = boundary < 0 || tokens.get(boundary).is(";") || tokens.get(boundary).is("{")
                 || tokens.get(boundary).is("}") || tokens.get(boundary).is(":");
-        return startsStatement && !tokens.get(start).is("final") ? start : -1;
+        boolean startsEnhancedFor = boundary > 0 && tokens.get(boundary).is("(")
+                && tokens.get(boundary - 1).is("for") && nameIndex + 1 < tokens.size()
+                && tokens.get(nameIndex + 1).is(":");
+        return (startsStatement || startsEnhancedFor) && !tokens.get(start).is("final") ? start : -1;
     }
 
     private static int openingParenthesis(List<Token> tokens, int close) {
