@@ -484,14 +484,14 @@ The minimum is counted from when the newest of the counted text appeared, becaus
 
 `endStage(context, id)` and `endStage(context, id, holdAfterTicks)` work this out when the stage ends and hold the remainder as a declared `hold` (R3 lets the picture stand still through it), and only then write the end marker. A step whose text has already been up for its minimum is not held and logs no `hold`. The hold goes before the marker because the cut keeps only `TRAIL` (0.12 s, `scripts/trim_stages.py`) after it: a hold written after the marker is in the full recording, and the cut drops all of it but that trail. R2 needs the last caption on screen `STAGE_TAIL_TICKS` before the marker. A counted caption is either up for the whole minimum already or held until it has been, and the minimum is longer than that tail, so R2 is met. The wait after the marker is not part of the rule. `showStepAndHold` holds right after the caption shows, when the caption is new, for what is left of the minimum or its own `holdTicks` when that is longer.
 
-A block of text is one line of text a viewer reads, as drawn:
+A step counts only the text it added: its caption and chat lines that arrived at or after the caption's `showStep` GUI tick. Earlier chat can remain visible without contributing to the new step's minimum. A block of text is one line of that text as drawn:
 
 - The caption panel's title and its subtitle are one block each when they are not blank. The panel draws each on one line and cuts it with an ellipsis past 360 pixels. Its header, scenario id and log lines are the recorder's own and are not counted. The caption's age is the client ticks since `showStep` (`ClientGameTestRecordingHud.captionAgeTicks`).
-- Each chat line the panel draws is one block, so a message that wraps to three lines is three. A message's lines are drawn for 200 client ticks after it arrives (`ChatComponent.java:494` in the 26.3 sources), or for as long as the chat screen is open. The recorder counts the lines among the newest `getLinesPerPage()` that are still drawn, and their age is the client's GUI tick less the message's `addedTime`. It does not read the scroll position, which a film never changes.
+- Each chat line the panel draws that arrived at or after the step's caption is one block, so a message that wraps to three lines is three. A message's lines are drawn for 200 client ticks after it arrives (`ChatComponent.java:494` in the 26.3 sources), or for as long as the chat screen is open. The recorder counts qualifying lines among the newest `getLinesPerPage()`, and their age is the client's GUI tick less the message's `addedTime`. Opening chat does not include earlier lines. It does not read the scroll position, which a film never changes.
 
 The minimum is not a reading time. Silent reading of English by adults takes 238 words a minute for non-fiction and 260 for fiction (Brysbaert, "How many words do we read per minute? A review and meta-analysis of reading rate", Journal of Memory and Language 109, 104047, 2019, abstract). The BBC's subtitle guidelines recommend 160 to 180 words a minute, a minimum of about 0.3 s a word, and Netflix's US English timed text guide allows up to 20 characters a second for adult programs. A block of 8 words takes 2 s to read at 238 words a minute, against the 0.5 s the rule gives it. The table puts the minimum beside the reading time of each SimpleTPA step.
 
-SimpleTPA at `60af197`, stage by stage. Caption lines are the title and subtitle, which every step has. Chat lines are the lines the take's chat messages wrap to at the 320-pixel chat width, from the chat events of `recording-3-simpletpa` (take `client-gametest-20261130-121351`), checked against the take's frames for `clickdeny`, `landingoff` and `magma`. The film clears the chat before each stage, so a stage's chat is what arrived since the last end marker. The film shows each caption 4 ticks (`CAPTION_LEAD_TICKS`) before its stage marker, so the caption is as old as its stage plus 4 ticks when the stage ends. Newest text age is the smaller of that and the ticks from the stage's last chat line to its end marker, and it includes all the film's own waits. The hold added is the minimum less that age, never below zero. Words count the caption and the chat lines.
+SimpleTPA at `60af197`, stage by stage. Caption lines are the title and subtitle, which every step has. Chat lines are the lines the take's chat messages wrap to at the 320-pixel chat width, from the chat events of `recording-3-simpletpa` (take `client-gametest-20261130-121351`), checked against the take's frames for `clickdeny`, `landingoff` and `magma`. The film clears chat between stages. Each stage counts only chat arriving at or after its caption, excluding setup replies before `startStage` shows it. The film shows each caption 4 ticks (`CAPTION_LEAD_TICKS`) before its stage marker, so the caption is as old as its stage plus 4 ticks when the stage ends. Newest text age is the smaller of that and the ticks from the stage's last counted chat line to its end marker, and it includes all the film's own waits. The hold added is the minimum less that age, never below zero. Words count the caption and the counted chat lines.
 
 | Step | Caption lines | Chat lines | Blocks | Minimum | Newest text age | Hold added | Words | Reading time at 238 wpm |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -503,7 +503,7 @@ SimpleTPA at `60af197`, stage by stage. Caption lines are the title and subtitle
 | `waiting` | 2 | 3 | 5 | 60 (3.0 s) | 15 (0.75 s) | 45 (2.25 s) | 35 | 8.8 s |
 | `autoaccept` | 2 | 4 | 6 | 70 (3.5 s) | 12 (0.60 s) | 58 (2.90 s) | 34 | 8.6 s |
 | `nolanding` | 2 | 3 | 5 | 60 (3.0 s) | 16 (0.80 s) | 44 (2.20 s) | 35 | 8.8 s |
-| `landingoff` | 2 | 5 | 7 | 80 (4.0 s) | 45 (2.25 s) | 35 (1.75 s) | 48 | 12.1 s |
+| `landingoff` | 2 | 2 | 4 | 50 (2.5 s) | 45 (2.25 s) | 5 (0.25 s) | 21 | 5.3 s |
 | `flyingtarget` | 2 | 3 | 5 | 60 (3.0 s) | 18 (0.90 s) | 42 (2.10 s) | 29 | 7.3 s |
 | `happyghast` | 2 | 2 | 4 | 50 (2.5 s) | 22 (1.10 s) | 28 (1.40 s) | 21 | 5.3 s |
 | `longdrop` | 2 | 6 | 8 | 90 (4.5 s) | 28 (1.40 s) | 62 (3.10 s) | 56 | 14.1 s |
@@ -511,10 +511,12 @@ SimpleTPA at `60af197`, stage by stage. Caption lines are the title and subtitle
 | `magma` | 2 | 3 | 5 | 60 (3.0 s) | 18 (0.90 s) | 42 (2.10 s) | 32 | 8.1 s |
 | `creative` | 2 | 2 | 4 | 50 (2.5 s) | 16 (0.80 s) | 34 (1.70 s) | 18 | 4.5 s |
 | `powdersnow` | 2 | 3 | 5 | 60 (3.0 s) | 16 (0.80 s) | 44 (2.20 s) | 33 | 8.3 s |
-| `landingchecksoff` | 2 | 3 | 5 | 60 (3.0 s) | 17 (0.85 s) | 43 (2.15 s) | 27 | 6.8 s |
-| `resetfalloff` | 2 | 6 | 8 | 90 (4.5 s) | 20 (1.00 s) | 70 (3.50 s) | 56 | 14.1 s |
-| `resetfallon` | 2 | 3 | 5 | 60 (3.0 s) | 16 (0.80 s) | 44 (2.20 s) | 30 | 7.6 s |
-| Total | | | | 1190 (59.5 s) | | 805 (40.25 s) | | |
+| `landingchecksoff` | 2 | 2 | 4 | 50 (2.5 s) | 17 (0.85 s) | 33 (1.65 s) | 19 | 4.8 s |
+| `resetfalloff` | 2 | 2 | 4 | 50 (2.5 s) | 20 (1.00 s) | 30 (1.50 s) | 21 | 5.3 s |
+| `resetfallon` | 2 | 2 | 4 | 50 (2.5 s) | 16 (0.80 s) | 34 (1.70 s) | 22 | 5.5 s |
+| Total | | | | 1100 (55.0 s) | | 715 (35.75 s) | | |
+
+`landingoff` excludes the three-line `/tpasafety off` reply. `landingchecksoff` excludes its one-line gamerule reply. `resetfalloff` excludes a one-line gamerule reply and the three-line `/tpasafety off` reply. `resetfallon` excludes its one-line gamerule reply. These setup commands run before their stage's caption. Every request command runs after its caption.
 
 The long-drop warning is two chat messages that draw as three lines (one, then two). With the friend's automatic acceptance and the request line, `longdrop` shows six chat lines at its end.
 

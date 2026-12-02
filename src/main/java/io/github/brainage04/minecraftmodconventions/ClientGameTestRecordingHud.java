@@ -46,6 +46,7 @@ public final class ClientGameTestRecordingHud {
     private static volatile String caption = "";
     private static volatile int captionTextLines;
     private static volatile int captionShownTick;
+    private static volatile int captionShownGuiTick;
     private static volatile PerformanceOverlayPlacement overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
     private static final AtomicInteger CAPTION_IDS = new AtomicInteger();
     /** The id of the caption this frame's panel drew, or {@link #NO_CAPTION}. */
@@ -80,6 +81,8 @@ public final class ClientGameTestRecordingHud {
         String text = captionOf(title, subtitle);
         captionTextLines = (clean(title).isBlank() ? 0 : 1) + (clean(subtitle).isBlank() ? 0 : 1);
         captionShownTick = RuntimeChecks.clientTicks();
+        Minecraft client = Minecraft.getInstance();
+        captionShownGuiTick = client == null ? 0 : client.gui.hud.getGuiTicks();
         if (!isEnabledForEnvironment()) {
             RuntimeChecks.caption(id, text);
             return;
@@ -160,6 +163,7 @@ public final class ClientGameTestRecordingHud {
         caption = "";
         captionTextLines = 0;
         captionShownTick = 0;
+        captionShownGuiTick = 0;
         CAPTION_IDS.set(0);
         drawnCaptionId = NO_CAPTION;
         overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
@@ -182,6 +186,10 @@ public final class ClientGameTestRecordingHud {
     /** The client ticks since the current caption was shown, from the run's client tick count. */
     static int captionAgeTicks() {
         return Math.max(0, RuntimeChecks.clientTicks() - captionShownTick);
+    }
+
+    static int captionShownGuiTick() {
+        return captionShownGuiTick;
     }
 
     /** The caption on screen, the title and subtitle of the current step joined by {@code " | "}, or empty. */
