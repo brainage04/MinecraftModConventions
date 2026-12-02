@@ -536,6 +536,16 @@ The long-drop warning is two chat messages that draw as three lines (one, then t
 | `ClientGameTestCommands.chatLines(context)` | The text of every message the panel holds. |
 | `ClientGameTestCommands.clickChatCommand(context, command, settleTicks)` | Clicks a chat line's run-command link, such as `[ACCEPT]`, with the cursor resting over it first. |
 
+### Scene coverage and grid checks
+
+Two runtime helpers let a client GameTest check its own scenarios before recording starts:
+
+| Call | What it does |
+| --- | --- |
+| `EnchantmentCoverage.exclusiveTo(registries, itemTag)` | Walks the enchantment registry and returns every enchantment key whose `supportedItems` holder set unwraps to `itemTag` (for example `ItemTags.MACE_ENCHANTABLE` or `ItemTags.TRIDENT_ENCHANTABLE`), ordered by identifier. |
+| `EnchantmentCoverage.requireCovered(scenario, registries, itemTag, shown[, exemptions])` | Fails with an `AssertionError` when any enchantment exclusive to `itemTag` is missing from `shown` and `exemptions`. Every exemption must target an enchantment required for `itemTag`, must not also appear in `shown`, and must carry a non-blank reason. |
+| `SceneGridCheck.requireRegularGrid(scene, positions[, rows, columns], tolerance)` | Fails with an `AssertionError` unless `positions` lies on an evenly spaced rectangular grid on the XZ plane within `tolerance` blocks. Returns `SceneGridCheck.GridMetrics` with the row and column counts, fitted spacings and worst axis deviations. |
+
 ### Input overlay
 
 Every recording draws a keystrokes overlay in the bottom-right corner, in BrainageHUD's keystrokes HUD style: nine caps and a clicks-per-second row, always on screen, each cap lit while its key is down. The capture holds no operating-system cursor, and a click is a key held for a moment, so without the overlay a right click on a block or a click on a chat link is invisible.
