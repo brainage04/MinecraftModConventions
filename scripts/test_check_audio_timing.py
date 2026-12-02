@@ -27,6 +27,7 @@ def write_synthetic_recording(
     stage_presses_s: list[tuple[str, float, float, list[float]]],
     click_times_s: list[float],
     extra_clicks: list[tuple[float, float]] | None = None,
+    pcm_hook=None,
 ) -> tuple[Path, Path, Path]:
     """Builds a small synthetic mp4 (AAC audio + blank video) with matching events.jsonl and json."""
     sr = check_audio_timing.SAMPLE_RATE
@@ -48,6 +49,8 @@ def write_synthetic_recording(
         mix_click(click_t, CLICK_AMPLITUDE)
     for click_t, amplitude in (extra_clicks or []):
         mix_click(click_t, amplitude)
+    if pcm_hook is not None:
+        pcm_hook(pcm, sr)
 
     raw_pcm = directory / f"{name}.s16le"
     raw_pcm.write_bytes(pcm.tobytes())
@@ -117,12 +120,18 @@ class ArgumentsAndSpacingTest(unittest.TestCase):
         self.assertEqual(only_video.stride, [])
 
         explicit = check_audio_timing.arguments([
-            "--stride", "stage.a=2", "--stride", "stage.b=1",
+            "--stride", "stage.a=2", "--stride", "stage.a=2:0", "--stride", "stage.b=2:1",
             "take.mp4", "take.events.jsonl", "take.json",
         ])
         self.assertEqual(explicit.events, Path("take.events.jsonl"))
         self.assertEqual(explicit.meta, Path("take.json"))
-        self.assertEqual(check_audio_timing.parse_strides(explicit.stride), {"stage.a": 2, "stage.b": 1})
+        self.assertEqual(
+            check_audio_timing.parse_strides(explicit.stride),
+            {
+                "stage.a": check_audio_timing.StrideSpec(2, 0),
+                "stage.b": check_audio_timing.StrideSpec(2, 1),
+            },
+        )
 
     def test_extra_or_missing_arguments_exit_two(self) -> None:
         for argv in ([], ["a.mp4", "b.jsonl", "c.json", "extra"]):
@@ -132,7 +141,22 @@ class ArgumentsAndSpacingTest(unittest.TestCase):
                 self.assertEqual(exit_.exception.code, 2)
 
     def test_invalid_stride_specs_exit_two(self) -> None:
-        for bad in (["noequals"], ["=2"], ["stage="], ["stage=0"], ["stage=-1"], ["stage=abc"], ["a=1", "a=2"]):
+        bad_cases = (
+            ["noequals"],
+            ["=2"],
+            ["stage="],
+            ["stage=0"],
+            ["stage=-1"],
+            ["stage=abc"],
+            ["stage=2:"],
+            ["stage=2:2"],
+            ["stage=2:-1"],
+            ["stage=2:abc"],
+            ["stage=2:0:1"],
+            ["a=1", "a=2"],
+            ["a=2", "a=2:1"],
+        )
+        for bad in bad_cases:
             with self.subTest(bad=bad):
                 with self.assertRaises(check_audio_timing.InputError):
                     check_audio_timing.parse_strides(bad)
@@ -197,6 +221,52 @@ class SyntheticAudioTimingTest(unittest.TestCase):
                 stride_status = check_audio_timing.main(["--stride", "stage.iframes=2", str(video)])
             self.assertEqual(stride_status, 0, buf_stride.getvalue())
             self.assertIn("PASS stage.iframes", buf_stride.getvalue())
+
+    def test_stride_phase_is_explicit_for_five_press_stages(self) -> None:
+        presses = [0.500, 0.750, 1.000, 1.250, 1.500]
+        with tempfile.TemporaryDirectory() as tmp:
+            # Five presses with hits on presses 1 and 3 (phase 1): passes with 2:1, fails with phase 0.
+            phase1_clicks = [presses[1] + 0.080, presses[3] + 0.080]
+            vid_p1, ev_p1, meta_p1 = write_synthetic_recording(
+                Path(tmp), "phase1", 2.2, [("stage.p1", 0.3, 2.0, presses)], phase1_clicks
+            )
+            buf_p1 = io.StringIO()
+            with contextlib.redirect_stdout(buf_p1):
+                status_p1 = check_audio_timing.main([
+                    "--stride", "stage.p1=2:1", str(vid_p1), str(ev_p1), str(meta_p1)
+                ])
+            self.assertEqual(status_p1, 0, buf_p1.getvalue())
+            self.assertIn("PASS stage.p1: 2/2 onsets", buf_p1.getvalue())
+
+            buf_p1_wrong = io.StringIO()
+            with contextlib.redirect_stdout(buf_p1_wrong):
+                status_p1_wrong = check_audio_timing.main([
+                    "--stride", "stage.p1=2", str(vid_p1), str(ev_p1), str(meta_p1)
+                ])
+            self.assertEqual(status_p1_wrong, 1, buf_p1_wrong.getvalue())
+            self.assertIn("FAIL stage.p1: missing or merged hits", buf_p1_wrong.getvalue())
+
+            # Five presses with phase-0 hits on presses 0 and 2 only (missing third hit on press 4):
+            # fails with phase 0 (missing hit) and fails with phase 1 (pairing never shifts to audio).
+            phase0_missing = [presses[0] + 0.080, presses[2] + 0.080]
+            vid_p0, ev_p0, meta_p0 = write_synthetic_recording(
+                Path(tmp), "phase0_missing", 2.2, [("stage.p0", 0.3, 2.0, presses)], phase0_missing
+            )
+            buf_p0 = io.StringIO()
+            with contextlib.redirect_stdout(buf_p0):
+                status_p0 = check_audio_timing.main([
+                    "--stride", "stage.p0=2", str(vid_p0), str(ev_p0), str(meta_p0)
+                ])
+            self.assertEqual(status_p0, 1, buf_p0.getvalue())
+            self.assertIn("FAIL stage.p0: missing or merged hits", buf_p0.getvalue())
+
+            buf_p0_as_p1 = io.StringIO()
+            with contextlib.redirect_stdout(buf_p0_as_p1):
+                status_p0_as_p1 = check_audio_timing.main([
+                    "--stride", "stage.p0=2:1", str(vid_p0), str(ev_p0), str(meta_p0)
+                ])
+            self.assertEqual(status_p0_as_p1, 1, buf_p0_as_p1.getvalue())
+            self.assertIn("FAIL stage.p0: early sound", buf_p0_as_p1.getvalue())
 
     def test_bunched_click_track_fails_on_gap_deviation_and_spread(self) -> None:
         presses = [0.500, 0.750, 1.000, 1.250, 1.500, 1.750, 2.000, 2.250]
@@ -342,18 +412,93 @@ class SyntheticAudioTimingTest(unittest.TestCase):
             self.assertIn("FAIL stage.tight: early sound", output_h1)
             self.assertNotIn("missing or merged hits", output_h1)
 
-            # A click inside the previous stage (before prev_stage.end_s) stays excluded by the boundary.
-            clicks_normal = [0.250] + [p + 0.075 for p in presses]
+            # A silent touching zero-press stage does not clamp the next stage's 150 ms pre-search,
+            # so an early Hit 1 at -50 ms (inside the silent stage) is detected as early sound.
+            clicks_hit1_in_silent = [presses[0] - 0.050] + [p + 0.075 for p in presses[1:]]
+            video_silent_prev, events_silent_prev, meta_silent_prev = write_synthetic_recording(
+                Path(tmp), "silent_prev", 2.8,
+                [("stage.ready", 0.100, 0.497, []), ("stage.tight", stage_start, 2.6, presses)],
+                clicks_hit1_in_silent,
+            )
+            buf_silent_prev = io.StringIO()
+            with contextlib.redirect_stdout(buf_silent_prev):
+                status_silent_prev = check_audio_timing.main([
+                    str(video_silent_prev), str(events_silent_prev), str(meta_silent_prev)
+                ])
+            output_silent_prev = buf_silent_prev.getvalue()
+            self.assertEqual(status_silent_prev, 1, output_silent_prev)
+            self.assertIn("FAIL stage.tight: early sound", output_silent_prev)
+            self.assertNotIn("missing or merged hits", output_silent_prev)
+
+            # A click inside a checked previous stage within PRE_SEARCH_S stays excluded by its end boundary.
+            # Last prev click sits at 1.400 s, 100 ms before next_presses[0] = 1.500 s (inside PRE_SEARCH_S = 150 ms).
+            prev_presses = [0.575, 0.825, 1.075, 1.325]
+            next_presses = [1.500, 1.750, 2.000, 2.250]
+            prev_clicks = [p + 0.075 for p in prev_presses]
+            next_clicks = [p + 0.075 for p in next_presses]
             video_prev, events_prev, meta_prev = write_synthetic_recording(
                 Path(tmp), "prev_boundary", 2.8,
-                [("stage.prev", 0.100, 0.350, []), ("stage.tight", stage_start, 2.6, presses)],
-                clicks_normal,
+                [("stage.prev", 0.400, 1.450, prev_presses), ("stage.tight", 1.498, 2.6, next_presses)],
+                prev_clicks + next_clicks,
             )
             buf_prev = io.StringIO()
             with contextlib.redirect_stdout(buf_prev):
                 status_prev = check_audio_timing.main([str(video_prev), str(events_prev), str(meta_prev)])
             self.assertEqual(status_prev, 0, buf_prev.getvalue())
-            self.assertIn("PASS stage.tight: 8/8 onsets", buf_prev.getvalue())
+            self.assertIn("PASS stage.prev: 4/4 onsets", buf_prev.getvalue())
+            self.assertIn("PASS stage.tight: 4/4 onsets", buf_prev.getvalue())
+
+    def test_sustained_hit_tail_with_sharp_internal_step_is_not_an_extra_onset(self) -> None:
+        presses = [0.500, 0.750, 1.000, 1.250, 1.500, 1.750]
+        clicks = [p + 0.075 for p in presses]
+
+        def add_sustained_tails(pcm: array.array, sr: int) -> None:
+            # Each hit carries a loud low-frequency sustained tail (250 Hz, amplitude 0.28) from +12 ms to +110 ms,
+            # with a sharp 2000 Hz internal step at +80 ms at the same envelope peak (matching round 11 sword tails).
+            tail_amp = 0.28
+            for hit_t in clicks:
+                start_i = int((hit_t + 0.012) * sr)
+                step_i = int((hit_t + 0.080) * sr)
+                step_end_i = int((hit_t + 0.095) * sr)
+                end_i = int((hit_t + 0.110) * sr)
+                for idx in range(start_i, min(end_i, len(pcm))):
+                    t = (idx - start_i) / sr
+                    if step_i <= idx < step_end_i:
+                        dt = (idx - step_i) / sr
+                        val = int(tail_amp * math.sin(2.0 * math.pi * CLICK_FREQ_HZ * dt) * 32767)
+                    else:
+                        val = int(tail_amp * math.sin(2.0 * math.pi * 250.0 * t) * 32767)
+                    pcm[idx] = max(-32768, min(32767, val))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            video, events, meta = write_synthetic_recording(
+                Path(tmp), "tail_step", 2.3,
+                [("stage.tail", 0.3, 2.1, presses)], clicks, pcm_hook=add_sustained_tails,
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                status = check_audio_timing.main([str(video), str(events), str(meta)])
+            self.assertEqual(status, 0, buf.getvalue())
+            self.assertIn("PASS stage.tail: 6/6 onsets", buf.getvalue())
+
+    def test_mixed_loudness_stage_with_two_loud_and_two_normal_hits_passes(self) -> None:
+        presses = [0.500, 0.750, 1.000, 1.250]
+        mixed_clicks = [
+            (presses[0] + 0.075, 0.32),
+            (presses[1] + 0.075, 0.165),
+            (presses[2] + 0.075, 0.32),
+            (presses[3] + 0.075, 0.165),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            video, events, meta = write_synthetic_recording(
+                Path(tmp), "mixed_loudness", 1.9,
+                [("stage.mixed", 0.3, 1.7, presses)], [], extra_clicks=mixed_clicks,
+            )
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                status = check_audio_timing.main([str(video), str(events), str(meta)])
+            self.assertEqual(status, 0, buf.getvalue())
+            self.assertIn("PASS stage.mixed: 4/4 onsets", buf.getvalue())
 
     def test_sparse_long_stage_rejects_background_transients_above_min_floor(self) -> None:
         # 5 s stage with 4 presses (1 s spacing) and stride 2 -> 2 real hits (30 ms total, 0.6% of window).
@@ -423,7 +568,13 @@ class MalformedInputExitCodeTest(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # 6. Audio-less video.
+            # 6. Non-UTF-8 bytes in metadata and event logs.
+            non_utf8_meta = root / "binary_meta.json"
+            non_utf8_meta.write_bytes(b"\xff\xfe\x80\x81")
+            non_utf8_events = root / "binary.events.jsonl"
+            non_utf8_events.write_bytes(b"\xff\xfe\x80\x81")
+
+            # 7. Audio-less video.
             no_audio = root / "no_audio.mp4"
             subprocess.run(
                 [
@@ -444,6 +595,8 @@ class MalformedInputExitCodeTest(unittest.TestCase):
                 ("malformed_events_json", [str(video), str(bad_events), str(meta)]),
                 ("non_object_events_line", [str(video), str(list_events), str(meta)]),
                 ("missing_stage_id", [str(video), str(missing_stage_id), str(meta)]),
+                ("non_utf8_meta", [str(video), str(events), str(non_utf8_meta)]),
+                ("non_utf8_events", [str(video), str(non_utf8_events), str(meta)]),
                 ("audioless_video", [str(no_audio), str(events), str(meta)]),
             ]
             for label, argv in cases:

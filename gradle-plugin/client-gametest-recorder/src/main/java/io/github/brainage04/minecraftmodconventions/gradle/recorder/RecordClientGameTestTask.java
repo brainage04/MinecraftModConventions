@@ -86,7 +86,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     /**
      * Longest single OpenAL loopback render batch allowed inside the kept recording interval, in milliseconds.
-     * A healthy 5 ms cadence stays at 5 to 15 ms, whereas round 11 stalled for 100 to 280 ms and bunched hit sounds.
+     * Matches {@code GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_MS}. A healthy 5 ms cadence stays at 5 to 15 ms,
+     * whereas round 11 stalled for 100 to 280 ms and bunched hit sounds.
      */
     static final double MAX_GAME_SOUND_RENDER_BATCH_MS = 40.0;
 
