@@ -28,6 +28,13 @@ public final class ClientGameTestCommands {
     /** Ticks {@link #awaitChat} waits for a server reply by default. */
     public static final int DEFAULT_CHAT_TIMEOUT_TICKS = 200;
     private static final String ALL_MESSAGES_FIELD = "allMessages";
+    private static final String TRIMMED_MESSAGES_FIELD = "trimmedMessages";
+    /**
+     * Client ticks after a chat message arrives that its lines stop being drawn while the chat screen is closed:
+     * the fade's {@code tickDelta / 200.0} reaches zero there ({@code ChatComponent.java:494}, 26.3 sources),
+     * and vanilla exposes no constant for it.
+     */
+    static final int CHAT_LINE_VISIBLE_TICKS = 200;
 
     private ClientGameTestCommands() {
     }
@@ -105,8 +112,42 @@ public final class ClientGameTestCommands {
         });
     }
 
+    /**
+     * How many lines of chat the panel draws now: each wrapped line counts once, as drawn, so a message that wraps
+     * to three lines is three. A message's lines fade out {@link #CHAT_LINE_VISIBLE_TICKS} client ticks after it
+     * arrived, unless the chat screen is open. The scroll position is not read: a film never scrolls the chat.
+     */
+    public static int visibleChatLines(ClientGameTestContext context) {
+        Objects.requireNonNull(context, "context");
+        return context.computeOnClient(client -> {
+            if (client == null) {
+                return 0; // a context without a client, such as the unit tests' RecordingTestContext, draws no chat
+            }
+            ChatComponent chat = client.gui.hud.getChat();
+            try {
+                Field field = ChatComponent.class.getDeclaredField(TRIMMED_MESSAGES_FIELD);
+                field.setAccessible(true);
+                @SuppressWarnings("unchecked")
+                List<GuiMessage.Line> lines = (List<GuiMessage.Line>) field.get(chat);
+                int[] addedTimes = lines.stream().mapToInt(GuiMessage.Line::addedTime).toArray();
+                return visibleChatLines(addedTimes, chat.getLinesPerPage(), client.gui.hud.getGuiTicks(),
+                        chat.isChatFocused());
+            } catch (ReflectiveOperationException exception) {
+                throw new AssertionError("Cannot read the client's chat lines", exception);
+            }
+        });
+    }
+
+    /** {@link #visibleChatLines(ClientGameTestContext)} from the lines' arrival ticks, newest line first. */
     static int visibleChatLines(int[] addedTimes, int linesPerPage, int guiTicks, boolean focused) {
-        return 0;
+        int drawn = Math.min(addedTimes.length, linesPerPage);
+        int visible = 0;
+        for (int index = 0; index < drawn; index++) {
+            if (focused || guiTicks - addedTimes[index] < CHAT_LINE_VISIBLE_TICKS) {
+                visible++;
+            }
+        }
+        return visible;
     }
 
     /** Waits until each of these texts appears in some chat message, then fails naming what is there. */

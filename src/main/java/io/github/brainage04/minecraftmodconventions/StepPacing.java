@@ -1,19 +1,38 @@
 package io.github.brainage04.minecraftmodconventions;
 
-/** The recorder's pause rule for a filmed step. */
+import net.minecraft.SharedConstants;
+
+/**
+ * The recorder's one pause rule for a filmed step: a step holds half a second, and half a second more for each
+ * block of text on screen (the owner's rule, A-3500). Every time is in client ticks.
+ *
+ * <p>All three numbers are the owner's half second. A tick count that is not a multiple of it rounds up to the
+ * next one, so a reading time worked out in ticks lands on the same grid.
+ */
 public final class StepPacing {
-    public static final int STEP_HOLD_QUANTUM = 1;
-    public static final int STEP_BASE_HOLD = 0;
-    public static final int STEP_HOLD_PER_TEXT_BLOCK = 0;
+    /** The step the hold grows in: half a second, 10 ticks ({@code SharedConstants.java:139} is 20 ticks a second). */
+    public static final int STEP_HOLD_QUANTUM = SharedConstants.TICKS_PER_SECOND / 2;
+    /** What a step holds with no text on screen. The owner's rule, A-3500. */
+    public static final int STEP_BASE_HOLD = STEP_HOLD_QUANTUM;
+    /** What each block of text adds. The owner's rule, A-3500. */
+    public static final int STEP_HOLD_PER_TEXT_BLOCK = STEP_HOLD_QUANTUM;
 
     private StepPacing() {
     }
 
+    /** The ticks a step holds with {@code textBlocks} blocks of text on screen. */
     public static int holdTicks(int textBlocks) {
-        return 0;
+        if (textBlocks < 0) {
+            throw new IllegalArgumentException("textBlocks must not be negative: " + textBlocks);
+        }
+        return roundUpToStep(Math.addExact(STEP_BASE_HOLD, Math.multiplyExact(textBlocks, STEP_HOLD_PER_TEXT_BLOCK)));
     }
 
+    /** {@code ticks} rounded up to a multiple of {@link #STEP_HOLD_QUANTUM}. */
     public static int roundUpToStep(int ticks) {
-        return ticks;
+        if (ticks < 0) {
+            throw new IllegalArgumentException("ticks must not be negative: " + ticks);
+        }
+        return Math.multiplyExact(Math.ceilDiv(ticks, STEP_HOLD_QUANTUM), STEP_HOLD_QUANTUM);
     }
 }
