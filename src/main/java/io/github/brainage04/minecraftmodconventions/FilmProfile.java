@@ -135,6 +135,11 @@ enum FilmProfile {
         throw new IllegalArgumentException("Unknown film setting \"" + id + "\". The film profile holds: " + ids());
     }
 
+    /** Stub: whether a batch of put-back settings includes one the client tells the server. */
+    static boolean sentToServer(long mask) {
+        return false;
+    }
+
     /** The setting a film opts out of: {@code id} must be a name of the profile and {@code reason} must say why. */
     static FilmProfile forOptOut(String id, String reason) {
         FilmProfile setting = byId(id);

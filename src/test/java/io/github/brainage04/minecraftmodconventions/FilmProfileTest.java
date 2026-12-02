@@ -82,6 +82,15 @@ class FilmProfileTest {
     }
 
     @Test
+    void onlyRenderDistanceAndParticlesAreSentToTheServerInTheClientInformation() {
+        for (FilmProfile setting : FilmProfile.ALL) {
+            boolean expected = setting == FilmProfile.RENDER_DISTANCE || setting == FilmProfile.PARTICLES;
+            assertEquals(expected, FilmProfile.sentToServer(1L << setting.ordinal()), setting.id());
+        }
+        assertFalse(FilmProfile.sentToServer(0));
+    }
+
+    @Test
     void valuesPrintTheWayAMessageShowsThem() {
         assertEquals("30", FilmProfile.FOV.format(30));
         assertEquals("0.5", FilmProfile.GAMMA.format(FilmProfile.encode(0.5)));

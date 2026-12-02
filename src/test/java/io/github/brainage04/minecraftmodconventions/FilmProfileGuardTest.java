@@ -5,7 +5,9 @@ import org.junit.jupiter.api.Test;
 import java.lang.management.ManagementFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The drift and opt-out state machine behind R6, fed the values a client would read. */
 class FilmProfileGuardTest {
@@ -174,6 +176,41 @@ class FilmProfileGuardTest {
 
         assertNull(guard.closeStage(STAGE));
         assertNull(guard.outsideFailure());
+    }
+
+    @Test
+    void aRestoreBatchThatPutsBackRenderDistanceOrParticlesNeedsABroadcast() {
+        begin();
+        guard.openStage();
+        client[FilmProfile.RENDER_DISTANCE.ordinal()] = 4;
+        assertTrue(FilmProfile.sentToServer(guard.check(client, true)));
+        client[FilmProfile.RENDER_DISTANCE.ordinal()] = FilmProfileTestValues.LAUNCH_RENDER_DISTANCE;
+        client[FilmProfile.PARTICLES.ordinal()] = 2;
+        assertTrue(FilmProfile.sentToServer(guard.check(client, true)));
+    }
+
+    @Test
+    void aRestoreBatchOfSettingsTheServerNeverSeesNeedsNoBroadcast() {
+        begin();
+        guard.openStage();
+        setFov(FilmProfileTestValues.DRIFTED_FOV);
+        client[FilmProfile.GUI_SCALE.ordinal()] = 2;
+        client[FilmProfile.CAMERA_TYPE.ordinal()] = 1;
+
+        assertFalse(FilmProfile.sentToServer(guard.check(client, true)));
+    }
+
+    @Test
+    void aStageAfterAnOptedOutOneReportsItsFirstUnauthorizedChange() {
+        begin();
+        guard.openStage();
+        guard.allow(FilmProfile.FOV, false);
+        assertNull(guard.closeStage("a"));
+        guard.openStage();
+        setFov(FilmProfileTestValues.DRIFTED_FOV);
+
+        assertEquals(FOV_BIT, guard.check(client, true));
+        assertEquals(drift("b", "fov", "30", "70"), guard.closeStage("b"));
     }
 
     @Test

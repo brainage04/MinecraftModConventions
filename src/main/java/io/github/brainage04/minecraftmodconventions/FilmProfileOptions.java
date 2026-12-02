@@ -42,6 +42,10 @@ final class FilmProfileOptions {
         out[FilmProfile.WEATHER_RADIUS.ordinal()] = options.weatherRadius().get();
     }
 
+    /** Stub: the {@link Options}-backed settings of {@link #read}. */
+    static void readOptions(Options options, long[] out) {
+    }
+
     /** Puts {@code setting} back to {@code value}, which allocates: it runs only when a setting drifted. */
     static void write(Minecraft client, FilmProfile setting, long value) {
         Options options = client.options;

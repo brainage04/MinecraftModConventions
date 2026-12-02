@@ -140,6 +140,22 @@ class RuntimeChecksTest {
     }
 
     @Test
+    void aCaptionSpanThatDriftedASettingFailsTheTakeWhenTheFilmSwitchesToMarkers() {
+        RuntimeChecks.holdSettings(FilmProfileTestValues.launched());
+        RuntimeChecks.caption("span", "Sword");
+        long[] client = FilmProfileTestValues.launched();
+        client[FilmProfile.FOV.ordinal()] = FilmProfileTestValues.DRIFTED_FOV;
+        RuntimeChecks.observeSettings(client);
+        client[FilmProfile.FOV.ordinal()] = FilmProfile.FOV.value();
+        assertEquals(0, RuntimeChecks.observeSettings(client));
+
+        AssertionError failure = assertThrows(AssertionError.class,
+                () -> RuntimeChecks.open(STAGE, StageOptions.DEFAULT));
+
+        assertTrue(failure.getMessage().startsWith("R6 FAIL stage span: fov was 30"), failure.getMessage());
+    }
+
+    @Test
     void aSettingOptedOutOfForTheTakeNeverFailsIt() {
         RuntimeChecks.holdSettings(FilmProfileTestValues.launched());
         RuntimeChecks.allowSetting(FilmProfile.CAMERA_TYPE, "the film is shot in third person", true);
