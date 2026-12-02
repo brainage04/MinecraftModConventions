@@ -463,7 +463,7 @@ A recorded test prints the markers `scripts/trim_stages.py` reads and waits for 
 | Call | What it does |
 | --- | --- |
 | `ClientGameTestStages.markStage(id)`, `endStage(id)` | Prints `STAGE_START <epoch ms> <id>` and `STAGE_END <epoch ms> <id>`, the one format the trim scripts parse. The id is one non-blank token. |
-| `ClientGameTestStages.endStage(context, id)` | Holds the step by the [pacing rule](#pacing), ends the stage, then leaves the scene as it is for `TRAIL_TICKS` (3 ticks, the 0.12 s the cut keeps after the end marker). |
+| `ClientGameTestStages.endStage(context, id)` | Holds the step by the [pacing rule](#pacing), ends the stage, then leaves the scene as it is for `TRAIL_TICKS` (4 ticks, 200 ms: the flipbook's `STAGE_TAIL_MS`, which R2 requires after every end marker, and more than the 0.12 s the cut keeps). |
 | `ClientGameTestStages.endStage(context, id, holdAfterTicks)` | The same hold and end marker, then leaves the scene as it is for `holdAfterTicks`, for the picture a cut keeps after the end. |
 | `ClientGameTestWaits.waitForChunkWindow(context, radius, timeoutTicks)` | Polls the client's chunk cache until every chunk in a circle of `radius` chunks around the player is fully loaded; pass the server's view distance minus two. |
 | `ClientGameTestWaits.waitForRenderSettled(context, idleTicks, timeoutTicks)` | Until the renderer has finished every chunk mesh for that many idle ticks. |

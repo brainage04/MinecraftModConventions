@@ -32,11 +32,16 @@ public final class ClientGameTestStages {
      */
     public static final int STAGE_TAIL_TICKS = StageChecks.STAGE_TAIL_TICKS;
 
-    /** The picture {@code scripts/trim_stages.py} keeps after an end marker, its {@code TRAIL} (line 29): 0.12 s. */
-    private static final int TRAIL_MILLIS = 120;
+    /**
+     * How long the film must hold every stage after its end marker: {@code STAGE_TAIL_MS} in
+     * {@code scripts/flipbook.py} (line 120), which fails R2 for a stage whose marker and tail are not in the video.
+     * It also covers the {@code TRAIL} the cut keeps after a marker ({@code scripts/trim_stages.py}, line 29, 0.12 s).
+     * {@code ClientGameTestStagesTest} reads both scripts and checks this value against them.
+     */
+    static final int STAGE_TAIL_MILLIS = 200;
 
-    /** The ticks a stage's scene stays as it is after its end marker, so the cut's trail still shows this stage. */
-    static final int TRAIL_TICKS = Math.ceilDiv(TRAIL_MILLIS, SharedConstants.MILLIS_PER_TICK);
+    /** The ticks a stage's scene stays as it is after its end marker, {@link #STAGE_TAIL_MILLIS} rounded up. */
+    static final int TRAIL_TICKS = Math.ceilDiv(STAGE_TAIL_MILLIS, SharedConstants.MILLIS_PER_TICK);
 
     private ClientGameTestStages() {
     }
