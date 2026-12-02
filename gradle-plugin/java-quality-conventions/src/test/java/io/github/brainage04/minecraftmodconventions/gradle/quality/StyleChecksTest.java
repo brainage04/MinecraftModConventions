@@ -540,6 +540,32 @@ class StyleChecksTest {
     }
 
     @Test
+    void fixStyleKeepsAnEnhancedForVariableReassignedInElseMutable() throws Exception {
+        clearSources();
+        source("ConditionalLoop", """
+                final class ConditionalLoop {
+                    int sum(final int[] values, final boolean flag) {
+                        int total = 0;
+                        for (int value : values) {
+                            if (flag) {
+                                total += value;
+                            } else {
+                                value++;
+                                total += value;
+                            }
+                        }
+                        return total;
+                    }
+                }
+                """);
+
+        runner(FIX_STYLE_TASK).build();
+        runner("compileJava").build();
+        String fixed = Files.readString(projectDir.resolve("src/main/java/ConditionalLoop.java"));
+        assertTrue(fixed.contains("for (int value : values)"), fixed);
+    }
+
+    @Test
     void oneFixStyleRunOfAMultiLoaderLayoutIsFinal() throws Exception {
         clearSources();
         write("settings.gradle", "rootProject.name = 'fixture'\ninclude 'common', 'loader'\n");
