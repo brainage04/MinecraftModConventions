@@ -561,6 +561,10 @@ class StyleChecksTest {
                             this.value++;
                             total += value;
                         }
+                        for (int[] row : rows) {
+                            ++row[0];
+                            total += row[0];
+                        }
                         return total;
                     }
 

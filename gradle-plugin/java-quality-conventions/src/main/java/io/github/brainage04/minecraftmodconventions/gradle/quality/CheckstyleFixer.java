@@ -190,8 +190,16 @@ final class CheckstyleFixer {
             if (token.kind() != Kind.IDENT || !token.text().equals(name) || tokens.get(use - 1).is(".")) {
                 continue;
             }
-            String after = operatorsAfter(tokens, use);
-            String before = operatorsBefore(tokens, use);
+            int first = use;
+            int last = use;
+            while (first > 0 && last + 1 < end && tokens.get(first - 1).is("(")
+                    && tokens.get(last + 1).is(")") && JavaTokens.matching(tokens, first - 1) == last + 1) {
+                first--;
+                last++;
+            }
+            String after = operatorsAfter(tokens, last);
+            boolean qualified = last + 1 < end && (tokens.get(last + 1).is(".") || tokens.get(last + 1).is("["));
+            String before = qualified ? "" : operatorsBefore(tokens, first);
             if (ASSIGNMENT_OPERATORS.contains(after) || (after.startsWith("=") && !after.startsWith("=="))
                     || after.startsWith("++") || after.startsWith("--")
                     || before.endsWith("++") || before.endsWith("--")) {
