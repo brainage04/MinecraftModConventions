@@ -580,8 +580,17 @@ class StyleChecksTest {
                 }
                 """);
 
+        runner("rewriteRun").build();
+        git("init", "--quiet");
+        git("add", testPath);
+        git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "--quiet", "-m", "Formatted source");
         runner(FIX_STYLE_TASK).build();
         String once = Files.readString(projectDir.resolve(testPath));
+        write(testPath, Files.readString(fixtures.resolve("JsonFileTest.java.fixture")));
+        runner(FIX_STYLE_TASK).build();
+        assertEquals(once, Files.readString(projectDir.resolve(testPath)),
+                "restored worktree bytes are formatted even when the result equals Git HEAD");
         runner(FIX_STYLE_TASK).build();
 
         assertEquals(once, Files.readString(projectDir.resolve(testPath)),
@@ -814,6 +823,14 @@ class StyleChecksTest {
                 .withProjectDir(projectDir.toFile())
                 .withPluginClasspath()
                 .withArguments(arguments);
+    }
+
+    private void git(String... arguments) throws Exception {
+        List<String> command = new java.util.ArrayList<>(List.of("git"));
+        command.addAll(List.of(arguments));
+        Process process = new ProcessBuilder(command).directory(projectDir.toFile()).redirectErrorStream(true).start();
+        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0, process.waitFor(), output);
     }
 
     private void source(String name, String content) throws IOException {
