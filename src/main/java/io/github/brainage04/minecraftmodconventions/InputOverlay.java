@@ -52,7 +52,7 @@ public final class InputOverlay {
     static final int KEY_PADDING = 2;
 
     /**
-     * One spare pixel a widened cap keeps to the right of its label. The label's ink and its drop
+     * One spare pixel a widened cap keeps beside its label (on the left, {@link #labelX}). The label's ink and its drop
      * shadow already sit inside the label's advance (the ink is one pixel narrower, the shadow takes
      * that pixel, {@link #labelX}), so this pixel is not needed to avoid clipping: it keeps a cap
      * from being exactly as wide as its text.

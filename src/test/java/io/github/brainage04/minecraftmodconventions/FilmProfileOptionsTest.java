@@ -55,5 +55,6 @@ class FilmProfileOptionsTest {
         assertEquals(FilmProfile.GAMMA.value(), values[FilmProfile.GAMMA.ordinal()]);
         assertEquals(FilmProfile.CAMERA_TYPE.value(), values[FilmProfile.CAMERA_TYPE.ordinal()]);
         assertEquals(FilmProfile.encode(1.0), values[FilmProfile.SCREEN_EFFECT_SCALE.ordinal()]);
+        assertEquals(FilmProfile.DAMAGE_TILT_STRENGTH.value(), values[FilmProfile.DAMAGE_TILT_STRENGTH.ordinal()]);
     }
 }
