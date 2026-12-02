@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SceneGridCheckTest {
     private static final double GRID_TOLERANCE = 0.05D;
+    private static final double ASYMMETRIC_TOLERANCE = 0.051D;
     private static final double DELTA = 1.0E-6D;
     private static final double FLOOR_Y = 64.0D;
 
@@ -124,6 +125,122 @@ class SceneGridCheckTest {
     }
 
     @Test
+    void unevenRowSpacingFailsEvenWhenColumnsMatch() {
+        List<Vec3> stretchedRows =
+                List.of(
+                        new Vec3(-1.5D, FLOOR_Y, 0.0D),
+                        new Vec3(1.5D, FLOOR_Y, 0.0D),
+                        new Vec3(-1.5D, FLOOR_Y, 3.0D),
+                        new Vec3(1.5D, FLOOR_Y, 3.0D),
+                        new Vec3(-1.5D, FLOOR_Y, 8.0D),
+                        new Vec3(1.5D, FLOOR_Y, 8.0D));
+
+        assertNotNull(
+                SceneGridCheck.gridViolation(
+                        "showcase.rows", stretchedRows, 3, 2, GRID_TOLERANCE));
+        assertNotNull(
+                SceneGridCheck.gridViolation("showcase.rows", stretchedRows, GRID_TOLERANCE));
+    }
+
+    @Test
+    void asymmetricJitterWithinTolerancePassesSingleAndTwoRowGrids() {
+        List<Vec3> gptSingleRow =
+                List.of(
+                        new Vec3(0.05D, FLOOR_Y, 0.0D),
+                        new Vec3(4.05D, FLOOR_Y, 0.0D),
+                        new Vec3(7.95D, FLOOR_Y, 0.0D),
+                        new Vec3(12.05D, FLOOR_Y, 0.0D));
+        SceneGridCheck.GridMetrics gptRowMetrics =
+                SceneGridCheck.requireRegularGrid(
+                        "showcase.asymmetric_single", gptSingleRow, 1, 4, ASYMMETRIC_TOLERANCE);
+        assertEquals(4.0D, gptRowMetrics.columnSpacing(), DELTA);
+        assertEquals(
+                gptRowMetrics,
+                SceneGridCheck.requireRegularGrid(
+                        "showcase.asymmetric_single", gptSingleRow, ASYMMETRIC_TOLERANCE));
+
+        List<Vec3> gptTwoRows =
+                List.of(
+                        new Vec3(0.05D, FLOOR_Y, -10.5D),
+                        new Vec3(4.05D, FLOOR_Y, -10.5D),
+                        new Vec3(7.95D, FLOOR_Y, -10.5D),
+                        new Vec3(12.05D, FLOOR_Y, -10.5D),
+                        new Vec3(0.05D, FLOOR_Y, -14.5D),
+                        new Vec3(4.05D, FLOOR_Y, -14.5D),
+                        new Vec3(7.95D, FLOOR_Y, -14.5D),
+                        new Vec3(12.05D, FLOOR_Y, -14.5D));
+        assertNull(
+                SceneGridCheck.gridViolation(
+                        "showcase.asymmetric_two_rows", gptTwoRows, 2, 4, ASYMMETRIC_TOLERANCE));
+        assertNull(
+                SceneGridCheck.gridViolation(
+                        "showcase.asymmetric_two_rows", gptTwoRows, ASYMMETRIC_TOLERANCE));
+
+        List<Vec3> symmetricOutlierSingleRow =
+                List.of(
+                        new Vec3(-4.455D, FLOOR_Y, -39.5D),
+                        new Vec3(-1.545D, FLOOR_Y, -39.5D),
+                        new Vec3(1.545D, FLOOR_Y, -39.5D),
+                        new Vec3(4.455D, FLOOR_Y, -39.5D));
+        SceneGridCheck.GridMetrics outlierMetrics =
+                SceneGridCheck.requireRegularGrid(
+                        "showcase.minimax_single",
+                        symmetricOutlierSingleRow,
+                        1,
+                        4,
+                        GRID_TOLERANCE);
+        assertEquals(3.0D, outlierMetrics.columnSpacing(), DELTA);
+        assertEquals(
+                outlierMetrics,
+                SceneGridCheck.requireRegularGrid(
+                        "showcase.minimax_single", symmetricOutlierSingleRow, GRID_TOLERANCE));
+
+        List<Vec3> symmetricOutlierTwoRows =
+                List.of(
+                        new Vec3(-4.455D, FLOOR_Y, -10.5D),
+                        new Vec3(-1.545D, FLOOR_Y, -10.5D),
+                        new Vec3(1.545D, FLOOR_Y, -10.5D),
+                        new Vec3(4.455D, FLOOR_Y, -10.5D),
+                        new Vec3(-4.455D, FLOOR_Y, -14.5D),
+                        new Vec3(-1.545D, FLOOR_Y, -14.5D),
+                        new Vec3(1.545D, FLOOR_Y, -14.5D),
+                        new Vec3(4.455D, FLOOR_Y, -14.5D));
+        assertNull(
+                SceneGridCheck.gridViolation(
+                        "showcase.minimax_two_rows",
+                        symmetricOutlierTwoRows,
+                        2,
+                        4,
+                        GRID_TOLERANCE));
+        assertNull(
+                SceneGridCheck.gridViolation(
+                        "showcase.minimax_two_rows", symmetricOutlierTwoRows, GRID_TOLERANCE));
+    }
+
+    @Test
+    void inferredGridDoesNotMergeCloseRowsAboveMinSpacing() {
+        List<Vec3> closeRows =
+                List.of(
+                        new Vec3(0.0D, FLOOR_Y, 0.04D),
+                        new Vec3(3.0D, FLOOR_Y, 0.08D),
+                        new Vec3(0.0D, FLOOR_Y, 0.105D),
+                        new Vec3(3.0D, FLOOR_Y, 0.185D),
+                        new Vec3(0.0D, FLOOR_Y, 0.22D),
+                        new Vec3(3.0D, FLOOR_Y, 0.285D));
+
+        SceneGridCheck.GridMetrics explicit =
+                SceneGridCheck.requireRegularGrid(
+                        "showcase.close_rows", closeRows, 3, 2, GRID_TOLERANCE);
+        SceneGridCheck.GridMetrics inferred =
+                SceneGridCheck.requireRegularGrid(
+                        "showcase.close_rows", closeRows, GRID_TOLERANCE);
+
+        assertEquals(3, inferred.rows());
+        assertEquals(2, inferred.columns());
+        assertEquals(explicit, inferred);
+    }
+
+    @Test
     void singleRowAndSingleColumnGridsPass() {
         List<Vec3> singleRow =
                 List.of(
@@ -135,6 +252,9 @@ class SceneGridCheckTest {
                 SceneGridCheck.requireRegularGrid("showcase.hunger", singleRow, 1, 4, GRID_TOLERANCE);
         assertEquals(3.0D, rowMetrics.columnSpacing(), DELTA);
         assertEquals(0.0D, rowMetrics.rowSpacing(), DELTA);
+        assertEquals(
+                rowMetrics,
+                SceneGridCheck.requireRegularGrid("showcase.hunger", singleRow, GRID_TOLERANCE));
 
         List<Vec3> singleCol =
                 List.of(
@@ -145,6 +265,9 @@ class SceneGridCheckTest {
                 SceneGridCheck.requireRegularGrid("showcase.column", singleCol, 3, 1, GRID_TOLERANCE);
         assertEquals(0.0D, colMetrics.columnSpacing(), DELTA);
         assertEquals(4.0D, colMetrics.rowSpacing(), DELTA);
+        assertEquals(
+                colMetrics,
+                SceneGridCheck.requireRegularGrid("showcase.column", singleCol, GRID_TOLERANCE));
     }
 
     @Test
