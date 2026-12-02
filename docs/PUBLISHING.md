@@ -46,7 +46,7 @@ The build uses in-memory PGP signing when the signing environment variables are 
 
 ## Publish a release
 
-Pushing a tag that starts with `v` publishes the release. `.github/workflows/release.yml` runs on every `v*` tag push: it creates the GitHub release, attaches the Gradle plugin artifacts, and its `maven-central` job runs `./gradlew :publishToMavenCentral -PcentralPublishingType=automatic` with the repository secrets `CENTRAL_PORTAL_USERNAME`, `CENTRAL_PORTAL_PASSWORD`, `SIGNING_KEY` and `SIGNING_PASSWORD`. Central releases the deployment itself after validation, with no review step in the Portal. The job skips the publish, and prints a notice, when any of the four secrets is not set.
+Pushing a tag that starts with `v` publishes the release. `.github/workflows/release.yml` runs on every `v*` tag push: it creates the GitHub release, attaches the Gradle plugin artifacts, and its `maven-central` job runs `./gradlew :publishToMavenCentral -PcentralPublishingType=automatic` with the repo secrets `CENTRAL_PORTAL_USERNAME`, `CENTRAL_PORTAL_PASSWORD`, `SIGNING_KEY` and `SIGNING_PASSWORD`. Central releases the deployment itself after validation, with no review step in the Portal. The job skips the publish, and prints a notice, when any of the four secrets is not set.
 
 Before pushing the tag, `main` carries the release commit and `gradle.properties` has the version. A published version cannot be changed or removed from Central, so a broken release is fixed with the next version.
 
