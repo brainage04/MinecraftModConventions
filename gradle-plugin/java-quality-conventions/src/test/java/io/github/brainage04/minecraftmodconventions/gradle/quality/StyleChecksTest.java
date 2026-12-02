@@ -98,8 +98,6 @@ class StyleChecksTest {
                 }
                 """);
 
-        // FinalLocalVariable: a local that is never reassigned is final; one that changes, and an enhanced-for
-        // variable, are not.
         source("FinalLocalVariableHeld", """
                 import java.util.List;
 
@@ -107,7 +105,7 @@ class StyleChecksTest {
                     int sum(final List<Integer> values) {
                         final int base = 1;
                         int total = base;
-                        for (Integer value : values) {
+                        for (final Integer value : values) {
                             total += value;
                         }
                         return total;
