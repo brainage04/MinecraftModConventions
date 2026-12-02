@@ -17,6 +17,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(Gui.class)
 abstract class RecordingGuiMixin {
+    @Inject(method = "setScreen", at = @At("HEAD"))
+    private void recordingScreenChanging(Screen screen, CallbackInfo callback) {
+        InputOverlay.onScreenChanging(Minecraft.getInstance());
+    }
+
     @Inject(method = "setScreen", at = @At("RETURN"))
     private void recordingScreenChanged(Screen screen, CallbackInfo callback) {
         InputOverlay.onScreenChanged(Minecraft.getInstance());

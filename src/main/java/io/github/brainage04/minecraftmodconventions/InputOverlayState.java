@@ -151,6 +151,9 @@ public final class InputOverlayState {
     private double cursorStartX;
     private double cursorStartY;
     private boolean cursorMoved;
+    private double beforeSetX;
+    private double beforeSetY;
+    private boolean beforeSetKnown;
 
     /**
      * The game set a screen, or none (null), with the mouse at {@code (x, y)}, called from {@code Gui.setScreen}
@@ -159,18 +162,28 @@ public final class InputOverlayState {
      * still starts unmoved. Setting the screen that is already open counts too: a click on a chat command
      * does it ({@code ClientPacketListener.java:2690}), and the resync puts the mouse where the operating
      * system's pointer is, which is not where a test put the cursor, so the cursor is unmoved again until the
-     * mouse moves after it.
+     * mouse moves after it. A resync that leaves the mouse where {@link #cursorScreenChanging} saw it, as a
+     * player's pointer does, changes nothing.
      */
     public void cursorScreenChanged(Object screen, double x, double y) {
+        boolean mouseStayed = beforeSetKnown && x == beforeSetX && y == beforeSetY;
+        beforeSetKnown = false;
         if (screen == null) {
             cursorScreen = null;
-        } else {
+        } else if (screen != cursorScreen || !mouseStayed) {
             openCursorScreen(screen, x, y);
         }
     }
 
-    /** The game is about to set a screen, with the mouse at {@code (x, y)}. */
+    /**
+     * The game is about to set a screen, with the mouse at {@code (x, y)}, called from the head of
+     * {@code Gui.setScreen}, so {@link #cursorScreenChanged} can tell a resync that moved the mouse from one that
+     * left it where it was.
+     */
     public void cursorScreenChanging(double x, double y) {
+        beforeSetX = x;
+        beforeSetY = y;
+        beforeSetKnown = true;
     }
 
     private void openCursorScreen(Object screen, double x, double y) {
