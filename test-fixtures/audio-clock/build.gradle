@@ -1,0 +1,29 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.3'
+    id 'io.github.brainage04.client-gametest-recorder'
+}
+version = '1.0.0'
+group = 'io.github.brainage04.fixture'
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.fabricmc.net/' }
+}
+dependencies {
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.19.5'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.165.0+26.3'
+    implementation 'io.github.brainage04:minecraftmodconventions:3.6.0'
+}
+fabricApi {
+    configureTests {
+        enableGameTests = false
+        enableClientGameTests = true
+    }
+}
+java {
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+clientGameTestRecorder {
+    film = false
+}

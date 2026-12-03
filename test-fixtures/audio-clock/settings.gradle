@@ -1,0 +1,8 @@
+pluginManagement {
+    includeBuild('../..')
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        gradlePluginPortal()
+    }
+}
+rootProject.name = 'audio-clock-fixture'
