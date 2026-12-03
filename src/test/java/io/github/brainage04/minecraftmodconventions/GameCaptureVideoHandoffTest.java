@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import org.junit.jupiter.api.Test;
+import jdk.jfr.Recording;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -8,6 +9,7 @@ import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -143,6 +145,12 @@ class GameCaptureVideoHandoffTest {
                     minBurstProd / (double) MEASURED_FRAMES, minBurstWriter / (double) MEASURED_FRAMES,
                     (minBurstProd + minBurstWriter) / (double) MEASURED_FRAMES);
 
+            String allocationProfilePath = System.getProperty("mmc.videoAllocationProfile");
+            Recording allocationProfile = allocationProfilePath == null ? null : new Recording();
+            if (allocationProfile != null) {
+                allocationProfile.enable("jdk.ObjectAllocationOutsideTLAB").withStackTrace();
+                allocationProfile.start();
+            }
             long[] pacedProd = new long[ROUNDS];
             long[] pacedWriter = new long[ROUNDS];
             for (int r = 0; r < ROUNDS; r++) {
@@ -169,6 +177,11 @@ class GameCaptureVideoHandoffTest {
                     MEASURED_FRAMES, Arrays.toString(pacedProd), Arrays.toString(pacedWriter),
                     minPacedProd / (double) MEASURED_FRAMES, minPacedWriter / (double) MEASURED_FRAMES,
                     (minPacedProd + minPacedWriter) / (double) MEASURED_FRAMES);
+            if (allocationProfile != null) {
+                allocationProfile.stop();
+                allocationProfile.dump(Path.of(allocationProfilePath));
+                allocationProfile.close();
+            }
 
             long[] waitProd = new long[ROUNDS];
             long[] waitWriter = new long[ROUNDS];
@@ -201,12 +214,12 @@ class GameCaptureVideoHandoffTest {
                     (minWaitProd + minWaitWriter) / (double) FORCED_WAIT_FRAMES);
 
             assertNull(writerFailure.get(), () -> "writer failed: " + writerFailure.get());
-            assertEquals(0L, minBurstProd, "burst producer bytes: " + Arrays.toString(burstProd));
-            assertEquals(0L, minBurstWriter, "burst writer bytes: " + Arrays.toString(burstWriter));
-            assertEquals(0L, minPacedProd, "paced producer bytes: " + Arrays.toString(pacedProd));
-            assertEquals(0L, minPacedWriter, "paced writer bytes: " + Arrays.toString(pacedWriter));
-            assertEquals(0L, minWaitProd, "forced-wait producer bytes: " + Arrays.toString(waitProd));
-            assertEquals(0L, minWaitWriter, "forced-wait writer bytes: " + Arrays.toString(waitWriter));
+            assertArrayEquals(new long[ROUNDS], burstProd, "burst producer bytes");
+            assertArrayEquals(new long[ROUNDS], burstWriter, "burst writer bytes");
+            assertArrayEquals(new long[ROUNDS], pacedProd, "paced producer bytes");
+            assertArrayEquals(new long[ROUNDS], pacedWriter, "paced writer bytes");
+            assertArrayEquals(new long[ROUNDS], waitProd, "forced-wait producer bytes");
+            assertArrayEquals(new long[ROUNDS], waitWriter, "forced-wait writer bytes");
         } finally {
             writer.interrupt();
             writer.join(THREAD_JOIN_TIMEOUT_MS);
