@@ -34,6 +34,7 @@ def main():
     failed_at = None
     ready = False
     diagnostic = False
+    recorder_diagnostic = False
     timed_out = False
     try:
         while process.poll() is None or not lines.empty():
@@ -44,6 +45,7 @@ def main():
             if line:
                 print(line, end="", flush=True)
                 ready |= "CAPTURE_READY: encoded frames" in line
+                recorder_diagnostic |= "Capturing the game failed: " + DIAGNOSTIC in line
                 if "CAPTURE_FAILURE:" in line and DIAGNOSTIC in line:
                     diagnostic = True
                     if failed_at is None:
@@ -64,11 +66,13 @@ def main():
         reader.join(timeout=TERMINATE_WAIT_S)
     result = {
         "expected": expected, "ready_observed": ready, "original_diagnostic_observed": diagnostic,
+        "recorder_diagnostic_observed": recorder_diagnostic,
         "terminated_within_bound": not timed_out, "failure_bound_s": FAILURE_BOUND_S,
         "elapsed_after_failure_s": elapsed_after_failure, "record_task_exit": process.returncode,
     }
     result["pass"] = ready and diagnostic and (
-        timed_out if expected == "old-hang" else not timed_out and process.returncode != 0
+        timed_out if expected == "old-hang"
+        else not timed_out and process.returncode != 0 and recorder_diagnostic
     )
     Path(result_path).write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result), flush=True)

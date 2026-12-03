@@ -13,8 +13,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Properties;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -35,7 +33,9 @@ public final class GameCapture {
     /** Copies in flight: the GPU finishes a copy a frame or two after it is issued. */
     private static final int BUFFERS = 4;
     /** Frames waiting for the writer before capture waits for FIFO backpressure. */
-    private static final int QUEUED_FRAMES = 3;
+    static final int QUEUED_FRAMES = 3;
+    /** Extra pooled frames beyond the queue: one being filled by readback, one being written by the writer. */
+    static final int POOL_EXTRA_FRAMES = 2;
     private static final long WRITER_WAIT_SECONDS = 10L;
     /** The main target's format: four bytes a pixel, which is what the copy buffers and ffmpeg's rgba read. */
     private static final int BYTES_PER_PIXEL = 4;
@@ -54,8 +54,8 @@ public final class GameCapture {
     private final int[] states = new int[BUFFERS];
     private final int[] captionIds = new int[BUFFERS];
     private final long[] issued = new long[BUFFERS];
-    private final BlockingQueue<byte[]> spare = new ArrayBlockingQueue<>(QUEUED_FRAMES + 2);
-    private final BlockingQueue<Frame> frames = new ArrayBlockingQueue<>(QUEUED_FRAMES);
+    private final FrameRing spare = new FrameRing(QUEUED_FRAMES + POOL_EXTRA_FRAMES);
+    private final FrameRing frames = new FrameRing(QUEUED_FRAMES);
     private final Thread writer;
     private long frameCount;
     private long dropped;
@@ -73,8 +73,8 @@ public final class GameCapture {
         for (int i = 0; i < BUFFERS; i++) {
             buffers[i] = RenderSystem.getDevice().createBuffer(() -> "Recording capture", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
         }
-        for (int i = 0; i < QUEUED_FRAMES + 2; i++) {
-            spare.add(new byte[(int) size]);
+        for (int i = 0; i < QUEUED_FRAMES + POOL_EXTRA_FRAMES; i++) {
+            spare.add(new Frame(new byte[(int) size]));
         }
         writer = new Thread(this::write, "Recording capture writer");
         writer.setDaemon(true);
@@ -252,34 +252,35 @@ public final class GameCapture {
     }
 
     private void hand(int index) {
-        byte[] bytes;
+        Frame frame;
         try {
-            bytes = spare.poll(WRITER_WAIT_SECONDS, TimeUnit.SECONDS);
+            frame = spare.poll(WRITER_WAIT_SECONDS, TimeUnit.SECONDS);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             fail("Interrupted while waiting for the recording video writer.");
             return;
         }
-        if (bytes == null) {
+        if (frame == null) {
             dropped++;
             fail("The recording video writer stopped accepting frames.");
         } else {
             long start = System.nanoTime();
             try (GpuBufferSlice.MappedView view = buffers[index].map(true, false)) {
-                view.data().get(0, bytes);
+                view.data().get(0, frame.bytes);
             }
             long took = System.nanoTime() - start;
             readbacks++;
             readbackNanosTotal += took;
             readbackNanosMax = Math.max(readbackNanosMax, took);
+            frame.captionId = captionIds[index];
             try {
-                if (!frames.offer(new Frame(bytes, captionIds[index]), WRITER_WAIT_SECONDS, TimeUnit.SECONDS)) {
-                    spare.add(bytes);
+                if (!frames.offer(frame, WRITER_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                    spare.add(frame);
                     dropped++;
                     fail("The recording video writer stopped accepting frames.");
                 }
             } catch (InterruptedException exception) {
-                spare.add(bytes);
+                spare.add(frame);
                 Thread.currentThread().interrupt();
                 fail("Interrupted while waiting for the recording video writer.");
             }
@@ -292,17 +293,7 @@ public final class GameCapture {
         try (OutputStream out = new FileOutputStream(VIDEO.toFile());
                 OutputStream captionOut = CAPTIONS == null ? OutputStream.nullOutputStream()
                         : new FileOutputStream(CAPTIONS.toFile())) {
-            CaptionRecord captions = new CaptionRecord(captionOut);
-            while (true) {
-                Frame frame = frames.poll(periodNanos, TimeUnit.NANOSECONDS);
-                if (frame == null) {
-                    continue;
-                }
-                out.write(frame.bytes());
-                captions.append(frame.captionId());
-                slotsWritten++;
-                spare.add(frame.bytes());
-            }
+            writeFrames(frames, spare, out, captionOut, periodNanos, this::slotWritten);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
         } catch (IOException exception) {
@@ -311,6 +302,28 @@ public final class GameCapture {
             System.out.println("[CLIENT_GAMETEST_RECORDING] The capture pipe closed: " + exception.getMessage());
         } finally {
             stopped = true;
+        }
+    }
+
+    private void slotWritten() {
+        slotsWritten++;
+    }
+
+    static void writeFrames(FrameRing frames, FrameRing spare, OutputStream out, OutputStream captionOut,
+            long periodNanos, Runnable onSlotWritten) throws IOException, InterruptedException {
+        CaptionRecord captions = new CaptionRecord(captionOut);
+        while (true) {
+            Frame frame = frames.poll(periodNanos, TimeUnit.NANOSECONDS);
+            if (frame == null) {
+                continue;
+            }
+            try {
+                out.write(frame.bytes);
+                captions.append(frame.captionId);
+                onSlotWritten.run();
+            } finally {
+                spare.add(frame);
+            }
         }
     }
 
@@ -357,7 +370,107 @@ public final class GameCapture {
         System.err.println("[CLIENT_GAMETEST_RECORDING] CAPTURE_FAILURE: " + message);
     }
 
-    private record Frame(byte[] bytes, int captionId) {}
+    static final class Frame {
+        final byte[] bytes;
+        int captionId;
+
+        Frame(byte[] bytes) {
+            this.bytes = bytes;
+        }
+    }
+
+    /**
+     * Bounded FIFO ring of pooled {@link Frame} entries guarded by its own monitor. Using {@code synchronized} with
+     * {@code Object.wait}/{@code notifyAll} avoids AQS {@code ConditionNode}/{@code ExclusiveNode} allocations on
+     * per-frame blocking while preserving finite backpressure and non-spinning timeouts.
+     */
+    static final class FrameRing {
+        private final Frame[] items;
+        private int head;
+        private int tail;
+        private int count;
+
+        FrameRing(int capacity) {
+            this.items = new Frame[capacity];
+        }
+
+        synchronized void add(Frame frame) {
+            if (count == items.length) {
+                throw new IllegalStateException("Frame ring is full.");
+            }
+            items[tail] = frame;
+            if (++tail == items.length) {
+                tail = 0;
+            }
+            count++;
+            notifyAll();
+        }
+
+        synchronized boolean offer(Frame frame, long timeout, TimeUnit unit) throws InterruptedException {
+            if (Thread.interrupted()) {
+                throw new InterruptedException();
+            }
+            if (count == items.length) {
+                long remaining = unit.toNanos(timeout);
+                if (remaining <= 0L) {
+                    return false;
+                }
+                long deadline = System.nanoTime() + remaining;
+                while (count == items.length) {
+                    TimeUnit.NANOSECONDS.timedWait(this, remaining);
+                    if (count < items.length) {
+                        break;
+                    }
+                    remaining = deadline - System.nanoTime();
+                    if (remaining <= 0L) {
+                        return false;
+                    }
+                }
+            }
+            items[tail] = frame;
+            if (++tail == items.length) {
+                tail = 0;
+            }
+            count++;
+            notifyAll();
+            return true;
+        }
+
+        synchronized Frame poll(long timeout, TimeUnit unit) throws InterruptedException {
+            if (Thread.interrupted()) {
+                throw new InterruptedException();
+            }
+            if (count == 0) {
+                long remaining = unit.toNanos(timeout);
+                if (remaining <= 0L) {
+                    return null;
+                }
+                long deadline = System.nanoTime() + remaining;
+                while (count == 0) {
+                    TimeUnit.NANOSECONDS.timedWait(this, remaining);
+                    if (count > 0) {
+                        break;
+                    }
+                    remaining = deadline - System.nanoTime();
+                    if (remaining <= 0L) {
+                        return null;
+                    }
+                }
+            }
+            Frame frame = items[head];
+            items[head] = null;
+            if (++head == items.length) {
+                head = 0;
+            }
+            count--;
+            notifyAll();
+            return frame;
+        }
+
+        synchronized int size() {
+            return count;
+        }
+    }
 
     /** The capture's start, rate and frame size, as the recorder writes them: {@code t0Us fps width height}. */
     record Clock(long startUs, int framesPerSecond, int width, int height) {

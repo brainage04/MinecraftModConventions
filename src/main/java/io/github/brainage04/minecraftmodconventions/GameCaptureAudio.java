@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.minecraft.client.sounds.SoundEngineExecutor;
 import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.ALC10;
 import org.lwjgl.openal.SOFTLoopback;
@@ -15,8 +16,6 @@ import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.Executor;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /** Records one fixed sample interval for each captured picture on Minecraft's sound executor. */
@@ -28,7 +27,6 @@ public final class GameCaptureAudio {
     private static final long WRITER_POLL_MS = 5L;
     /** Ten milliseconds of stereo PCM per pooled writer chunk. */
     static final int CHUNK_FRAMES = 480;
-    /** Three seconds of PCM writer buffering. */
     static final int QUEUED_CHUNKS = 600;
     /** Extra pooled chunks beyond the queue: one being filled by the renderer, one being written by the writer. */
     private static final int POOL_EXTRA_CHUNKS = 2;
@@ -48,9 +46,8 @@ public final class GameCaptureAudio {
     private static final LongRenderBatches RENDER_BATCHES = new LongRenderBatches(
             LONG_RENDER_BATCH_FLOOR_FRAMES, LONG_RENDER_BATCH_LOG_LIMIT);
     private static final PipeState PIPE_STATE = new PipeState();
-    private static final Semaphore RENDERED = new Semaphore(0);
     private static final Runnable RENDER_FRAME = GameCaptureAudio::render;
-    private static Executor executor;
+    private static RecordingSoundExecutor executor;
     private static long device;
     private static SoundPipe pipe;
     private static ByteBuffer buffer;
@@ -119,8 +116,8 @@ public final class GameCaptureAudio {
         SOURCE_STARTS.started();
     }
 
-    public static void setExecutor(Executor soundExecutor) {
-        executor = soundExecutor;
+    public static void setExecutor(SoundEngineExecutor soundExecutor) {
+        executor = (RecordingSoundExecutor) soundExecutor;
     }
 
     public static void deviceOpened(long openedDevice) {
@@ -161,11 +158,20 @@ public final class GameCaptureAudio {
             firstFrame = sampleIndex(index, rate);
             frameSamples = (int) (sampleIndex(index + 1, rate) - firstFrame);
             renderFailure = null;
-            executor.execute(RENDER_FRAME);
-            RENDERED.acquireUninterruptibly();
+            runOnExecutor(RENDER_FRAME);
             if (renderFailure != null) {
                 throw new IllegalStateException("Could not render recording audio.", renderFailure);
             }
+        }
+    }
+
+    static void runOnExecutor(Runnable step) {
+        RecordingSoundExecutor soundExecutor = executor;
+        if (soundExecutor == null) {
+            throw new IllegalStateException("The recording sound executor is unavailable.");
+        }
+        if (!soundExecutor.runAfterQueuedTasks(step)) {
+            throw new IllegalStateException("The recording sound executor is shut down.");
         }
     }
     static long sampleIndex(long index, int rate) {
@@ -196,8 +202,6 @@ public final class GameCaptureAudio {
             pipe.enqueue(buffer, frameSamples, firstFrame);
         } catch (Throwable failure) {
             renderFailure = failure;
-        } finally {
-            RENDERED.release();
         }
     }
 

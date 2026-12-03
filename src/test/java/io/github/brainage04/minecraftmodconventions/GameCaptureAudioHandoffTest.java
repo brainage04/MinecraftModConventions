@@ -1,0 +1,286 @@
+package io.github.brainage04.minecraftmodconventions;
+
+import net.minecraft.client.sounds.SoundEngineExecutor;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class GameCaptureAudioHandoffTest {
+    private static final int WARMUP_FRAMES = 20_000;
+    private static final int MEASURED_FRAMES = 3_000;
+    private static final int ROUNDS = 5;
+    private static final int ORDERING_STRESS_ITERATIONS = 200;
+    private static final int CAPTURE_FPS = 30;
+    private static final int MEMORY_PROBE_WARMUP_READS = 16;
+    private static final int SOURCE_UPDATES_PER_FRAME = 3;
+    private static final long TEST_TIMEOUT_SECONDS = 5L;
+    private static final long PIPE_FINISH_TIMEOUT_MS = 2_000L;
+    private static final long PENDING_WAIT_POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(1L);
+
+    @AfterEach
+    void clearExecutor() {
+        GameCaptureAudio.setExecutor(null);
+    }
+
+    @Test
+    void audioHandoffAllocatesNothingOnCallerOrSoundThread() {
+        com.sun.management.ThreadMXBean threads =
+                (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        assertTrue(threads.isThreadAllocatedMemorySupported());
+        if (!threads.isThreadAllocatedMemoryEnabled()) {
+            threads.setThreadAllocatedMemoryEnabled(true);
+        }
+
+        SoundEngineExecutor executor = new SoundEngineExecutor();
+        GameCaptureAudio.setExecutor(executor);
+        GameCaptureAudio.PipeState pipeState = new GameCaptureAudio.PipeState();
+        GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(
+                GameCaptureAudio.QUEUED_CHUNKS, GameCaptureAudio.CHUNK_FRAMES,
+                OutputStream::nullOutputStream, pipeState, true);
+        GameCaptureAudio.LongRenderBatches batches = new GameCaptureAudio.LongRenderBatches(
+                GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES, GameCaptureAudio.LONG_RENDER_BATCH_LOG_LIMIT);
+        GameCaptureAudio.SourceStarts starts = new GameCaptureAudio.SourceStarts();
+        ByteBuffer pcm = ByteBuffer.allocateDirect(GameCaptureAudio.SAMPLE_RATE * GameCaptureAudio.BYTES_PER_FRAME);
+        AtomicLong soundThreadId = new AtomicLong(-1L);
+        long[] firstFrame = {0L};
+        int[] frameSamples = {GameCaptureAudio.SAMPLE_RATE / CAPTURE_FPS};
+
+        Runnable renderTask = () -> {
+            if (soundThreadId.get() < 0) {
+                soundThreadId.set(Thread.currentThread().threadId());
+            }
+            batches.record(firstFrame[0], frameSamples[0], starts.drain());
+            pipe.enqueue(pcm, frameSamples[0], firstFrame[0]);
+        };
+
+        try {
+            for (int i = 0; i < WARMUP_FRAMES; i++) {
+                firstFrame[0] = GameCaptureAudio.sampleIndex(i, CAPTURE_FPS);
+                frameSamples[0] = (int) (GameCaptureAudio.sampleIndex(i + 1, CAPTURE_FPS) - firstFrame[0]);
+                GameCaptureAudio.runOnExecutor(renderTask);
+            }
+
+            long callerId = Thread.currentThread().threadId();
+            long soundId = soundThreadId.get();
+            assertTrue(soundId > 0 && soundId != callerId, "expected distinct sound engine thread");
+
+            for (int i = 0; i < MEMORY_PROBE_WARMUP_READS; i++) {
+                threads.getThreadAllocatedBytes(callerId);
+                threads.getThreadAllocatedBytes(soundId);
+            }
+
+            long[] callerNets = new long[ROUNDS];
+            long[] soundNets = new long[ROUNDS];
+            long frameIdx = WARMUP_FRAMES;
+            for (int r = 0; r < ROUNDS; r++) {
+                long c1 = threads.getThreadAllocatedBytes(callerId);
+                long c2 = threads.getThreadAllocatedBytes(callerId);
+                long cBefore = threads.getThreadAllocatedBytes(callerId);
+                long sBefore = threads.getThreadAllocatedBytes(soundId);
+                for (int i = 0; i < MEASURED_FRAMES; i++) {
+                    firstFrame[0] = GameCaptureAudio.sampleIndex(frameIdx, CAPTURE_FPS);
+                    frameSamples[0] = (int) (GameCaptureAudio.sampleIndex(frameIdx + 1, CAPTURE_FPS) - firstFrame[0]);
+                    frameIdx++;
+                    GameCaptureAudio.runOnExecutor(renderTask);
+                }
+                long sAfter = threads.getThreadAllocatedBytes(soundId);
+                long cAfter = threads.getThreadAllocatedBytes(callerId);
+                callerNets[r] = cAfter - cBefore - (c2 - c1);
+                soundNets[r] = sAfter - sBefore;
+            }
+            long minCaller = Arrays.stream(callerNets).min().orElseThrow();
+            long minSound = Arrays.stream(soundNets).min().orElseThrow();
+            System.out.printf(
+                    "[AFTER_AUDIO] frames=%d callerRounds=%s soundRounds=%s minCallerBytes=%.2f/frame minSoundBytes=%.2f/frame totalMinBytes=%.2f/frame%n",
+                    MEASURED_FRAMES, Arrays.toString(callerNets), Arrays.toString(soundNets),
+                    minCaller / (double) MEASURED_FRAMES, minSound / (double) MEASURED_FRAMES,
+                    (minCaller + minSound) / (double) MEASURED_FRAMES);
+            assertEquals(0L, minCaller, "caller thread allocated bytes across rounds: " + Arrays.toString(callerNets));
+            assertEquals(0L, minSound, "sound thread allocated bytes across rounds: " + Arrays.toString(soundNets));
+        } finally {
+            pipe.finish(PIPE_FINISH_TIMEOUT_MS);
+            executor.shutDown();
+        }
+    }
+
+    @Test
+    void renderRunsOnSoundThreadAfterPreviouslyQueuedSourceWork() throws Exception {
+        SoundEngineExecutor executor = new SoundEngineExecutor();
+        GameCaptureAudio.setExecutor(executor);
+        try {
+            CountDownLatch gateEntered = new CountDownLatch(1);
+            CountDownLatch releaseGate = new CountDownLatch(1);
+            List<String> order = Collections.synchronizedList(new ArrayList<>());
+            AtomicReference<String> renderThreadName = new AtomicReference<>();
+
+            executor.execute(() -> {
+                gateEntered.countDown();
+                try {
+                    assertTrue(releaseGate.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                order.add("source-1");
+            });
+            assertTrue(gateEntered.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            executor.execute(() -> order.add("source-2"));
+            executor.execute(() -> order.add("source-3"));
+
+            ExecutorService caller = Executors.newSingleThreadExecutor();
+            try {
+                Future<?> renderCall = caller.submit(() -> GameCaptureAudio.runOnExecutor(() -> {
+                    renderThreadName.set(Thread.currentThread().getName());
+                    order.add("render");
+                }));
+                releaseGate.countDown();
+                renderCall.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            } finally {
+                caller.shutdownNow();
+            }
+
+            assertEquals(List.of("source-1", "source-2", "source-3", "render"), order);
+            assertEquals("Sound engine", renderThreadName.get());
+
+            CountDownLatch afterRender = new CountDownLatch(1);
+            executor.execute(() -> {
+                order.add("source-after");
+                afterRender.countDown();
+            });
+            assertTrue(afterRender.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(List.of("source-1", "source-2", "source-3", "render", "source-after"), order);
+
+            AtomicInteger queuedBeforeRender = new AtomicInteger();
+            for (int iter = 0; iter < ORDERING_STRESS_ITERATIONS; iter++) {
+                int expected = (iter + 1) * SOURCE_UPDATES_PER_FRAME;
+                executor.execute(queuedBeforeRender::incrementAndGet);
+                executor.execute(queuedBeforeRender::incrementAndGet);
+                executor.execute(queuedBeforeRender::incrementAndGet);
+                int[] observed = new int[1];
+                GameCaptureAudio.runOnExecutor(() -> observed[0] = queuedBeforeRender.get());
+                assertEquals(expected, observed[0], "render ran before queued source work on iteration " + iter);
+            }
+        } finally {
+            executor.shutDown();
+        }
+    }
+
+    @Test
+    void shutdownAndRestartCancelPendingWorkAndResumeCleanly() throws Exception {
+        SoundEngineExecutor executor = new SoundEngineExecutor();
+        GameCaptureAudio.setExecutor(executor);
+        try {
+            AtomicLong firstThreadId = new AtomicLong();
+            GameCaptureAudio.runOnExecutor(() -> firstThreadId.set(Thread.currentThread().threadId()));
+            assertTrue(firstThreadId.get() > 0);
+
+            CountDownLatch blockingStarted = new CountDownLatch(1);
+            CountDownLatch releaseBlocking = new CountDownLatch(1);
+            executor.execute(() -> {
+                blockingStarted.countDown();
+                try {
+                    releaseBlocking.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    // SoundEngineExecutor.shutDown interrupts the sound thread (SoundEngineExecutor.java:62).
+                }
+            });
+            assertTrue(blockingStarted.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+
+            ExecutorService waiterPool = Executors.newSingleThreadExecutor();
+            try {
+                AtomicReference<Thread> waitingThread = new AtomicReference<>();
+                Future<?> pendingRender = waiterPool.submit(() -> {
+                    waitingThread.set(Thread.currentThread());
+                    assertThrows(IllegalStateException.class, () -> GameCaptureAudio.runOnExecutor(() -> {}));
+                });
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS);
+                while ((waitingThread.get() == null || waitingThread.get().getState() != Thread.State.WAITING)
+                        && !pendingRender.isDone() && System.nanoTime() < deadline) {
+                    LockSupport.parkNanos(PENDING_WAIT_POLL_NANOS);
+                }
+                assertFalse(pendingRender.isDone(), "render request finished before shutdown");
+                assertTrue(waitingThread.get() != null && waitingThread.get().getState() == Thread.State.WAITING,
+                        "render caller did not wait for the sound thread");
+                executor.shutDown();
+                pendingRender.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            } finally {
+                releaseBlocking.countDown();
+                waiterPool.shutdownNow();
+            }
+
+            assertThrows(IllegalStateException.class, () -> GameCaptureAudio.runOnExecutor(() -> {}));
+
+            executor.startUp();
+            AtomicLong restartedThreadId = new AtomicLong();
+            List<String> order = Collections.synchronizedList(new ArrayList<>());
+            executor.execute(() -> order.add("source-after-restart"));
+            GameCaptureAudio.runOnExecutor(() -> {
+                restartedThreadId.set(Thread.currentThread().threadId());
+                order.add("render-after-restart");
+            });
+            assertNotEquals(firstThreadId.get(), restartedThreadId.get());
+            assertEquals(List.of("source-after-restart", "render-after-restart"), order);
+        } finally {
+            executor.shutDown();
+        }
+    }
+
+    @Test
+    void renderPropagatesFailureWithoutBreakingExecutor() {
+        SoundEngineExecutor executor = new SoundEngineExecutor();
+        GameCaptureAudio.setExecutor(executor);
+        try {
+            RuntimeException thrown = assertThrows(RuntimeException.class, () -> GameCaptureAudio.runOnExecutor(() -> {
+                throw new RuntimeException("boom");
+            }));
+            assertEquals("boom", thrown.getMessage());
+
+            AtomicInteger afterFailure = new AtomicInteger();
+            executor.execute(afterFailure::incrementAndGet);
+            GameCaptureAudio.runOnExecutor(afterFailure::incrementAndGet);
+            assertEquals(2, afterFailure.get());
+        } finally {
+            executor.shutDown();
+        }
+    }
+
+    @Test
+    void sameThreadCallDrainsQueuedTasksFirst() throws Exception {
+        SoundEngineExecutor executor = new SoundEngineExecutor();
+        GameCaptureAudio.setExecutor(executor);
+        try {
+            List<String> order = Collections.synchronizedList(new ArrayList<>());
+            CountDownLatch done = new CountDownLatch(1);
+            executor.execute(() -> {
+                executor.execute(() -> order.add("queued-behind"));
+                GameCaptureAudio.runOnExecutor(() -> order.add("same-thread-render"));
+                done.countDown();
+            });
+            assertTrue(done.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(List.of("queued-behind", "same-thread-render"), order);
+        } finally {
+            executor.shutDown();
+        }
+    }
+}
