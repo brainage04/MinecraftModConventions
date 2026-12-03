@@ -1,7 +1,8 @@
 package io.github.brainage04.minecraftmodconventions.mixin;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
-import io.github.brainage04.minecraftmodconventions.RecordingSoundExecutor;
+import io.github.brainage04.minecraftmodconventions.IRecordingSoundExecutor;
+import java.util.concurrent.locks.LockSupport;
 import net.minecraft.client.sounds.SoundEngineExecutor;
 import net.minecraft.util.thread.BlockableEventLoop;
 import org.spongepowered.asm.mixin.Mixin;
@@ -11,56 +12,41 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.concurrent.locks.LockSupport;
-
 /**
- * Adds a single reusable synchronous request slot to {@link SoundEngineExecutor}. Requests are serviced inside
- * {@code waitForTasks} (called by {@code BlockableEventLoop.managedBlock}, {@code BlockableEventLoop.java:143-147},
- * only after {@code pollTask()} drains queued work), avoiding {@code ConcurrentLinkedQueue.Node} and AQS waiter
- * allocations on every captured frame while preserving FIFO source-before-render order and executor shutdown/restart.
+ * Adds a single reusable synchronous request slot to {@link SoundEngineExecutor}. Requests are
+ * serviced inside {@code waitForTasks} (called by {@code BlockableEventLoop.managedBlock}, {@code
+ * BlockableEventLoop.java:143-147}, only after {@code pollTask()} drains queued work), avoiding
+ * {@code ConcurrentLinkedQueue.Node} and AQS waiter allocations on every captured frame while
+ * preserving FIFO source-before-render order and executor shutdown/restart.
  */
 @Mixin(SoundEngineExecutor.class)
 public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLoop<Runnable>
-        implements RecordingSoundExecutor {
-    @Unique
-    private static final int SYNC_IDLE = 0;
-    @Unique
-    private static final int SYNC_PENDING = 1;
-    @Unique
-    private static final int SYNC_RUNNING = 2;
-    @Unique
-    private static final int SYNC_DONE = 3;
-    @Unique
-    private static final int SYNC_CANCELLED = 4;
+        implements IRecordingSoundExecutor {
+    @Unique private static final int SYNC_IDLE = 0;
+    @Unique private static final int SYNC_PENDING = 1;
+    @Unique private static final int SYNC_RUNNING = 2;
+    @Unique private static final int SYNC_DONE = 3;
+    @Unique private static final int SYNC_CANCELLED = 4;
 
-    @Shadow
-    private Thread thread;
-    @Shadow
-    private volatile boolean shutdown;
+    @Shadow private Thread thread;
+    @Shadow private volatile boolean shutdown;
 
-    @Unique
-    private final Object recordingSubmitLock = new Object();
-    @Unique
-    private final Object recordingStateLock = new Object();
-    @Unique
-    private Thread recordingSoundThread;
-    @Unique
-    private boolean recordingShutdown;
-    @Unique
-    private volatile int recordingSyncState = SYNC_IDLE;
-    @Unique
-    private Runnable recordingSyncTask;
-    @Unique
-    private Thread recordingWaiter;
-    @Unique
-    private Throwable recordingSyncFailure;
+    @Unique private final Object recordingSubmitLock = new Object();
+    @Unique private final Object recordingStateLock = new Object();
+    @Unique private Thread recordingSoundThread;
+    @Unique private boolean recordingShutdown;
+    @Unique private volatile int recordingSyncState = SYNC_IDLE;
+    @Unique private Runnable recordingSyncTask;
+    @Unique private Thread recordingWaiter;
+    @Unique private Throwable recordingSyncFailure;
 
-    protected RecordingSoundEngineExecutorMixin(String name, boolean propagatesCrashes) {
+    protected RecordingSoundEngineExecutorMixin(
+            final String name, final boolean propagatesCrashes) {
         super(name, propagatesCrashes);
     }
 
     @Inject(method = "<init>", at = @At("RETURN"))
-    private void recordingRecordInitialThread(CallbackInfo ci) {
+    private void recordingRecordInitialThread(final CallbackInfo ci) {
         synchronized (this.recordingStateLock) {
             this.recordingSoundThread = this.thread;
             this.recordingShutdown = this.shutdown;
@@ -68,14 +54,14 @@ public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLo
     }
 
     @Inject(method = "shutDown", at = @At("HEAD"))
-    private void recordingBeginShutdown(CallbackInfo ci) {
+    private void recordingBeginShutdown(final CallbackInfo ci) {
         synchronized (this.recordingStateLock) {
             this.recordingShutdown = true;
         }
     }
 
     @Inject(method = "shutDown", at = @At("RETURN"))
-    private void recordingCancelPendingAfterShutdown(CallbackInfo ci) {
+    private void recordingCancelPendingAfterShutdown(final CallbackInfo ci) {
         Thread waiter = null;
         synchronized (this.recordingStateLock) {
             if (this.recordingSyncState == SYNC_PENDING) {
@@ -91,7 +77,7 @@ public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLo
     }
 
     @Inject(method = "startUp", at = @At("RETURN"))
-    private void recordingRecordRestartedThread(CallbackInfo ci) {
+    private void recordingRecordRestartedThread(final CallbackInfo ci) {
         synchronized (this.recordingStateLock) {
             this.recordingSoundThread = this.thread;
             this.recordingShutdown = false;
@@ -100,8 +86,12 @@ public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLo
 
     @WrapWithCondition(
             method = "waitForTasks",
-            at = @At(value = "INVOKE", target = "Ljava/util/concurrent/locks/LockSupport;park(Ljava/lang/Object;)V"))
-    private boolean recordingShouldPark(Object blocker) {
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target =
+                                    "Ljava/util/concurrent/locks/LockSupport;park(Ljava/lang/Object;)V"))
+    private boolean recordingShouldPark(final Object blocker) {
         return !this.recordingServiceSyncTask();
     }
 
@@ -110,7 +100,8 @@ public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLo
         if (this.recordingSyncState != SYNC_PENDING) {
             return false;
         }
-        // Volatile read of recordingSyncState pairs with the caller's write after pendingRunnables.add(...), so
+        // Volatile read of recordingSyncState pairs with the caller's write after
+        // pendingRunnables.add(...), so
         // pollTask() sees every task submitted before this request and drains them first.
         if (this.pollTask()) {
             return true;
@@ -144,7 +135,7 @@ public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLo
         } catch (Throwable throwable) {
             failure = throwable;
         } finally {
-            Thread waiter;
+            final Thread waiter;
             synchronized (this.recordingStateLock) {
                 this.recordingSyncFailure = failure;
                 this.recordingSyncState = SYNC_DONE;
@@ -159,10 +150,9 @@ public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLo
     }
 
     @Override
-    public boolean runAfterQueuedTasks(Runnable task) {
+    public boolean runAfterQueuedTasks(final Runnable task) {
         if (this.isSameThread()) {
-            while (!this.shutdown && this.pollTask()) {
-            }
+            while (!this.shutdown && this.pollTask()) {}
             if (this.shutdown) {
                 return false;
             }
@@ -170,7 +160,7 @@ public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLo
             return true;
         }
         synchronized (this.recordingSubmitLock) {
-            Thread soundThread;
+            final Thread soundThread;
             synchronized (this.recordingStateLock) {
                 if (this.shutdown || this.recordingShutdown) {
                     return false;
@@ -195,7 +185,7 @@ public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLo
                 LockSupport.park(this);
             }
 
-            Throwable failure;
+            final Throwable failure;
             synchronized (this.recordingStateLock) {
                 failure = this.recordingSyncFailure;
                 this.recordingSyncFailure = null;
@@ -218,7 +208,7 @@ public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLo
 
     @Unique
     @SuppressWarnings("unchecked")
-    private static <E extends Throwable> void rethrow(Throwable throwable) throws E {
+    private static <E extends Throwable> void rethrow(final Throwable throwable) throws E {
         throw (E) throwable;
     }
 }

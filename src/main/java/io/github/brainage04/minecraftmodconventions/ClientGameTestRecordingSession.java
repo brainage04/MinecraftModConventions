@@ -8,16 +8,29 @@ import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Properties;
 
-/** Loader-independent recording protocol. Tick and presentation callbacks come from Minecraft, not tests. */
+/**
+ * Loader-independent recording protocol. Tick and presentation callbacks come from Minecraft, not
+ * tests.
+ */
 public final class ClientGameTestRecordingSession {
     private static final String PREFIX = "CLIENT_GAMETEST_RECORDING_";
+    private static final long SIGNAL_TIMEOUT_NANOS = 120_000_000_000L;
     private static final boolean ENABLED = path("START_SIGNAL") != null;
-    /** With the trace on, every world present's CPU timestamps go to a file beside the boundaries. */
+
+    /**
+     * With the trace on, every world present's CPU timestamps go to a file beside the boundaries.
+     */
     private static final boolean TRACE = "true".equalsIgnoreCase(System.getenv(PREFIX + "TRACE"));
+
     private static long[] presentTimesUs = new long[TRACE ? 1 << 16 : 0];
     private static int presentTimes;
-    /** With the trace on, the time and name of every sound the game plays, to match against the recording's sound. */
+
+    /**
+     * With the trace on, the time and name of every sound the game plays, to match against the
+     * recording's sound.
+     */
     private static final StringBuilder SOUND_TRACE = new StringBuilder("playUs,sound\n");
+
     private static final RecordingPerformanceStats PERFORMANCE = new RecordingPerformanceStats();
     private static boolean armed;
     private static boolean ready;
@@ -45,16 +58,18 @@ public final class ClientGameTestRecordingSession {
         return armed;
     }
 
-    /** Call outside a world. The waiter must keep the client rendering while capture becomes ready. */
-    public static void start(Runnable waitForClient) {
+    /**
+     * Call outside a world. The waiter must keep the client rendering while capture becomes ready.
+     */
+    public static void start(final Runnable waitForClient) {
         start(waitForClient, null);
     }
 
     /**
-     * Starts the session and reports the client window's {@code x, y, width, height}, so the recorder can
-     * place its capture on the window instead of on the display's origin.
+     * Starts the session and reports the client window's {@code x, y, width, height}, so the
+     * recorder can place its capture on the window instead of on the display's origin.
      */
-    public static void start(Runnable waitForClient, int[] window) {
+    public static void start(final Runnable waitForClient, final int[] window) {
         if (!ENABLED) {
             return;
         }
@@ -63,14 +78,15 @@ public final class ClientGameTestRecordingSession {
                 return;
             }
             if (armed) {
-                throw new IllegalStateException("A recording session is already starting or finished.");
+                throw new IllegalStateException(
+                        "A recording session is already starting or finished.");
             }
             armed = true;
             clockNano = System.nanoTime();
             clockEpochUs = epochMicros();
         }
         write(path("START_SIGNAL"), Long.toString(epochMicros()));
-        Path windowSignal = path("WINDOW");
+        final Path windowSignal = path("WINDOW");
         if (windowSignal != null && window != null && window.length == 4) {
             write(windowSignal, window[0] + " " + window[1] + " " + window[2] + " " + window[3]);
         }
@@ -78,10 +94,12 @@ public final class ClientGameTestRecordingSession {
         synchronized (ClientGameTestRecordingSession.class) {
             ready = true;
         }
-        Path events = path("EVENTS");
+        final Path events = path("EVENTS");
         if (events != null) {
-            String name = System.getenv(GameTestRecorderEnvironment.RECORDING_NAME_ENV);
-            RecordingEvents.open(events, name == null || name.isBlank() ? events.getFileName().toString() : name);
+            final String name = System.getenv(GameTestRecorderEnvironment.RECORDING_NAME_ENV);
+            RecordingEvents.open(
+                    events,
+                    name == null || name.isBlank() ? events.getFileName().toString() : name);
         }
         System.out.println("[CLIENT_GAMETEST_BOUNDARY] CAPTURE_READY before world entry");
     }
@@ -95,12 +113,14 @@ public final class ClientGameTestRecordingSession {
             return;
         }
         if (!ready || finished) {
-            throw new IllegalStateException("World tick outside the acknowledged recording lifecycle.");
+            throw new IllegalStateException(
+                    "World tick outside the acknowledged recording lifecycle.");
         }
         lastTickStartUs = epochMicros();
         if (firstTickUs == 0) {
             firstTickUs = lastTickStartUs;
-            System.out.println("[CLIENT_GAMETEST_BOUNDARY] FIRST_WORLD_TICK epochUs=" + firstTickUs);
+            System.out.println(
+                    "[CLIENT_GAMETEST_BOUNDARY] FIRST_WORLD_TICK epochUs=" + firstTickUs);
         }
         tickCount++;
     }
@@ -111,7 +131,7 @@ public final class ClientGameTestRecordingSession {
         }
     }
 
-    public static synchronized void beforePresent(boolean worldLoaded) {
+    public static synchronized void beforePresent(final boolean worldLoaded) {
         if (ENABLED && ready && !finished && worldLoaded) {
             lastPresentBeforeUs = epochMicros();
             if (firstPresentBeforeUs == 0) {
@@ -120,12 +140,14 @@ public final class ClientGameTestRecordingSession {
         }
     }
 
-    public static synchronized void afterPresent(boolean worldLoaded) {
+    public static synchronized void afterPresent(final boolean worldLoaded) {
         if (ENABLED && ready && !finished && worldLoaded) {
             lastPresentAfterUs = epochMicros();
             if (firstPresentAfterUs == 0) {
                 firstPresentAfterUs = lastPresentAfterUs;
-                System.out.println("[CLIENT_GAMETEST_BOUNDARY] FIRST_WORLD_PRESENT epochUs=" + firstPresentAfterUs);
+                System.out.println(
+                        "[CLIENT_GAMETEST_BOUNDARY] FIRST_WORLD_PRESENT epochUs="
+                                + firstPresentAfterUs);
             }
             presentedFrames++;
             if (TRACE) {
@@ -139,19 +161,24 @@ public final class ClientGameTestRecordingSession {
     }
 
     /** Notes a sound the game starts, with the trace on and the capture ready. */
-    public static synchronized void notePlayedSound(String sound) {
+    public static synchronized void notePlayedSound(final String sound) {
         if (TRACE && ready && !finished) {
             SOUND_TRACE.append(epochMicros()).append(',').append(sound).append('\n');
         }
     }
 
     /**
-     * One rendered frame's performance numbers, kept while the capture runs; see {@link RecordingPerformanceStats}.
-     * {@code server} is null when no server is in reach or it is paused.
+     * One rendered frame's performance numbers, kept while the capture runs; see {@link
+     * RecordingPerformanceStats}. {@code server} is null when no server is in reach or it is
+     * paused.
      */
-    static void recordPerformance(int fps, double frameTimeMs, ServerTickWindow.Reading server, long usedBytes,
-            long maxBytes) {
-        int second;
+    static void recordPerformance(
+            final int fps,
+            final double frameTimeMs,
+            final ServerTickWindow.Reading server,
+            final long usedBytes,
+            final long maxBytes) {
+        final int second;
         synchronized (ClientGameTestRecordingSession.class) {
             if (!ENABLED || !ready || finished) {
                 return;
@@ -164,32 +191,54 @@ public final class ClientGameTestRecordingSession {
     public static synchronized void worldCleared() {
         if (ENABLED && ready && !finished && firstTickUs != 0) {
             worldExitUs = epochMicros();
-            System.out.println("[CLIENT_GAMETEST_BOUNDARY] WORLD_CLEARED epochUs=" + worldExitUs
-                    + " lastTickStartUs=" + lastTickStartUs + " lastTickEndUs=" + lastTickEndUs
-                    + " lastPresentAfterUs=" + lastPresentAfterUs);
+            System.out.println(
+                    "[CLIENT_GAMETEST_BOUNDARY] WORLD_CLEARED epochUs="
+                            + worldExitUs
+                            + " lastTickStartUs="
+                            + lastTickStartUs
+                            + " lastTickEndUs="
+                            + lastTickEndUs
+                            + " lastPresentAfterUs="
+                            + lastPresentAfterUs);
         }
     }
 
-    /** Call after actual disconnection, keeping the client alive until the capture file is finalized. */
-    public static void finish(Runnable waitForClient) {
+    /**
+     * Call after actual disconnection, keeping the client alive until the capture file is
+     * finalized.
+     */
+    public static void finish(final Runnable waitForClient) {
         if (!ENABLED) {
             return;
         }
-        Properties evidence = new Properties();
+        final Properties evidence = new Properties();
         synchronized (ClientGameTestRecordingSession.class) {
             if (finished) {
                 return;
             }
-            if (!ready || firstTickUs == 0 || lastTickEndUs == 0 || worldExitUs == 0 || presentedFrames == 0) {
-                throw new IllegalStateException("Recording must contain world ticks, presentations and an observed world clear before completion.");
+            if (!ready
+                    || firstTickUs == 0
+                    || lastTickEndUs == 0
+                    || worldExitUs == 0
+                    || presentedFrames == 0) {
+                throw new IllegalStateException(
+                        "Recording must contain world ticks, presentations and an observed world clear before completion.");
             }
             finished = true;
             evidence.setProperty("schemaVersion", "1");
-            evidence.setProperty("clock", GameCapture.isEnabled() ? "game-frame-epoch-microseconds" : "unix-epoch-microseconds");
-            evidence.setProperty("tickDefinition", GameCapture.isEnabled()
-                    ? "ClientLevel.tick frame start and exclusive frame end on the recording timeline"
-                    : "ClientLevel.tick invocation start/completion on the recording timeline");
-            evidence.setProperty("presentationDefinition", "GpuSurface.present callbacks on the recording timeline");
+            evidence.setProperty(
+                    "clock",
+                    GameCapture.isEnabled()
+                            ? "game-frame-epoch-microseconds"
+                            : "unix-epoch-microseconds");
+            evidence.setProperty(
+                    "tickDefinition",
+                    GameCapture.isEnabled()
+                            ? "ClientLevel.tick frame start and exclusive frame end on the recording timeline"
+                            : "ClientLevel.tick invocation start/completion on the recording timeline");
+            evidence.setProperty(
+                    "presentationDefinition",
+                    "GpuSurface.present callbacks on the recording timeline");
             evidence.setProperty("firstWorldTickStartUs", Long.toString(firstTickUs));
             evidence.setProperty("lastWorldTickStartUs", Long.toString(lastTickStartUs));
             evidence.setProperty("lastWorldTickEndUs", Long.toString(lastTickEndUs));
@@ -201,48 +250,56 @@ public final class ClientGameTestRecordingSession {
             evidence.setProperty("worldTickCount", Long.toString(tickCount));
             evidence.setProperty("worldPresentedFrameCount", Long.toString(presentedFrames));
             if (!GameCapture.isEnabled()) {
-                evidence.setProperty("clockDriftUs", Long.toString(epochMicros() - clockEpochUs
-                        - (System.nanoTime() - clockNano) / 1000L));
+                evidence.setProperty(
+                        "clockDriftUs",
+                        Long.toString(
+                                epochMicros()
+                                        - clockEpochUs
+                                        - (System.nanoTime() - clockNano) / 1000L));
             }
         }
         evidence.putAll(PERFORMANCE.summary());
         GameCapture.describe(evidence);
         GameCaptureAudio.describe(evidence);
         try {
-            StringWriter text = new StringWriter();
+            final StringWriter text = new StringWriter();
             evidence.store(text, "Actual Minecraft world tick and GPU presentation boundaries");
             write(path("BOUNDARIES"), text.toString());
         } catch (IOException exception) {
             throw new AssertionError("Could not serialize recording boundaries", exception);
         }
         if (TRACE) {
-            StringBuilder presents = new StringBuilder("beforePresentUs,afterPresentUs\n");
+            final StringBuilder presents = new StringBuilder("beforePresentUs,afterPresentUs\n");
             synchronized (ClientGameTestRecordingSession.class) {
                 for (int i = 0; i < presentTimes; i += 2) {
-                    presents.append(presentTimesUs[i]).append(',').append(presentTimesUs[i + 1]).append('\n');
+                    presents.append(presentTimesUs[i])
+                            .append(',')
+                            .append(presentTimesUs[i + 1])
+                            .append('\n');
                 }
             }
-            String sounds;
+            final String sounds;
             synchronized (ClientGameTestRecordingSession.class) {
                 sounds = SOUND_TRACE.toString();
             }
-            Path boundaries = path("BOUNDARIES");
-            String take = boundaries.getFileName().toString().replace(".properties", "");
+            final Path boundaries = path("BOUNDARIES");
+            final String take = boundaries.getFileName().toString().replace(".properties", "");
             write(boundaries.resolveSibling(take + "-presents.csv"), presents.toString());
             write(boundaries.resolveSibling(take + "-sounds.csv"), sounds);
         }
         RecordingEvents.close();
         write(path("STOP_SIGNAL"), Long.toString(epochMicros()));
         await("COMPLETE_SIGNAL", waitForClient);
-        System.out.println("[CLIENT_GAMETEST_BOUNDARY] CAPTURE_COMPLETE acknowledged; client may close");
+        System.out.println(
+                "[CLIENT_GAMETEST_BOUNDARY] CAPTURE_COMPLETE acknowledged; client may close");
     }
 
-    private static void await(String signal, Runnable waitForClient) {
-        Path file = path(signal);
+    private static void await(final String signal, final Runnable waitForClient) {
+        final Path file = path(signal);
         if (file == null) {
             throw new IllegalStateException("Missing recording protocol path: " + PREFIX + signal);
         }
-        long deadline = System.nanoTime() + 120_000_000_000L;
+        final long deadline = System.nanoTime() + SIGNAL_TIMEOUT_NANOS;
         while (!Files.isRegularFile(file)) {
             if (System.nanoTime() >= deadline) {
                 throw new AssertionError("Timed out waiting for " + signal);
@@ -255,20 +312,24 @@ public final class ClientGameTestRecordingSession {
         return GameCapture.timeUs();
     }
 
-    private static Path path(String suffix) {
-        String value = System.getenv(PREFIX + suffix);
+    private static Path path(final String suffix) {
+        final String value = System.getenv(PREFIX + suffix);
         return value == null || value.isBlank() ? null : Path.of(value);
     }
 
-    private static void write(Path path, String value) {
+    private static void write(final Path path, final String value) {
         if (path == null) {
             throw new IllegalStateException("Missing recording signal path");
         }
         try {
             Files.createDirectories(path.toAbsolutePath().getParent());
-            Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
+            final Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
             Files.writeString(temporary, value);
-            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            Files.move(
+                    temporary,
+                    path,
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException exception) {
             throw new AssertionError("Could not write recording signal " + path, exception);
         }

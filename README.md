@@ -6,6 +6,14 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 **Unreleased: the [runtime checks](#runtime-checks).** Every film is checked while it runs and after it is cut: R1 (every scripted press reaches the server on its planned tick), R2 (no stage ends before its end marker), R3 (no frozen run of identical frames), R4 (captions change only at stage boundaries) and R6 (the client settings stay at the [film profile](#film-profile)). A film that marks no stage is checked by caption. The checks need no change to a film, which can declare intent with `markStage`, `pressCadence` and `hold`, and a film that must change a profile setting says so with `allowSetting` or `allowSettingForTake`. The recorder also keeps each step's text on screen for at least 0.5 s plus 0.5 s for each line of it, counted from when the newest of it appeared ([pacing](#pacing)). A broken rule fails the take naming the rule. `StageOptions` is new, so a film that imports it needs the release that ships these checks.
 
+**3.7.1 fixes five problems of 3.7.0.** The NeoForge GameTest ticker that `multiloader-mod-conventions` generates passes the style checks. The recording runtime a NeoForge mod copies from the sources jar is the set that [`neoforge-recording-runtime.txt`](#recording-on-neoforge) lists, and it compiles without Fabric and passes the style checks. `fixStyle` replaces a star import with the imports the file uses, and one run is final: in a multi-loader mod the loader projects edit the shared GameTest sources of `common`, so every project's formatting now runs after every project's edits. The production client GameTest run starts the client on a private X server through `xvfb-run -a` (the default of `clientUseXvfb`), not on the `DISPLAY` the build inherited, and stops with a message that names `xvfb-run` when it is not installed.
+
+**3.7.0 adds the [style checks and `fixStyle`](#style-checks-and-fixstyle) and the [code conventions check](#code-conventions-check).** Checkstyle now checks final parameters and locals, `this.`, braces, JSpecify and other nullability imports, enum, interface, constant, member and static field names, magic numbers and `assert`. `checkCodeConventions` checks the names of members and callbacks that mixins add, extension interface methods and `Identifier` strings, and warns about collections of boxed numbers. Every rule except the boxed-collection hint fails the build for every finding, so a mod updates to this release once its sources are clean. `./gradlew fixStyle` adds `final`, `this.` and braces with OpenRewrite and then formats with Spotless.
+
+**3.7.0: the [runtime checks](#runtime-checks).** Every film is checked while it runs and after it is cut: R1 (every scripted press reaches the server on its planned tick), R2 (no stage ends before its end marker), R3 (no frozen run of identical frames), R4 (captions change only at stage boundaries) and R5 (each cut starts and ends on the frames and captions its stage requires). A film that marks no stage is checked by caption. The checks need no change to a film, which can declare intent with `markStage`, `pressCadence` and `hold`. A broken rule fails the take naming the rule. `StageOptions` is new, so a film that imports it needs the release that ships these checks.
+
+**Do not use 3.7.0 on NeoForge.** Its generated GameTest ticker fails the Checkstyle run of the `gametest` source set, and the recording runtime a NeoForge mod copies from the sources jar does not compile. Use 3.7.1.
+
 **3.6.0 adds the [client-only import check](#client-only-import-check).** `checkSideImports` runs under `check` and `build` and fails on an import of, or a qualified reference to, `net.minecraft.client`, `com.mojang.blaze3d`, Fabric API client, NeoForge client or the mod's own `client` packages in the `main` sources of `common`, `fabric`, `neoforge` or a single-project mod, unless the file sits in a `client` package or is a mixin that the mixin configs list only under `"client"`. A mod that keeps client classes or a client call in shared code fails until it moves them into a `client` package or a client entrypoint. `-PstrictQuality=false` skips the check, and `mod_side=client` mods skip it by default.
 
 **3.5.0 adds the [recording rules](#shooting-a-recording).** `showStep` and `showStepAndHold` fail a caption that says what was removed or changed, so a mod whose captions do that fails its client GameTests until it rewords them. Recordings show every particle (`particles:0`), and `GTR_RECORDING_FPS=60` records the video at 60 frames a second on a card display, where the client's frame cap follows the capture rate; a client that cannot draw 60 presents fewer, and the measured 60 fps take presented 43.6 frames a second and repeated 997 of its 2816 video frames. A recording now captures the game's own picture and sound (`GTR_RECORDING_CAPTURE=game`, see [Client GameTest recording](#client-gametest-recording)): the client copies each finished frame out of its render target and plays its sound into an OpenAL loopback device, so every video frame is one whole picture, none can tear, and the machine plays no sound. `GTR_RECORDING_CAPTURE=x11grab` grabs the screen as before, and on a card display such a take replaces the frames x11grab tears with the frame before each. It also replaces a frame where the screen changed below a line one capture before it changed above it, such as a chat bar opening whose suggestion list appears above it a capture later, which repeats the previous picture for one frame. On a 25-minute TwitchPlaysMinecraft take it replaced 134 of 46,156 frames, tears and such frames together. A tear on a frame where the caption or another overlay also changes can go unrepaired and unreported. New checks can fail a recording: an x11grab card take that still has a torn frame after that repair fails unless `GTR_RECORDING_TEAR_CHECK=warn`, a `GTR_RECORDING_FPS` above 30 that gets the virtual display fails before the client starts, an encoder that cannot encode a test frame fails before the client starts, and a game take fails on a graphics backend other than OpenGL, on an OpenAL without `ALC_SOFT_loopback`, or when its capture stops mid-take; `GTR_RECORDING_CAPTURE=x11grab` is the fallback for the last three. Every recording whose mod keeps MinecraftModConventions' caption panel shows a [performance overlay](#shooting-a-recording) under it, which a test can move or hide with `ClientGameTestRecorder.placePerformanceOverlay`, and keeps its numbers as `perf*` values in the metadata. `GTR_RECORDING_VIDEO_ENCODER=h264_nvenc` encodes the capture on an NVIDIA card, and `GTR_RECORDING_TRACE=true` writes the time of every present beside the boundaries. Self-hosted runners now use SDL's EGL path too, which Minecraft 26.3 clients need there, so a self-hosted runner needs EGL installed (`libegl1` and `libegl-mesa0`).
@@ -22,7 +30,7 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 | `production-gametests` | Fabric project | Creates the `gametest` source set, the film-only [`recording`](#film-only-code-in-the-recording-source-set) source set, and runs GameTests against the packaged mod through Loom's production client and server. |
 | `integration-gametests` | Fabric or NeoForge Loom project with a `gametest` source set | Named GameTest suites that run with extra mods (Maven artifacts or pinned Git commits) loaded, in their own source set and runs. |
 | `workspace-dependencies` | any project | Prefers sibling checkouts' `build/local-repo` over Maven Central, and can share one dev-client `options.txt`. |
-| `java-quality-conventions` | root project | Spotless (google-java-format, AOSP), Checkstyle and javac lint as errors, under the two [strict switches](#java-quality-switches); strict is the default, `-PstrictQuality=false` opts a project out, `-PstrictUnchecked=false` leaves unchecked and rawtypes as warnings. |
+| `java-quality-conventions` | root project | Spotless (google-java-format, AOSP), Checkstyle with the [style checks](#style-checks-and-fixstyle) and javac lint as errors, under the [strict switches](#java-quality-switches); strict is the default, `-PstrictQuality=false` opts a project out, `-PstrictUnchecked=false` leaves unchecked and rawtypes as warnings. `fixStyle` adds `final` and `this.` to the sources. |
 | `mod-publishing` | Fabric/NeoForge project | Opt-in GitHub, Modrinth and CurseForge release tasks around the Mod Publish Plugin. |
 | `maven-central-publishing` | libraries only | POM metadata, signing and Central Portal upload. |
 
@@ -253,6 +261,44 @@ The message names each `file:line` and says to move the class into client code (
 
 The check belongs to the strict policy: `-PstrictQuality=false` skips it, `-PstrictUnchecked=false` does not. Every mod that applies either plugin gets it by default, whatever its `mod_side`, except `mod_side=client` mods, where the whole mod is client code and the task is skipped. `mod_side=server` mods get it too, so a client mixin in `common` fails there until it moves to a `client` package or a client config.
 
+## Style checks and fixStyle
+
+`java-quality-conventions` adds these Checkstyle modules to the strict policy. Each fails the build for every finding, as do `MethodName` and the older modules (`AvoidStarImport`, `UnusedImports` and the others).
+
+| Module | What it checks | Findings in the fleet | Mods |
+| --- | --- | --- | --- |
+| `FinalParameters` | `final` on constructor and method parameters with a body. Interface methods (default and static ones too), abstract methods and record components are exempt. | 9152 | 26 |
+| `FinalLocalVariable` | `final` on a local that is never reassigned. An enhanced-for variable is exempt, because `fixStyle` cannot add it. | 8775 | 26 |
+| `RequireThis` | `this.` on instance fields and instance method calls, in every class. Static members never take `this.`. | 6243 | 25 |
+| `NeedBraces` | braces on `if`, `else`, `for`, `while` and `do`. | 1491 | 17 |
+| `IllegalImport` | no nullability annotation from `org.jspecify`, `org.checkerframework`, `androidx.annotation`, `edu.umd.cs.findbugs.annotations`, `org.eclipse.jdt.annotation`, and no `javax.annotation` or `jakarta.annotation` `Nullable`, `Nonnull` or `CheckForNull`. `org.jetbrains.annotations` is the one to use. | 31 | 7 |
+| `TypeName` for enums | an enum with constants is named `Enum...`. An empty enum of static utilities keeps its utility name. | 71 | 19 |
+| `TypeName` for interfaces | an interface is named `I...`, `...Extension` or `...Mixin`. | 71 | 18 |
+| `ConstantName` | a `public static final` field is `UPPER_SNAKE_CASE`, or `modid$UPPER_SNAKE_CASE` in a mixin. A private, protected or package-private one is exempt, so a private static service object such as `logger` stays lower camel case. | 9 | 3 |
+| `MemberName` | an instance field is lower camel case, or `modid$name` for a mixin member. | 1 | 1 |
+| `StaticVariableName` | a non-final static field is lower camel case, or `modid$name` for a mixin member. | 17 | 4 |
+| `MethodName` | a method is lower camel case, `modid$name` or `target$purpose`. `__init__$tail` is allowed. | 0 | 0 |
+| `MagicNumber` | a number other than -1, 0, 1 and 2 in the `main` and `client` sources is named by a constant. A field constant, an annotation argument and the numbers of `hashCode` are exempt. | 1443 | 21 |
+| `IllegalToken` | no `assert` in the `main` and `client` sources, because the JVM skips it unless it runs with `-ea`; check the input and throw. | 0 | 0 |
+
+The counts are findings in the `src` trees of the 26 checkouts that apply a conventions plugin, at their `HEAD` on 1 Dec 2026, all source sets. Three things are not checked: an enum constant's case, `final` on a field, and the difference between a utility interface and any other interface, so the interface check flags every interface that is not named `I...`, `...Extension` or `...Mixin`.
+
+`./gradlew fixStyle` runs six OpenRewrite recipes from `org.openrewrite.recipe:rewrite-static-analysis` and `rewrite-java` on every source set, then `fixStyleResidual`, then `spotlessApply`: `ExplicitThis` adds `this.` to instance field and method references, `FinalizeLocalVariables` and `FinalizeMethodArguments` add `final` to a local and a parameter that are never reassigned, `FinalizePrivateFields` adds `final` to a private field that is never reassigned, and `NeedBraces` adds the braces. `RemoveUnusedImports` replaces a star import with the imports of the names the file uses, and drops unused imports. `fixStyleResidual` then runs Checkstyle on the rewritten sources and inserts the `final` and `this.` it still reports, such as the `final` of a local that is assigned after its declaration and the `this.` of a field that is the receiver of a field access (`peer.total`). Reassigned parameters, identifiers that need renaming and illegal nullability imports require manual correction. A local that the code reassigns needs no `final`. The task compiles the sources first, so the project has to build. The OpenRewrite plugin comes with `java-quality-conventions`, and the recipe module downloads when the task first runs. `rewrite-static-analysis` is under the Moderne Source Available License, the OpenRewrite core under Apache 2.0.
+
+## Code conventions check
+
+`fabric-mod-conventions` and `multiloader-mod-conventions` register `checkCodeConventions` under `check` over the `main` and `client` sources. It reads `mod_id` and writes the hits to `build/reports/code-conventions.txt`. The rules, and the fleet's findings in the `main` and `client` sources of the same 26 checkouts:
+
+| Rule | What it reports | Findings | Mods | Fails |
+| --- | --- | --- | --- | --- |
+| `MIXIN_MEMBER` | a field or method that a `@Mixin` class adds without `@Unique` or without the `modid$` prefix. `@Shadow`, `@Accessor`, `@Invoker`, `@Overwrite`, `@Override` members, constructors and injection callbacks are exempt. The prefix is the `mod_id` with every character a Java name cannot hold, such as a hyphen, turned into `_`. | 44 | 6 | the build |
+| `INJECTOR_NAME` | an injection callback (`@Inject`, `@Redirect`, `@ModifyArg`, `@ModifyArgs`, `@ModifyVariable`, `@ModifyConstant`, `@ModifyExpressionValue`, `@ModifyReceiver`, `@ModifyReturnValue`, `@WrapOperation`, `@WrapWithCondition`, `@WrapMethod`) that is not named `target$purpose`, such as `update$head`, `handleLogin$tail` or `__init__$tail`. `modid$purpose` is reported too. | 83 | 15 | the build |
+| `EXTENSION_MEMBER` | a method of a top-level `...Extension` interface without the `modid$` prefix. | 0 | 0 | the build |
+| `STRING_ID` | a string with an uppercase letter, a hyphen or a space where an internal id is built: the path of `Identifier` (or `ResourceLocation`) `fromNamespaceAndPath`, `withDefaultNamespace`, `parse`, `tryParse`, `tryBuild`, `withPath`, `withPrefix` and `withSuffix`, the first argument of `id(...)`, `setId(...)` and `withId(...)`, and a constant or field named `*_ID`, `*Id` or `id`. `MOD_ID` and `modId` may keep a hyphen. | 0 | 0 | the build |
+| `BOXED_COLLECTION` | `List`, `Set`, `Map`, `Deque` and the other `java.util` collection types with an `Integer`, `Long`, `Double`, `Float`, `Short` or `Byte` type argument: a Fastutil candidate (`Int2ObjectMap`, `Object2IntMap`, `IntList`, `LongSet`). | 34 | 11 | never |
+
+Every rule but `BOXED_COLLECTION` fails the build. `BOXED_COLLECTION` only ever warns, because the check cannot tell a hot loop from start-up code. `// convention: <reason>` on a line, or on the line above it, silences it, and a marker without a reason still reports. The check does not cover the identifiers of a mod's own settings or category frameworks, only the calls and names above. It matches simple names and does not resolve types, so a class of the mod that is called `Identifier` or `List` is read as the library class.
+
 ## Java quality switches
 
 Strict quality is on by default: `spotlessCheck`, Checkstyle, the [deprecated GameTest API check](#deprecated-gametest-api-check), the [client-only import check](#client-only-import-check), and `-Werror` on the three javac lints this library enables, so a deprecated API call, an unchecked cast and a raw type each fail the build.
@@ -266,6 +312,7 @@ Strict quality is on by default: `spotlessCheck`, Checkstyle, the [deprecated Ga
 ./gradlew build                              # strict, the default
 ./gradlew build -PstrictQuality=false        # nothing enforced, three lints as warnings
 ./gradlew build -PstrictUnchecked=false      # no unchecked/rawtypes errors
+./gradlew fixStyle                           # add final, this. and braces, then format
 ```
 
 javac's `-Werror` promotes every enabled warning and has no per-category severity, so the switches decide which lints are enabled. With `strictQuality` on and `strictUnchecked` off, the unchecked and rawtypes lints are not enabled, so that build does not show them; the all-off build shows all three as warnings.
@@ -619,6 +666,35 @@ clientGameTestRecorder {
 - The client always starts with `SDL_VIDEO_DRIVER=x11`: SDL3 otherwise finds a Wayland compositor through `XDG_RUNTIME_DIR` and opens its window there, where the capture cannot see it and where it may appear on someone's screen. A run whose log names another driver fails.
 - When the job runs in a cgroup of its own with a memory limit (a job runner's slot, such as a systemd scope), the recording sets that cgroup's `memory.low` to the limit for the run, so the kernel reclaims sibling jobs first instead of evicting ffmpeg's and the game's files, whose reads from a busy disk stall the capture. A cgroup without a limit is left alone.
 
+### Recording on NeoForge
+
+The recording runtime that Minecraft calls into (`ClientGameTestRecordingSession`, the game capture, the event log and `RecordingMinecraftMixin`) is loader-neutral, and a NeoForge mod compiles its sources into its own GameTest source set. `neoforge-recording-runtime.txt` in the sources jar lists them, one path per line. The list ends at `RecordingHooks`, the one place the runtime asks the client side for the caption on screen, the server tick the client's tick paired with and the end of a world. Fabric installs its HUD and film checks there. NeoForge keeps the defaults, so a NeoForge recording has the picture, the sound and the event log, and no on-screen caption, no input overlay and none of the film checks R1 to R5. The mod lists `RecordingMinecraftMixin` (which the recording needs to see each frame), `RecordingSoundLibraryMixin` (which routes the game's sound to the recording), `RecordingSoundEngineMixin`, `RecordingSoundEngineExecutorMixin` (which serializes capture work on the sound thread) and `RecordingSoundChannelMixin` (which advances sources before playback changes) from the package `io.github.brainage04.minecraftmodconventions.mixin` in its own mixin config.
+
+```groovy
+configurations {
+    recordingRuntimeSources {
+        canBeResolved = true
+        canBeConsumed = false
+        transitive = false
+    }
+}
+dependencies {
+    recordingRuntimeSources "io.github.brainage04:minecraftmodconventions:${minecraftmodconventions_version}:sources"
+}
+tasks.register('extractRecordingRuntime', Sync) {
+    from(configurations.recordingRuntimeSources.elements.map { files -> files.collect { zipTree(it.asFile) } })
+    includeEmptyDirs = false
+    into layout.buildDirectory.dir('generated/recordingRuntime/java')
+    doFirst {
+        def sourcesJar = configurations.recordingRuntimeSources.singleFile
+        include zipTree(sourcesJar).matching { include 'neoforge-recording-runtime.txt' }.singleFile.readLines()
+    }
+}
+sourceSets.gametest.java.srcDir(tasks.named('extractRecordingRuntime'))
+```
+
+A mod that copied only `ClientGameTestRecordingSession` and `RecordingMinecraftMixin`, as 3.0 to 3.6 allowed, replaces that list with the snippet above. `NeoForgeRecordingRuntimeTest` compiles the listed sources with no other class of this library.
+
 ### Event log
 
 A recording also writes `<name>-<timestamp>.events.jsonl` beside its `.mp4`: what the player did, as text, so a review reads every tick instead of sampling the video. `recordClientGameTest` passes the path to the client as `CLIENT_GAMETEST_RECORDING_EVENTS` and names the file in the metadata as `events`. The client writes it from `startRecording` to `stopRecording`; a plain client GameTest run, which has no recording, writes nothing.
@@ -652,7 +728,7 @@ A film declares intent and MMC checks it while it runs, in a recording and in a 
 
 | Rule | What it checks | Where | Thresholds |
 | --- | --- | --- | --- |
-| R1 | Every press of an attack, use, movement, jump, sneak, sprint or hotbar key that the game sends to the server, whoever makes it (a click helper, `TestInput`), reaches the server on the tick planned for it, and every press of a key declared with `ClientGameTestStages.pressCadence` is the declared number of server ticks after the one before. A use click that sent several requests needs a received packet for each. Every client tick between the first and last such press of an attack, use or declared key starts one server tick after the one before. | in the harness, at the end marker (`StageChecks`) | the wait for the server's tick start fails after `RuntimeChecks.GUARD_TIMEOUT_NANOS` (5 s); an arrival within `StageChecks.ARRIVAL_WINDOW_TICKS` (3) of its plan is named as late or early |
+| R1 | Every press of an attack, use, pick, drop, swap-offhand, movement, jump, sneak, sprint or hotbar key that the game sends to the server, whoever makes it (a click helper, `TestInput`), reaches the server on the tick planned for it, and every press of a key declared with `ClientGameTestStages.pressCadence` is the declared number of server ticks after the one before. A use click that sent several requests needs a received packet for each. Every client tick between the first and last such press of an attack, use or declared key starts one server tick after the one before. | in the harness, at the end marker (`StageChecks`) | the wait for the server's tick start fails after `RuntimeChecks.GUARD_TIMEOUT_NANOS` (5 s); an arrival within `StageChecks.ARRIVAL_WINDOW_TICKS` (3) of its plan is named as late or early |
 | R2 | The end marker is not written before the stage's work is done: no checked press is still on its way, the last caption change has been on screen `StageChecks.STAGE_TAIL_TICKS` (4) ticks, the stage ran its declared `StageOptions.atLeast(ticks)`, and it started and ended once with no other stage open. After the recording, the film holds every stage, the last included, through its end marker and `STAGE_TAIL_MS` (200 ms), and the cut that `scripts/trim_stages.py` makes is as long as its stage windows. | in the harness, and in `scripts/flipbook.py` and `scripts/trim_stages.py` | `STAGE_TAIL_TICKS`, `STAGE_TAIL_MS`, `CUT_TOLERANCE_S` (0.1 s) |
 | R3 | No run of identical frames inside a stage is longer than `MAX_FROZEN_FRAMES` unless a `ClientGameTestStages.hold` covers it (`showStepAndHold` declares its hold). A film that marks no stage is judged inside each caption's time on screen. | after the recording, in `scripts/flipbook.py` | `MAX_FROZEN_FRAMES` (15 frames, half a second at 30 fps), `HOLD_SLACK_FRAMES` (2) either side of a hold |
 | R4 | A caption changes only as its stage starts, in the first `StageChecks.CAPTION_SETTLE_TICKS` (2) client ticks, unless the stage is `StageOptions.withLiveCaption()` (a running counter). | in the harness, at each caption push | `CAPTION_SETTLE_TICKS` |

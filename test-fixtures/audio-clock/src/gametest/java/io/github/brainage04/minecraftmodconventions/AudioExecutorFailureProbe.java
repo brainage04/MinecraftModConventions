@@ -164,7 +164,7 @@ public final class AudioExecutorFailureProbe {
         }
         GameCaptureAudio.deviceClosing();
         final boolean[] executed = {false};
-        final boolean accepted = ((RecordingSoundExecutor) executor).runAfterQueuedTasks(() -> executed[0] = true);
+        final boolean accepted = ((IRecordingSoundExecutor) executor).runAfterQueuedTasks(() -> executed[0] = true);
         System.out.printf("[AUDIO_EXECUTOR_CLEANUP] mode=%s restarted=%s executor_usable=%s buffer_released=%s elapsed_ms=%d%n",
                 MODE, !MODE.equals("native"), accepted && executed[0], audioField("buffer") == null,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));

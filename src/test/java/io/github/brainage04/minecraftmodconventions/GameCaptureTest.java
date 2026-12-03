@@ -245,7 +245,7 @@ class GameCaptureTest {
     void aSecondSoundPipeReusesPipeStateAcrossADeviceReload() {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         AtomicInteger opens = new AtomicInteger();
-        GameCaptureAudio.StreamOpener opener = () -> {
+        GameCaptureAudio.IStreamOpener opener = () -> {
             opens.incrementAndGet();
             return out;
         };

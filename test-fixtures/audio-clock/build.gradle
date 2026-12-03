@@ -8,11 +8,14 @@ repositories {
     mavenCentral()
     maven { url = 'https://maven.fabricmc.net/' }
 }
+def conventionsProperties = new Properties()
+file('../../gradle.properties').withInputStream { conventionsProperties.load(it) }
+def conventionsVersion = conventionsProperties.getProperty('mod_version')
 dependencies {
     minecraft 'com.mojang:minecraft:26.3'
     implementation 'net.fabricmc:fabric-loader:0.19.5'
     implementation 'net.fabricmc.fabric-api:fabric-api:0.165.0+26.3'
-    implementation files('../../build/libs/minecraftmodconventions-3.6.0.jar')
+    implementation files("../../build/libs/minecraftmodconventions-${conventionsVersion}.jar")
 }
 fabricApi {
     configureTests {

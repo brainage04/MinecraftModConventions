@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions.gradle.fabric;
 
+import io.github.brainage04.minecraftmodconventions.gradle.quality.CodeConventionsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.DeprecatedGameTestApiCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.SideImportsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaIdentityCheck;
@@ -61,6 +62,7 @@ public final class FabricModConventionsPlugin implements Plugin<Project> {
         VanillaIdentityCheck.register(project);
         VanillaTagIdentitiesCheck.register(project, loom.getNamedMinecraftJars());
         WorldHeightCheck.register(project);
+        CodeConventionsCheck.register(project);
         DeprecatedGameTestApiCheck.register(project);
         SideImportsCheck.register(project, modSide == ModSide.CLIENT);
         // Read the run configuration at execution time so custom GameTest run directories are respected.

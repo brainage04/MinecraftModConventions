@@ -1,0 +1,17 @@
+io/github/brainage04/minecraftmodconventions/CaptionRecord.java
+io/github/brainage04/minecraftmodconventions/ClientGameTestRecordingSession.java
+io/github/brainage04/minecraftmodconventions/GameCapture.java
+io/github/brainage04/minecraftmodconventions/GameCaptureAudio.java
+io/github/brainage04/minecraftmodconventions/GameTestRecorderEnvironment.java
+io/github/brainage04/minecraftmodconventions/IRecordingSoundExecutor.java
+io/github/brainage04/minecraftmodconventions/RecordingEventLog.java
+io/github/brainage04/minecraftmodconventions/RecordingEvents.java
+io/github/brainage04/minecraftmodconventions/RecordingHooks.java
+io/github/brainage04/minecraftmodconventions/RecordingPerformance.java
+io/github/brainage04/minecraftmodconventions/RecordingPerformanceStats.java
+io/github/brainage04/minecraftmodconventions/ServerTickWindow.java
+io/github/brainage04/minecraftmodconventions/mixin/RecordingMinecraftMixin.java
+io/github/brainage04/minecraftmodconventions/mixin/RecordingSoundEngineMixin.java
+io/github/brainage04/minecraftmodconventions/mixin/RecordingSoundLibraryMixin.java
+io/github/brainage04/minecraftmodconventions/mixin/RecordingSoundEngineExecutorMixin.java
+io/github/brainage04/minecraftmodconventions/mixin/RecordingSoundChannelMixin.java

@@ -5,7 +5,6 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.textures.GpuTexture;
-
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -17,35 +16,54 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Records the game's own picture: each frame is copied out of the main render target before it is presented, the
- * way vanilla's screenshot and Tracy frame capture read it ({@code Screenshot.java:76-130},
- * {@code TracyFrameCapture.java:65-110} in the 26.3 sources), and written as raw RGBA to the recorder's ffmpeg. The
- * copy is asynchronous: the GPU fills a mappable buffer, and a fenced task marks it ready a frame or two later.
+ * Records the game's own picture: each frame is copied out of the main render target before it is
+ * presented, the way vanilla's screenshot and Tracy frame capture read it ({@code
+ * Screenshot.java:76-130}, {@code TracyFrameCapture.java:65-110} in the 26.3 sources), and written
+ * as raw RGBA to the recorder's ffmpeg. The copy is asynchronous: the GPU fills a mappable buffer,
+ * and a fenced task marks it ready a frame or two later.
  *
- * <p>Each presented picture owns one output slot. Audio and the client timer advance by the same fixed frame
- * interval, so a slow render delays capture work rather than adding repeated pictures to the output.
+ * <p>Each presented picture owns one output slot. Audio and the client timer advance by the same
+ * fixed frame interval, so a slow render delays capture work rather than adding repeated pictures
+ * to the output.
  */
 public final class GameCapture {
     private static final String PREFIX = "CLIENT_GAMETEST_RECORDING_";
     private static final Path CLOCK = path("CAPTURE_CLOCK");
     private static final Path VIDEO = path("CAPTURE_VIDEO");
-    /** Where the writer records, for each video slot, the id of the caption drawn into the picture that fills it. */
+
+    /**
+     * Where the writer records, for each video slot, the id of the caption drawn into the picture
+     * that fills it.
+     */
     private static final Path CAPTIONS = path("CAPTURE_CAPTIONS");
+
     /** Copies in flight: the GPU finishes a copy a frame or two after it is issued. */
     private static final int BUFFERS = 4;
+
     /** Frames waiting for the writer before capture waits for FIFO backpressure. */
     static final int QUEUED_FRAMES = 3;
-    /** Extra pooled frames beyond the queue: one being filled by readback, one being written by the writer. */
+
+    /**
+     * Extra pooled frames beyond the queue: one being filled by readback, one being written by the
+     * writer.
+     */
     static final int POOL_EXTRA_FRAMES = 2;
+
     private static final long WRITER_WAIT_SECONDS = 10L;
-    /** The main target's format: four bytes a pixel, which is what the copy buffers and ffmpeg's rgba read. */
+
+    /**
+     * The main target's format: four bytes a pixel, which is what the copy buffers and ffmpeg's
+     * rgba read.
+     */
     private static final int BYTES_PER_PIXEL = 4;
+
     private static final long CLOCK_POLL_NANOS = 50_000_000L;
     private static final Object LOCK = new Object();
     private static final Poll CLOCK_POLL = new Poll(CLOCK_POLL_NANOS);
     private static final AtomicReference<String> FIRST_FAILURE = new AtomicReference<>();
 
     private static volatile GameCapture active;
+
     /** Why this run cannot capture the game at all; reported once, then never retried. */
     private static volatile String startFailure;
 
@@ -66,32 +84,47 @@ public final class GameCapture {
     private long readbackNanosMax;
     private volatile long slotsWritten;
     private volatile String failure;
-    /** Set when the writer sees the pipe close: the recording has ended and no more frames are wanted. */
+
+    /**
+     * Set when the writer sees the pipe close: the recording has ended and no more frames are
+     * wanted.
+     */
     private volatile boolean stopped;
 
-    private GameCapture(Clock clock) {
+    private GameCapture(final Clock clock) {
         this.clock = clock;
-        long size = (long) clock.width() * clock.height() * BYTES_PER_PIXEL;
+        final long size = (long) clock.width() * clock.height() * BYTES_PER_PIXEL;
         for (int i = 0; i < BUFFERS; i++) {
-            buffers[i] = RenderSystem.getDevice().createBuffer(() -> "Recording capture", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, size);
+            this.buffers[i] =
+                    RenderSystem.getDevice()
+                            .createBuffer(
+                                    () -> "Recording capture",
+                                    GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST,
+                                    size);
         }
         for (int i = 0; i < QUEUED_FRAMES + POOL_EXTRA_FRAMES; i++) {
-            spare.add(new Frame(new byte[(int) size]));
+            this.spare.add(new Frame(new byte[(int) size]));
         }
-        writer = new Thread(this::write, "Recording capture writer");
-        writer.setDaemon(true);
-        writer.start();
+        this.writer = new Thread(this::write, "Recording capture writer");
+        this.writer.setDaemon(true);
+        this.writer.start();
     }
 
-    /** True when the recorder captures the game's own picture and sound instead of grabbing the screen. */
+    /**
+     * True when the recorder captures the game's own picture and sound instead of grabbing the
+     * screen.
+     */
     public static boolean isEnabled() {
         return CLOCK != null && VIDEO != null;
     }
 
-    /** Captures one picture and its audio interval immediately before presentation, on the render thread. */
-    public static void beforePresent(RenderTarget target) {
-        int captionId = ClientGameTestRecordingHud.consumeDrawnCaptionId();
-        GameCapture capture = capture();
+    /**
+     * Captures one picture and its audio interval immediately before presentation, on the render
+     * thread.
+     */
+    public static void beforePresent(final RenderTarget target) {
+        final int captionId = RecordingHooks.consumeDrawnCaptionId();
+        final GameCapture capture = capture();
         if (capture == null) {
             if (GameCaptureAudio.isEnabled()) {
                 GameCaptureAudio.advanceUncaptured();
@@ -102,29 +135,39 @@ public final class GameCapture {
             capture.presentationIndex++;
             return;
         }
-        GpuTexture texture = target.getColorTexture();
+        final GpuTexture texture = target.getColorTexture();
         if (texture == null) {
             return;
         }
         if (target.width != capture.clock.width() || target.height != capture.clock.height()) {
-            capture.fail("The client's frame is " + target.width + "x" + target.height + ", not the recording's "
-                    + capture.clock.width() + "x" + capture.clock.height());
+            capture.fail(
+                    "The client's frame is "
+                            + target.width
+                            + "x"
+                            + target.height
+                            + ", not the recording's "
+                            + capture.clock.width()
+                            + "x"
+                            + capture.clock.height());
             return;
         }
-        String formatProblem = captureFormatProblem(texture.getFormat().blockSize());
+        final String formatProblem = captureFormatProblem(texture.getFormat().blockSize());
         if (formatProblem != null) {
             capture.fail(formatProblem);
             return;
         }
-        long index = capture.presentationIndex;
+        final long index = capture.presentationIndex;
         GameCaptureAudio.renderFrame(index, capture.clock.framesPerSecond());
         capture.frame(texture, captionId);
         capture.presentationIndex++;
     }
 
-    /** Adds the capture's counts to the recording's boundary evidence; nothing when the game is not captured. */
-    public static void describe(Properties evidence) {
-        GameCapture capture;
+    /**
+     * Adds the capture's counts to the recording's boundary evidence; nothing when the game is not
+     * captured.
+     */
+    public static void describe(final Properties evidence) {
+        final GameCapture capture;
         synchronized (LOCK) {
             capture = active;
         }
@@ -134,10 +177,17 @@ public final class GameCapture {
         synchronized (capture) {
             evidence.setProperty("gameCaptureFrames", Long.toString(capture.frameCount));
             evidence.setProperty("gameCaptureDroppedFrames", Long.toString(capture.dropped));
-            evidence.setProperty("gameCaptureReadbackMsMean", String.format(java.util.Locale.ROOT, "%.3f",
-                    capture.readbacks == 0 ? 0.0 : capture.readbackNanosTotal / 1e6 / capture.readbacks));
-            evidence.setProperty("gameCaptureReadbackMsMax", String.format(java.util.Locale.ROOT, "%.3f",
-                    capture.readbackNanosMax / 1e6));
+            evidence.setProperty(
+                    "gameCaptureReadbackMsMean",
+                    String.format(
+                            java.util.Locale.ROOT,
+                            "%.3f",
+                            capture.readbacks == 0
+                                    ? 0.0
+                                    : capture.readbackNanosTotal / 1e6 / capture.readbacks));
+            evidence.setProperty(
+                    "gameCaptureReadbackMsMax",
+                    String.format(java.util.Locale.ROOT, "%.3f", capture.readbackNanosMax / 1e6));
         }
         evidence.setProperty("gameCaptureSlots", Long.toString(capture.slotsWritten));
         evidence.setProperty("gameCaptureClock", "fixed-presented-frame");
@@ -160,18 +210,19 @@ public final class GameCapture {
             if (!CLOCK_POLL.due(System.nanoTime()) || !Files.isRegularFile(CLOCK)) {
                 return null;
             }
-            Clock clock = readClock(CLOCK);
+            final Clock clock = readClock(CLOCK);
             if (clock == null) {
                 return null;
             }
-            String backendProblem = backendProblem(RenderSystem.getDevice().getDeviceInfo().backendName());
+            final String backendProblem =
+                    backendProblem(RenderSystem.getDevice().getDeviceInfo().backendName());
             if (backendProblem != null) {
                 startFailure = backendProblem;
                 recordFailure(startFailure);
                 return null;
             }
             active = new GameCapture(clock);
-            String firstFailure = FIRST_FAILURE.get();
+            final String firstFailure = FIRST_FAILURE.get();
             if (firstFailure != null) {
                 active.failure = firstFailure;
             }
@@ -181,12 +232,13 @@ public final class GameCapture {
     }
 
     /**
-     * The capture clock in {@code file}, or null when it is not there whole yet. The recorder replaces the file in
-     * one move, but a poll may still catch it missing, empty or part-read, and the next poll must retry: an exception
-     * here would be thrown out of {@code Minecraft.renderFrame} on the render thread and crash the client.
+     * The capture clock in {@code file}, or null when it is not there whole yet. The recorder
+     * replaces the file in one move, but a poll may still catch it missing, empty or part-read, and
+     * the next poll must retry: an exception here would be thrown out of {@code
+     * Minecraft.renderFrame} on the render thread and crash the client.
      */
-    static Clock readClock(Path file) {
-        String text;
+    static Clock readClock(final Path file) {
+        final String text;
         try {
             text = Files.readString(file);
         } catch (IOException exception) {
@@ -200,121 +252,147 @@ public final class GameCapture {
     }
 
     public static long timeUs() {
-        GameCapture capture = active;
-        return capture == null ? epochMicros()
-                : capture.clock.startUs() + capture.presentationIndex * 1_000_000L / capture.clock.framesPerSecond();
+        final GameCapture capture = active;
+        return capture == null
+                ? epochMicros()
+                : capture.clock.startUs()
+                        + capture.presentationIndex * 1_000_000L / capture.clock.framesPerSecond();
     }
 
     public static long frameEndExclusiveUs() {
-        GameCapture capture = active;
-        return capture == null ? epochMicros()
-                : capture.clock.startUs() + (capture.presentationIndex + 1) * 1_000_000L / capture.clock.framesPerSecond();
+        final GameCapture capture = active;
+        return capture == null
+                ? epochMicros()
+                : capture.clock.startUs()
+                        + (capture.presentationIndex + 1)
+                                * 1_000_000L
+                                / capture.clock.framesPerSecond();
     }
 
-    public static long gameTimeMillis(long realMillis) {
-        GameCapture capture = capture();
+    public static long gameTimeMillis(final long realMillis) {
+        final GameCapture capture = capture();
         if (capture == null) {
             return realMillis;
         }
         if (capture.timerBaseMillis == Long.MIN_VALUE) {
-            capture.timerBaseMillis = realMillis - capture.presentationIndex * 1000L / capture.clock.framesPerSecond();
+            capture.timerBaseMillis =
+                    realMillis
+                            - capture.presentationIndex * 1000L / capture.clock.framesPerSecond();
         }
-        return capture.timerBaseMillis + capture.presentationIndex * 1000L / capture.clock.framesPerSecond();
+        return capture.timerBaseMillis
+                + capture.presentationIndex * 1000L / capture.clock.framesPerSecond();
     }
 
-
-    private synchronized void frame(GpuTexture texture, int captionId) {
-        if (stopped) {
+    private synchronized void frame(final GpuTexture texture, final int captionId) {
+        if (this.stopped) {
             return;
         }
         for (int pass = 0; pass < BUFFERS; pass++) {
             int oldest = -1;
             for (int i = 0; i < BUFFERS; i++) {
-                if (states[i] != 0 && (oldest < 0 || issued[i] < issued[oldest])) {
+                if (this.states[i] != 0 && (oldest < 0 || this.issued[i] < this.issued[oldest])) {
                     oldest = i;
                 }
             }
-            if (oldest < 0 || states[oldest] != 2) {
+            if (oldest < 0 || this.states[oldest] != 2) {
                 break;
             }
-            hand(oldest);
+            this.hand(oldest);
         }
         int slot = -1;
         for (int i = 0; i < BUFFERS; i++) {
-            if (states[i] == 0) {
+            if (this.states[i] == 0) {
                 slot = i;
                 break;
             }
         }
-        frameCount++;
+        this.frameCount++;
         if (slot < 0) {
-            dropped++;
-            fail("The recording GPU readback queue filled.");
+            this.dropped++;
+            this.fail("The recording GPU readback queue filled.");
             return;
         }
-        int index = slot;
-        states[index] = 1;
-        captionIds[index] = captionId;
-        issued[index] = frameCount;
-        RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buffers[index], 0L, () -> {
-            synchronized (this) {
-                states[index] = 2;
-            }
-        }, 0);
+        final int index = slot;
+        this.states[index] = 1;
+        this.captionIds[index] = captionId;
+        this.issued[index] = this.frameCount;
+        RenderSystem.getDevice()
+                .createCommandEncoder()
+                .copyTextureToBuffer(
+                        texture,
+                        this.buffers[index],
+                        0L,
+                        () -> {
+                            synchronized (this) {
+                                this.states[index] = 2;
+                            }
+                        },
+                        0);
     }
 
-    private void hand(int index) {
+    private void hand(final int index) {
         // The pool covers the bounded queue, its writer and this serialized producer.
-        Frame frame = spare.poll();
-        long start = System.nanoTime();
-        try (GpuBufferSlice.MappedView view = buffers[index].map(true, false)) {
+        final Frame frame = this.spare.poll();
+        final long start = System.nanoTime();
+        try (GpuBufferSlice.MappedView view = this.buffers[index].map(true, false)) {
             view.data().get(0, frame.bytes);
         }
-        long took = System.nanoTime() - start;
-        readbacks++;
-        readbackNanosTotal += took;
-        readbackNanosMax = Math.max(readbackNanosMax, took);
-        frame.captionId = captionIds[index];
+        final long took = System.nanoTime() - start;
+        this.readbacks++;
+        this.readbackNanosTotal += took;
+        this.readbackNanosMax = Math.max(this.readbackNanosMax, took);
+        frame.captionId = this.captionIds[index];
         try {
-            if (!frames.offer(frame, WRITER_WAIT_SECONDS, TimeUnit.SECONDS)) {
-                spare.add(frame);
-                dropped++;
-                fail("The recording video writer stopped accepting frames.");
+            if (!this.frames.offer(frame, WRITER_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                this.spare.add(frame);
+                this.dropped++;
+                this.fail("The recording video writer stopped accepting frames.");
             }
         } catch (InterruptedException exception) {
-            spare.add(frame);
+            this.spare.add(frame);
             Thread.currentThread().interrupt();
-            fail("Interrupted while waiting for the recording video writer.");
+            this.fail("Interrupted while waiting for the recording video writer.");
         }
-        states[index] = 0;
+        this.states[index] = 0;
     }
 
     private void write() {
-        long periodNanos = 1_000_000_000L / clock.framesPerSecond();
+        final long periodNanos = 1_000_000_000L / this.clock.framesPerSecond();
         try (OutputStream out = new FileOutputStream(VIDEO.toFile());
-                OutputStream captionOut = CAPTIONS == null ? OutputStream.nullOutputStream()
-                        : new FileOutputStream(CAPTIONS.toFile())) {
-            writeFrames(frames, spare, out, captionOut, periodNanos, this::slotWritten);
+                OutputStream captionOut =
+                        CAPTIONS == null
+                                ? OutputStream.nullOutputStream()
+                                : new FileOutputStream(CAPTIONS.toFile())) {
+            writeFrames(this.frames, this.spare, out, captionOut, periodNanos, this::slotWritten);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
         } catch (IOException exception) {
-            // The recorder stops ffmpeg once it has the video it needs, which closes the pipe under the writer;
+            // The recorder stops ffmpeg once it has the video it needs, which closes the pipe under
+            // the writer;
             // a capture that ends early fails in the recorder, which sees the video stop.
-            System.out.println("[CLIENT_GAMETEST_RECORDING] The capture pipe closed: " + exception.getMessage());
+            System.out.println(
+                    "[CLIENT_GAMETEST_RECORDING] The capture pipe closed: "
+                            + exception.getMessage());
         } finally {
-            stopped = true;
+            this.stopped = true;
         }
     }
 
     private void slotWritten() {
-        slotsWritten++;
+        this.slotsWritten++;
     }
 
-    static void writeFrames(FrameRing frames, FrameRing spare, OutputStream out, OutputStream captionOut,
-            long periodNanos, Runnable onSlotWritten) throws IOException, InterruptedException {
-        CaptionRecord captions = new CaptionRecord(captionOut);
+    static void writeFrames(
+            final FrameRing frames,
+            final FrameRing spare,
+            final OutputStream out,
+            final OutputStream captionOut,
+            final long periodNanos,
+            final Runnable onSlotWritten)
+            throws IOException, InterruptedException {
+        final CaptionRecord captions = new CaptionRecord(captionOut);
         while (true) {
-            Frame frame = frames.poll(periodNanos, TimeUnit.NANOSECONDS);
+            final Frame frame = frames.poll(periodNanos, TimeUnit.NANOSECONDS);
             if (frame == null) {
                 continue;
             }
@@ -329,51 +407,59 @@ public final class GameCapture {
     }
 
     /**
-     * Why a frame whose format has {@code blockSize} bytes a pixel cannot be captured, or null. The copy buffers
-     * hold four bytes a pixel and ffmpeg is told {@code rgba}, the main target's format ({@code MainTarget.java:18}
-     * in the 26.3 sources) and the size vanilla's screenshot asks the format for ({@code Screenshot.java:85}).
+     * Why a frame whose format has {@code blockSize} bytes a pixel cannot be captured, or null. The
+     * copy buffers hold four bytes a pixel and ffmpeg is told {@code rgba}, the main target's
+     * format ({@code MainTarget.java:18} in the 26.3 sources) and the size vanilla's screenshot
+     * asks the format for ({@code Screenshot.java:85}).
      */
-    static String captureFormatProblem(int blockSize) {
+    static String captureFormatProblem(final int blockSize) {
         if (blockSize == BYTES_PER_PIXEL) {
             return null;
         }
-        return "The client's frame is " + blockSize + " bytes a pixel, and the recording reads "
-                + BYTES_PER_PIXEL + " (RGBA8): this graphics format is not one the capture can record.";
+        return "The client's frame is "
+                + blockSize
+                + " bytes a pixel, and the recording reads "
+                + BYTES_PER_PIXEL
+                + " (RGBA8): this graphics format is not one the capture can record.";
     }
 
     /**
-     * Why the capture cannot run on the graphics backend the client uses, or null on the one it was verified on.
-     * The copy reads the main target's rows and the video flips them ({@code vflip}), which is GL's bottom-up
-     * order and what vanilla's screenshot does ({@code Screenshot.java:102} in the 26.3 sources). No Vulkan run
-     * has checked what {@code VulkanCommandEncoder.copyTextureToBuffer} hands back, so a game take refuses a
-     * backend it has not been tried on instead of shipping a picture that may be upside down.
+     * Why the capture cannot run on the graphics backend the client uses, or null on the one it was
+     * verified on. The copy reads the main target's rows and the video flips them ({@code vflip}),
+     * which is GL's bottom-up order and what vanilla's screenshot does ({@code Screenshot.java:102}
+     * in the 26.3 sources). No Vulkan run has checked what {@code
+     * VulkanCommandEncoder.copyTextureToBuffer} hands back, so a game take refuses a backend it has
+     * not been tried on instead of shipping a picture that may be upside down.
      */
-    static String backendProblem(String backendName) {
+    static String backendProblem(final String backendName) {
         if ("OpenGL".equals(backendName)) {
             return null;
         }
         return "The game capture runs only on OpenGL, and this client renders through "
-                + (backendName == null || backendName.isBlank() ? "a backend with no name" : backendName)
+                + (backendName == null || backendName.isBlank()
+                        ? "a backend with no name"
+                        : backendName)
                 + ": its frames are flipped assuming GL's row order, which no Vulkan run has checked. Record with "
                 + "GTR_RECORDING_CAPTURE=x11grab, or run the client on OpenGL.";
     }
 
-    private void fail(String message) {
+    private void fail(final String message) {
         recordFailure(message);
     }
 
     /** Prints the reason on the recorder's failure line, which fails the take with it. */
-    static void recordFailure(String message) {
+    static void recordFailure(final String message) {
         if (!FIRST_FAILURE.compareAndSet(null, message)) {
             return;
         }
-        GameCapture capture = active;
+        final GameCapture capture = active;
         if (capture == null) {
             startFailure = message;
         } else {
             capture.failure = message;
         }
-        // The recorder reads this line from the client's output; see RecordClientGameTestTask.CAPTURE_FAILURE_LINE.
+        // The recorder reads this line from the client's output; see
+        // RecordClientGameTestTask.CAPTURE_FAILURE_LINE.
         System.err.println("[CLIENT_GAMETEST_RECORDING] CAPTURE_FAILURE: " + message);
     }
 
@@ -381,15 +467,16 @@ public final class GameCapture {
         final byte[] bytes;
         int captionId;
 
-        Frame(byte[] bytes) {
+        Frame(final byte[] bytes) {
             this.bytes = bytes;
         }
     }
 
     /**
-     * Bounded FIFO ring of pooled {@link Frame} entries guarded by its own monitor. Using {@code synchronized} with
-     * {@code Object.wait}/{@code notifyAll} avoids AQS {@code ConditionNode}/{@code ExclusiveNode} allocations on
-     * per-frame blocking while preserving finite backpressure and non-spinning timeouts.
+     * Bounded FIFO ring of pooled {@link Frame} entries guarded by its own monitor. Using {@code
+     * synchronized} with {@code Object.wait}/{@code notifyAll} avoids AQS {@code
+     * ConditionNode}/{@code ExclusiveNode} allocations on per-frame blocking while preserving
+     * finite backpressure and non-spinning timeouts.
      */
     static final class FrameRing {
         private final Frame[] items;
@@ -397,35 +484,36 @@ public final class GameCapture {
         private int tail;
         private int count;
 
-        FrameRing(int capacity) {
+        FrameRing(final int capacity) {
             this.items = new Frame[capacity];
         }
 
-        synchronized void add(Frame frame) {
-            if (count == items.length) {
+        synchronized void add(final Frame frame) {
+            if (this.count == this.items.length) {
                 throw new IllegalStateException("Frame ring is full.");
             }
-            items[tail] = frame;
-            if (++tail == items.length) {
-                tail = 0;
+            this.items[this.tail] = frame;
+            if (++this.tail == this.items.length) {
+                this.tail = 0;
             }
-            count++;
-            notifyAll();
+            this.count++;
+            this.notifyAll();
         }
 
-        synchronized boolean offer(Frame frame, long timeout, TimeUnit unit) throws InterruptedException {
+        synchronized boolean offer(final Frame frame, final long timeout, final TimeUnit unit)
+                throws InterruptedException {
             if (Thread.interrupted()) {
                 throw new InterruptedException();
             }
-            if (count == items.length) {
+            if (this.count == this.items.length) {
                 long remaining = unit.toNanos(timeout);
                 if (remaining <= 0L) {
                     return false;
                 }
-                long deadline = System.nanoTime() + remaining;
-                while (count == items.length) {
+                final long deadline = System.nanoTime() + remaining;
+                while (this.count == this.items.length) {
                     TimeUnit.NANOSECONDS.timedWait(this, remaining);
-                    if (count < items.length) {
+                    if (this.count < this.items.length) {
                         break;
                     }
                     remaining = deadline - System.nanoTime();
@@ -434,42 +522,43 @@ public final class GameCapture {
                     }
                 }
             }
-            items[tail] = frame;
-            if (++tail == items.length) {
-                tail = 0;
+            this.items[this.tail] = frame;
+            if (++this.tail == this.items.length) {
+                this.tail = 0;
             }
-            count++;
-            notifyAll();
+            this.count++;
+            this.notifyAll();
             return true;
         }
 
         synchronized Frame poll() {
-            if (count == 0) {
+            if (this.count == 0) {
                 return null;
             }
-            Frame frame = items[head];
-            items[head] = null;
-            if (++head == items.length) {
-                head = 0;
+            final Frame frame = this.items[this.head];
+            this.items[this.head] = null;
+            if (++this.head == this.items.length) {
+                this.head = 0;
             }
-            count--;
-            notifyAll();
+            this.count--;
+            this.notifyAll();
             return frame;
         }
 
-        synchronized Frame poll(long timeout, TimeUnit unit) throws InterruptedException {
+        synchronized Frame poll(final long timeout, final TimeUnit unit)
+                throws InterruptedException {
             if (Thread.interrupted()) {
                 throw new InterruptedException();
             }
-            if (count == 0) {
+            if (this.count == 0) {
                 long remaining = unit.toNanos(timeout);
                 if (remaining <= 0L) {
                     return null;
                 }
-                long deadline = System.nanoTime() + remaining;
-                while (count == 0) {
+                final long deadline = System.nanoTime() + remaining;
+                while (this.count == 0) {
                     TimeUnit.NANOSECONDS.timedWait(this, remaining);
-                    if (count > 0) {
+                    if (this.count > 0) {
                         break;
                     }
                     remaining = deadline - System.nanoTime();
@@ -478,52 +567,61 @@ public final class GameCapture {
                     }
                 }
             }
-            return poll();
+            return this.poll();
         }
 
         synchronized int size() {
-            return count;
+            return this.count;
         }
     }
 
-    /** The capture's start, rate and frame size, as the recorder writes them: {@code t0Us fps width height}. */
+    /**
+     * The capture's start, rate and frame size, as the recorder writes them: {@code t0Us fps width
+     * height}.
+     */
     record Clock(long startUs, int framesPerSecond, int width, int height) {
-        static Clock parse(String text) {
-            String[] fields = text.strip().split("\\s+");
+        static Clock parse(final String text) {
+            final String[] fields = text.strip().split("\\s+");
             if (fields.length != 4) {
-                throw new IllegalArgumentException("Expected 't0Us fps width height' in the capture clock, not " + text);
+                throw new IllegalArgumentException(
+                        "Expected 't0Us fps width height' in the capture clock, not " + text);
             }
-            return new Clock(Long.parseLong(fields[0]), Integer.parseInt(fields[1]), Integer.parseInt(fields[2]),
+            return new Clock(
+                    Long.parseLong(fields[0]),
+                    Integer.parseInt(fields[1]),
+                    Integer.parseInt(fields[2]),
                     Integer.parseInt(fields[3]));
         }
-
     }
 
-    /** Says when a check that runs every frame should look again, at most once per {@code intervalNanos}. */
+    /**
+     * Says when a check that runs every frame should look again, at most once per {@code
+     * intervalNanos}.
+     */
     static final class Poll {
         private final long intervalNanos;
         private long nextNanos = Long.MIN_VALUE;
 
-        Poll(long intervalNanos) {
+        Poll(final long intervalNanos) {
             this.intervalNanos = intervalNanos;
         }
 
-        boolean due(long nowNanos) {
-            if (nextNanos != Long.MIN_VALUE && nowNanos - nextNanos < 0) {
+        boolean due(final long nowNanos) {
+            if (this.nextNanos != Long.MIN_VALUE && nowNanos - this.nextNanos < 0) {
                 return false;
             }
-            nextNanos = nowNanos + intervalNanos;
+            this.nextNanos = nowNanos + this.intervalNanos;
             return true;
         }
     }
 
     private static long epochMicros() {
-        Instant now = Instant.now();
+        final Instant now = Instant.now();
         return now.getEpochSecond() * 1_000_000L + now.getNano() / 1000L;
     }
 
-    private static Path path(String suffix) {
-        String value = System.getenv(PREFIX + suffix);
+    private static Path path(final String suffix) {
+        final String value = System.getenv(PREFIX + suffix);
         return value == null || value.isBlank() ? null : Path.of(value);
     }
 }

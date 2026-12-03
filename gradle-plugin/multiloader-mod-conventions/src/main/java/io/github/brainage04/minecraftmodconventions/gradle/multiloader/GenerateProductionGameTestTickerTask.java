@@ -61,8 +61,8 @@ public abstract class GenerateProductionGameTestTickerTask extends DefaultTask {
                     }
 
                     @SubscribeEvent
-                    public static void tickGameTests(ServerTickEvent.Post event) {
-                        MinecraftServer server = event.getServer();
+                    public static void tickGameTests(final ServerTickEvent.Post event) {
+                        final MinecraftServer server = event.getServer();
                         if (server instanceof GameTestServer
                                 && !GameTestHooks.isGametestEnabled()
                                 && server.tickRateManager().runsNormally()) {

@@ -29,6 +29,9 @@ public abstract class ClientGameTestProductionRunTask extends ClientProductionRu
 
     @Override
     protected void configureCommand(ExecSpec exec) {
+        if (getUseXVFB().get()) {
+            ClientLaunchEnvironment.requireXvfbRun();
+        }
         super.configureCommand(exec);
         ClientLaunchEnvironment.useX11(exec);
         if (getSilenceAudio().get()) {

@@ -22,13 +22,13 @@ final class FrameCaptions {
     }
 
     /** The ids of the client's raw record, one per slot, from its little-endian words. */
-    static int[] parseRaw(byte[] bytes) {
+    static int[] parseRaw(final byte[] bytes) {
         if (bytes.length % WORD_BYTES != 0) {
             throw new IllegalArgumentException("The client's caption record is " + bytes.length
                     + " bytes, not a whole number of " + WORD_BYTES + "-byte ids");
         }
-        ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
-        int[] ids = new int[bytes.length / WORD_BYTES];
+        final ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        final int[] ids = new int[bytes.length / WORD_BYTES];
         for (int slot = 0; slot < ids.length; slot++) {
             ids[slot] = buffer.getInt();
         }
@@ -44,11 +44,12 @@ final class FrameCaptions {
      *
      * @throws IllegalArgumentException when a raw frame's slot is not in the record
      */
-    static int[] align(int[] slotIds, double[] rawFrameSeconds, int first, int end, long startFrames, int fps,
-            List<Integer> repaired) {
-        int[] ids = new int[end - first];
+    static int[] align(
+            final int[] slotIds, final double[] rawFrameSeconds, final int first, final int end,
+            final long startFrames, final int fps, final List<Integer> repaired) {
+        final int[] ids = new int[end - first];
         for (int frame = 0; frame < ids.length; frame++) {
-            long slot = Math.round(rawFrameSeconds[first + frame] * fps) - startFrames;
+            final long slot = Math.round(rawFrameSeconds[first + frame] * fps) - startFrames;
             if (slot < 0 || slot >= slotIds.length) {
                 throw new IllegalArgumentException("Raw frame " + (first + frame) + " is in capture slot " + slot
                         + ", but the client's caption record holds " + slotIds.length + " slots");
@@ -61,9 +62,9 @@ final class FrameCaptions {
             while (runEnd + 1 < repaired.size() && repaired.get(runEnd + 1) == repaired.get(runEnd) + 1) {
                 runEnd++;
             }
-            int firstRepaired = repaired.get(runStart);
-            int lastRepaired = repaired.get(runEnd);
-            int replacement = firstRepaired > 0 ? firstRepaired - 1 : lastRepaired + 1;
+            final int firstRepaired = repaired.get(runStart);
+            final int lastRepaired = repaired.get(runEnd);
+            final int replacement = firstRepaired > 0 ? firstRepaired - 1 : lastRepaired + 1;
             for (int frame = firstRepaired; frame <= lastRepaired; frame++) {
                 ids[frame] = ids[replacement];
             }
@@ -72,9 +73,9 @@ final class FrameCaptions {
         return ids;
     }
 
-    static byte[] encode(int[] ids) {
-        byte[] magic = MAGIC.getBytes(StandardCharsets.US_ASCII);
-        ByteBuffer buffer = ByteBuffer.allocate(magic.length + WORD_BYTES * (1 + ids.length))
+    static byte[] encode(final int[] ids) {
+        final byte[] magic = MAGIC.getBytes(StandardCharsets.US_ASCII);
+        final ByteBuffer buffer = ByteBuffer.allocate(magic.length + WORD_BYTES * (1 + ids.length))
                 .order(ByteOrder.LITTLE_ENDIAN);
         buffer.put(magic).putInt(ids.length);
         for (int id : ids) {
@@ -84,7 +85,7 @@ final class FrameCaptions {
     }
 
     /** The slot count of a capture that started at {@code startUs}: its first frame, as the recorder records it. */
-    static long startFrames(long startUs, int fps) {
+    static long startFrames(final long startUs, final int fps) {
         return Math.round(startUs * fps / MICROS_PER_SECOND);
     }
 }
