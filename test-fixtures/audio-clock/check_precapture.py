@@ -42,7 +42,7 @@ if begin is not None and first is not None:
         age_error_ms = rendered_age_ms - float(begin[3])
         result.update(rendered_age_ms=rendered_age_ms, source_age_error_ms=age_error_ms)
         if age_error_ms > MAXIMUM_SOURCE_AGE_ERROR_MS:
-            failures.append("Source inherited time spent rendering before it started")
+            failures.append("Source sample offset exceeds the age of its play command")
         if float(begin[4]) < STALL_MS:
             failures.append("Presentation was not withheld for the requested interval")
         if float(begin[3]) > MAXIMUM_SOURCE_AGE_MS:

@@ -55,8 +55,8 @@ public final class PreCaptureAudioProbe {
 
     private static void playSource() {
         GameCaptureAudio.runOnExecutor(() -> {
-            GameCaptureAudio.playSource(source);
             startedNanos = System.nanoTime();
+            GameCaptureAudio.playSource(source);
             if (AL10.alGetError() != AL10.AL_NO_ERROR) {
                 throw new IllegalStateException("Could not start pre-capture finite sound");
             }
