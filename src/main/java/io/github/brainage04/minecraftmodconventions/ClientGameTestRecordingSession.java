@@ -107,7 +107,7 @@ public final class ClientGameTestRecordingSession {
 
     public static synchronized void afterWorldTick() {
         if (ENABLED && ready && !finished) {
-            lastTickEndUs = epochMicros();
+            lastTickEndUs = GameCapture.frameEndExclusiveUs();
         }
     }
 
@@ -186,7 +186,9 @@ public final class ClientGameTestRecordingSession {
             finished = true;
             evidence.setProperty("schemaVersion", "1");
             evidence.setProperty("clock", GameCapture.isEnabled() ? "game-frame-epoch-microseconds" : "unix-epoch-microseconds");
-            evidence.setProperty("tickDefinition", "ClientLevel.tick invocation start/completion on the recording timeline");
+            evidence.setProperty("tickDefinition", GameCapture.isEnabled()
+                    ? "ClientLevel.tick frame start and exclusive frame end on the recording timeline"
+                    : "ClientLevel.tick invocation start/completion on the recording timeline");
             evidence.setProperty("presentationDefinition", "GpuSurface.present callbacks on the recording timeline");
             evidence.setProperty("firstWorldTickStartUs", Long.toString(firstTickUs));
             evidence.setProperty("lastWorldTickStartUs", Long.toString(lastTickStartUs));

@@ -65,6 +65,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     private static final int RAW_PROBE_BYTES = 32;
     private static final int RAW_ANALYSIS_MICROS = 1;
     private static final long CAPTURE_STOP_POLL_MS = 10L;
+    private static final long CAPTURE_STATUS_POLL_MS = 50L;
 
     /** Environment variable naming the raw capture's video encoder; see {@link #videoEncoder}. */
     static final String VIDEO_ENCODER_ENV = "GTR_RECORDING_VIDEO_ENCODER";
@@ -404,8 +405,10 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             }
 
             while (gradleProcess.isAlive() && !stopSignal.exists()) {
-                sleep(50L);
+                requireCaptureHealthy(clientCaptureFailure.get());
+                sleep(CAPTURE_STATUS_POLL_MS);
             }
+            requireCaptureHealthy(clientCaptureFailure.get());
             recordingStopObserved = stopSignal.exists();
             if (recordingStopObserved && ffmpegProcess != null) {
                 ffmpegExitedBeforeShutdown = !ffmpegProcess.isAlive();
@@ -690,7 +693,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (captureFailure != null) {
             failures.add(captureFailure);
         }
-        failures.addAll(gameSoundFailures(boundaryEvidence));
+        if (gameCapture) {
+            failures.addAll(gameSoundFailures(boundaryEvidence));
+        }
         return failures;
     }
 
@@ -820,6 +825,12 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return "Capturing the game failed: " + reason.strip();
     }
 
+    static void requireCaptureHealthy(String reason) {
+        String failure = captureFailureMessage(reason);
+        if (failure != null) {
+            throw new GradleException(failure);
+        }
+    }
 
     /** Fixed-frame audio must render exactly one frame's samples per batch. */
     static List<String> gameSoundFailures(Map<?, ?> evidence) {

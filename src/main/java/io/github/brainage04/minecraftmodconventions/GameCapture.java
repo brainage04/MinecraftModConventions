@@ -90,12 +90,12 @@ public final class GameCapture {
     public static void beforePresent(RenderTarget target) {
         int captionId = ClientGameTestRecordingHud.consumeDrawnCaptionId();
         GameCapture capture = capture();
-        if (capture != null && capture.stopped) {
+        if (capture != null && (capture.stopped || capture.failure != null)) {
             capture.presentationIndex++;
             return;
         }
         GpuTexture texture = target.getColorTexture();
-        if (capture == null || texture == null || capture.failure != null) {
+        if (capture == null || texture == null) {
             return;
         }
         if (target.width != capture.clock.width() || target.height != capture.clock.height()) {
@@ -191,6 +191,12 @@ public final class GameCapture {
         GameCapture capture = active;
         return capture == null ? epochMicros()
                 : capture.clock.startUs() + capture.presentationIndex * 1_000_000L / capture.clock.framesPerSecond();
+    }
+
+    public static long frameEndExclusiveUs() {
+        GameCapture capture = active;
+        return capture == null ? epochMicros()
+                : capture.clock.startUs() + (capture.presentationIndex + 1) * 1_000_000L / capture.clock.framesPerSecond();
     }
 
     public static long gameTimeMillis(long realMillis) {
