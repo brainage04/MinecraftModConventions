@@ -3,6 +3,7 @@
   "id": "audio_clock_fixture",
   "version": "1.0.0",
   "environment": "client",
+  "mixins": ["audio-clock.mixins.json"],
   "entrypoints": {
     "fabric-client-gametest": ["io.github.brainage04.fixture.AudioClockTest"]
   }
