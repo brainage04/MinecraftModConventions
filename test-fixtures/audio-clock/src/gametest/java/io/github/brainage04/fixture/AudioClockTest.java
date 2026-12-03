@@ -1,12 +1,15 @@
 package io.github.brainage04.fixture;
 
-import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestWaits;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
+
+import java.util.concurrent.TimeUnit;
 
 public final class AudioClockTest implements FabricClientGameTest {
     private static final int PULSES = 8;
@@ -27,7 +30,8 @@ public final class AudioClockTest implements FabricClientGameTest {
                     client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
                     System.out.println("AUDIO_CLOCK_PULSE " + number + " " + System.currentTimeMillis());
                 });
-                context.waitTicks(GAP_TICKS);
+                ClientGameTestWaits.holdFor(context,
+                        TimeUnit.SECONDS.toMillis(GAP_TICKS) / SharedConstants.TICKS_PER_SECOND);
             }
             context.waitTicks(GAP_TICKS);
         });
