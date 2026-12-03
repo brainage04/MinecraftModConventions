@@ -90,8 +90,12 @@ public final class GameCapture {
     public static void beforePresent(RenderTarget target) {
         int captionId = ClientGameTestRecordingHud.consumeDrawnCaptionId();
         GameCapture capture = capture();
+        if (capture != null && capture.stopped) {
+            capture.presentationIndex++;
+            return;
+        }
         GpuTexture texture = target.getColorTexture();
-        if (capture == null || texture == null || capture.failure != null || capture.stopped) {
+        if (capture == null || texture == null || capture.failure != null) {
             return;
         }
         if (target.width != capture.clock.width() || target.height != capture.clock.height()) {
