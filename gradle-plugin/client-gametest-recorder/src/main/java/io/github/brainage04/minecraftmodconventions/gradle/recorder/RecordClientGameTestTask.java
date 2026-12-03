@@ -545,17 +545,13 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 videoSaved,
                 audioSaved,
                 resolvedRunDir != null,
-                runDir.toString()
+                runDir.toString(),
+                gameCapture,
+                boundaryEvidence
         );
         if (captureFailure != null) {
             recordingFailures.add(captureFailure);
         }
-        String gameCaptureFailure = captureFailureMessage(gameCaptureFailure(boundaryEvidence));
-        if (gameCaptureFailure != null) {
-            // A capture that stopped working still writes metadata; the take itself must not pass as recorded.
-            recordingFailures.add(gameCaptureFailure);
-        }
-        recordingFailures.addAll(gameSoundFailures(boundaryEvidence));
         if (!audioRouteVerified || !soundInitialized.get() || soundFailed.get() || !audioDecoded) {
             recordingFailures.add(gameCapture
                     ? "Game audio must render into the recording through an OpenAL loopback device and decode to PCM samples."
@@ -665,7 +661,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             boolean videoSaved,
             boolean audioSaved,
             boolean runDirectorySaved,
-            String runDirectory
+            String runDirectory,
+            boolean gameCapture,
+            Map<?, ?> boundaryEvidence
     ) {
         List<String> failures = new ArrayList<>();
         if (gradleStatus != 0) {
@@ -688,6 +686,11 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (!runDirectorySaved) {
             failures.add("Client GameTest run directory was not found: " + runDirectory);
         }
+        String captureFailure = captureFailureMessage(gameCaptureFailure(boundaryEvidence));
+        if (captureFailure != null) {
+            failures.add(captureFailure);
+        }
+        failures.addAll(gameSoundFailures(boundaryEvidence));
         return failures;
     }
 

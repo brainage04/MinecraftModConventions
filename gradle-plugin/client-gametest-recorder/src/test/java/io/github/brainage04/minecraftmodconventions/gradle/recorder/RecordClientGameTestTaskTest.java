@@ -36,8 +36,23 @@ class RecordClientGameTestTaskTest {
                 true,
                 true,
                 true,
-                "build/run/clientGameTest"
+                "build/run/clientGameTest",
+                true,
+                Map.of("gameSoundFramesPerSecond", "30", "gameSoundMaxRenderBatchMs", "33.333",
+                        "gameSoundDroppedFrames", "0")
         ).isEmpty());
+    }
+
+    @Test
+    void successfulScreenCaptureDoesNotRequireGameClockEvidence() {
+        assertTrue(RecordClientGameTestTask.recordingFailureMessages(
+                0, true, true, false, 255, true, true, true, "build/run/clientGameTest", false, Map.of()).isEmpty());
+    }
+
+    @Test
+    void successfulGameCaptureStillRequiresGameClockEvidence() {
+        assertFalse(RecordClientGameTestTask.recordingFailureMessages(
+                0, true, true, false, 255, true, true, true, "build/run/clientGameTest", true, Map.of()).isEmpty());
     }
 
     @Test
