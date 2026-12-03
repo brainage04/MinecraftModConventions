@@ -489,6 +489,18 @@ class TakeChecksTest(unittest.TestCase):
         for other in set(RULES) - {"R6"}:
             self.assert_verdict(verdicts, other, "PASS")
 
+    def test_an_r6_failure_without_any_stage_fails_the_verdict_and_cli(self):
+        completed, verdicts = self.run_case(
+            None, [rule_check("R6", "", ok=False)], streams={"rule_check"})
+        self.assertEqual(("FAIL", 1), (verdicts["R6"][0], completed.returncode), completed.stdout)
+        self.assertIn("R6 FAIL stage : broken", verdicts["R6"][1])
+
+    def test_runtime_rules_without_stages_or_failures_remain_not_evaluated(self):
+        completed, verdicts = self.run_case(None, [], streams={"rule_check"})
+        self.assertEqual(0, completed.returncode, completed.stdout)
+        for rule in RULES:
+            self.assert_verdict(verdicts, rule, "NOT EVALUATED")
+
     def test_an_ended_stage_with_no_verdict_for_a_rule_fails_it(self):
         streams = BASE_STREAMS | {"rule_check"}
         verdicts = self.run_case(steady_rows(), [*boundaries(), rule_check("R1"), rule_check("R4")], streams=streams)[1]
