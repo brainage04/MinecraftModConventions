@@ -12,6 +12,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 
@@ -90,12 +91,18 @@ public final class GameCapture {
     public static void beforePresent(RenderTarget target) {
         int captionId = ClientGameTestRecordingHud.consumeDrawnCaptionId();
         GameCapture capture = capture();
-        if (capture != null && (capture.stopped || capture.failure != null)) {
+        if (capture == null) {
+            if (GameCaptureAudio.isEnabled()) {
+                GameCaptureAudio.advanceUncaptured();
+            }
+            return;
+        }
+        if (capture.stopped || capture.failure != null) {
             capture.presentationIndex++;
             return;
         }
         GpuTexture texture = target.getColorTexture();
-        if (capture == null || texture == null) {
+        if (texture == null) {
             return;
         }
         if (target.width != capture.clock.width() || target.height != capture.clock.height()) {
@@ -254,36 +261,32 @@ public final class GameCapture {
     private void hand(int index) {
         Frame frame;
         try {
-            frame = spare.poll(WRITER_WAIT_SECONDS, TimeUnit.SECONDS);
+            frame = Objects.requireNonNull(spare.poll(WRITER_WAIT_SECONDS, TimeUnit.SECONDS),
+                    "The recording frame pool lost an entry.");
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             fail("Interrupted while waiting for the recording video writer.");
             return;
         }
-        if (frame == null) {
-            dropped++;
-            fail("The recording video writer stopped accepting frames.");
-        } else {
-            long start = System.nanoTime();
-            try (GpuBufferSlice.MappedView view = buffers[index].map(true, false)) {
-                view.data().get(0, frame.bytes);
-            }
-            long took = System.nanoTime() - start;
-            readbacks++;
-            readbackNanosTotal += took;
-            readbackNanosMax = Math.max(readbackNanosMax, took);
-            frame.captionId = captionIds[index];
-            try {
-                if (!frames.offer(frame, WRITER_WAIT_SECONDS, TimeUnit.SECONDS)) {
-                    spare.add(frame);
-                    dropped++;
-                    fail("The recording video writer stopped accepting frames.");
-                }
-            } catch (InterruptedException exception) {
+        long start = System.nanoTime();
+        try (GpuBufferSlice.MappedView view = buffers[index].map(true, false)) {
+            view.data().get(0, frame.bytes);
+        }
+        long took = System.nanoTime() - start;
+        readbacks++;
+        readbackNanosTotal += took;
+        readbackNanosMax = Math.max(readbackNanosMax, took);
+        frame.captionId = captionIds[index];
+        try {
+            if (!frames.offer(frame, WRITER_WAIT_SECONDS, TimeUnit.SECONDS)) {
                 spare.add(frame);
-                Thread.currentThread().interrupt();
-                fail("Interrupted while waiting for the recording video writer.");
+                dropped++;
+                fail("The recording video writer stopped accepting frames.");
             }
+        } catch (InterruptedException exception) {
+            spare.add(frame);
+            Thread.currentThread().interrupt();
+            fail("Interrupted while waiting for the recording video writer.");
         }
         states[index] = 0;
     }

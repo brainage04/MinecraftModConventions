@@ -1,7 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import org.junit.jupiter.api.Test;
-import jdk.jfr.Recording;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -9,7 +8,6 @@ import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -95,6 +93,7 @@ class GameCaptureVideoHandoffTest {
                 frame.captionId = i;
                 assertTrue(frames.offer(frame, TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
                 sent++;
+                awaitWritten(written, sent);
             }
             awaitWritten(written, sent);
             awaitSpare(spare, poolCapacity);
@@ -145,12 +144,6 @@ class GameCaptureVideoHandoffTest {
                     minBurstProd / (double) MEASURED_FRAMES, minBurstWriter / (double) MEASURED_FRAMES,
                     (minBurstProd + minBurstWriter) / (double) MEASURED_FRAMES);
 
-            String allocationProfilePath = System.getProperty("mmc.videoAllocationProfile");
-            Recording allocationProfile = allocationProfilePath == null ? null : new Recording();
-            if (allocationProfile != null) {
-                allocationProfile.enable("jdk.ObjectAllocationOutsideTLAB").withStackTrace();
-                allocationProfile.start();
-            }
             long[] pacedProd = new long[ROUNDS];
             long[] pacedWriter = new long[ROUNDS];
             for (int r = 0; r < ROUNDS; r++) {
@@ -177,11 +170,6 @@ class GameCaptureVideoHandoffTest {
                     MEASURED_FRAMES, Arrays.toString(pacedProd), Arrays.toString(pacedWriter),
                     minPacedProd / (double) MEASURED_FRAMES, minPacedWriter / (double) MEASURED_FRAMES,
                     (minPacedProd + minPacedWriter) / (double) MEASURED_FRAMES);
-            if (allocationProfile != null) {
-                allocationProfile.stop();
-                allocationProfile.dump(Path.of(allocationProfilePath));
-                allocationProfile.close();
-            }
 
             long[] waitProd = new long[ROUNDS];
             long[] waitWriter = new long[ROUNDS];

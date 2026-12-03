@@ -23,6 +23,7 @@ public final class GameCaptureAudio {
     static final int BYTES_PER_FRAME = CHANNELS * Short.BYTES;
     private static final long STOP_JOIN_MS = 1_000L;
     private static final long WRITER_POLL_MS = 5L;
+    private static final long NANOS_PER_SECOND = TimeUnit.SECONDS.toNanos(1);
     /** Ten milliseconds of stereo PCM per pooled writer chunk. */
     static final int CHUNK_FRAMES = 480;
     static final int QUEUED_CHUNKS = 600;
@@ -44,7 +45,8 @@ public final class GameCaptureAudio {
     private static final LongRenderBatches RENDER_BATCHES = new LongRenderBatches(
             LONG_RENDER_BATCH_FLOOR_FRAMES, LONG_RENDER_BATCH_LOG_LIMIT);
     private static final PipeState PIPE_STATE = new PipeState();
-    private static final Runnable RENDER_FRAME = GameCaptureAudio::render;
+    private static final Runnable RENDER_FRAME = () -> render(true);
+    private static final Runnable DISCARD_FRAME = () -> render(false);
     private static RecordingSoundExecutor executor;
     private static long device;
     private static SoundPipe pipe;
@@ -53,6 +55,8 @@ public final class GameCaptureAudio {
     private static int frameSamples;
     private static Throwable renderFailure;
     private static int framesPerSecond;
+    private static long uncapturedNanos;
+    private static long uncapturedRemainder;
 
     private GameCaptureAudio() {}
 
@@ -125,6 +129,8 @@ public final class GameCaptureAudio {
             buffer = MemoryUtil.memAlloc(SAMPLE_RATE * BYTES_PER_FRAME);
             pipe = new SoundPipe(QUEUED_CHUNKS, CHUNK_FRAMES,
                     () -> new FileOutputStream(AUDIO.toFile()), PIPE_STATE, true);
+            uncapturedNanos = System.nanoTime();
+            uncapturedRemainder = 0;
         }
         System.out.println("[CLIENT_GAMETEST_RECORDING] Game sound renders into the recording through an OpenAL loopback device");
     }
@@ -144,7 +150,27 @@ public final class GameCaptureAudio {
     }
 
     static void startWriting(long captureStartUs) {
+        advanceUncaptured();
         startUs = captureStartUs;
+    }
+
+    static void advanceUncaptured() {
+        synchronized (LOCK) {
+            if (device == 0 || executor == null) {
+                return;
+            }
+            long now = System.nanoTime();
+            long elapsed = now - uncapturedNanos;
+            uncapturedNanos = now;
+            long fraction = elapsed % NANOS_PER_SECOND * SAMPLE_RATE + uncapturedRemainder;
+            long remaining = elapsed / NANOS_PER_SECOND * SAMPLE_RATE + fraction / NANOS_PER_SECOND;
+            uncapturedRemainder = fraction % NANOS_PER_SECOND;
+            while (remaining > 0) {
+                frameSamples = (int) Math.min(remaining, SAMPLE_RATE);
+                renderBatch(DISCARD_FRAME);
+                remaining -= frameSamples;
+            }
+        }
     }
 
     static void renderFrame(long index, int rate) {
@@ -155,11 +181,15 @@ public final class GameCaptureAudio {
             framesPerSecond = rate;
             firstFrame = sampleIndex(index, rate);
             frameSamples = (int) (sampleIndex(index + 1, rate) - firstFrame);
-            renderFailure = null;
-            runOnExecutor(RENDER_FRAME);
-            if (renderFailure != null) {
-                throw new IllegalStateException("Could not render recording audio.", renderFailure);
-            }
+            renderBatch(RENDER_FRAME);
+        }
+    }
+
+    private static void renderBatch(Runnable batch) {
+        renderFailure = null;
+        runOnExecutor(batch);
+        if (renderFailure != null) {
+            throw new IllegalStateException("Could not render recording audio.", renderFailure);
         }
     }
 
@@ -192,12 +222,15 @@ public final class GameCaptureAudio {
         return frames * 1000.0 / SAMPLE_RATE;
     }
 
-    private static void render() {
+    private static void render(boolean writing) {
         try {
             buffer.clear();
             SOFTLoopback.alcRenderSamplesSOFT(device, buffer, frameSamples);
-            RENDER_BATCHES.record(firstFrame, frameSamples, SOURCE_STARTS.drain());
-            pipe.enqueue(buffer, frameSamples, firstFrame);
+            long starts = SOURCE_STARTS.drain();
+            if (writing) {
+                RENDER_BATCHES.record(firstFrame, frameSamples, starts);
+                pipe.enqueue(buffer, frameSamples, firstFrame);
+            }
         } catch (Throwable failure) {
             renderFailure = failure;
         }

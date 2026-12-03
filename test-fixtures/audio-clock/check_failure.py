@@ -13,7 +13,9 @@ FAILURE_BOUND_S = 15
 STARTUP_BOUND_S = 120
 POLL_S = 0.1
 TERMINATE_WAIT_S = 5
-DIAGNOSTIC = "The recording GPU readback queue filled."
+VIDEO_STALL = os.environ.get("AUDIO_CLOCK_VIDEO_STALL") == "true"
+DIAGNOSTIC = ("The recording video writer stopped accepting frames." if VIDEO_STALL
+              else "The recording GPU readback queue filled.")
 
 
 def main():
@@ -38,6 +40,7 @@ def main():
     failure_after_stop = False
     diagnostic = False
     recorder_diagnostic = False
+    video_released = False
     timed_out = False
     try:
         while process.poll() is None or not lines.empty():
@@ -51,6 +54,7 @@ def main():
                 stop_observed |= "AUDIO_CLOCK_STOP_OBSERVED " in line
                 backlog_injected |= "AUDIO_CLOCK_BACKLOG_INJECTED " in line
                 recorder_diagnostic |= "Capturing the game failed: " + DIAGNOSTIC in line
+                video_released |= "[VIDEO_STALL_RELEASE] " + DIAGNOSTIC in line
                 if "CAPTURE_FAILURE:" in line and DIAGNOSTIC in line:
                     diagnostic = True
                     failure_after_stop = stop_observed and backlog_injected
@@ -74,14 +78,15 @@ def main():
         "expected": expected, "ready_observed": ready, "original_diagnostic_observed": diagnostic,
         "failure_after_stop": failure_after_stop,
         "recorder_diagnostic_observed": recorder_diagnostic,
+        "video_writer_released": video_released,
         "terminated_within_bound": not timed_out, "failure_bound_s": FAILURE_BOUND_S,
         "elapsed_after_failure_s": elapsed_after_failure, "record_task_exit": process.returncode,
     }
     post_stop_required = os.environ.get("AUDIO_CLOCK_BACKLOG") == "after-stop"
     result["pass"] = ready and diagnostic and (not post_stop_required or failure_after_stop) and (
-        timed_out if expected == "old-hang"
-        else not timed_out and process.returncode != 0 and recorder_diagnostic
-    )
+        not VIDEO_STALL or video_released
+    ) and (timed_out if expected == "old-hang"
+           else not timed_out and process.returncode != 0 and recorder_diagnostic)
     Path(result_path).write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result), flush=True)
     return 0 if result["pass"] else 1

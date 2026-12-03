@@ -10,10 +10,12 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -21,10 +23,49 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeout;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class RecordClientGameTestTaskTest {
+    private static final long FAILURE_DELAY_MS = 50L;
+    private static final long COVERAGE_WAIT_BOUND_SECONDS = 1L;
+    private static final String CAPTURE_FAILURE = "The recording GPU readback queue filled.";
+
+    @Test
+    void audioCoverageWaitReportsLiveCaptureFailureBeforeItsTimeout(@TempDir Path dir)
+            throws IOException, InterruptedException {
+        for (boolean timestampsExist : List.of(false, true)) {
+            Path timestamps = dir.resolve("audio-" + timestampsExist + ".txt");
+            if (timestampsExist) {
+                Files.writeString(timestamps, "0 1 1\n");
+            }
+            AtomicReference<String> failure = new AtomicReference<>();
+            Process encoder = new ProcessBuilder("sleep", "2").start();
+            Thread client = Thread.ofPlatform().start(() -> {
+                try {
+                    Thread.sleep(FAILURE_DELAY_MS);
+                    failure.set(CAPTURE_FAILURE);
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            try {
+                assertTimeout(Duration.ofSeconds(COVERAGE_WAIT_BOUND_SECONDS), () -> {
+                    GradleException exception = assertThrows(GradleException.class,
+                            () -> RecordClientGameTestTask.waitForAudioCoverage(
+                                    encoder, timestamps.toFile(), 1, failure));
+                    assertEquals("Capturing the game failed: " + CAPTURE_FAILURE, exception.getMessage());
+                });
+            } finally {
+                encoder.destroyForcibly();
+                encoder.waitFor();
+                client.interrupt();
+                client.join();
+            }
+        }
+    }
+
     @Test
     void completeCaptureHasNoRecordingFailures() {
         assertTrue(RecordClientGameTestTask.recordingFailureMessages(

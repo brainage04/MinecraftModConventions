@@ -66,6 +66,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     private static final int RAW_ANALYSIS_MICROS = 1;
     private static final long CAPTURE_STOP_POLL_MS = 10L;
     private static final long CAPTURE_STATUS_POLL_MS = 50L;
+    private static final long AUDIO_COVERAGE_TIMEOUT_SECONDS = 30L;
+    private static final long AUDIO_COVERAGE_POLL_MS = 25L;
 
     /** Environment variable naming the raw capture's video encoder; see {@link #videoEncoder}. */
     static final String VIDEO_ENCODER_ENV = "GTR_RECORDING_VIDEO_ENCODER";
@@ -388,7 +390,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 double initialAudioThrough = gameCapture
                         ? captureStartFrames / (double) frameRate + prePadding
                         : System.currentTimeMillis() / 1000.0;
-                waitForAudioCoverage(ffmpegProcess, audioProgress, initialAudioThrough);
+                waitForAudioCoverage(ffmpegProcess, audioProgress, initialAudioThrough, clientCaptureFailure);
                 if (gameCapture) {
                     audioRouteVerified = gameSoundCaptured.get();
                 } else {
@@ -427,7 +429,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 // PulseAudio packets can trail wall time; stopping on video readiness alone
                 // truncates the game's final audio even when the audio stream is non-empty.
                 boundaryEvidence.put("audioCapturedThroughEpochSeconds",
-                        waitForAudioCoverage(ffmpegProcess, audioProgress, stopAfterMs / 1000.0));
+                        waitForAudioCoverage(ffmpegProcess, audioProgress, stopAfterMs / 1000.0, clientCaptureFailure));
                 stopFfmpeg(ffmpegProcess);
                 if (ffmpegProcess.isAlive() || (ffmpegProcess.exitValue() != 0 && ffmpegProcess.exitValue() != 255)) {
                     throw new GradleException("Capture did not finalize successfully before client teardown.");
@@ -504,7 +506,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 trimToWorldBoundaries(rawCapture, output, boundaryEvidence, prePadding, postPadding, frameRate,
                         gpuDisplay != null && !gameCapture, failOnTornFrames, gameCapture ? rawCaptions : null, captions);
             } catch (RuntimeException exception) {
-                captureFailure = exception.toString();
+                if (captureFailure == null) {
+                    captureFailure = exception.toString();
+                }
                 getLogger().error("Could not trim recording; retaining raw boundary evidence.", exception);
             }
         }
@@ -1327,14 +1331,18 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         throw new GradleException(noFrameMessage(clientFailure.get()));
     }
 
-    private double waitForAudioCoverage(Process ffmpeg, File timestamps, double through) throws IOException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+    static double waitForAudioCoverage(Process ffmpeg, File timestamps, double through,
+            AtomicReference<String> clientFailure) throws IOException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(AUDIO_COVERAGE_TIMEOUT_SECONDS);
         while (!timestamps.isFile() && System.nanoTime() < deadline && ffmpeg.isAlive()) {
-            sleep(25L);
+            requireCaptureHealthy(clientFailure.get());
+            sleep(AUDIO_COVERAGE_POLL_MS);
         }
+        requireCaptureHealthy(clientFailure.get());
         if (timestamps.isFile()) {
             try (var reader = Files.newBufferedReader(timestamps.toPath())) {
                 while (System.nanoTime() < deadline && ffmpeg.isAlive()) {
+                    requireCaptureHealthy(clientFailure.get());
                     String line;
                     while ((line = reader.readLine()) != null) {
                         String[] fields = line.split("[ /]");
@@ -1343,10 +1351,11 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                                 * Long.parseLong(fields[1]) / Long.parseLong(fields[2]);
                         if (seconds >= through) return seconds;
                     }
-                    sleep(25L);
+                    sleep(AUDIO_COVERAGE_POLL_MS);
                 }
             }
         }
+        requireCaptureHealthy(clientFailure.get());
         throw new GradleException("Audio packets did not cover the required capture boundary: " + through);
     }
 

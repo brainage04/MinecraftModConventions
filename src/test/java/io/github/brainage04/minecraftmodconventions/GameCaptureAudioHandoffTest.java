@@ -413,11 +413,24 @@ class GameCaptureAudioHandoffTest {
         try {
             List<String> order = Collections.synchronizedList(new ArrayList<>());
             CountDownLatch done = new CountDownLatch(1);
+            CountDownLatch running = new CountDownLatch(1);
+            CountDownLatch queued = new CountDownLatch(1);
             executor.execute(() -> {
-                executor.execute(() -> order.add("queued-behind"));
+                running.countDown();
+                try {
+                    if (!queued.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Timed out waiting for preceding queued work");
+                    }
+                } catch (InterruptedException failure) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(failure);
+                }
                 GameCaptureAudio.runOnExecutor(() -> order.add("same-thread-render"));
                 done.countDown();
             });
+            assertTrue(running.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            executor.execute(() -> order.add("queued-behind"));
+            queued.countDown();
             assertTrue(done.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
             assertEquals(List.of("queued-behind", "same-thread-render"), order);
         } finally {

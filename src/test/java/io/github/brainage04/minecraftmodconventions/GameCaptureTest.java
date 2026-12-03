@@ -6,6 +6,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.file.Files;
@@ -18,13 +19,18 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GameCaptureTest {
     /** A capture start on whole frames of 30 fps: frame 53834985352 since the epoch. */
     private static final long START_US = 1_794_499_511_733_333L;
+    private static final int RELOAD_CHUNK_FRAMES = 4;
+    private static final long RELOAD_WAIT_SECONDS = 10L;
+    private static final long RELOAD_FINISH_MS = 2_000L;
 
     @Test
     void theClockIsTheRecordersStartRateAndFrameSize() {
@@ -351,6 +357,148 @@ class GameCaptureTest {
         releaseWrite.countDown();
         assertTrue(pipe.finish(1_000L));
         assertEquals(4L, state.writtenFrames);
+    }
+
+    @Test
+    void soundSessionRecoversAfterATransientWriterFinishTimeoutOnReload()
+            throws ReflectiveOperationException, InterruptedException {
+        final Field pipeField = audioField("pipe");
+        final Field deviceField = audioField("device");
+        final Field bufferField = audioField("buffer");
+        final GameCaptureAudio.PipeState state =
+                (GameCaptureAudio.PipeState) audioField("PIPE_STATE").get(null);
+        assertNull(pipeField.get(null));
+        assertNull(bufferField.get(null));
+        assertEquals(0L, deviceField.getLong(null));
+        final OutputStream previousOut = state.out;
+        final long previousWritten = state.writtenFrames;
+        final long previousSilent = state.silentFrames;
+        final long previousDropped = state.droppedFrames;
+        final boolean previousClosed = state.pipeClosed;
+        final CountDownLatch inWrite = new CountDownLatch(1);
+        final CountDownLatch releaseWrite = new CountDownLatch(1);
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        final OutputStream blocking = new OutputStream() {
+            private boolean blockedOnce;
+
+            @Override
+            public void write(final int value) {
+                out.write(value);
+            }
+
+            @Override
+            public void write(final byte[] bytes, final int offset, final int length)
+                    throws IOException {
+                if (!this.blockedOnce) {
+                    this.blockedOnce = true;
+                    inWrite.countDown();
+                    try {
+                        if (!releaseWrite.await(RELOAD_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                            throw new IOException("test timed out waiting to release reload write");
+                        }
+                    } catch (final InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(exception);
+                    }
+                }
+                out.write(bytes, offset, length);
+            }
+        };
+        final ByteBuffer first =
+                ByteBuffer.allocateDirect(RELOAD_CHUNK_FRAMES * GameCaptureAudio.BYTES_PER_FRAME);
+        final ByteBuffer second =
+                ByteBuffer.allocateDirect(RELOAD_CHUNK_FRAMES * GameCaptureAudio.BYTES_PER_FRAME);
+        final byte firstValue = 11;
+        final byte secondValue = 55;
+        for (int index = 0; index < first.capacity(); index++) {
+            first.put(index, firstValue);
+            second.put(index, secondValue);
+        }
+        final long firstDevice = 1L;
+        final long secondDevice = 2L;
+        final String diagnostic = "The recording sound writer did not stop.";
+        state.out = blocking;
+        state.writtenFrames = 0L;
+        state.silentFrames = 0L;
+        state.droppedFrames = 0L;
+        state.pipeClosed = false;
+        try {
+            GameCaptureAudio.deviceClosing();
+            // Only enqueue PCM directly: these dummy handles must never reach native rendering.
+            GameCaptureAudio.deviceOpened(firstDevice);
+            final GameCaptureAudio.SoundPipe firstPipe =
+                    (GameCaptureAudio.SoundPipe) pipeField.get(null);
+            final ByteBuffer firstBuffer = (ByteBuffer) bufferField.get(null);
+            firstBuffer.put(0, firstValue);
+            firstPipe.enqueue(first, RELOAD_CHUNK_FRAMES, 0L);
+            assertTrue(inWrite.await(RELOAD_WAIT_SECONDS, TimeUnit.SECONDS));
+
+            final IllegalStateException closeFailure =
+                    assertThrows(IllegalStateException.class, GameCaptureAudio::deviceClosing);
+            assertEquals(diagnostic, closeFailure.getMessage());
+            assertSame(firstPipe, pipeField.get(null));
+            assertSame(firstBuffer, bufferField.get(null));
+            assertEquals(firstDevice, deviceField.getLong(null));
+            assertEquals(firstValue, firstBuffer.get(0));
+            assertFalse(firstPipe.isPipeClosed());
+            assertEquals(0L, state.writtenFrames);
+
+            final IllegalStateException reopenFailure = assertThrows(
+                    IllegalStateException.class, () -> GameCaptureAudio.deviceOpened(secondDevice));
+            assertEquals(diagnostic, reopenFailure.getMessage());
+            assertSame(firstPipe, pipeField.get(null));
+            assertSame(firstBuffer, bufferField.get(null));
+            assertEquals(firstDevice, deviceField.getLong(null));
+            assertEquals(firstValue, firstBuffer.get(0));
+            assertSame(blocking, state.out);
+            assertFalse(state.pipeClosed);
+
+            releaseWrite.countDown();
+            assertTrue(firstPipe.finish(RELOAD_FINISH_MS));
+            GameCaptureAudio.deviceClosing();
+            assertNull(pipeField.get(null));
+            assertNull(bufferField.get(null));
+            assertEquals(0L, deviceField.getLong(null));
+            assertEquals(RELOAD_CHUNK_FRAMES, state.writtenFrames);
+
+            GameCaptureAudio.deviceOpened(secondDevice);
+            final GameCaptureAudio.SoundPipe secondPipe =
+                    (GameCaptureAudio.SoundPipe) pipeField.get(null);
+            assertNotSame(firstPipe, secondPipe);
+            assertNotSame(firstBuffer, bufferField.get(null));
+            assertEquals(secondDevice, deviceField.getLong(null));
+            secondPipe.enqueue(second, RELOAD_CHUNK_FRAMES, RELOAD_CHUNK_FRAMES);
+            GameCaptureAudio.deviceClosing();
+            final byte[] expected = new byte[first.capacity() + second.capacity()];
+            first.get(0, expected, 0, first.capacity());
+            second.get(0, expected, first.capacity(), second.capacity());
+            assertArrayEquals(expected, out.toByteArray());
+            assertEquals(2L * RELOAD_CHUNK_FRAMES, state.writtenFrames);
+            assertEquals(0L, state.silentFrames);
+            assertEquals(0L, state.droppedFrames);
+            assertFalse(state.pipeClosed);
+            assertSame(blocking, state.out);
+            assertNull(pipeField.get(null));
+            assertNull(bufferField.get(null));
+            assertEquals(0L, deviceField.getLong(null));
+        } finally {
+            releaseWrite.countDown();
+            try {
+                GameCaptureAudio.deviceClosing();
+            } finally {
+                state.out = previousOut;
+                state.writtenFrames = previousWritten;
+                state.silentFrames = previousSilent;
+                state.droppedFrames = previousDropped;
+                state.pipeClosed = previousClosed;
+            }
+        }
+    }
+
+    private static Field audioField(final String name) throws NoSuchFieldException {
+        final Field field = GameCaptureAudio.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
     }
 
 
