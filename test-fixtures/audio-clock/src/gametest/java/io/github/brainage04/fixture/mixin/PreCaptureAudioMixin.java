@@ -9,6 +9,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(value = GameCaptureAudio.class, remap = false)
 public abstract class PreCaptureAudioMixin {
+    @Inject(method = "beforeSourceMutation", at = @At("HEAD"))
+    private static void measurePreStartCatchupHead(CallbackInfo ci) {
+        PreCaptureAudioProbe.beforeSourceMutationHead();
+    }
+
+    @Inject(method = "beforeSourceMutation", at = @At("RETURN"))
+    private static void measurePreStartCatchupReturn(CallbackInfo ci) {
+        PreCaptureAudioProbe.beforeSourceMutationReturn();
+    }
+
     @Inject(method = "deviceOpened", at = @At("RETURN"))
     private static void startFiniteSound(CallbackInfo ci) {
         PreCaptureAudioProbe.opened();

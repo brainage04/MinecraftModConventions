@@ -21,6 +21,9 @@ public final class PreCaptureAudioProbe {
     private static int soundBuffer;
     private static long startedNanos;
     private static long stalledNanos;
+    private static long catchupStartedNanos;
+    private static long catchupNanos;
+    private static boolean playingProbe;
     private static boolean capturing;
 
     private PreCaptureAudioProbe() {}
@@ -55,12 +58,26 @@ public final class PreCaptureAudioProbe {
 
     private static void playSource() {
         GameCaptureAudio.runOnExecutor(() -> {
-            startedNanos = System.nanoTime();
-            GameCaptureAudio.playSource(source);
+            catchupNanos = 0;
+            playingProbe = true;
+            try {
+                GameCaptureAudio.playSource(source);
+                startedNanos = System.nanoTime();
+            } finally {
+                playingProbe = false;
+            }
             if (AL10.alGetError() != AL10.AL_NO_ERROR) {
                 throw new IllegalStateException("Could not start pre-capture finite sound");
             }
         });
+    }
+
+    public static void beforeSourceMutationHead() {
+        if (playingProbe) catchupStartedNanos = System.nanoTime();
+    }
+
+    public static void beforeSourceMutationReturn() {
+        if (playingProbe) catchupNanos += System.nanoTime() - catchupStartedNanos;
     }
 
     public static void starting() {
@@ -105,13 +122,13 @@ public final class PreCaptureAudioProbe {
                 GameCaptureAudio.PipeState state = (GameCaptureAudio.PipeState) field.get(null);
                 long now = System.nanoTime();
                 System.out.printf(Locale.ROOT,
-                        "[PRE_CAPTURE_LATE_BEGIN] state=%d offset=%d source_age_ms=%.3f stall_ms=%.3f written=%d total_samples=%d sample_rate=%d%n",
+                        "[PRE_CAPTURE_LATE_BEGIN] state=%d offset=%d source_age_ms=%.3f stall_ms=%.3f written=%d total_samples=%d sample_rate=%d catchup_ms=%.3f%n",
                         AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE),
                         AL10.alGetSourcei(source, AL11.AL_SAMPLE_OFFSET),
                         (now - startedNanos) / NANOS_PER_MILLI,
                         (now - stalledNanos) / NANOS_PER_MILLI, state.writtenFrames,
                         GameCaptureAudio.SAMPLE_RATE * DURATION_MS / MILLIS_PER_SECOND,
-                        GameCaptureAudio.SAMPLE_RATE);
+                        GameCaptureAudio.SAMPLE_RATE, catchupNanos / NANOS_PER_MILLI);
                 capturing = true;
             } catch (ReflectiveOperationException failure) {
                 throw new IllegalStateException(failure);
