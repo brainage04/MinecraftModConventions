@@ -33,6 +33,9 @@ def main():
     started = time.monotonic()
     failed_at = None
     ready = False
+    stop_observed = False
+    backlog_injected = False
+    failure_after_stop = False
     diagnostic = False
     recorder_diagnostic = False
     timed_out = False
@@ -45,9 +48,12 @@ def main():
             if line:
                 print(line, end="", flush=True)
                 ready |= "CAPTURE_READY: encoded frames" in line
+                stop_observed |= "AUDIO_CLOCK_STOP_OBSERVED " in line
+                backlog_injected |= "AUDIO_CLOCK_BACKLOG_INJECTED " in line
                 recorder_diagnostic |= "Capturing the game failed: " + DIAGNOSTIC in line
                 if "CAPTURE_FAILURE:" in line and DIAGNOSTIC in line:
                     diagnostic = True
+                    failure_after_stop = stop_observed and backlog_injected
                     if failed_at is None:
                         failed_at = time.monotonic()
             now = time.monotonic()
@@ -66,11 +72,13 @@ def main():
         reader.join(timeout=TERMINATE_WAIT_S)
     result = {
         "expected": expected, "ready_observed": ready, "original_diagnostic_observed": diagnostic,
+        "failure_after_stop": failure_after_stop,
         "recorder_diagnostic_observed": recorder_diagnostic,
         "terminated_within_bound": not timed_out, "failure_bound_s": FAILURE_BOUND_S,
         "elapsed_after_failure_s": elapsed_after_failure, "record_task_exit": process.returncode,
     }
-    result["pass"] = ready and diagnostic and (
+    post_stop_required = os.environ.get("AUDIO_CLOCK_BACKLOG") == "after-stop"
+    result["pass"] = ready and diagnostic and (not post_stop_required or failure_after_stop) and (
         timed_out if expected == "old-hang"
         else not timed_out and process.returncode != 0 and recorder_diagnostic
     )
