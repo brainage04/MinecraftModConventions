@@ -29,7 +29,7 @@ public final class AudioClockTest implements FabricClientGameTest {
                             throw new IllegalStateException(exception);
                         }
                     }
-                    client.gui.setTitle(Component.literal("Pulse " + number));
+                    client.gui.hud.setTitle(Component.literal("Pulse " + number));
                     client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
                     System.out.println("AUDIO_CLOCK_PULSE " + number + " " + System.currentTimeMillis());
                 });
