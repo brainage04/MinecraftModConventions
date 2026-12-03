@@ -1,5 +1,6 @@
-package io.github.brainage04.fixture;
+package io.github.brainage04.fixture.mixin;
 
+import io.github.brainage04.fixture.AudioStall;
 import io.github.brainage04.minecraftmodconventions.GameCaptureAudio;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
