@@ -14,7 +14,6 @@ import java.util.Properties;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.LockSupport;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -35,45 +34,6 @@ class GameCaptureTest {
         assertThrows(IllegalArgumentException.class, () -> GameCapture.Clock.parse("1794499511733333 30"));
     }
 
-    @Test
-    void aSlotShowsTheNewestFramePresentedBeforeIt() {
-        // Slot k is at start + k / 30 s. A frame presented 10 ms after the start comes after slot 0 only.
-        assertEquals(0, GameCapture.Clock.slotsBefore(START_US - 1, START_US, 30));
-        assertEquals(1, GameCapture.Clock.slotsBefore(START_US, START_US, 30));
-        assertEquals(1, GameCapture.Clock.slotsBefore(START_US + 10_000, START_US, 30));
-        assertEquals(2, GameCapture.Clock.slotsBefore(START_US + 33_334, START_US, 30));
-        // A frame after a 1 s stall: the 30 slots of the stall repeat the frame before it.
-        assertEquals(31, GameCapture.Clock.slotsBefore(START_US + 1_000_000 + 10_000, START_US, 30));
-    }
-
-    @Test
-    void slotsKeepComingWhileTheClientPresentsNothing() {
-        GameCapture.Clock clock = new GameCapture.Clock(START_US, 30, 1920, 1080);
-
-        // A new frame fills the slots before its present.
-        assertEquals(31, clock.slotsToFill(START_US + 1_010_000, START_US + 1_200_000));
-        // No frame for a second: the slots older than the hold repeat the frame shown, so the video and with it
-        // ffmpeg's reading of the sound go on (1 s - 250 ms = 22.5 slots after slot 0).
-        assertEquals(23, clock.slotsToFill(null, START_US + 1_000_000));
-        assertEquals(0, clock.slotsToFill(null, START_US + GameCapture.HOLD_US - 1));
-    }
-
-    @Test
-    void aPresentWaitsOnlyWhenThePresentBeforeItHoldsTheSameSlot() {
-        GameCapture.Clock clock = new GameCapture.Clock(START_US, 30, 1920, 1080);
-
-        // The first present, and one before the capture starts, never wait.
-        assertEquals(START_US + 5_000, clock.presentAtUs(Long.MIN_VALUE, START_US + 5_000));
-        assertEquals(START_US + 5_000, clock.presentAtUs(START_US - 1_000, START_US + 5_000));
-        // A present 10 ms after the one before it, both between slots 0 and 1, waits for slot 1 (33 334 us: the first
-        // whole microsecond past 1/30 s).
-        assertEquals(START_US + 33_334, clock.presentAtUs(START_US + 5_000, START_US + 15_000));
-        // A late frame, 40 ms after the one before it, goes at once instead of waiting for a slot middle.
-        assertEquals(START_US + 45_000, clock.presentAtUs(START_US + 5_000, START_US + 45_000));
-        // At 60 frames a second the next slot after 5 ms is at 16 667 us.
-        assertEquals(START_US + 16_667, new GameCapture.Clock(START_US, 60, 1920, 1080).presentAtUs(START_US + 5_000,
-                START_US + 6_000));
-    }
 
     @Test
     void theClockIsLookedForEvenWhenFramesComeFasterThanThePollInterval() {
@@ -112,14 +72,6 @@ class GameCaptureTest {
         assertThrows(NumberFormatException.class, () -> GameCapture.Clock.parse("1794499511733333 3O 1920 1080"));
     }
 
-    @Test
-    void theCaptureClockDoesNotFollowAWallClockStep() {
-        // The slots are anchored to one wall-clock reading and one monotonic one, so an NTP correction during a take
-        // cannot move the video timeline against the sound's: two seconds of monotonic time is two seconds of slots.
-        assertEquals(START_US, GameCapture.anchoredUs(START_US, 0L, 0L));
-        assertEquals(START_US + 2_000_000L, GameCapture.anchoredUs(START_US, 5_000_000L, 2_005_000_000L));
-        assertEquals(START_US + 1L, GameCapture.anchoredUs(START_US, 0L, 1_999L));
-    }
 
     @Test
     void aFrameFormatOtherThanFourBytesAPixelFailsTheCapture() {
@@ -152,11 +104,12 @@ class GameCaptureTest {
     }
 
     @Test
-    void soundSamplesFollowTheCaptureClock() {
-        assertEquals(0, GameCaptureAudio.SoundClock.frameIndex(START_US, START_US));
-        assertEquals(48_000, GameCaptureAudio.SoundClock.frameIndex(START_US + 1_000_000, START_US));
-        // A device that started rendering 2 ms before the capture: its sample 0 lies before the recording's.
-        assertEquals(-96, GameCaptureAudio.SoundClock.frameIndex(START_US - 2_000, START_US));
+    void soundSamplesFollowPresentedFramesWithoutRoundingDrift() {
+        assertEquals(0, GameCaptureAudio.sampleIndex(0, 30));
+        assertEquals(1600, GameCaptureAudio.sampleIndex(1, 30));
+        assertEquals(48_000, GameCaptureAudio.sampleIndex(30, 30));
+        assertEquals(48_000, GameCaptureAudio.sampleIndex(29, 29));
+        assertEquals(48_000_000, GameCaptureAudio.sampleIndex(59_000, 59));
     }
 
     @Test
@@ -400,89 +353,6 @@ class GameCaptureTest {
         assertEquals(4L, state.writtenFrames);
     }
 
-    @Test
-    void soundSessionRecoversAfterATransientWriterFinishTimeoutOnReload() throws InterruptedException {
-        CountDownLatch inWrite = new CountDownLatch(1);
-        CountDownLatch releaseWrite = new CountDownLatch(1);
-        CountDownLatch firstWriteDone = new CountDownLatch(1);
-        CountDownLatch secondEnqueued = new CountDownLatch(1);
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        OutputStream blocking = new OutputStream() {
-            private boolean blockedOnce;
-
-            @Override
-            public void write(int b) {
-                out.write(b);
-            }
-
-            @Override
-            public void write(byte[] b, int off, int len) throws IOException {
-                if (!blockedOnce) {
-                    blockedOnce = true;
-                    inWrite.countDown();
-                    try {
-                        if (!releaseWrite.await(5, TimeUnit.SECONDS)) {
-                            throw new IOException("test timed out waiting to release write");
-                        }
-                    } catch (InterruptedException exception) {
-                        Thread.currentThread().interrupt();
-                        throw new IOException(exception);
-                    }
-                    out.write(b, off, len);
-                    firstWriteDone.countDown();
-                    return;
-                }
-                out.write(b, off, len);
-            }
-        };
-        GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
-        GameCaptureAudio.SoundSession session = new GameCaptureAudio.SoundSession(100L);
-        ByteBuffer first = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
-        ByteBuffer second = ByteBuffer.allocateDirect(4 * GameCaptureAudio.BYTES_PER_FRAME);
-        for (int i = 0; i < 4 * GameCaptureAudio.BYTES_PER_FRAME; i++) {
-            first.put(i, (byte) 11);
-            second.put(i, (byte) 55);
-        }
-
-        assertTrue(session.start(
-                () -> new GameCaptureAudio.SoundPipe(2, 4, () -> blocking, state, true),
-                pipe -> {
-                    pipe.enqueue(first, 4, 0);
-                    while (session.isRunning()) {
-                        LockSupport.parkNanos(5_000_000L);
-                    }
-                }));
-        assertTrue(inWrite.await(2, TimeUnit.SECONDS));
-
-        // Stopping times out while the writer is blocked, leaving the session stuck so no second writer starts.
-        assertFalse(session.stop());
-        assertTrue(session.isStuck());
-        AtomicInteger refusedStarts = new AtomicInteger();
-        assertFalse(session.start(
-                () -> new GameCaptureAudio.SoundPipe(2, 4, () -> blocking, state, true),
-                pipe -> refusedStarts.incrementAndGet()));
-        assertEquals(0, refusedStarts.get());
-
-        // Once the blocked writer finishes, the next device reload clears the old pipe and starts cleanly.
-        releaseWrite.countDown();
-        assertTrue(firstWriteDone.await(2, TimeUnit.SECONDS));
-        assertTrue(session.start(
-                () -> new GameCaptureAudio.SoundPipe(2, 4, () -> blocking, state, true),
-                pipe -> {
-                    pipe.enqueue(second, 4, 4);
-                    secondEnqueued.countDown();
-                    while (session.isRunning()) {
-                        LockSupport.parkNanos(5_000_000L);
-                    }
-                }));
-        assertTrue(secondEnqueued.await(2, TimeUnit.SECONDS));
-        assertTrue(session.stop());
-        assertFalse(session.isStuck());
-        assertEquals(8L, state.writtenFrames);
-        byte[] bytes = out.toByteArray();
-        assertEquals(11, bytes[0]);
-        assertEquals(55, bytes[4 * GameCaptureAudio.BYTES_PER_FRAME]);
-    }
 
     @Test
     void sourceStartsAccumulateAndDrainOncePerRenderBatch() {

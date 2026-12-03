@@ -10,9 +10,22 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 @Mixin(Minecraft.class)
 public abstract class RecordingMinecraftMixin {
+    @ModifyArg(method = "runTick", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/DeltaTracker$Timer;advanceGameTime(J)I"), index = 0)
+    private long recordingGameTime(long realMillis) {
+        return GameCapture.gameTimeMillis(realMillis);
+    }
+
+    @ModifyArg(method = "renderFrame", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/DeltaTracker$Timer;advanceRealTime(J)V"), index = 0)
+    private long recordingAnimationTime(long realMillis) {
+        return GameCapture.gameTimeMillis(realMillis);
+    }
+
     @Inject(method = "tick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/multiplayer/ClientLevel;tick(Ljava/util/function/BooleanSupplier;)V"))
     private void recordingBeforeWorldTick(CallbackInfo ci) {
         ClientGameTestRecordingSession.beforeWorldTick();

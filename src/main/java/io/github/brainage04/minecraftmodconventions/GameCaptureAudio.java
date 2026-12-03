@@ -11,41 +11,24 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.nio.file.Path;
-import java.time.Instant;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
 
-/**
- * Records the game's own sound mix. While the recorder captures the game, the sound engine opens an OpenAL Soft
- * loopback device ({@code ALC_SOFT_loopback}, {@code SOFTLoopback} in LWJGL 3.4.3, which 26.3 ships) instead of an
- * output device, so the game plays to nothing and this class renders its mix on the wall clock: sample {@code n}
- * of the recording is the mix at {@code t0 + n / 48000}, the same clock the picture's slots follow. Rendering never
- * stops while the device is open: OpenAL Soft advances sources only as samples are rendered, so a paused render
- * would leave sounds playing forever. Samples before the capture starts are rendered and discarded.
- */
+/** Records one fixed sample interval for each captured picture on Minecraft's sound executor. */
 public final class GameCaptureAudio {
     public static final int SAMPLE_RATE = 48_000;
     private static final int CHANNELS = 2;
     static final int BYTES_PER_FRAME = CHANNELS * Short.BYTES;
-    private static final long INTERVAL_NANOS = 5_000_000L;
     private static final long STOP_JOIN_MS = 1_000L;
     private static final long WRITER_POLL_MS = 5L;
-    /**
-     * Frames per pooled chunk (10 ms at 48 kHz): fits a normal 5 ms render wakeup with scheduling headroom without
-     * splitting, and breaks any larger catch-up render into fixed-size pieces.
-     */
+    /** Ten milliseconds of stereo PCM per pooled writer chunk. */
     static final int CHUNK_FRAMES = 480;
-    /**
-     * Rendered chunks buffered between OpenAL rendering and FIFO writes. At the 5 ms render cadence, 600 chunks absorb
-     * at least 3 s of ffmpeg backpressure in about 1.1 MiB, covering libx264 lookahead stalls (about 1.4 s at startup
-     * and 0.3 s in steady state in round 11) so pipe writes never block {@code alcRenderSamplesSOFT}.
-     */
+    /** Three seconds of PCM writer buffering. */
     static final int QUEUED_CHUNKS = 600;
     /** Extra pooled chunks beyond the queue: one being filled by the renderer, one being written by the writer. */
     private static final int POOL_EXTRA_CHUNKS = 2;
@@ -63,11 +46,20 @@ public final class GameCaptureAudio {
     private static final Object SOURCE_LOCK = new Object();
     private static final SourceStarts SOURCE_STARTS = new SourceStarts();
 
-    private static final SoundSession SESSION = new SoundSession(STOP_JOIN_MS);
     private static volatile long startUs = Long.MIN_VALUE;
     private static final LongRenderBatches RENDER_BATCHES = new LongRenderBatches(
             LONG_RENDER_BATCH_FLOOR_FRAMES, LONG_RENDER_BATCH_LOG_LIMIT);
     private static final PipeState PIPE_STATE = new PipeState();
+    private static final Semaphore RENDERED = new Semaphore(0);
+    private static final Runnable RENDER_FRAME = GameCaptureAudio::render;
+    private static Executor executor;
+    private static long device;
+    private static SoundPipe pipe;
+    private static ByteBuffer buffer;
+    private static long firstFrame;
+    private static int frameSamples;
+    private static Throwable renderFailure;
+    private static int framesPerSecond;
 
     private GameCaptureAudio() {}
 
@@ -131,33 +123,57 @@ public final class GameCaptureAudio {
         }
     }
 
-    /** Starts rendering the device's mix; call once its context is current. */
-    public static void deviceOpened(long device) {
-        boolean started;
-        synchronized (LOCK) {
-            synchronized (SOURCE_LOCK) {
-                SOURCE_STARTS.drain();
-            }
-            started = SESSION.start(
-                    () -> AUDIO == null ? null : new SoundPipe(QUEUED_CHUNKS, CHUNK_FRAMES,
-                            () -> new FileOutputStream(AUDIO.toFile()), PIPE_STATE, true),
-                    currentPipe -> render(device, currentPipe));
-        }
-        if (started) {
-            System.out.println("[CLIENT_GAMETEST_RECORDING] Game sound renders into the recording through an OpenAL loopback device");
-        }
+    public static void setExecutor(Executor soundExecutor) {
+        executor = soundExecutor;
     }
 
-    /** Stops rendering before the sound engine closes the device. */
+    public static void deviceOpened(long openedDevice) {
+        synchronized (LOCK) {
+            deviceClosing();
+            device = openedDevice;
+            buffer = MemoryUtil.memAlloc(SAMPLE_RATE * BYTES_PER_FRAME);
+            pipe = new SoundPipe(QUEUED_CHUNKS, CHUNK_FRAMES,
+                    () -> new FileOutputStream(AUDIO.toFile()), PIPE_STATE, true);
+        }
+        System.out.println("[CLIENT_GAMETEST_RECORDING] Game sound renders into the recording through an OpenAL loopback device");
+    }
+
     public static void deviceClosing() {
         synchronized (LOCK) {
-            SESSION.stop();
+            if (pipe != null && !pipe.finish(STOP_JOIN_MS)) {
+                throw new IllegalStateException("The recording sound writer did not stop.");
+            }
+            pipe = null;
+            device = 0;
+            if (buffer != null) {
+                MemoryUtil.memFree(buffer);
+                buffer = null;
+            }
         }
     }
 
-    /** From now on the rendered mix goes to the recording, sample 0 at {@code captureStartUs}. */
     static void startWriting(long captureStartUs) {
         startUs = captureStartUs;
+    }
+
+    static void renderFrame(long index, int rate) {
+        synchronized (LOCK) {
+            if (device == 0 || executor == null) {
+                throw new IllegalStateException("The recording sound device is unavailable.");
+            }
+            framesPerSecond = rate;
+            firstFrame = sampleIndex(index, rate);
+            frameSamples = (int) (sampleIndex(index + 1, rate) - firstFrame);
+            renderFailure = null;
+            executor.execute(RENDER_FRAME);
+            RENDERED.acquireUninterruptibly();
+            if (renderFailure != null) {
+                throw new IllegalStateException("Could not render recording audio.", renderFailure);
+            }
+        }
+    }
+    static long sampleIndex(long index, int rate) {
+        return index * SAMPLE_RATE / rate;
     }
 
     /** Adds the sound capture's counts to the recording's boundary evidence. */
@@ -169,48 +185,23 @@ public final class GameCaptureAudio {
         evidence.setProperty("gameSoundSilentFrames", Long.toString(PIPE_STATE.silentFrames));
         RENDER_BATCHES.describe(evidence);
         evidence.setProperty("gameSoundDroppedFrames", Long.toString(PIPE_STATE.droppedFrames));
+        evidence.setProperty("gameSoundFramesPerSecond", Integer.toString(framesPerSecond));
     }
 
     static double renderBatchMs(int frames) {
         return frames * 1000.0 / SAMPLE_RATE;
     }
 
-    private static void render(long device, SoundPipe currentPipe) {
-        long renderStartUs = epochMicros();
-        long renderStartNanos = System.nanoTime();
-        ByteBuffer buffer = MemoryUtil.memAlloc(SAMPLE_RATE * BYTES_PER_FRAME);
-        long rendered = 0;
-        // The recording's sample index of this device's rendered sample 0, once the capture has started.
-        long offset = Long.MIN_VALUE;
+    private static void render() {
         try {
-            while (SESSION.isRunning()) {
-                long due = (System.nanoTime() - renderStartNanos) * SAMPLE_RATE / 1_000_000_000L;
-                while (SESSION.isRunning() && rendered < due) {
-                    int count = (int) Math.min(due - rendered, SAMPLE_RATE);
-                    buffer.clear();
-                    long starts;
-                    // Source starts and rendering share a boundary, so a racing start belongs to exactly one batch.
-                    synchronized (SOURCE_LOCK) {
-                        SOFTLoopback.alcRenderSamplesSOFT(device, buffer, count);
-                        starts = SOURCE_STARTS.drain();
-                    }
-                    long first = rendered;
-                    rendered += count;
-                    long captureStart = startUs;
-                    if (captureStart == Long.MIN_VALUE || currentPipe == null || currentPipe.isPipeClosed()) {
-                        continue;
-                    }
-                    if (offset == Long.MIN_VALUE) {
-                        offset = SoundClock.frameIndex(renderStartUs, captureStart);
-                    }
-                    long firstIndex = offset + first;
-                    RENDER_BATCHES.record(firstIndex, count, starts);
-                    currentPipe.enqueue(buffer, count, firstIndex);
-                }
-                LockSupport.parkNanos(INTERVAL_NANOS);
-            }
+            buffer.clear();
+            SOFTLoopback.alcRenderSamplesSOFT(device, buffer, frameSamples);
+            RENDER_BATCHES.record(firstFrame, frameSamples, SOURCE_STARTS.drain());
+            pipe.enqueue(buffer, frameSamples, firstFrame);
+        } catch (Throwable failure) {
+            renderFailure = failure;
         } finally {
-            MemoryUtil.memFree(buffer);
+            RENDERED.release();
         }
     }
 
@@ -228,71 +219,6 @@ public final class GameCaptureAudio {
         }
     }
 
-    /**
-     * Owns the active renderer thread and sound pipe across sound device reloads. Stuckness is derived from whether
-     * a previous renderer or writer is still alive after a stop attempt, so a writer that exits moments after a
-     * transient timeout lets the next device start cleanly.
-     */
-    static final class SoundSession {
-        private final long stopJoinMs;
-        private Thread renderer;
-        private SoundPipe pipe;
-        private volatile boolean running;
-
-        SoundSession(long stopJoinMs) {
-            this.stopJoinMs = stopJoinMs;
-        }
-
-        boolean isRunning() {
-            return running;
-        }
-
-        boolean isStuck() {
-            return renderer != null || pipe != null;
-        }
-
-        boolean start(Supplier<SoundPipe> pipeFactory, Consumer<SoundPipe> renderLoop) {
-            if (!stop()) {
-                return false;
-            }
-            SoundPipe currentPipe = pipeFactory.get();
-            pipe = currentPipe;
-            running = true;
-            renderer = new Thread(() -> renderLoop.accept(currentPipe), "Recording sound");
-            renderer.setDaemon(true);
-            renderer.start();
-            return true;
-        }
-
-        boolean stop() {
-            running = false;
-            if (renderer != null) {
-                LockSupport.unpark(renderer);
-                try {
-                    renderer.join(stopJoinMs);
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                }
-                if (renderer.isAlive()) {
-                    System.out.println("[CLIENT_GAMETEST_RECORDING] The sound renderer did not stop within a second.");
-                    return false;
-                }
-                renderer = null;
-            }
-            if (pipe != null) {
-                // The writer can be blocked in out.write on a full pipe; waiting for it without a bound would hang the
-                // client's shutdown behind ffmpeg. It is a daemon thread, and the sound it still writes is the
-                // recording's tail.
-                if (!pipe.finish(stopJoinMs)) {
-                    // Leave pipe non-null so a second writer cannot open behind it until this one exits.
-                    System.out.println("[CLIENT_GAMETEST_RECORDING] The sound writer did not stop within a second.");
-                    return false;
-                }
-                pipe = null;
-            }
-            return true;
-        }
-    }
 
     /**
      * Records render batches whose samples land in the recording ({@code firstIndex + count > 0}): the overall peak
@@ -535,20 +461,6 @@ public final class GameCaptureAudio {
         }
     }
 
-    /** The recording's sample clock. */
-    static final class SoundClock {
-        private SoundClock() {}
-
-        /** The index of the sample at {@code timeUs} in a recording whose sample 0 is at {@code startUs}. */
-        static long frameIndex(long timeUs, long startUs) {
-            return Math.floorDiv((timeUs - startUs) * SAMPLE_RATE, 1_000_000L);
-        }
-    }
-
-    private static long epochMicros() {
-        Instant now = Instant.now();
-        return now.getEpochSecond() * 1_000_000L + now.getNano() / 1000L;
-    }
 
     private static Path path(String suffix) {
         String value = System.getenv("CLIENT_GAMETEST_RECORDING_" + suffix);

@@ -12,7 +12,7 @@ dependencies {
     minecraft 'com.mojang:minecraft:26.3'
     implementation 'net.fabricmc:fabric-loader:0.19.5'
     implementation 'net.fabricmc.fabric-api:fabric-api:0.165.0+26.3'
-    implementation 'io.github.brainage04:minecraftmodconventions:3.6.0'
+    implementation files('../../build/libs/minecraftmodconventions-3.6.0.jar')
 }
 fabricApi {
     configureTests {
@@ -27,4 +27,15 @@ java {
 }
 clientGameTestRecorder {
     film = false
+}
+configurations.configureEach {
+    exclude group: 'io.github.brainage04', module: 'minecraftmodconventions'
+}
+tasks.withType(JavaCompile).configureEach {
+    dependsOn gradle.includedBuilds.find { it.projectDir == file('../..') }.task(':jar')
+}
+tasks.named('prepareClientGameTestRun') {
+    doLast {
+        file('build/run/clientGameTest/eula.txt').text = 'eula=true\n'
+    }
 }

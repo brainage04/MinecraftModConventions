@@ -24,7 +24,7 @@ public final class RecordingEvents {
     static void open(Path file, String takeId) {
         try {
             Files.createDirectories(file.toAbsolutePath().getParent());
-            log = new RecordingEventLog(new FileOutputStream(file.toFile()), takeId, System.currentTimeMillis());
+            log = new RecordingEventLog(new FileOutputStream(file.toFile()), takeId, (GameCapture.timeUs() / 1000L));
         } catch (IOException exception) {
             throw new AssertionError("Could not open the recording's event log " + file, exception);
         }
@@ -34,7 +34,7 @@ public final class RecordingEvents {
         RecordingEventLog closing = log;
         log = null;
         if (closing != null) {
-            closing.close(System.currentTimeMillis());
+            closing.close((GameCapture.timeUs() / 1000L));
         }
     }
 
@@ -62,7 +62,7 @@ public final class RecordingEvents {
         }
         Entity camera = client.getCameraEntity();
         active.serverTick(RuntimeChecks.pairedServerTick());
-        active.tick(ClientGameTestRecordingSession.worldTickCount(), System.currentTimeMillis(),
+        active.tick(ClientGameTestRecordingSession.worldTickCount(), (GameCapture.timeUs() / 1000L),
                 camera == null ? Float.NaN : camera.getYRot(),
                 camera == null ? Float.NaN : camera.getXRot(),
                 ClientGameTestRecordingHud.caption());
@@ -71,7 +71,7 @@ public final class RecordingEvents {
     public static void chat(Component message) {
         RecordingEventLog active = log;
         if (active != null) {
-            active.chat(System.currentTimeMillis(), message.getString());
+            active.chat((GameCapture.timeUs() / 1000L), message.getString());
         }
     }
 
@@ -87,7 +87,7 @@ public final class RecordingEvents {
     static void span(long startMillis, String stageId) {
         RecordingEventLog active = log;
         if (active != null) {
-            active.span(startMillis, System.currentTimeMillis(), stageId);
+            active.span(startMillis, (GameCapture.timeUs() / 1000L), stageId);
         }
     }
 
@@ -95,7 +95,7 @@ public final class RecordingEvents {
     static void ruleCheck(String stageId, String rule, String failure) {
         RecordingEventLog active = log;
         if (active != null) {
-            active.ruleCheck(System.currentTimeMillis(), rule, stageId, failure);
+            active.ruleCheck((GameCapture.timeUs() / 1000L), rule, stageId, failure);
         }
     }
 
@@ -103,14 +103,14 @@ public final class RecordingEvents {
     static void settingOptOut(String stageId, String setting, String reason) {
         RecordingEventLog active = log;
         if (active != null) {
-            active.settingOptOut(System.currentTimeMillis(), stageId, setting, reason);
+            active.settingOptOut((GameCapture.timeUs() / 1000L), stageId, setting, reason);
         }
     }
 
     static void hold(boolean start, int ticks) {
         RecordingEventLog active = log;
         if (active != null) {
-            active.hold(System.currentTimeMillis(), start, ticks);
+            active.hold((GameCapture.timeUs() / 1000L), start, ticks);
         }
     }
 
@@ -125,7 +125,7 @@ public final class RecordingEvents {
     static void caption(int captionId, String text, String stageId) {
         RecordingEventLog active = log;
         if (active != null) {
-            active.caption(System.currentTimeMillis(), captionId, text, stageId);
+            active.caption((GameCapture.timeUs() / 1000L), captionId, text, stageId);
         }
     }
 }

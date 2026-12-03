@@ -134,7 +134,7 @@ public final class ClientGameTestStages {
     }
 
     private static void stage(String marker, String id, boolean liveCaption) {
-        long millis = System.currentTimeMillis();
+        long millis = (GameCapture.timeUs() / 1000L);
         System.out.println(markerLine(marker, millis, id));
         RecordingEvents.stage(START_MARKER.equals(marker), millis, id.strip(), liveCaption);
     }

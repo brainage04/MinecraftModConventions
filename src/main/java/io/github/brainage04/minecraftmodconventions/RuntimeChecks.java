@@ -383,7 +383,7 @@ public final class RuntimeChecks {
             clientSeenServerTick = serverTick;
             checks.open(id, StageOptions.DEFAULT, clientTick);
             captionSpanOpen = true;
-            captionSpanStartMillis = System.currentTimeMillis();
+            captionSpanStartMillis = (GameCapture.timeUs() / 1000L);
             RecordingEvents.spanStart(captionSpanStartMillis, id);
         }
         String failure = checks.caption(text, clientTick);

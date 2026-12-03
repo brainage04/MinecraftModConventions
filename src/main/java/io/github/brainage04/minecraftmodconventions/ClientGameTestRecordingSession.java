@@ -186,9 +186,9 @@ public final class ClientGameTestRecordingSession {
             }
             finished = true;
             evidence.setProperty("schemaVersion", "1");
-            evidence.setProperty("clock", "unix-epoch-microseconds");
-            evidence.setProperty("tickDefinition", "ClientLevel.tick invocation start/completion on the Minecraft client thread");
-            evidence.setProperty("presentationDefinition", "CPU timestamps bracketing GpuSurface.present while Minecraft.level is non-null; may include loading/GUI frames, not proof of visible world pixels or GPU completion");
+            evidence.setProperty("clock", GameCapture.isEnabled() ? "game-frame-epoch-microseconds" : "unix-epoch-microseconds");
+            evidence.setProperty("tickDefinition", "ClientLevel.tick invocation start/completion on the recording timeline");
+            evidence.setProperty("presentationDefinition", "GpuSurface.present callbacks on the recording timeline");
             evidence.setProperty("firstWorldTickStartUs", Long.toString(firstTickUs));
             evidence.setProperty("lastWorldTickStartUs", Long.toString(lastTickStartUs));
             evidence.setProperty("lastWorldTickEndUs", Long.toString(lastTickEndUs));
@@ -199,8 +199,10 @@ public final class ClientGameTestRecordingSession {
             evidence.setProperty("worldClearedUs", Long.toString(worldExitUs));
             evidence.setProperty("worldTickCount", Long.toString(tickCount));
             evidence.setProperty("worldPresentedFrameCount", Long.toString(presentedFrames));
-            evidence.setProperty("clockDriftUs", Long.toString(epochMicros() - clockEpochUs
-                    - (System.nanoTime() - clockNano) / 1000L));
+            if (!GameCapture.isEnabled()) {
+                evidence.setProperty("clockDriftUs", Long.toString(epochMicros() - clockEpochUs
+                        - (System.nanoTime() - clockNano) / 1000L));
+            }
         }
         evidence.putAll(PERFORMANCE.summary());
         GameCapture.describe(evidence);
@@ -249,8 +251,7 @@ public final class ClientGameTestRecordingSession {
     }
 
     private static long epochMicros() {
-        Instant now = Instant.now();
-        return now.getEpochSecond() * 1_000_000L + now.getNano() / 1000L;
+        return GameCapture.timeUs();
     }
 
     private static Path path(String suffix) {
