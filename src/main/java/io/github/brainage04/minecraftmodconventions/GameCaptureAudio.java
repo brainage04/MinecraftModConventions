@@ -32,7 +32,6 @@ public final class GameCaptureAudio {
     static final int QUEUED_CHUNKS = 600;
     /** Extra pooled chunks beyond the queue: one being filled by the renderer, one being written by the writer. */
     private static final int POOL_EXTRA_CHUNKS = 2;
-    /** Matches RecordClientGameTestTask.MAX_GAME_SOUND_RENDER_BATCH_MS so sub-limit batches never fill the log. */
     private static final int LONG_RENDER_BATCH_FLOOR_MS = 40;
     /**
      * Render batches strictly longer than this limit (40 ms at 48 kHz) are logged in boundary evidence with their
@@ -43,7 +42,6 @@ public final class GameCaptureAudio {
     static final int LONG_RENDER_BATCH_LOG_LIMIT = 64;
     private static final Path AUDIO = path("CAPTURE_AUDIO");
     private static final Object LOCK = new Object();
-    private static final Object SOURCE_LOCK = new Object();
     private static final SourceStarts SOURCE_STARTS = new SourceStarts();
 
     private static volatile long startUs = Long.MIN_VALUE;
@@ -117,10 +115,8 @@ public final class GameCaptureAudio {
             AL10.alSourcePlay(source);
             return;
         }
-        synchronized (SOURCE_LOCK) {
-            AL10.alSourcePlay(source);
-            SOURCE_STARTS.started();
-        }
+        AL10.alSourcePlay(source);
+        SOURCE_STARTS.started();
     }
 
     public static void setExecutor(Executor soundExecutor) {

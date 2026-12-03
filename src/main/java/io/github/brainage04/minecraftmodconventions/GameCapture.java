@@ -34,8 +34,9 @@ public final class GameCapture {
     private static final Path CAPTIONS = path("CAPTURE_CAPTIONS");
     /** Copies in flight: the GPU finishes a copy a frame or two after it is issued. */
     private static final int BUFFERS = 4;
-    /** Frames waiting for the writer; a full queue drops the newest frame instead of stalling the render thread. */
+    /** Frames waiting for the writer before capture waits for FIFO backpressure. */
     private static final int QUEUED_FRAMES = 3;
+    private static final long WRITER_WAIT_SECONDS = 10L;
     /** The main target's format: four bytes a pixel, which is what the copy buffers and ffmpeg's rgba read. */
     private static final int BYTES_PER_PIXEL = 4;
     private static final long CLOCK_POLL_NANOS = 50_000_000L;
@@ -85,13 +86,7 @@ public final class GameCapture {
         return CLOCK != null && VIDEO != null;
     }
 
-    /**
-     * Call right before the present, on the render thread: holds the present until the next slot when the present
-     * before it still owns the current one, then copies the frame out of {@code target}. A capture that has failed
-     * copies nothing more, and one whose pipe has closed neither copies nor waits; the recorder fails a failed take
-     * with the reason. The frame carries the id of the caption the HUD drew into it, which the writer records for
-     * every slot the frame fills.
-     */
+    /** Captures one picture and its audio interval immediately before presentation, on the render thread. */
     public static void beforePresent(RenderTarget target) {
         int captionId = ClientGameTestRecordingHud.consumeDrawnCaptionId();
         GameCapture capture = capture();
@@ -247,10 +242,17 @@ public final class GameCapture {
     }
 
     private void hand(int index) {
-        byte[] bytes = spare.poll();
+        byte[] bytes;
+        try {
+            bytes = spare.poll(WRITER_WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            fail("Interrupted while waiting for the recording video writer.");
+            return;
+        }
         if (bytes == null) {
             dropped++;
-            fail("The recording video writer queue filled.");
+            fail("The recording video writer stopped accepting frames.");
         } else {
             long start = System.nanoTime();
             try (GpuBufferSlice.MappedView view = buffers[index].map(true, false)) {
@@ -260,10 +262,16 @@ public final class GameCapture {
             readbacks++;
             readbackNanosTotal += took;
             readbackNanosMax = Math.max(readbackNanosMax, took);
-            if (!frames.offer(new Frame(bytes, captionIds[index]))) {
+            try {
+                if (!frames.offer(new Frame(bytes, captionIds[index]), WRITER_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                    spare.add(bytes);
+                    dropped++;
+                    fail("The recording video writer stopped accepting frames.");
+                }
+            } catch (InterruptedException exception) {
                 spare.add(bytes);
-                dropped++;
-                fail("The recording video writer queue filled.");
+                Thread.currentThread().interrupt();
+                fail("Interrupted while waiting for the recording video writer.");
             }
         }
         states[index] = 0;
