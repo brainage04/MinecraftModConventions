@@ -4,6 +4,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.Util;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 
 import java.util.Objects;
@@ -126,14 +127,14 @@ public final class ClientGameTestWaits {
         throw new AssertionError("The server never reached the stage's expected state: " + description);
     }
 
-    /** Waits by the clock, as the film runs, rather than by ticks, which run slower under load. */
+    /** Holds for elapsed film time while allowing client ticks to advance. */
     public static void holdFor(ClientGameTestContext context, long millis) {
         Objects.requireNonNull(context, "context");
         if (millis < 0) {
             throw new IllegalArgumentException("millis must not be negative: " + millis);
         }
-        long end = System.currentTimeMillis() + millis;
-        while (System.currentTimeMillis() < end) {
+        long end = GameCapture.gameTimeMillis(Util.getMillis()) + millis;
+        while (GameCapture.gameTimeMillis(Util.getMillis()) < end) {
             context.waitTick();
         }
     }
