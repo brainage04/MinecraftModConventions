@@ -131,7 +131,8 @@ public final class ClientGameTestOptions {
         int parsed = parseCaptureFrameRate(rate);
         if (parsed < MIN_GAME_CAPTURE_FPS) {
             throw new GradleException(CAPTURE_FPS_ENV + "=" + rate + " is below the game capture minimum of "
-                    + MIN_GAME_CAPTURE_FPS + " fps. Fabric GameTests cap the client at one tick per rendered frame,"
+                    + MIN_GAME_CAPTURE_FPS + " fps. Fabric GameTests cap the client at one tick per rendered frame"
+                    + " (threading/MinecraftMixin.java:76-80),"
                     + " so this rate cannot preserve normal " + MIN_GAME_CAPTURE_FPS + " TPS.");
         }
         return parsed;
