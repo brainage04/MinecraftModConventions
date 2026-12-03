@@ -460,6 +460,9 @@ class GameCaptureTest {
             assertNull(bufferField.get(null));
             assertEquals(0L, deviceField.getLong(null));
             assertEquals(RELOAD_CHUNK_FRAMES, state.writtenFrames);
+            final IllegalStateException unavailableDevice = assertThrows(
+                    IllegalStateException.class, () -> GameCaptureAudio.renderFrame(0L, 1));
+            assertEquals("The recording sound device is unavailable.", unavailableDevice.getMessage());
 
             GameCaptureAudio.deviceOpened(secondDevice);
             final GameCaptureAudio.SoundPipe secondPipe =

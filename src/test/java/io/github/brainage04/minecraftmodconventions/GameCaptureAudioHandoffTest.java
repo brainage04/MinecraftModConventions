@@ -5,6 +5,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.OutputStream;
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -16,6 +17,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -43,6 +45,7 @@ class GameCaptureAudioHandoffTest {
     private static final int CONTENTION_THREADS = 2;
     private static final long CONTENTION_YIELD_MASK = 0xFFL;
     private static final long GAP_TEST_INDEX_STEP = 2L;
+    private static final long BLOCKED_WRITE_OBSERVATION_MS = 50L;
     private static volatile byte[] allocationEscape;
 
     @AfterEach
@@ -57,6 +60,86 @@ class GameCaptureAudioHandoffTest {
             assertThrows(IllegalArgumentException.class, () -> new GameCaptureAudio.SoundPipe(
                     capacity, GameCaptureAudio.CHUNK_FRAMES, OutputStream::nullOutputStream,
                     new GameCaptureAudio.PipeState(), false));
+        }
+    }
+
+    private static boolean awaitWriterThrough(GameCaptureAudio.PipeState state, long through, long timeoutNanos) {
+        long deadline = System.nanoTime() + timeoutNanos;
+        while (state.writtenFrames + state.droppedFrames < through && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        return state.writtenFrames + state.droppedFrames >= through;
+    }
+
+    @Test
+    void drainBarrierWaitsForTheFinalAcceptedWriteAfterAGap() throws Exception {
+        CountDownLatch initialEntered = new CountDownLatch(1);
+        CountDownLatch releaseInitial = new CountDownLatch(1);
+        CountDownLatch finalEntered = new CountDownLatch(1);
+        CountDownLatch releaseFinal = new CountDownLatch(1);
+        byte firstValue = 11;
+        byte finalValue = 77;
+        long finalIndex = 3;
+        AtomicBoolean initialBlocked = new AtomicBoolean();
+        OutputStream sink = new OutputStream() {
+            @Override
+            public void write(int value) { throw new AssertionError("Expected bulk PCM"); }
+
+            @Override
+            public void write(byte[] bytes, int offset, int length) throws IOException {
+                CountDownLatch release = null;
+                if (bytes[offset] == firstValue && initialBlocked.compareAndSet(false, true)) {
+                    initialEntered.countDown();
+                    release = releaseInitial;
+                } else if (bytes[offset] == finalValue) {
+                    finalEntered.countDown();
+                    release = releaseFinal;
+                }
+                if (release != null) {
+                    try {
+                        if (!release.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                            throw new IOException("Timed out waiting for the test writer release");
+                        }
+                    } catch (InterruptedException failure) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(failure);
+                    }
+                }
+            }
+        };
+        GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
+        GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(1, 1, () -> sink, state, true);
+        ExecutorService waiter = Executors.newSingleThreadExecutor();
+        try {
+            ByteBuffer pcm = ByteBuffer.allocateDirect(GameCaptureAudio.BYTES_PER_FRAME);
+            pcm.put(0, firstValue);
+            pipe.enqueue(pcm, 1, 0);
+            assertTrue(initialEntered.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            pipe.enqueue(pcm, 1, 1);
+            pipe.enqueue(pcm, 1, 2);
+            assertEquals(1, state.droppedFrames);
+            releaseInitial.countDown();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS);
+            while (state.writtenFrames < 2 && System.nanoTime() < deadline) Thread.onSpinWait();
+            assertEquals(2, state.writtenFrames);
+            pcm.put(0, finalValue);
+            pipe.enqueue(pcm, 1, finalIndex);
+            assertTrue(finalEntered.await(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(finalIndex, state.writtenFrames);
+            Future<Boolean> drained = waiter.submit(() -> awaitWriterThrough(state, finalIndex + 1,
+                    TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS)));
+            assertThrows(TimeoutException.class, () -> drained.get(BLOCKED_WRITE_OBSERVATION_MS, TimeUnit.MILLISECONDS));
+            assertFalse(awaitWriterThrough(state, finalIndex + 1,
+                    TimeUnit.MILLISECONDS.toNanos(1)), "a deadline must not count as completion");
+            releaseFinal.countDown();
+            assertTrue(drained.get(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertEquals(finalIndex + 1, state.writtenFrames);
+        } finally {
+            releaseInitial.countDown();
+            releaseFinal.countDown();
+            assertTrue(pipe.finish(PIPE_FINISH_TIMEOUT_MS));
+            waiter.shutdownNow();
+            assertTrue(waiter.awaitTermination(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
         }
     }
 
@@ -178,11 +261,8 @@ class GameCaptureAudioHandoffTest {
                 GameCaptureAudio.runOnExecutor(renderTask);
             }
             long expectedWarmupSamples = GameCaptureAudio.sampleIndex(WARMUP_FRAMES, CAPTURE_FPS);
-            long drainDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS);
-            while (pipeState.writtenFrames + pipeState.droppedFrames < expectedWarmupSamples
-                    && System.nanoTime() < drainDeadline) {
-                LockSupport.parkNanos(PENDING_WAIT_POLL_NANOS);
-            }
+            assertTrue(awaitWriterThrough(pipeState, expectedWarmupSamples,
+                    TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS)), "sound writer did not finish warmup");
             Thread backgroundWriter = writerThread.get();
             assertTrue(backgroundWriter != null, "sound writer did not open its output");
             long idleDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS);
@@ -225,17 +305,15 @@ class GameCaptureAudioHandoffTest {
                     GameCaptureAudio.runOnExecutor(renderTask);
                 }
                 long expectedSamples = GameCaptureAudio.sampleIndex(frameIdx, CAPTURE_FPS);
-                long roundDrainDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS);
-                while (pipeState.writtenFrames + pipeState.droppedFrames < expectedSamples
-                        && System.nanoTime() < roundDrainDeadline) {
-                    Thread.onSpinWait();
-                }
+                boolean drained = awaitWriterThrough(pipeState, expectedSamples,
+                        TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS));
                 long wAfter = threads.getThreadAllocatedBytes(writerId);
                 long sAfter = threads.getThreadAllocatedBytes(soundId);
                 long cAfter = threads.getThreadAllocatedBytes(callerId);
                 callerNets[r] = cAfter - cBefore - (c2 - c1);
                 soundNets[r] = sAfter - sBefore;
                 writerNets[r] = wAfter - wBefore;
+                assertTrue(drained, "sound writer did not finish the measured round");
             }
             long minCaller = Arrays.stream(callerNets).min().orElseThrow();
             long minSound = Arrays.stream(soundNets).min().orElseThrow();

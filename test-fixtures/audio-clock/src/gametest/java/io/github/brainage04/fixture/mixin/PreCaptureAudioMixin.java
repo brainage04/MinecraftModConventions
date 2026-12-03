@@ -19,6 +19,11 @@ public abstract class PreCaptureAudioMixin {
         PreCaptureAudioProbe.starting();
     }
 
+    @Inject(method = "startWriting", at = @At("RETURN"))
+    private static void inspectCaptureActivation(CallbackInfo ci) {
+        PreCaptureAudioProbe.activated();
+    }
+
     @Inject(method = "renderFrame", at = @At("RETURN"))
     private static void inspectFirstCapturedFrame(CallbackInfo ci) {
         PreCaptureAudioProbe.rendered();

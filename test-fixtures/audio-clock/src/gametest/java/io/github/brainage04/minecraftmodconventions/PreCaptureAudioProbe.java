@@ -2,26 +2,38 @@ package io.github.brainage04.minecraftmodconventions;
 
 import java.lang.reflect.Field;
 import java.nio.ShortBuffer;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.AL11;
 import org.lwjgl.system.MemoryUtil;
 
 public final class PreCaptureAudioProbe {
     private static final boolean ENABLED = Boolean.parseBoolean(System.getenv("AUDIO_CLOCK_PRECAPTURE"));
+    private static final boolean LATE = "late".equals(System.getenv("AUDIO_CLOCK_PRECAPTURE_MODE"));
+    private static final int STALL_MS = 500;
+    private static final int MILLIS_PER_SECOND = 1_000;
+    private static final double NANOS_PER_MILLI = 1_000_000.0;
     private static final int DURATION_MS = 100;
     private static final int TONE_HZ = 1_000;
     private static final int AMPLITUDE_DIVISOR = 4;
     private static int source;
     private static int soundBuffer;
     private static long startedNanos;
+    private static long stalledNanos;
     private static boolean capturing;
 
     private PreCaptureAudioProbe() {}
 
     public static void opened() {
-        if (!ENABLED) return;
+        if (!ENABLED || LATE) return;
+        createSource();
+        playSource();
+    }
+
+    private static void createSource() {
         GameCaptureAudio.runOnExecutor(() -> {
-            int frames = GameCaptureAudio.SAMPLE_RATE * DURATION_MS / 1000;
+            int frames = GameCaptureAudio.SAMPLE_RATE * DURATION_MS / MILLIS_PER_SECOND;
             ShortBuffer samples = MemoryUtil.memAllocShort(frames);
             try {
                 for (int i = 0; i < frames; i++) {
@@ -32,28 +44,73 @@ public final class PreCaptureAudioProbe {
                 AL10.alBufferData(soundBuffer, AL10.AL_FORMAT_MONO16, samples, GameCaptureAudio.SAMPLE_RATE);
                 source = AL10.alGenSources();
                 AL10.alSourcei(source, AL10.AL_BUFFER, soundBuffer);
-                AL10.alSourcePlay(source);
                 if (AL10.alGetError() != AL10.AL_NO_ERROR) {
-                    throw new IllegalStateException("Could not start pre-capture finite sound");
+                    throw new IllegalStateException("Could not create pre-capture finite sound");
                 }
-                startedNanos = System.nanoTime();
             } finally {
                 MemoryUtil.memFree(samples);
             }
         });
     }
 
+    private static void playSource() {
+        GameCaptureAudio.runOnExecutor(() -> {
+            GameCaptureAudio.playSource(source);
+            if (AL10.alGetError() != AL10.AL_NO_ERROR) {
+                throw new IllegalStateException("Could not start pre-capture finite sound");
+            }
+            startedNanos = System.nanoTime();
+        });
+    }
+
     public static void starting() {
-        if (!ENABLED || source == 0) return;
+        if (!ENABLED) return;
+        if (LATE) {
+            createSource();
+            GameCaptureAudio.advanceUncaptured();
+            stalledNanos = System.nanoTime();
+            try {
+                TimeUnit.MILLISECONDS.sleep(STALL_MS);
+            } catch (InterruptedException failure) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted pre-capture presentation stall", failure);
+            }
+            playSource();
+            return;
+        }
+        if (source == 0) return;
         GameCaptureAudio.runOnExecutor(() -> {
             try {
                 Field field = GameCaptureAudio.class.getDeclaredField("PIPE_STATE");
                 field.setAccessible(true);
                 GameCaptureAudio.PipeState state = (GameCaptureAudio.PipeState) field.get(null);
-                System.out.printf("[PRE_CAPTURE_BEGIN] state=%d offset=%d elapsed_ms=%.3f written=%d%n",
+                System.out.printf(Locale.ROOT,
+                        "[PRE_CAPTURE_BEGIN] state=%d offset=%d elapsed_ms=%.3f written=%d%n",
                         AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE),
                         AL10.alGetSourcei(source, AL11.AL_SAMPLE_OFFSET),
-                        (System.nanoTime() - startedNanos) / 1_000_000.0, state.writtenFrames);
+                        (System.nanoTime() - startedNanos) / NANOS_PER_MILLI, state.writtenFrames);
+                capturing = true;
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException(failure);
+            }
+        });
+    }
+
+    public static void activated() {
+        if (!ENABLED || !LATE || source == 0) return;
+        GameCaptureAudio.runOnExecutor(() -> {
+            try {
+                Field field = GameCaptureAudio.class.getDeclaredField("PIPE_STATE");
+                field.setAccessible(true);
+                GameCaptureAudio.PipeState state = (GameCaptureAudio.PipeState) field.get(null);
+                long now = System.nanoTime();
+                System.out.printf(Locale.ROOT,
+                        "[PRE_CAPTURE_LATE_BEGIN] state=%d offset=%d source_age_ms=%.3f stall_ms=%.3f written=%d total_samples=%d%n",
+                        AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE),
+                        AL10.alGetSourcei(source, AL11.AL_SAMPLE_OFFSET),
+                        (now - startedNanos) / NANOS_PER_MILLI,
+                        (now - stalledNanos) / NANOS_PER_MILLI, state.writtenFrames,
+                        GameCaptureAudio.SAMPLE_RATE * DURATION_MS / MILLIS_PER_SECOND);
                 capturing = true;
             } catch (ReflectiveOperationException failure) {
                 throw new IllegalStateException(failure);
