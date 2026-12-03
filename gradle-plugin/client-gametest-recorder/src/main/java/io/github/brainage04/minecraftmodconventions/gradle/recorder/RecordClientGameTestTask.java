@@ -64,6 +64,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     static final int VIDEO_QUEUE_PACKETS = 4;
     private static final int RAW_PROBE_BYTES = 32;
     private static final int RAW_ANALYSIS_MICROS = 1;
+    private static final long CAPTURE_STOP_POLL_MS = 10L;
 
     /** Environment variable naming the raw capture's video encoder; see {@link #videoEncoder}. */
     static final String VIDEO_ENCODER_ENV = "GTR_RECORDING_VIDEO_ENCODER";
@@ -417,7 +418,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                         + postPadding * 1000 + 2000.0 / frameRate);
                 if (!gameCapture) {
                     while (System.currentTimeMillis() < stopAfterMs && ffmpegProcess.isAlive()) {
-                        sleep(10L);
+                        sleep(CAPTURE_STOP_POLL_MS);
                     }
                 }
                 // PulseAudio packets can trail wall time; stopping on video readiness alone
