@@ -17,6 +17,7 @@ dependencies {
 fabricApi {
     configureTests {
         enableGameTests = false
+        createSourceSet = true
         enableClientGameTests = true
     }
 }

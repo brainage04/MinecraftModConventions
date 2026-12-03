@@ -6,3 +6,8 @@ pluginManagement {
     }
 }
 rootProject.name = 'audio-clock-fixture'
+includeBuild('../..') {
+    dependencySubstitution {
+        substitute module('io.github.brainage04:minecraftmodconventions') using project(':')
+    }
+}
