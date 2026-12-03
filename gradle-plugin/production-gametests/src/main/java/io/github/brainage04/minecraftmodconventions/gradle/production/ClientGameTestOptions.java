@@ -33,6 +33,9 @@ public final class ClientGameTestOptions {
     public static final String CAPTURE_FPS_ENV = "GTR_RECORDING_FPS";
     /** The capture rate when {@value #CAPTURE_FPS_ENV} is not set. */
     public static final int DEFAULT_CAPTURE_FPS = 30;
+    // Fabric's threading/MinecraftMixin.java:76-80 caps GameTests at one tick per frame.
+    // Minecraft.java:285 initializes its client timer at 20 TPS. This Gradle module cannot load Minecraft classes.
+    public static final int MIN_GAME_CAPTURE_FPS = 20;
     /**
      * The highest {@code maxFps} a client accepts, which vanilla treats as no limit
      * ({@code Options.UNLIMITED_FRAMERATE_CUTOFF}, {@code Options.java:119} in the 26.3 sources).
@@ -122,6 +125,16 @@ public final class ClientGameTestOptions {
      */
     public static int captureFrameRate(boolean gpuRendering, String rate) {
         return gpuRendering && !rate.isBlank() ? parseCaptureFrameRate(rate) : DEFAULT_CAPTURE_FPS;
+    }
+
+    public static int gameCaptureFrameRate(String rate) {
+        int parsed = parseCaptureFrameRate(rate);
+        if (parsed < MIN_GAME_CAPTURE_FPS) {
+            throw new GradleException(CAPTURE_FPS_ENV + "=" + rate + " is below the game capture minimum of "
+                    + MIN_GAME_CAPTURE_FPS + " fps. Fabric GameTests cap the client at one tick per rendered frame,"
+                    + " so this rate cannot preserve normal " + MIN_GAME_CAPTURE_FPS + " TPS.");
+        }
+        return parsed;
     }
 
     static int parseCaptureFrameRate(String rate) {

@@ -126,6 +126,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     @TaskAction
     public void record() {
         boolean gameCapture = capturesGame(env(CAPTURE_SOURCE_ENV, DEFAULT_CAPTURE_SOURCE));
+        String fps = env(ClientGameTestOptions.CAPTURE_FPS_ENV, Integer.toString(ClientGameTestOptions.DEFAULT_CAPTURE_FPS));
+        int frameRate = gameCapture ? ClientGameTestOptions.gameCaptureFrameRate(fps)
+                : parsePositiveInt(fps, ClientGameTestOptions.CAPTURE_FPS_ENV);
         // Only a screen grab routes the game's sound through a PulseAudio sink; a game take renders its own mix.
         requireTools(gameCapture
                 ? List.of("ffmpeg", "ffprobe", "Xvfb", "xdpyinfo")
@@ -138,13 +141,11 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         String recordingProfile = env("GTR_RECORDING_PROFILE", env("CLIENT_GAMETEST_PROFILE", "showcase"));
         String recordingTrace = env("GTR_RECORDING_TRACE", "false");
         File runDir = getRunDirectory().get().getAsFile();
-        String fps = env(ClientGameTestOptions.CAPTURE_FPS_ENV, Integer.toString(ClientGameTestOptions.DEFAULT_CAPTURE_FPS));
         int startWaitSeconds = parsePositiveInt(env("GTR_RECORDING_START_WAIT_SECONDS", "90"), "GTR_RECORDING_START_WAIT_SECONDS");
         String xvfbScreen = env(ClientGameTestOptions.RECORDER_SCREEN_ENV, ClientGameTestOptions.DEFAULT_RECORDER_SCREEN);
         String gpuDisplayRequest = getRecordingDisplay().getOrElse("");
         double prePadding = parsePadding(env("GTR_RECORDING_PRE_PADDING_SECONDS", "0.5"));
         double postPadding = parsePadding(env("GTR_RECORDING_POST_PADDING_SECONDS", "0.5"));
-        int frameRate = parsePositiveInt(fps, ClientGameTestOptions.CAPTURE_FPS_ENV);
         String videoEncoderName = env(VIDEO_ENCODER_ENV, "libx264");
         List<String> videoEncoder = videoEncoder(videoEncoderName);
         boolean failOnTornFrames = failsOnTornFrames(env(TEAR_CHECK_ENV, "fail"));

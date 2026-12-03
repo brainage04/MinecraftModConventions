@@ -9,6 +9,7 @@ import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientGameTestOptionsTest {
     private static Map<String, String> options(ClientGameTestOptions.Profile profile, String screen) {
@@ -101,6 +102,18 @@ class ClientGameTestOptionsTest {
         assertEquals(60, ClientGameTestOptions.parseCaptureFrameRate(" 60 "));
         for (String rate : new String[] {"0", "-30", "sixty", "29.97"}) {
             assertThrows(GradleException.class, () -> ClientGameTestOptions.parseCaptureFrameRate(rate), rate);
+        }
+    }
+
+    @Test
+    void aGameCaptureMustPresentAtLeastOncePerNormalClientTick() {
+        assertEquals(20, ClientGameTestOptions.gameCaptureFrameRate("20"));
+        assertEquals(30, ClientGameTestOptions.gameCaptureFrameRate("30"));
+        for (String rate : new String[] {"1", "10", "19"}) {
+            GradleException failure = assertThrows(GradleException.class,
+                    () -> ClientGameTestOptions.gameCaptureFrameRate(rate));
+            assertTrue(failure.getMessage().contains("one tick per rendered frame"), failure.getMessage());
+            assertTrue(failure.getMessage().contains("20 TPS"), failure.getMessage());
         }
     }
 
