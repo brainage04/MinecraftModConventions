@@ -400,6 +400,7 @@ public final class GameCaptureAudio {
         private final ChunkRing spare;
         private final ChunkRing queued;
         private final int chunkFrames;
+        private final byte[] silence;
         private final StreamOpener opener;
         private final PipeState state;
         private final Thread writer;
@@ -411,6 +412,7 @@ public final class GameCaptureAudio {
             this.state = state;
             this.spare = new ChunkRing(queueCapacity + POOL_EXTRA_CHUNKS);
             this.queued = new ChunkRing(queueCapacity);
+            this.silence = new byte[SAMPLE_RATE * BYTES_PER_FRAME];
             for (int i = 0; i < queueCapacity + POOL_EXTRA_CHUNKS; i++) {
                 this.spare.add(new Chunk(chunkFrames));
             }
@@ -521,7 +523,6 @@ public final class GameCaptureAudio {
             int count = chunk.count;
             long gap = firstIndex - state.writtenFrames;
             if (gap > 0) {
-                byte[] silence = new byte[(int) Math.min(gap, SAMPLE_RATE) * BYTES_PER_FRAME];
                 for (long left = gap; left > 0; left -= SAMPLE_RATE) {
                     state.out.write(silence, 0, (int) Math.min(left, SAMPLE_RATE) * BYTES_PER_FRAME);
                 }
