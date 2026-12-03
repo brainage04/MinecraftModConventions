@@ -42,10 +42,13 @@ class GameCaptureAudioHandoffTest {
     private static final long PENDING_WAIT_POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(1L);
     private static final int CONTENTION_THREADS = 2;
     private static final long CONTENTION_YIELD_MASK = 0xFFL;
+    private static final long GAP_TEST_INDEX_STEP = 2L;
+    private static volatile byte[] allocationEscape;
 
     @AfterEach
     void clearExecutor() {
         GameCaptureAudio.setExecutor(null);
+        allocationEscape = null;
     }
 
     @Test
@@ -55,6 +58,57 @@ class GameCaptureAudioHandoffTest {
                     capacity, GameCaptureAudio.CHUNK_FRAMES, OutputStream::nullOutputStream,
                     new GameCaptureAudio.PipeState(), false));
         }
+    }
+
+    @Test
+    void gapPaddingAllocatesNothing() throws Exception {
+        com.sun.management.ThreadMXBean threads =
+                (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        assertTrue(threads.isThreadAllocatedMemorySupported());
+        threads.setThreadAllocatedMemoryEnabled(true);
+        AtomicLong writtenBytes = new AtomicLong();
+        OutputStream sink = new OutputStream() {
+            @Override
+            public void write(int value) {
+                throw new AssertionError("Expected a bulk PCM write");
+            }
+
+            @Override
+            public void write(byte[] bytes, int offset, int length) {
+                allocationEscape = bytes;
+                writtenBytes.addAndGet(length);
+            }
+        };
+        GameCaptureAudio.PipeState state = new GameCaptureAudio.PipeState();
+        GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(1, 1, () -> sink, state, false);
+        ByteBuffer pcm = ByteBuffer.allocateDirect(GameCaptureAudio.BYTES_PER_FRAME);
+        long nextIndex = 0;
+        for (int i = 0; i < WARMUP_FRAMES; i++) {
+            pipe.enqueue(pcm, 1, nextIndex);
+            pipe.drainOne();
+            nextIndex += GAP_TEST_INDEX_STEP;
+        }
+        long callerId = Thread.currentThread().threadId();
+        for (int i = 0; i < MEMORY_PROBE_WARMUP_READS; i++) {
+            threads.getThreadAllocatedBytes(callerId);
+        }
+        long[] rounds = new long[ROUNDS];
+        for (int round = 0; round < ROUNDS; round++) {
+            long probeStart = threads.getThreadAllocatedBytes(callerId);
+            long probeEnd = threads.getThreadAllocatedBytes(callerId);
+            long before = threads.getThreadAllocatedBytes(callerId);
+            for (int i = 0; i < MEASURED_FRAMES; i++) {
+                pipe.enqueue(pcm, 1, nextIndex);
+                pipe.drainOne();
+                nextIndex += GAP_TEST_INDEX_STEP;
+            }
+            rounds[round] = threads.getThreadAllocatedBytes(callerId) - before - (probeEnd - probeStart);
+        }
+        System.out.printf("[GAP_PADDING] frames=%d rounds=%s%n", MEASURED_FRAMES, Arrays.toString(rounds));
+        assertArrayEquals(new long[ROUNDS], rounds);
+        assertEquals(nextIndex - 1, state.writtenFrames);
+        assertEquals(nextIndex / GAP_TEST_INDEX_STEP - 1, state.silentFrames);
+        assertEquals(state.writtenFrames * GameCaptureAudio.BYTES_PER_FRAME, writtenBytes.get());
     }
 
     @Test
