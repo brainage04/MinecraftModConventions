@@ -1385,12 +1385,12 @@ def check_runtime_rule(take: Take, rule: str) -> Result:
     open_spans = open_caption_spans(take)
     if open_spans:
         return result(rule, "FAIL", "caption span " + ", ".join(open_spans) + " has no close and no verdicts", take)
-    if not ended:
-        return missing(take, "no stage ended, so there is no verdict to read")
     verdicts = [event for event in take.events_of("rule_check") if event.get("rule") == rule]
     for event in verdicts:
         if event.get("ok") is not True:
             return result(rule, "FAIL", str(event.get("text") or f"{rule} failed in stage {event.get('stage_id')}"), take)
+    if not ended:
+        return missing(take, "no stage ended, so there is no verdict to read")
     judged = collections.Counter(event.get("stage_id") for event in verdicts)
     occurrences = collections.Counter(ended)
     lacking = [f"stage {stage_id} has no {rule} verdict for occurrence {number} of {count}"
