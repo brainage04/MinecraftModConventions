@@ -12,9 +12,9 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Records the game's own picture: each frame is copied out of the main render target before it is presented, the
@@ -43,10 +43,11 @@ public final class GameCapture {
     private static final long CLOCK_POLL_NANOS = 50_000_000L;
     private static final Object LOCK = new Object();
     private static final Poll CLOCK_POLL = new Poll(CLOCK_POLL_NANOS);
+    private static final AtomicReference<String> FIRST_FAILURE = new AtomicReference<>();
 
     private static volatile GameCapture active;
     /** Why this run cannot capture the game at all; reported once, then never retried. */
-    private static String startFailure;
+    private static volatile String startFailure;
 
     private final Clock clock;
     private long timerBaseMillis = Long.MIN_VALUE;
@@ -166,10 +167,14 @@ public final class GameCapture {
             String backendProblem = backendProblem(RenderSystem.getDevice().getDeviceInfo().backendName());
             if (backendProblem != null) {
                 startFailure = backendProblem;
-                reportFailure(startFailure);
+                recordFailure(startFailure);
                 return null;
             }
             active = new GameCapture(clock);
+            String firstFailure = FIRST_FAILURE.get();
+            if (firstFailure != null) {
+                active.failure = firstFailure;
+            }
             GameCaptureAudio.startWriting(active.clock.startUs());
             return active;
         }
@@ -259,15 +264,8 @@ public final class GameCapture {
     }
 
     private void hand(int index) {
-        Frame frame;
-        try {
-            frame = Objects.requireNonNull(spare.poll(WRITER_WAIT_SECONDS, TimeUnit.SECONDS),
-                    "The recording frame pool lost an entry.");
-        } catch (InterruptedException exception) {
-            Thread.currentThread().interrupt();
-            fail("Interrupted while waiting for the recording video writer.");
-            return;
-        }
+        // The pool covers the bounded queue, its writer and this serialized producer.
+        Frame frame = spare.poll();
         long start = System.nanoTime();
         try (GpuBufferSlice.MappedView view = buffers[index].map(true, false)) {
             view.data().get(0, frame.bytes);
@@ -361,14 +359,20 @@ public final class GameCapture {
     }
 
     private void fail(String message) {
-        if (failure == null) {
-            failure = message;
-            reportFailure(message);
-        }
+        recordFailure(message);
     }
 
     /** Prints the reason on the recorder's failure line, which fails the take with it. */
-    private static void reportFailure(String message) {
+    static void recordFailure(String message) {
+        if (!FIRST_FAILURE.compareAndSet(null, message)) {
+            return;
+        }
+        GameCapture capture = active;
+        if (capture == null) {
+            startFailure = message;
+        } else {
+            capture.failure = message;
+        }
         // The recorder reads this line from the client's output; see RecordClientGameTestTask.CAPTURE_FAILURE_LINE.
         System.err.println("[CLIENT_GAMETEST_RECORDING] CAPTURE_FAILURE: " + message);
     }
@@ -439,6 +443,20 @@ public final class GameCapture {
             return true;
         }
 
+        synchronized Frame poll() {
+            if (count == 0) {
+                return null;
+            }
+            Frame frame = items[head];
+            items[head] = null;
+            if (++head == items.length) {
+                head = 0;
+            }
+            count--;
+            notifyAll();
+            return frame;
+        }
+
         synchronized Frame poll(long timeout, TimeUnit unit) throws InterruptedException {
             if (Thread.interrupted()) {
                 throw new InterruptedException();
@@ -460,14 +478,7 @@ public final class GameCapture {
                     }
                 }
             }
-            Frame frame = items[head];
-            items[head] = null;
-            if (++head == items.length) {
-                head = 0;
-            }
-            count--;
-            notifyAll();
-            return frame;
+            return poll();
         }
 
         synchronized int size() {

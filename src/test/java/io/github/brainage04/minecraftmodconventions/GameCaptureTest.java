@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.minecraft.client.sounds.SoundEngineExecutor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -422,7 +423,9 @@ class GameCaptureTest {
         state.silentFrames = 0L;
         state.droppedFrames = 0L;
         state.pipeClosed = false;
+        final SoundEngineExecutor executor = new SoundEngineExecutor();
         try {
+            GameCaptureAudio.setExecutor(executor);
             GameCaptureAudio.deviceClosing();
             // Only enqueue PCM directly: these dummy handles must never reach native rendering.
             GameCaptureAudio.deviceOpened(firstDevice);
@@ -494,6 +497,8 @@ class GameCaptureTest {
                 state.silentFrames = previousSilent;
                 state.droppedFrames = previousDropped;
                 state.pipeClosed = previousClosed;
+                executor.shutDown();
+                GameCaptureAudio.setExecutor(null);
             }
         }
     }

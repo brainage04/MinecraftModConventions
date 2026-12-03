@@ -290,6 +290,7 @@ class GameCaptureVideoHandoffTest {
         GameCapture.FrameRing ring = new GameCapture.FrameRing(BACKPRESSURE_CAPACITY);
 
         assertNull(ring.poll(0L, TimeUnit.NANOSECONDS));
+        assertNull(ring.poll());
         long emptyStart = System.nanoTime();
         assertNull(ring.poll(SHORT_TIMEOUT_MS, TimeUnit.MILLISECONDS));
         long emptyElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - emptyStart);

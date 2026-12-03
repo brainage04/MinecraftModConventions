@@ -46,9 +46,12 @@ public final class GameCaptureAudio {
             LONG_RENDER_BATCH_FLOOR_FRAMES, LONG_RENDER_BATCH_LOG_LIMIT);
     private static final PipeState PIPE_STATE = new PipeState();
     private static final Runnable RENDER_FRAME = () -> render(true);
-    private static final Runnable DISCARD_FRAME = () -> render(false);
+    private static final Runnable ADVANCE_UNCAPTURED = GameCaptureAudio::advanceUncapturedOnSoundThread;
+    private static final Runnable RELEASE_DEVICE = GameCaptureAudio::releaseDevice;
+    private static final Runnable START_WRITING = GameCaptureAudio::startWritingOnSoundThread;
+    private static long pendingCaptureStartUs;
     private static RecordingSoundExecutor executor;
-    private static long device;
+    private static volatile long device;
     private static SoundPipe pipe;
     private static ByteBuffer buffer;
     private static long firstFrame;
@@ -114,8 +117,25 @@ public final class GameCaptureAudio {
             AL10.alSourcePlay(source);
             return;
         }
+        beforeSourceMutation();
         AL10.alSourcePlay(source);
         SOURCE_STARTS.started();
+    }
+
+    public static void beforeSourceMutation() {
+        if (!isEnabled() || startUs != Long.MIN_VALUE || device == 0) {
+            return;
+        }
+        renderFailure = null;
+        // Channel tasks cannot acquire LOCK while the render thread holds it waiting for this executor.
+        if (((SoundEngineExecutor) executor).isSameThread()) {
+            advanceUncapturedOnSoundThread();
+        } else {
+            renderBatch(ADVANCE_UNCAPTURED);
+        }
+        if (renderFailure != null) {
+            throw fatalRenderFailure(renderFailure);
+        }
     }
 
     public static void setExecutor(SoundEngineExecutor soundExecutor) {
@@ -125,12 +145,12 @@ public final class GameCaptureAudio {
     public static void deviceOpened(long openedDevice) {
         synchronized (LOCK) {
             deviceClosing();
-            device = openedDevice;
             buffer = MemoryUtil.memAlloc(SAMPLE_RATE * BYTES_PER_FRAME);
             pipe = new SoundPipe(QUEUED_CHUNKS, CHUNK_FRAMES,
                     () -> new FileOutputStream(AUDIO.toFile()), PIPE_STATE, true);
             uncapturedNanos = System.nanoTime();
             uncapturedRemainder = 0;
+            device = openedDevice;
         }
         System.out.println("[CLIENT_GAMETEST_RECORDING] Game sound renders into the recording through an OpenAL loopback device");
     }
@@ -138,27 +158,53 @@ public final class GameCaptureAudio {
     public static void deviceClosing() {
         synchronized (LOCK) {
             if (pipe != null && !pipe.finish(STOP_JOIN_MS)) {
-                throw new IllegalStateException("The recording sound writer did not stop.");
+                IllegalStateException failure = new IllegalStateException("The recording sound writer did not stop.");
+                GameCapture.recordFailure(failure.getMessage());
+                throw failure;
             }
             pipe = null;
-            device = 0;
             if (buffer != null) {
-                MemoryUtil.memFree(buffer);
-                buffer = null;
+                try {
+                    runOnExecutor(RELEASE_DEVICE);
+                } catch (RuntimeException failure) {
+                    GameCapture.recordFailure("Could not close recording audio: " + failure);
+                    throw failure;
+                }
             }
         }
     }
 
+    private static void releaseDevice() {
+        device = 0;
+        MemoryUtil.memFree(buffer);
+        buffer = null;
+    }
+
     static void startWriting(long captureStartUs) {
-        advanceUncaptured();
-        startUs = captureStartUs;
+        synchronized (LOCK) {
+            pendingCaptureStartUs = captureStartUs;
+            renderBatch(START_WRITING);
+        }
+    }
+
+    private static void startWritingOnSoundThread() {
+        if (device != 0) {
+            advanceUncapturedOnSoundThread();
+        }
+        startUs = pendingCaptureStartUs;
     }
 
     static void advanceUncaptured() {
         synchronized (LOCK) {
-            if (device == 0 || executor == null) {
+            if (device == 0) {
                 return;
             }
+            renderBatch(ADVANCE_UNCAPTURED);
+        }
+    }
+
+    private static void advanceUncapturedOnSoundThread() {
+        try {
             long now = System.nanoTime();
             long elapsed = now - uncapturedNanos;
             uncapturedNanos = now;
@@ -167,16 +213,23 @@ public final class GameCaptureAudio {
             uncapturedRemainder = fraction % NANOS_PER_SECOND;
             while (remaining > 0) {
                 frameSamples = (int) Math.min(remaining, SAMPLE_RATE);
-                renderBatch(DISCARD_FRAME);
+                render(false);
+                if (renderFailure != null) {
+                    return;
+                }
                 remaining -= frameSamples;
             }
+        } catch (Throwable failure) {
+            renderFailure = failure;
         }
     }
 
     static void renderFrame(long index, int rate) {
         synchronized (LOCK) {
-            if (device == 0 || executor == null) {
-                throw new IllegalStateException("The recording sound device is unavailable.");
+            if (device == 0) {
+                IllegalStateException failure = new IllegalStateException("The recording sound device is unavailable.");
+                GameCapture.recordFailure(failure.getMessage());
+                throw failure;
             }
             framesPerSecond = rate;
             firstFrame = sampleIndex(index, rate);
@@ -187,10 +240,19 @@ public final class GameCaptureAudio {
 
     private static void renderBatch(Runnable batch) {
         renderFailure = null;
-        runOnExecutor(batch);
-        if (renderFailure != null) {
-            throw new IllegalStateException("Could not render recording audio.", renderFailure);
+        try {
+            runOnExecutor(batch);
+        } catch (Throwable failure) {
+            throw fatalRenderFailure(failure);
         }
+        if (renderFailure != null) {
+            throw fatalRenderFailure(renderFailure);
+        }
+    }
+
+    private static IllegalStateException fatalRenderFailure(Throwable cause) {
+        GameCapture.recordFailure("Could not render recording audio: " + cause);
+        return new IllegalStateException("Could not render recording audio.", cause);
     }
 
     static void runOnExecutor(Runnable step) {
@@ -459,11 +521,11 @@ public final class GameCaptureAudio {
         }
 
         /** Queues {@code count} rendered frames starting at recording index {@code firstIndex} without blocking. */
-        void enqueue(ByteBuffer buffer, int count, long firstIndex) {
+        int enqueue(ByteBuffer buffer, int count, long firstIndex) {
             int offsetFrames = 0;
             while (offsetFrames < count) {
                 if (state.pipeClosed) {
-                    return;
+                    return offsetFrames;
                 }
                 int piece = Math.min(chunkFrames, count - offsetFrames);
                 Chunk chunk = spare.poll();
@@ -471,7 +533,7 @@ public final class GameCaptureAudio {
                     if (!state.pipeClosed) {
                         state.droppedFrames += count - offsetFrames;
                     }
-                    return;
+                    return offsetFrames;
                 }
                 buffer.get(offsetFrames * BYTES_PER_FRAME, chunk.bytes, 0, piece * BYTES_PER_FRAME);
                 chunk.count = piece;
@@ -481,10 +543,11 @@ public final class GameCaptureAudio {
                     if (!state.pipeClosed) {
                         state.droppedFrames += count - offsetFrames;
                     }
-                    return;
+                    return offsetFrames;
                 }
                 offsetFrames += piece;
             }
+            return offsetFrames;
         }
 
         boolean isPipeClosed() {
