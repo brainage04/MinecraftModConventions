@@ -58,6 +58,8 @@ SHORT_AUDIO_DURATION_S = 2.9
 DEFAULT_FPS = 30
 DELAYED_CAPTION_LAG_FRAMES = 6
 SOURCE_START_DELTA_MS = 1.0
+LAYOUT_FIXTURE_DURATION_S = 0.1
+UNKNOWN_LAYOUT_CHANNELS = 9
 
 
 def marker_of(video, index):
@@ -610,6 +612,44 @@ def tone_burst_source(intervals, duration_s=FILM_SECONDS):
         f"aevalsrc='if({gate},{AUDIO_TONE_AMPLITUDE}*sin(2*PI*{AUDIO_TONE_HZ}*t),0)'"
         f":s={AUDIO_SAMPLE_RATE}:d={duration_s}"
     )
+
+
+class AudioStreamInfoTest(unittest.TestCase):
+    def test_unknown_encoded_layout_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "unknown.wav"
+            subprocess.run([
+                "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                f"anullsrc=r={AUDIO_SAMPLE_RATE}:cl={UNKNOWN_LAYOUT_CHANNELS}C",
+                "-t", str(LAYOUT_FIXTURE_DURATION_S), "-c:a", "pcm_s16le", str(path),
+            ], check=True)
+            with self.assertRaisesRegex(SystemExit, "channel layout"):
+                trim_stages.audio_stream_info(path)
+
+    def test_encoded_layouts_and_no_audio_remain_supported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for layout in ("mono", "stereo"):
+                with self.subTest(layout=layout):
+                    path = root / f"{layout}.m4a"
+                    subprocess.run([
+                        "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        f"anullsrc=r={AUDIO_SAMPLE_RATE}:cl={layout}",
+                        "-t", str(LAYOUT_FIXTURE_DURATION_S), "-c:a", "aac", str(path),
+                    ], check=True)
+                    self.assertEqual(trim_stages.audio_stream_info(path), (str(AUDIO_SAMPLE_RATE), layout))
+            video = root / "silent.mp4"
+            subprocess.run([
+                "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                f"color=s=16x16:d={LAYOUT_FIXTURE_DURATION_S}", "-an", "-c:v", "libx264", str(video),
+            ], check=True)
+            self.assertIsNone(trim_stages.audio_stream_info(video))
+
+    def test_absent_layout_is_rejected(self):
+        probe = subprocess.CompletedProcess([], 0, stdout=f"{AUDIO_SAMPLE_RATE}\n", stderr="")
+        with mock.patch.object(trim_stages.subprocess, "run", return_value=probe):
+            with self.assertRaisesRegex(SystemExit, "channel layout"):
+                trim_stages.audio_stream_info(Path("absent-layout.wav"))
 
 
 class ClipJoinTimingTest(unittest.TestCase):

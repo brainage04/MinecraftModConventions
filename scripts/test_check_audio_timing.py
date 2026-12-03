@@ -18,6 +18,7 @@ CLICK_FREQ_HZ = 2000.0
 CLICK_DURATION_S = 0.015
 CLICK_AMPLITUDE = 0.45
 DECAY_TAU_S = 0.005
+DEFAULT_SERVER_TICKS_PER_SECOND = 20
 
 
 def write_synthetic_recording(
@@ -28,6 +29,7 @@ def write_synthetic_recording(
     click_times_s: list[float],
     extra_clicks: list[tuple[float, float]] | None = None,
     pcm_hook=None,
+    stage_tick_rates: dict[str, float] | None = None,
 ) -> tuple[Path, Path, Path]:
     """Builds a small synthetic mp4 (AAC audio + blank video) with matching events.jsonl and json."""
     sr = check_audio_timing.SAMPLE_RATE
@@ -86,7 +88,8 @@ def write_synthetic_recording(
         }))
         prev_press_s: float | None = None
         for press_s in presses_s:
-            step = 5 if prev_press_s is None else max(1, int(round((press_s - prev_press_s) * 20)))
+            tick_rate = (stage_tick_rates or {}).get(stage_id, DEFAULT_SERVER_TICKS_PER_SECOND)
+            step = 5 if prev_press_s is None else max(1, int(round((press_s - prev_press_s) * tick_rate)))
             tick_num += step
             prev_press_s = press_s
             lines.append(json.dumps({
@@ -186,6 +189,51 @@ class ArgumentsAndSpacingTest(unittest.TestCase):
     "ffmpeg and ffprobe are required",
 )
 class SyntheticAudioTimingTest(unittest.TestCase):
+    def test_normal_and_nondefault_rate_stages_are_both_evaluated(self) -> None:
+        normal = [0.5, 0.75, 1.0, 1.25]
+        slow = [2.0, 2.5, 3.0, 3.5]
+        stages = [("normal", 0.3, 1.5, normal), ("slow", 1.8, 3.8, slow)]
+        for missing_stage in (None, "normal", "slow"):
+            with self.subTest(missing_stage=missing_stage), tempfile.TemporaryDirectory() as tmp:
+                clicks = [press + 0.075 for stage, _, _, presses in stages
+                          if stage != missing_stage for press in presses]
+                video, events, meta = write_synthetic_recording(
+                    Path(tmp), "mixed_rates", 4.0, stages, clicks,
+                    stage_tick_rates={"slow": DEFAULT_SERVER_TICKS_PER_SECOND / 2},
+                )
+                results = check_audio_timing.check_recording(video, events, meta)
+                self.assertEqual({result.stage_id for result in results}, {"normal", "slow"})
+                for result in results:
+                    self.assertEqual(result.status, check_audio_timing.STATUS_FAIL
+                                     if result.stage_id == missing_stage else check_audio_timing.STATUS_PASS)
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    status = check_audio_timing.main([str(video)])
+                self.assertEqual(status, 0 if missing_stage is None else 1, output.getvalue())
+
+    def test_irregular_attack_stage_fails_without_skipping_small_or_nonattack_stages(self) -> None:
+        normal = [0.5, 0.75, 1.0, 1.25]
+        irregular = [2.0, 2.25, 3.0, 3.25]
+        stages = [
+            ("normal", 0.3, 1.5, normal),
+            ("irregular", 1.8, 3.5, irregular),
+            ("small", 3.6, 3.9, [3.7]),
+            ("nonattack", 4.0, 4.2, []),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            video, events, meta = write_synthetic_recording(
+                Path(tmp), "irregular", 4.4, stages, [press + 0.075 for press in normal],
+            )
+            results = check_audio_timing.check_recording(video, events, meta)
+            self.assertEqual({result.stage_id for result in results}, {"normal", "irregular"})
+            result = next(result for result in results if result.stage_id == "irregular")
+            self.assertEqual(result.status, check_audio_timing.STATUS_NOT_EVALUATED)
+            self.assertIn("irregular", result.reason)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                status = check_audio_timing.main([str(video)])
+            self.assertEqual(status, 1, output.getvalue())
+
     def test_even_click_track_passes(self) -> None:
         presses = [0.500, 0.767, 1.000, 1.267, 1.500, 1.767, 2.000, 2.267]
         clicks = [p + 0.075 for p in presses]
@@ -551,6 +599,32 @@ class SyntheticAudioTimingTest(unittest.TestCase):
     "ffmpeg and ffprobe are required",
 )
 class MalformedInputExitCodeTest(unittest.TestCase):
+    def test_metadata_named_events_cannot_fall_back_but_explicit_override_works(self) -> None:
+        presses = [0.5, 0.75, 1.0, 1.25]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            video, events, meta = write_synthetic_recording(
+                root, "authoritative", 1.8, [("stage.ok", 0.3, 1.6, presses)],
+                [press + 0.075 for press in presses],
+            )
+            metadata = json.loads(meta.read_text())
+            for unusable in (root / "missing.events.jsonl", root):
+                with self.subTest(path=unusable):
+                    metadata["events"] = str(unusable)
+                    meta.write_text(json.dumps(metadata))
+                    error = io.StringIO()
+                    with contextlib.redirect_stderr(error), contextlib.redirect_stdout(io.StringIO()):
+                        status = check_audio_timing.main([str(video)])
+                    self.assertEqual(status, 2, error.getvalue())
+                    self.assertIn(str(unusable), error.getvalue())
+                    self.assertIn("explicit events positional argument", error.getvalue())
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(check_audio_timing.main([str(video), str(events)]), 0)
+            del metadata["events"]
+            meta.write_text(json.dumps(metadata))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check_audio_timing.main([str(video)]), 0)
+
     def test_malformed_inputs_exit_two(self) -> None:
         presses = [0.500, 0.750, 1.000, 1.250]
         clicks = [p + 0.075 for p in presses]
