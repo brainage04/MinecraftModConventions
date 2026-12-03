@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 class RecordClientGameTestTaskTest {
     private static final long FAILURE_DELAY_MS = 50L;
     private static final long COVERAGE_WAIT_BOUND_SECONDS = 1L;
+    private static final long ENCODER_LIFETIME_SECONDS = 2L;
     private static final String CAPTURE_FAILURE = "The recording GPU readback queue filled.";
 
     @Test
@@ -41,7 +42,7 @@ class RecordClientGameTestTaskTest {
                 Files.writeString(timestamps, "0 1 1\n");
             }
             AtomicReference<String> failure = new AtomicReference<>();
-            Process encoder = new ProcessBuilder("sleep", "2").start();
+            Process encoder = new ProcessBuilder("sleep", Long.toString(ENCODER_LIFETIME_SECONDS)).start();
             Thread client = Thread.ofPlatform().start(() -> {
                 try {
                     Thread.sleep(FAILURE_DELAY_MS);
