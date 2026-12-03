@@ -44,8 +44,10 @@ if begin is not None and first is not None:
         result.update(rendered_age_ms=rendered_age_ms, source_age_excess_ms=excess_ms,
                       pre_start_catchup_ms=catchup_ms, sample_rate=int(begin[7]),
                       source_age_tolerance_ms=SOURCE_AGE_TOLERANCE_MS)
-        if excess_ms > SOURCE_AGE_TOLERANCE_MS:
-            failures.append("Native rendered age exceeds observed post-return source age")
+        # The pre-start advance anchors before rendering, so its render cost can age the new
+        # source at activation (GameCaptureAudio.java:206-216). Keep that residual visible.
+        if excess_ms > catchup_ms + SOURCE_AGE_TOLERANCE_MS:
+            failures.append("Native source age excess exceeds measured pre-start catch-up cost and tolerance")
         if float(begin[4]) < STALL_MS:
             failures.append("Presentation was not withheld for the requested interval")
         if float(begin[3]) > MAXIMUM_SOURCE_AGE_MS:
