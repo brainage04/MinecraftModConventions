@@ -14,8 +14,6 @@ import java.nio.IntBuffer;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Properties;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /** Records one fixed sample interval for each captured picture on Minecraft's sound executor. */
@@ -315,13 +313,92 @@ public final class GameCaptureAudio {
     }
 
     /**
+     * Bounded FIFO ring of pooled {@link Chunk} entries guarded by its own monitor. Using intrinsic synchronization
+     * with {@code Object.wait}/{@code notifyAll} avoids AQS lock and waiter node allocations on the sound render and
+     * writer threads. Producer operations do not wait for queue space.
+     */
+    private static final class ChunkRing {
+        private final Chunk[] items;
+        private int head;
+        private int tail;
+        private int count;
+
+        ChunkRing(int capacity) {
+            if (capacity <= 0) {
+                throw new IllegalArgumentException("Audio queue capacity must be positive: " + capacity);
+            }
+            this.items = new Chunk[capacity];
+        }
+
+        synchronized void add(Chunk chunk) {
+            if (!offer(chunk)) {
+                throw new IllegalStateException("Chunk ring is full.");
+            }
+        }
+
+        synchronized boolean offer(Chunk chunk) {
+            if (count == items.length) {
+                return false;
+            }
+            items[tail] = chunk;
+            if (++tail == items.length) {
+                tail = 0;
+            }
+            count++;
+            notifyAll();
+            return true;
+        }
+
+        synchronized Chunk poll() {
+            if (count == 0) {
+                return null;
+            }
+            Chunk chunk = items[head];
+            items[head] = null;
+            if (++head == items.length) {
+                head = 0;
+            }
+            count--;
+            return chunk;
+        }
+
+        synchronized Chunk poll(long timeout, TimeUnit unit) throws InterruptedException {
+            if (Thread.interrupted()) {
+                throw new InterruptedException();
+            }
+            if (count == 0) {
+                long remaining = unit.toNanos(timeout);
+                if (remaining <= 0L) {
+                    return null;
+                }
+                long deadline = System.nanoTime() + remaining;
+                while (count == 0) {
+                    TimeUnit.NANOSECONDS.timedWait(this, remaining);
+                    if (count > 0) {
+                        break;
+                    }
+                    remaining = deadline - System.nanoTime();
+                    if (remaining <= 0L) {
+                        return null;
+                    }
+                }
+            }
+            return poll();
+        }
+
+        synchronized boolean isEmpty() {
+            return count == 0;
+        }
+    }
+
+    /**
      * Decouples OpenAL loopback rendering from blocking FIFO writes with a pool of fixed buffers. The render thread
      * never blocks on I/O: when the queue fills, incoming frames are dropped and counted rather than stalling
      * {@code alcRenderSamplesSOFT}.
      */
     static final class SoundPipe {
-        private final BlockingQueue<Chunk> spare;
-        private final BlockingQueue<Chunk> queued;
+        private final ChunkRing spare;
+        private final ChunkRing queued;
         private final int chunkFrames;
         private final StreamOpener opener;
         private final PipeState state;
@@ -332,8 +409,8 @@ public final class GameCaptureAudio {
             this.chunkFrames = chunkFrames;
             this.opener = opener;
             this.state = state;
-            this.spare = new ArrayBlockingQueue<>(queueCapacity + POOL_EXTRA_CHUNKS);
-            this.queued = new ArrayBlockingQueue<>(queueCapacity);
+            this.spare = new ChunkRing(queueCapacity + POOL_EXTRA_CHUNKS);
+            this.queued = new ChunkRing(queueCapacity);
             for (int i = 0; i < queueCapacity + POOL_EXTRA_CHUNKS; i++) {
                 this.spare.add(new Chunk(chunkFrames));
             }

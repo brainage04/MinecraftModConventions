@@ -16,11 +16,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -38,6 +40,8 @@ class GameCaptureAudioHandoffTest {
     private static final long TEST_TIMEOUT_SECONDS = 5L;
     private static final long PIPE_FINISH_TIMEOUT_MS = 2_000L;
     private static final long PENDING_WAIT_POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(1L);
+    private static final int CONTENTION_THREADS = 2;
+    private static final long CONTENTION_YIELD_MASK = 0xFFL;
 
     @AfterEach
     void clearExecutor() {
@@ -45,7 +49,25 @@ class GameCaptureAudioHandoffTest {
     }
 
     @Test
-    void audioHandoffAllocatesNothingOnCallerOrSoundThread() {
+    void rejectsNonPositiveSoundQueueCapacity() {
+        for (int capacity : new int[]{0, -1}) {
+            assertThrows(IllegalArgumentException.class, () -> new GameCaptureAudio.SoundPipe(
+                    capacity, GameCaptureAudio.CHUNK_FRAMES, OutputStream::nullOutputStream,
+                    new GameCaptureAudio.PipeState(), false));
+        }
+    }
+
+    @Test
+    void audioHandoffAllocatesNothingOnCallerSoundAndWriterThreads() {
+        measureAudioHandoffAllocations("AUDIO_NO_CONTENTION", 0);
+    }
+
+    @Test
+    void audioHandoffAllocatesNothingUnderModestCpuContention() {
+        measureAudioHandoffAllocations("AUDIO_CPU_CONTENTION", CONTENTION_THREADS);
+    }
+
+    private void measureAudioHandoffAllocations(String label, int contentionThreads) {
         com.sun.management.ThreadMXBean threads =
                 (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
         assertTrue(threads.isThreadAllocatedMemorySupported());
@@ -56,9 +78,13 @@ class GameCaptureAudioHandoffTest {
         SoundEngineExecutor executor = new SoundEngineExecutor();
         GameCaptureAudio.setExecutor(executor);
         GameCaptureAudio.PipeState pipeState = new GameCaptureAudio.PipeState();
+        AtomicReference<Thread> writerThread = new AtomicReference<>();
         GameCaptureAudio.SoundPipe pipe = new GameCaptureAudio.SoundPipe(
                 GameCaptureAudio.QUEUED_CHUNKS, GameCaptureAudio.CHUNK_FRAMES,
-                OutputStream::nullOutputStream, pipeState, true);
+                () -> {
+                    writerThread.set(Thread.currentThread());
+                    return OutputStream.nullOutputStream();
+                }, pipeState, true);
         GameCaptureAudio.LongRenderBatches batches = new GameCaptureAudio.LongRenderBatches(
                 GameCaptureAudio.LONG_RENDER_BATCH_FLOOR_FRAMES, GameCaptureAudio.LONG_RENDER_BATCH_LOG_LIMIT);
         GameCaptureAudio.SourceStarts starts = new GameCaptureAudio.SourceStarts();
@@ -75,51 +101,112 @@ class GameCaptureAudioHandoffTest {
             pipe.enqueue(pcm, frameSamples[0], firstFrame[0]);
         };
 
+        AtomicBoolean stopContention = new AtomicBoolean(false);
+        Thread[] contenders = new Thread[contentionThreads];
+        for (int i = 0; i < contentionThreads; i++) {
+            contenders[i] = new Thread(() -> {
+                long acc = 0L;
+                while (!stopContention.get()) {
+                    acc++;
+                    if ((acc & CONTENTION_YIELD_MASK) == 0L) {
+                        Thread.yield();
+                    }
+                }
+            }, "Audio alloc contention " + i);
+            contenders[i].setDaemon(true);
+            contenders[i].start();
+        }
+
         try {
             for (int i = 0; i < WARMUP_FRAMES; i++) {
                 firstFrame[0] = GameCaptureAudio.sampleIndex(i, CAPTURE_FPS);
                 frameSamples[0] = (int) (GameCaptureAudio.sampleIndex(i + 1, CAPTURE_FPS) - firstFrame[0]);
                 GameCaptureAudio.runOnExecutor(renderTask);
             }
+            long expectedWarmupSamples = GameCaptureAudio.sampleIndex(WARMUP_FRAMES, CAPTURE_FPS);
+            long drainDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS);
+            while (pipeState.writtenFrames + pipeState.droppedFrames < expectedWarmupSamples
+                    && System.nanoTime() < drainDeadline) {
+                LockSupport.parkNanos(PENDING_WAIT_POLL_NANOS);
+            }
+            Thread backgroundWriter = writerThread.get();
+            assertTrue(backgroundWriter != null, "sound writer did not open its output");
+            long idleDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS);
+            boolean writerIdleObserved = false;
+            while (!writerIdleObserved && System.nanoTime() < idleDeadline) {
+                writerIdleObserved = backgroundWriter.getState() == Thread.State.TIMED_WAITING;
+                if (!writerIdleObserved) {
+                    LockSupport.parkNanos(PENDING_WAIT_POLL_NANOS);
+                }
+            }
+            assertTrue(writerIdleObserved, "sound writer did not reach its idle wait");
 
             long callerId = Thread.currentThread().threadId();
             long soundId = soundThreadId.get();
+            long writerId = backgroundWriter.threadId();
             assertTrue(soundId > 0 && soundId != callerId, "expected distinct sound engine thread");
+            assertTrue(writerId > 0 && writerId != callerId && writerId != soundId,
+                    "expected distinct background sound writer thread");
 
             for (int i = 0; i < MEMORY_PROBE_WARMUP_READS; i++) {
                 threads.getThreadAllocatedBytes(callerId);
                 threads.getThreadAllocatedBytes(soundId);
+                threads.getThreadAllocatedBytes(writerId);
             }
 
             long[] callerNets = new long[ROUNDS];
             long[] soundNets = new long[ROUNDS];
+            long[] writerNets = new long[ROUNDS];
             long frameIdx = WARMUP_FRAMES;
             for (int r = 0; r < ROUNDS; r++) {
                 long c1 = threads.getThreadAllocatedBytes(callerId);
                 long c2 = threads.getThreadAllocatedBytes(callerId);
                 long cBefore = threads.getThreadAllocatedBytes(callerId);
                 long sBefore = threads.getThreadAllocatedBytes(soundId);
+                long wBefore = threads.getThreadAllocatedBytes(writerId);
                 for (int i = 0; i < MEASURED_FRAMES; i++) {
                     firstFrame[0] = GameCaptureAudio.sampleIndex(frameIdx, CAPTURE_FPS);
                     frameSamples[0] = (int) (GameCaptureAudio.sampleIndex(frameIdx + 1, CAPTURE_FPS) - firstFrame[0]);
                     frameIdx++;
                     GameCaptureAudio.runOnExecutor(renderTask);
                 }
+                long expectedSamples = GameCaptureAudio.sampleIndex(frameIdx, CAPTURE_FPS);
+                long roundDrainDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS);
+                while (pipeState.writtenFrames + pipeState.droppedFrames < expectedSamples
+                        && System.nanoTime() < roundDrainDeadline) {
+                    Thread.onSpinWait();
+                }
+                long wAfter = threads.getThreadAllocatedBytes(writerId);
                 long sAfter = threads.getThreadAllocatedBytes(soundId);
                 long cAfter = threads.getThreadAllocatedBytes(callerId);
                 callerNets[r] = cAfter - cBefore - (c2 - c1);
                 soundNets[r] = sAfter - sBefore;
+                writerNets[r] = wAfter - wBefore;
             }
             long minCaller = Arrays.stream(callerNets).min().orElseThrow();
             long minSound = Arrays.stream(soundNets).min().orElseThrow();
+            long minWriter = Arrays.stream(writerNets).min().orElseThrow();
             System.out.printf(
-                    "[AFTER_AUDIO] frames=%d callerRounds=%s soundRounds=%s minCallerBytes=%.2f/frame minSoundBytes=%.2f/frame totalMinBytes=%.2f/frame%n",
-                    MEASURED_FRAMES, Arrays.toString(callerNets), Arrays.toString(soundNets),
+                    "[AFTER_%s] frames=%d dropped=%d callerRounds=%s soundRounds=%s writerRounds=%s minCallerBytes=%.2f/frame minSoundBytes=%.2f/frame minWriterBytes=%.2f/frame totalMinBytes=%.2f/frame%n",
+                    label, MEASURED_FRAMES, pipeState.droppedFrames,
+                    Arrays.toString(callerNets), Arrays.toString(soundNets), Arrays.toString(writerNets),
                     minCaller / (double) MEASURED_FRAMES, minSound / (double) MEASURED_FRAMES,
-                    (minCaller + minSound) / (double) MEASURED_FRAMES);
-            assertEquals(0L, minCaller, "caller thread allocated bytes across rounds: " + Arrays.toString(callerNets));
-            assertEquals(0L, minSound, "sound thread allocated bytes across rounds: " + Arrays.toString(soundNets));
+                    minWriter / (double) MEASURED_FRAMES, (minCaller + minSound + minWriter) / (double) MEASURED_FRAMES);
+            assertArrayEquals(new long[ROUNDS], callerNets,
+                    label + " caller thread allocated bytes across rounds: " + Arrays.toString(callerNets));
+            assertArrayEquals(new long[ROUNDS], soundNets,
+                    label + " sound thread allocated bytes across rounds: " + Arrays.toString(soundNets));
+            assertArrayEquals(new long[ROUNDS], writerNets,
+                    label + " writer thread allocated bytes across rounds: " + Arrays.toString(writerNets));
         } finally {
+            stopContention.set(true);
+            for (Thread contender : contenders) {
+                try {
+                    contender.join(PIPE_FINISH_TIMEOUT_MS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             pipe.finish(PIPE_FINISH_TIMEOUT_MS);
             executor.shutDown();
         }
