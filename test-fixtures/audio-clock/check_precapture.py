@@ -9,6 +9,8 @@ AL_PLAYING = 0x1012
 STALL_MS = 500
 MINIMUM_REMAINING_FRACTION = 0.8
 MAXIMUM_SOURCE_AGE_MS = 20
+MAXIMUM_SOURCE_AGE_ERROR_MS = 0.5
+MILLIS_PER_SECOND = 1_000
 
 parser = argparse.ArgumentParser()
 parser.add_argument("log", type=Path)
@@ -18,7 +20,7 @@ text = args.log.read_text()
 if args.mode == "late":
     begin = re.search(
         r"\[PRE_CAPTURE_LATE_BEGIN\] state=(\d+) offset=(\d+) source_age_ms=([\d.]+) "
-        r"stall_ms=([\d.]+) written=(\d+) total_samples=(\d+)", text
+        r"stall_ms=([\d.]+) written=(\d+) total_samples=(\d+) sample_rate=(\d+)", text
     )
 else:
     begin = re.search(r"\[PRE_CAPTURE_BEGIN\] state=(\d+) offset=(\d+) elapsed_ms=([\d.]+) written=(\d+)", text)
@@ -36,6 +38,11 @@ if begin is not None and first is not None:
         result.update(source_age_ms=float(begin[3]), withheld_presentation_ms=float(begin[4]),
                       frames_written_before_capture=int(begin[5]), total_source_samples=total_samples,
                       remaining_samples=remaining, remaining_fraction=remaining / total_samples)
+        rendered_age_ms = int(begin[2]) / int(begin[7]) * MILLIS_PER_SECOND
+        age_error_ms = rendered_age_ms - float(begin[3])
+        result.update(rendered_age_ms=rendered_age_ms, source_age_error_ms=age_error_ms)
+        if age_error_ms > MAXIMUM_SOURCE_AGE_ERROR_MS:
+            failures.append("Source inherited time spent rendering before it started")
         if float(begin[4]) < STALL_MS:
             failures.append("Presentation was not withheld for the requested interval")
         if float(begin[3]) > MAXIMUM_SOURCE_AGE_MS:
