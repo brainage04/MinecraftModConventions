@@ -373,7 +373,6 @@ def frame_times(video) -> list:
     return sorted(float(p.strip(",")) for p in probe.stdout.split() if p.strip(",") not in ("", "N/A"))
 
 
-DEFAULT_AUDIO_LAYOUT = "stereo"
 VIDEO_CODEC_ARGS = ("-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p")
 AUDIO_CODEC_ARGS = ("-c:a", "aac", "-b:a", "128k")
 # Seek this far outside each clip's video window when reading source audio so the AAC decoder has warm-up packets
@@ -393,7 +392,9 @@ def audio_stream_info(video):
     for line in probe.stdout.splitlines():
         fields = [field.strip() for field in line.strip().strip(",").split(",")]
         if fields and fields[0]:
-            layout = fields[1] if len(fields) > 1 and fields[1] and fields[1] != "unknown" else DEFAULT_AUDIO_LAYOUT
+            if len(fields) < 2 or not fields[1] or fields[1] == "unknown":
+                raise SystemExit(f"Cannot join audio from {video}: ffprobe did not report a channel layout")
+            layout = fields[1]
             return fields[0], layout
     return None
 

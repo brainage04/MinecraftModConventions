@@ -16,9 +16,10 @@ By default every attack press is expected to produce one hit sound (stride 1, ph
 invulnerability frames), or `--stride STAGE=2:1` when the audible hits start at press 1 (0 <= PHASE < N).
 
 When EVENTS.jsonl or META.json is omitted, looks beside VIDEO.mp4 for `<stem>.events.jsonl` and
-`<stem>.json` (using META.json's `events` path first when it exists). Exits 0 only when at least one
+`<stem>.json`. A metadata `events` path is authoritative unless EVENTS.jsonl is supplied. Exits 0 only when at least one
 stage was evaluated and every checked stage passed, 1 when any stage failed or could not be evaluated
 (or when no eligible stage was evaluated), and 2 on invalid arguments or malformed inputs.
+Stages with at least MIN_STAGE_INPUTS attack presses but irregular spacing fail as not evaluated.
 """
 from __future__ import annotations
 
@@ -43,7 +44,6 @@ STATUS_NOT_EVALUATED = "NOT EVALUATED"
 SAMPLE_RATE = 48_000
 INT16_FULL_SCALE = 32768.0
 MILLIS_PER_SECOND = 1000.0
-SERVER_TICK_MS = 50.0
 
 ATTACK_KEY = "key.mouse.left"
 MIN_STAGE_INPUTS = 4
@@ -329,18 +329,9 @@ def nominal_input_spacing_ms(presses: list[Press]) -> float | None:
     mean_ms = (presses[-1].time_s - presses[0].time_s) * MILLIS_PER_SECOND / (len(presses) - 1)
     if mean_ms <= 0.0:
         return None
-    if all(p.server_tick is not None for p in presses):
-        tick_gaps = [presses[i].server_tick - presses[i - 1].server_tick
-                     for i in range(1, len(presses))]
-        if len(set(tick_gaps)) == 1 and tick_gaps[0] > 0:
-            nominal_ms = tick_gaps[0] * SERVER_TICK_MS
-        else:
-            nominal_ms = mean_ms
-    else:
-        nominal_ms = mean_ms
-    if any(abs(g - nominal_ms) > INPUT_REGULARITY_TOLERANCE_MS for g in gaps_ms):
+    if any(abs(g - mean_ms) > INPUT_REGULARITY_TOLERANCE_MS for g in gaps_ms):
         return None
-    return nominal_ms
+    return mean_ms
 
 
 def _top_separated_peaks(
@@ -495,10 +486,17 @@ def check_stage(
     phase: int = DEFAULT_PHASE,
     prev_stage_end_s: float = 0.0,
 ) -> StageResult | None:
-    """Checks one stage; returns None if the stage does not have >= 4 regularly spaced attack inputs."""
+    """Checks one stage; returns None if the stage has fewer than MIN_STAGE_INPUTS attack inputs."""
+    if len(stage.presses) < MIN_STAGE_INPUTS:
+        return None
     nominal_ms = nominal_input_spacing_ms(stage.presses)
     if nominal_ms is None:
-        return None
+        return StageResult(
+            stage.stage_id, STATUS_NOT_EVALUATED, len(stage.presses),
+            expected_hit_count(len(stage.presses), stride, phase), 0,
+            0.0, None, None, None, [],
+            reason="attack input spacing is irregular. Cannot check sound spacing",
+        )
     press_times = [p.time_s for p in stage.presses]
     exp_hits = expected_hit_count(len(press_times), stride, phase)
     expected_gap_ms = nominal_ms * stride
@@ -591,9 +589,17 @@ def resolve_sidecars(
     else:
         named = loaded_meta.get("events")
         if named is not None and not isinstance(named, str):
-            raise InputError(f"metadata {meta_path} has non-string events path: {named!r}")
-        if isinstance(named, str) and named and Path(named).is_file():
+            raise InputError(
+                f"metadata {meta_path} has non-string events path: {named!r}. "
+                "Supply the explicit events positional argument to select an event log"
+            )
+        if named:
             events_path = Path(named)
+            if not events_path.is_file():
+                raise InputError(
+                    f"metadata {meta_path} names an unusable event log: {events_path}. "
+                    "Supply the explicit events positional argument to select a relocated event log"
+                )
         else:
             events_path = video.with_suffix(".events.jsonl")
     if not events_path.is_file():

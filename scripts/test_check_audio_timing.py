@@ -181,7 +181,7 @@ class ArgumentsAndSpacingTest(unittest.TestCase):
             check_audio_timing.Press(t, 100 + idx * 5)
             for idx, t in enumerate([0.500, 0.767, 1.000, 1.267, 1.500, 1.767])
         ]
-        self.assertEqual(check_audio_timing.nominal_input_spacing_ms(quantized), 250.0)
+        self.assertAlmostEqual(check_audio_timing.nominal_input_spacing_ms(quantized), 253.4)
 
 
 @unittest.skipUnless(
