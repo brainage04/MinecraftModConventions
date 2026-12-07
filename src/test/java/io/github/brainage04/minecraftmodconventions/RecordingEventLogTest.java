@@ -93,7 +93,7 @@ class RecordingEventLogTest {
         assertEquals(START_MILLIS, manifest.get("time_millis").getAsLong());
         assertEquals("example", manifest.get("take_id").getAsString());
         assertEquals(List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span", "caption",
-                "setting_opt_out"), names(manifest, "streams"));
+                "setting_opt_out", "server_tick_timing"), names(manifest, "streams"));
     }
 
     @Test
@@ -108,6 +108,20 @@ class RecordingEventLogTest {
         List<JsonObject> ticks = ticks();
         assertEquals(120, ticks.get(0).get("server_tick").getAsInt());
         assertFalse(ticks.get(1).has("server_tick"));
+    }
+
+    @Test
+    void serverTimingKeepsMonotonicStartAndDurationSeparateFromClientTicks() {
+        RecordingEventLog log = open();
+        log.serverTiming(1, now, 1000L, 2000L);
+        log.close(now);
+        JsonObject timing = lines().stream()
+                .filter(line -> "server_tick_timing".equals(line.get("event").getAsString()))
+                .findFirst().orElseThrow();
+        assertEquals(1, timing.get("server_tick").getAsInt());
+        assertEquals(1000L, timing.get("start_nanos").getAsLong());
+        assertEquals(2000L, timing.get("duration_nanos").getAsLong());
+        assertEquals(now, timing.get("time_millis").getAsLong());
     }
 
     @Test

@@ -118,6 +118,10 @@ RULE_FAILURE_STATUS = 3
 MAX_FROZEN_FRAMES = 15
 HOLD_SLACK_FRAMES = 2
 STAGE_TAIL_MS = 200
+NORMAL_TICK_GAP_MS = 50.0
+TICK_GAP_TOLERANCE_MS = 2.0
+MAX_TICK_DURATION_MS = 5.0
+NANOS_PER_MILLISECOND = 1_000_000
 # A film that marks no stage has each caption's time on screen as a stage, named by the caption's first characters.
 SPAN_NAME_CHARS = 40
 FLAGGED_CAPS = ("LMB", "RMB")
@@ -273,6 +277,49 @@ def film_stages_from(events) -> list:
     """The stages R2 and R3 judge: the ones the film marked, else the spans the game persisted, else the caption
     spans inferred from the ticks (a log written before spans were persisted)."""
     return stages_from(events) or spans_from(events) or caption_spans_from(events)
+
+
+def tick_timing_failures(events):
+    failures = []
+    timings = [event for event in events if event["event"] == "server_tick_timing"]
+    stages = film_stages_from(events)
+    if not stages:
+        return ["R7 FAIL missing filmed stages for server tick timing"]
+    for stage in stages:
+        samples = [event for event in timings if stage.start_ms <= event["time_millis"] <= stage.end_ms]
+        if len(samples) < 2:
+            failures.append(f"R7 FAIL {stage.id}: missing server tick timing measurements")
+            continue
+        maximum_gap_ms = NORMAL_TICK_GAP_MS + TICK_GAP_TOLERANCE_MS
+        if samples[0]["time_millis"] - stage.start_ms > maximum_gap_ms \
+                or stage.end_ms - samples[-1]["time_millis"] > maximum_gap_ms:
+            failures.append(f"R7 FAIL {stage.id}: missing server tick timing at stage boundary")
+        previous = None
+        for sample in samples:
+            try:
+                start = sample["start_nanos"]
+                duration = sample["duration_nanos"]
+                tick = sample["server_tick"]
+                if any(type(value) is not int for value in (start, duration, tick)) or duration < 0:
+                    raise ValueError("non-integer timing or negative duration")
+            except (KeyError, TypeError, ValueError) as error:
+                failures.append(f"R7 FAIL {stage.id}: invalid server tick timing: {error}")
+                previous = None
+                continue
+            duration_ms = duration / NANOS_PER_MILLISECOND
+            if duration_ms > MAX_TICK_DURATION_MS:
+                failures.append(f"R7 FAIL {stage.id}: server tick {tick} duration {duration_ms:.6f} ms "
+                                f"exceeds {MAX_TICK_DURATION_MS:g} ms")
+            if previous is not None:
+                previous_start, previous_tick = previous
+                gap_ms = (start - previous_start) / NANOS_PER_MILLISECOND
+                if tick != previous_tick + 1 or gap_ms <= 0:
+                    failures.append(f"R7 FAIL {stage.id}: missing or unordered server tick {tick}")
+                elif gap_ms > NORMAL_TICK_GAP_MS + TICK_GAP_TOLERANCE_MS:
+                    failures.append(f"R7 FAIL {stage.id}: server tick {tick} gap {gap_ms:.6f} ms "
+                                    f"exceeds {NORMAL_TICK_GAP_MS + TICK_GAP_TOLERANCE_MS:g} ms")
+            previous = (start, tick)
+    return failures
 
 
 def segments_from(stages) -> list:
@@ -1153,7 +1200,7 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
              "-fps_mode", "passthrough", "-frames:v", "1", str(out_dir / crop.name)])
     repeats = [span for span in flag_runs(repeat_flags(numbers)) if span[1] > span[0]]
     rule_failures = frozen_failures(numbers, segments, segment_of, frame_ms, holds_from(events)) \
-        + unfinished_failures(film_stages_from(events), frame_ms, interval_ms)
+        + unfinished_failures(film_stages_from(events), frame_ms, interval_ms) + tick_timing_failures(events)
     (out_dir / FLAGS_FILE).write_text(
         flags_md(video, len(pts), event_log_lines(segments, segment_of, bars, frame_ms), repeats, flags,
                  [[crop.name for crop in group] for group in crops_of], rule_failures), encoding="utf-8")

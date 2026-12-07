@@ -86,7 +86,11 @@ public final class RuntimeChecks {
         if (!registered) {
             ClientTickEvents.START_CLIENT_TICK.register(_ -> startClientTick());
             ClientTickEvents.END_CLIENT_TICK.register(_ -> endClientTick());
-            ServerTickEvents.START_SERVER_TICK.register(server -> serverTickStarted(server.getTickCount()));
+            ServerTickEvents.START_SERVER_TICK.register(server -> {
+                RecordingEvents.serverTickStarted();
+                serverTickStarted(server.getTickCount());
+            });
+            ServerTickEvents.END_SERVER_TICK.register(server -> RecordingEvents.serverTickEnded(server.getTickCount()));
             ServerLifecycleEvents.SERVER_STOPPED.register(_ -> serverStopped());
             registered = true;
         }

@@ -54,7 +54,8 @@ final class RecordingEventLog {
                     "hold",
                     "span",
                     "caption",
-                    "setting_opt_out");
+                    "setting_opt_out",
+                    "server_tick_timing");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";
@@ -67,6 +68,7 @@ final class RecordingEventLog {
     static final String EVENT_SPAN_START = "span_start";
     static final String EVENT_CAPTION = "caption";
     static final String EVENT_SETTING_OPT_OUT = "setting_opt_out";
+    static final String EVENT_SERVER_TICK_TIMING = "server_tick_timing";
     static final String SCOPE_STAGE = "stage";
     static final String SCOPE_TAKE = "take";
     static final String EVENT_HOLD_START = "hold_start";
@@ -195,6 +197,21 @@ final class RecordingEventLog {
             string(this.line, caption);
         }
         this.end(timeMillis, false);
+    }
+
+    synchronized void serverTiming(
+            final int tick,
+            final long startMillis,
+            final long startNanos,
+            final long durationNanos) {
+        if (this.closed) {
+            return;
+        }
+        this.begin(EVENT_SERVER_TICK_TIMING, this.clientTicks + 1, startMillis);
+        this.line.append(",\"server_tick\":").append(tick);
+        this.line.append(",\"start_nanos\":").append(startNanos);
+        this.line.append(",\"duration_nanos\":").append(durationNanos);
+        this.end(startMillis, false);
     }
 
     synchronized void chat(final long timeMillis, final String text) {

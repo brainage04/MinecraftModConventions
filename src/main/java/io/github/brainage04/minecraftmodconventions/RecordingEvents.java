@@ -17,6 +17,9 @@ import net.minecraft.world.entity.Entity;
  */
 public final class RecordingEvents {
     private static volatile RecordingEventLog log;
+    private static long serverTickStartNanos;
+    private static long serverTickStartMillis;
+    private static RecordingEventLog serverTickLog;
 
     private RecordingEvents() {}
 
@@ -71,6 +74,23 @@ public final class RecordingEvents {
                 camera == null ? Float.NaN : camera.getYRot(),
                 camera == null ? Float.NaN : camera.getXRot(),
                 RecordingHooks.caption());
+    }
+
+    static void serverTickStarted() {
+        serverTickLog = log;
+        if (serverTickLog != null) {
+            serverTickStartNanos = System.nanoTime();
+            serverTickStartMillis = GameCapture.timeUs() / 1000L;
+        }
+    }
+
+    static void serverTickEnded(final int tick) {
+        final long endNanos = System.nanoTime();
+        final RecordingEventLog active = serverTickLog;
+        if (active != null && active == log) {
+            active.serverTiming(
+                    tick, serverTickStartMillis, serverTickStartNanos, endNanos - serverTickStartNanos);
+        }
     }
 
     public static void chat(final Component message) {
