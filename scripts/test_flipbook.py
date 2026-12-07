@@ -31,7 +31,7 @@ def server_timings(start_ms, end_ms, first_gap_ms=50):
     times = [start_ms]
     times.extend(range(start_ms + first_gap_ms, int(end_ms) + 51, 50))
     return [{"event": "server_tick_timing", "server_tick": index + 1, "time_millis": time,
-             "start_nanos": time * 1_000_000, "duration_nanos": 2_000_000}
+             "start_nanos": time * 1_000_000, "tick_rate": 20.0, "duration_nanos": 2_000_000}
             for index, time in enumerate(times)]
 
 

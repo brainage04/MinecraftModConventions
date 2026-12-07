@@ -61,6 +61,15 @@ class ReviewTest(unittest.TestCase):
         self.assertEqual(status, flipbook.RULE_FAILURE_STATUS)
         self.assertEqual(json.loads((self.review_dir / "verdict.json").read_text())["issues"][0]["first"], 1)
 
+    def test_each_issue_is_printed_for_the_recorder_to_report(self):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.run_review('{"issues":[{"first":1,"last":3,"description":"black flash"}]}')
+        lines = out.getvalue().splitlines()
+        self.assertIn("film review issue frames 1-3: black flash", lines)
+        self.assertTrue(lines[-1].startswith("film review: ") and "1 issues" in lines[-1])
+
     def test_real_sonnet_json_fence_keeps_all_four_reported_faults(self):
         status, _ = self.run_review(REAL_SONNET_RESPONSE)
         self.assertEqual(status, flipbook.RULE_FAILURE_STATUS)

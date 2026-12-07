@@ -92,6 +92,24 @@ class RecordingHostLoadTest {
                 RecordClientGameTestTask.flipbookFailures(3, rule));
     }
 
+    @Test
+    void missingPressureDirectoryNamesItAndHowToRecordWithoutTheRecorder() {
+        Path missing = pressure.resolve("absent");
+        String message = assertThrows(GradleException.class,
+                () -> RecordClientGameTestTask.requireHealthyHost(missing)).getMessage();
+        assertTrue(message.contains(missing.toString()), message);
+        assertTrue(message.contains("PSI"), message);
+        assertTrue(message.contains("runProductionClientGameTest"), message);
+    }
+
+    @Test
+    void filmReviewIssuesAreReportedWithTheVerdictPath() {
+        String issue = "film review issue frames 3-9: black flash";
+        String summary = "film review: anthropic/claude-sonnet-5-5, G, 1 issues, verdict /out/verdict.json";
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of(issue, summary),
+                RecordClientGameTestTask.flipbookFailures(3, issue + "\n" + summary));
+    }
+
     private void healthy() throws IOException {
         for (String resource : new String[] {"cpu", "memory", "io"}) {
             Files.writeString(pressure.resolve(resource),
