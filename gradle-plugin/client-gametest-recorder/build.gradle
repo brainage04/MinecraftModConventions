@@ -25,7 +25,7 @@ dependencies {
 }
 
 tasks.named("processResources") {
-	from(rootProject.file("scripts/flipbook.py")) {
+	from(rootProject.files("scripts/flipbook.py", "scripts/review_film.py")) {
 		into "flipbook"
 	}
 }

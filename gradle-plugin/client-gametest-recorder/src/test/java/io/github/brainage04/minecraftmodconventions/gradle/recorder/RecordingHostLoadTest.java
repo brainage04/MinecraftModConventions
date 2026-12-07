@@ -22,6 +22,76 @@ class RecordingHostLoadTest {
                 () -> RecordClientGameTestTask.requireHealthyHost(pressure)).getMessage().contains("cpu"));
     }
 
+    @Test
+    void acceptsIdleHostThenRejectsNewMemoryPressure() throws IOException {
+        healthy();
+        RecordClientGameTestTask.requireHealthyHost(pressure);
+        Files.writeString(pressure.resolve("memory"), "full avg10=1.00 avg60=0.00 avg300=0.00 total=1\n");
+        assertTrue(assertThrows(GradleException.class,
+                () -> RecordClientGameTestTask.requireHealthyHost(pressure)).getMessage().contains("memory"));
+    }
+
+    @Test
+    void refusesIoPressure() throws IOException {
+        healthy();
+        Files.writeString(pressure.resolve("io"), "full avg10=5.00 avg60=0.00 avg300=0.00 total=1\n");
+        assertTrue(assertThrows(GradleException.class,
+                () -> RecordClientGameTestTask.requireHealthyHost(pressure)).getMessage().contains("io"));
+    }
+
+    @Test
+    void doesNotTreatBusyButUnstalledMemoryAsPressure() throws IOException {
+        healthy();
+        Files.writeString(pressure.resolve("memory"),
+                "some avg10=90.00 avg60=0.00 avg300=0.00 total=1\n"
+                        + "full avg10=0.99 avg60=0.00 avg300=0.00 total=1\n");
+        RecordClientGameTestTask.requireHealthyHost(pressure);
+    }
+
+    @Test
+    void refusesMissingPressureEvidence() throws IOException {
+        healthy();
+        Files.delete(pressure.resolve("io"));
+        assertTrue(assertThrows(GradleException.class,
+                () -> RecordClientGameTestTask.requireHealthyHost(pressure)).getMessage().contains("io"));
+    }
+
+    @Test
+    void refusesMalformedOrNonFinitePressureEvidence() throws IOException {
+        for (String reading : new String[] {"", "some avg60=0.00", "some avg10=NaN",
+                "some avg10=Infinity", "some avg10=-1.0", "some avg10=101", "some avg10=bad"}) {
+            healthy();
+            Files.writeString(pressure.resolve("cpu"), reading);
+            assertTrue(assertThrows(GradleException.class,
+                    () -> RecordClientGameTestTask.requireHealthyHost(pressure)).getMessage().contains("cpu"));
+        }
+    }
+
+    @Test
+    void bundledReviewCanImportCheckerAndParseItsCommandLine() throws Exception {
+        RecordClientGameTestTask.copyFlipbookModule(pressure);
+        ProcessBuilder builder = new ProcessBuilder("python3", "-", "--help");
+        builder.environment().put("PYTHONPATH", pressure.toString());
+        builder.environment().put("PYTHONDONTWRITEBYTECODE", "1");
+        builder.redirectErrorStream(true);
+        Process process = builder.start();
+        try (java.io.InputStream script = RecordClientGameTestTask.class.getResourceAsStream(
+                RecordClientGameTestTask.FILM_REVIEW_RESOURCE);
+                java.io.OutputStream stdin = process.getOutputStream()) {
+            java.util.Objects.requireNonNull(script).transferTo(stdin);
+        }
+        String output = new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        org.junit.jupiter.api.Assertions.assertEquals(0, process.waitFor(), output);
+        assertTrue(output.contains("video"), output);
+    }
+
+    @Test
+    void strictTickRuleFailureRejectsRecording() {
+        String rule = "R7 FAIL stage a: server tick interval exceeds 52 ms";
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of(rule),
+                RecordClientGameTestTask.flipbookFailures(3, rule));
+    }
+
     private void healthy() throws IOException {
         for (String resource : new String[] {"cpu", "memory", "io"}) {
             Files.writeString(pressure.resolve(resource),
