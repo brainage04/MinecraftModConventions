@@ -65,6 +65,23 @@ class ReviewTest(unittest.TestCase):
         self.assertFalse((self.review_dir / "verdict.json").exists())
         self.assertIn("provider unavailable", (self.review_dir / "stderr.txt").read_text())
 
+    def test_offline_failure_invalidates_previous_passing_model_verdict(self):
+        offline_out = self.root / "offline.flipbook"
+        self.review_dir = Path(str(offline_out) + ".review")
+        self.run_review()
+        video = self.root / "offline.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        "color=c=gray:s=320x180:r=30:d=0.5", "-c:v", "libx264", str(video)], check=True)
+        events = [{"event": "stage_start", "stage_id": "demo", "time_millis": 0},
+                  {"event": "tick", "tick": 1, "client_tick": 1, "time_millis": 50, "down": []},
+                  {"event": "stage_end", "stage_id": "demo", "time_millis": 200}]
+        self.events.write_text("".join(json.dumps(event) + "\n" for event in events))
+        meta = self.root / "offline.json"
+        meta.write_text(json.dumps({"boundaries": {"selectedStartEpochSeconds": 0}}))
+        self.assertEqual(review_film.main([str(video), str(self.events), str(meta),
+                                          "--out", str(offline_out)]), flipbook.RULE_FAILURE_STATUS)
+        self.assertFalse((self.review_dir / "verdict.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,15 +5,13 @@ import flipbook
 
 class ServerTimingTest(unittest.TestCase):
     def events(self, gap_ms=50, duration_ms=2):
-        return [
-            {"event": "stage_start", "stage_id": "demo", "time_millis": 1000},
-            {"event": "server_tick_timing", "server_tick": 1, "time_millis": 1000,
-             "start_nanos": 1_000_000_000, "duration_nanos": 2_000_000},
-            {"event": "server_tick_timing", "server_tick": 2, "time_millis": 1000 + gap_ms,
-             "start_nanos": 1_000_000_000 + int(gap_ms * 1_000_000),
-             "duration_nanos": int(duration_ms * 1_000_000)},
-            {"event": "stage_end", "stage_id": "demo", "time_millis": 1050 + gap_ms},
-        ]
+        starts = [950, 1000, 1000 + gap_ms, 1050 + gap_ms, 1100 + gap_ms]
+        return [{"event": "stage_start", "stage_id": "demo", "time_millis": 1000}] + [
+            {"event": "server_tick_timing", "server_tick": index + 1, "time_millis": start,
+             "start_nanos": int(start * 1_000_000),
+             "duration_nanos": int((duration_ms if index == 2 else 2) * 1_000_000)}
+            for index, start in enumerate(starts)
+        ] + [{"event": "stage_end", "stage_id": "demo", "time_millis": 1050 + gap_ms}]
 
     def test_normal_server_ticks_pass_despite_irregular_client_completion_times(self):
         events = self.events() + [
@@ -37,7 +35,7 @@ class ServerTimingTest(unittest.TestCase):
         self.assertTrue(any("missing" in failure for failure in flipbook.tick_timing_failures(events)))
 
     def test_missing_tick_and_invalid_clock_fail(self):
-        for field, value in (("server_tick", 3), ("start_nanos", 999_999_999), ("duration_nanos", -1)):
+        for field, value in (("server_tick", 3), ("start_nanos", 949_999_999), ("duration_nanos", -1)):
             with self.subTest(field=field):
                 events = self.events()
                 events[2][field] = value
@@ -48,6 +46,31 @@ class ServerTimingTest(unittest.TestCase):
         events.extend([{"event": "hold_start", "time_millis": 1000},
                        {"event": "hold_end", "time_millis": 1200}])
         self.assertTrue(flipbook.tick_timing_failures(events))
+
+    def window_events(self, starts):
+        return [{"event": "stage_start", "stage_id": "edge", "time_millis": 1025}] + [
+            {"event": "server_tick_timing", "server_tick": index + 1, "time_millis": start,
+             "start_nanos": start * 1_000_000, "duration_nanos": 2_000_000}
+            for index, start in enumerate(starts)
+        ] + [{"event": "stage_end", "stage_id": "edge", "time_millis": 1225}]
+
+    def test_slow_incoming_and_outgoing_gaps_fail(self):
+        for starts in ([1000, 1053, 1103, 1153, 1203, 1253],
+                       [1000, 1050, 1100, 1150, 1200, 1253]):
+            with self.subTest(starts=starts):
+                self.assertTrue(any("gap" in failure for failure in
+                                    flipbook.tick_timing_failures(self.window_events(starts))))
+
+    def test_slow_tick_overlapping_stage_start_fails(self):
+        events = self.window_events([1000, 1050, 1100, 1150, 1200, 1250])
+        events[1]["duration_nanos"] = 30_000_000
+        self.assertTrue(any("duration" in failure for failure in flipbook.tick_timing_failures(events)))
+
+    def test_missing_bracketing_sample_fails(self):
+        for starts in ([1050, 1100, 1150, 1200, 1250], [1000, 1050, 1100, 1150, 1200]):
+            with self.subTest(starts=starts):
+                self.assertTrue(any("missing" in failure for failure in
+                                    flipbook.tick_timing_failures(self.window_events(starts))))
 
 
 if __name__ == "__main__":
