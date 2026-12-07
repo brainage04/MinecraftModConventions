@@ -1677,6 +1677,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return parts[0] + "x" + parts[1];
     }
 
+    static void requireHealthyHost(Path pressureDirectory) {
+    }
+
     private static void sleep(long millis) {
         try {
             Thread.sleep(millis);
