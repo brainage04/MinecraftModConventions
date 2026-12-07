@@ -759,6 +759,8 @@ A film declares intent and MMC checks it while it runs, in a recording and in a 
 
 ### Flipbook
 
+The default model review command is `python3 scripts/review_film.py VIDEO.mp4 EVENTS.jsonl META.json [--out DIR]`. It builds the flipbook, stops on a failed offline rule check, then calls `anthropic/claude-sonnet-5-5` with medium thinking. The model receives format G's raw game event log, all-frame `frames.tsv`, `flags.md` and flagged crops, plus format B's sheets and index in the same pass. It does not sample frames at 2 fps. The sheets remain in `VIDEO.flipbook/`. The prompt, raw model events, answer, stderr and JSON verdict go in `VIDEO.flipbook.review/` (or `DIR.review/`). A model-reported issue fails the review with exit status 3. A missing, incomplete or malformed model answer fails rather than passing the take. The script requires `omp` configured with access to Sonnet 5.5.
+
 `scripts/flipbook.py VIDEO.mp4 EVENTS.jsonl META.json [--out DIR]` turns a recording into `VIDEO.flipbook/`, so a review can read every change on screen and every key the player pressed without sampling the film. It needs ffmpeg, ffprobe and Python 3, and reads the video, the [event log](#event-log) and the recording's metadata (`boundaries.selectedStartEpochSeconds` is where the video starts on the log's clock).
 
 - **Stretches.** `stage_start` and `stage_end` lines cut the film into stages (a log with none is cut into one stage per caption instead, named by the caption's first `SPAN_NAME_CHARS` (40) characters). The frames before the first stage, between stages and after the last are stretches of their own, `unstaged-N`, so no frame is left out. Sheets are named `NN-<first stretch>.png`, or `NN-<first stretch>-to-<last stretch>.png` when a sheet holds several.

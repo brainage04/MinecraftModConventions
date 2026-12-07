@@ -910,11 +910,11 @@ class CropsAndTextTest(unittest.TestCase):
         self.assertEqual([c.frame for c in crops], [19, 20, 21])
         self.assertIn("crop=1104:117:801:15", crops[0].filter)
 
-    def test_a_dark_or_still_flag_has_the_whole_frame_at_the_width_of_the_numbers(self):
+    def test_a_dark_or_still_flag_has_the_whole_frame_at_native_resolution(self):
         for kind in ("dark", "still"):
             (crop,) = self.crops(kind, 40)
             self.assertEqual((crop.name, crop.frame), ("crops/f00040-frame.png", 40))
-            self.assertIn(f"scale={flipbook.G_WIDTH}:-2", crop.filter)
+            self.assertEqual(crop.filter, "null")
 
     def test_a_crop_beyond_the_film_is_left_out(self):
         self.assertEqual([c.frame for c in self.crops("cap", 59)], [59])
@@ -982,6 +982,10 @@ class FrameNumbersFilmTest(unittest.TestCase):
         for name in ("crops/f00010-cap-LMB.png", "crops/f00040-frame.png", "crops/f00020-caption.png"):
             self.assertTrue((self.out / name).is_file(), name)
             self.assertIn(name, self.flags)
+
+    def test_full_frame_evidence_preserves_native_resolution(self):
+        width, height, _ = flipbook.probe(str(self.out / "crops/f00040-frame.png"))
+        self.assertEqual((width, height), (1920, 1080))
 
 
 FRAME_MS = 1000.0 / 30
