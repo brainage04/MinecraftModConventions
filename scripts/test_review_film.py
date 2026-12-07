@@ -70,6 +70,21 @@ class ReviewTest(unittest.TestCase):
         self.assertIn("film review issue frames 1-3: black flash", lines)
         self.assertTrue(lines[-1].startswith("film review: ") and "1 issues" in lines[-1])
 
+    def test_non_json_stdout_line_and_missing_omp_fail_with_a_pointer(self):
+        event = {"type": "message_end", "message": {"role": "assistant", "stopReason": "stop",
+                 "content": [{"type": "text", "text": '{"issues":[]}'}]}}
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 0, "warning: slow provider\n" + json.dumps(event), "")):
+            self.assertEqual(0, review_film.review(self.out, self.events, self.review_dir))
+        with patch.object(subprocess, "run", side_effect=FileNotFoundError("omp")):
+            with self.assertRaises(SystemExit) as raised:
+                review_film.review(self.out, self.events, self.review_dir)
+        self.assertIn("omp", str(raised.exception))
+        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("omp", 1)):
+            with self.assertRaises(SystemExit) as raised:
+                review_film.review(self.out, self.events, self.review_dir)
+        self.assertIn("timed out", str(raised.exception))
+
     def test_real_sonnet_json_fence_keeps_all_four_reported_faults(self):
         status, _ = self.run_review(REAL_SONNET_RESPONSE)
         self.assertEqual(status, flipbook.RULE_FAILURE_STATUS)
@@ -107,8 +122,9 @@ class ReviewTest(unittest.TestCase):
         video = self.root / "offline.mp4"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
                         "color=c=gray:s=320x180:r=30:d=0.5", "-c:v", "libx264", str(video)], check=True)
-        events = [{"event": "stage_start", "stage_id": "demo", "time_millis": 0},
-                  {"event": "tick", "tick": 1, "client_tick": 1, "time_millis": 50, "down": []},
+        events = [{"event": "manifest", "time_millis": 0, "streams": ["ticks", "server_tick_timing"]},
+                  {"event": "stage_start", "stage_id": "demo", "time_millis": 0},
+                  {"event": "tick", "tick": 1, "client_tick": 1, "time_millis": 50, "down": [], "server_tick": 1},
                   {"event": "stage_end", "stage_id": "demo", "time_millis": 200}]
         self.events.write_text("".join(json.dumps(event) + "\n" for event in events))
         meta = self.root / "offline.json"

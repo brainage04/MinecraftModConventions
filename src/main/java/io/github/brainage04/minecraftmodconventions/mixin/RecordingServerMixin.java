@@ -19,6 +19,6 @@ public abstract class RecordingServerMixin {
         final MinecraftServer server = (MinecraftServer) (Object) this;
         final int tick = server.getTickCount();
         final long[] durations = server.getTickTimesNanos();
-        RecordingEvents.serverTickEnded(tick, durations[tick % durations.length]);
+        RecordingEvents.serverTickEnded(tick, server.tickRateManager().tickrate(), durations[tick % durations.length]);
     }
 }

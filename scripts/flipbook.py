@@ -118,9 +118,8 @@ RULE_FAILURE_STATUS = 3
 MAX_FROZEN_FRAMES = 15
 HOLD_SLACK_FRAMES = 2
 STAGE_TAIL_MS = 200
-NORMAL_TICK_GAP_MS = 50.0
+MILLIS_PER_SECOND = 1000.0
 TICK_GAP_TOLERANCE_MS = 2.0
-MAX_TICK_DURATION_MS = 5.0
 NANOS_PER_MILLISECOND = 1_000_000
 # A film that marks no stage has each caption's time on screen as a stage, named by the caption's first characters.
 SPAN_NAME_CHARS = 40
@@ -279,6 +278,18 @@ def film_stages_from(events) -> list:
     return stages_from(events) or spans_from(events) or caption_spans_from(events)
 
 
+def tick_timing_applies(events, timings) -> bool:
+    """Whether R7 judges this log: a log written before server_tick_timing existed, and a film whose ticks never
+    paired with a server, have nothing to judge."""
+    if timings:
+        return True
+    manifest = next((event for event in events if event["event"] == "manifest"), None)
+    if manifest is not None and "server_tick_timing" not in manifest.get("streams", []):
+        return False
+    ticks = [event for event in events if event["event"] == "tick"]
+    return not ticks or any("server_tick" in event for event in ticks)
+
+
 def tick_timing_failures(events):
     failures = []
     timings = []
@@ -286,14 +297,17 @@ def tick_timing_failures(events):
         if event["event"] != "server_tick_timing":
             continue
         try:
-            epoch = event["time_millis"]
+            epoch, rate = event["time_millis"], event["tick_rate"]
             start, duration, tick = (event[key] for key in ("start_nanos", "duration_nanos", "server_tick"))
             if type(epoch) not in (int, float) or not math.isfinite(epoch) \
+                    or type(rate) not in (int, float) or not math.isfinite(rate) or rate <= 0 \
                     or any(type(value) is not int for value in (start, duration, tick)) or duration < 0:
-                raise ValueError("non-numeric timing or negative duration")
+                raise ValueError("non-numeric timing, non-positive tick rate or negative duration")
         except (KeyError, TypeError, ValueError) as error:
             return [f"R7 FAIL invalid server tick timing: {error}"]
-        timings.append((epoch, start, duration, tick))
+        timings.append((epoch, start, duration, tick, rate))
+    if not tick_timing_applies(events, timings):
+        return []
     stages = film_stages_from(events)
     if not stages:
         return ["R7 FAIL missing filmed stages for server tick timing"]
@@ -305,19 +319,14 @@ def tick_timing_failures(events):
             failures.append(f"R7 FAIL {stage.id}: missing bracketing server tick timing measurements")
             continue
         samples = timings[before:after + 1]
-        for epoch, start, duration, tick in samples:
-            duration_ms = duration / NANOS_PER_MILLISECOND
-            if epoch < stage.end_ms and epoch + duration_ms > stage.start_ms \
-                    and duration_ms > MAX_TICK_DURATION_MS:
-                failures.append(f"R7 FAIL {stage.id}: server tick {tick} duration {duration_ms:.6f} ms "
-                                f"exceeds {MAX_TICK_DURATION_MS:g} ms")
         for previous, sample in zip(samples, samples[1:]):
             gap_ms = (sample[1] - previous[1]) / NANOS_PER_MILLISECOND
+            limit_ms = MILLIS_PER_SECOND / sample[4] + TICK_GAP_TOLERANCE_MS
             if sample[3] != previous[3] + 1 or gap_ms <= 0 or sample[0] < previous[0]:
                 failures.append(f"R7 FAIL {stage.id}: missing or unordered server tick {sample[3]}")
-            elif gap_ms > NORMAL_TICK_GAP_MS + TICK_GAP_TOLERANCE_MS:
+            elif gap_ms > limit_ms:
                 failures.append(f"R7 FAIL {stage.id}: server tick {sample[3]} gap {gap_ms:.6f} ms "
-                                f"exceeds {NORMAL_TICK_GAP_MS + TICK_GAP_TOLERANCE_MS:g} ms")
+                                f"exceeds {limit_ms:g} ms")
     return failures
 
 

@@ -113,12 +113,13 @@ class RecordingEventLogTest {
     @Test
     void serverTimingKeepsMonotonicStartAndDurationSeparateFromClientTicks() {
         RecordingEventLog log = open();
-        log.serverTiming(1, now, 1000L, 2000L);
+        log.serverTiming(1, 10.0F, now, 1000L, 2000L);
         log.close(now);
         JsonObject timing = lines().stream()
                 .filter(line -> "server_tick_timing".equals(line.get("event").getAsString()))
                 .findFirst().orElseThrow();
         assertEquals(1, timing.get("server_tick").getAsInt());
+        assertEquals(10.0F, timing.get("tick_rate").getAsFloat());
         assertEquals(1000L, timing.get("start_nanos").getAsLong());
         assertEquals(2000L, timing.get("duration_nanos").getAsLong());
         assertEquals(now, timing.get("time_millis").getAsLong());

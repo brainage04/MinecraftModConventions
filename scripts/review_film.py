@@ -10,6 +10,7 @@ import flipbook
 
 MODEL = "anthropic/claude-sonnet-5-5"
 THINKING = "medium"
+REVIEW_TIMEOUT_SECONDS = 900
 REVIEW_FILES = ["prompt.txt", "raw.jsonl", "stderr.txt", "answer.txt", "verdict.json"]
 JSON_FENCE_START = "```json\n"
 JSON_FENCE_END = "\n```"
@@ -35,13 +36,26 @@ def review(out, events, review_dir):
     command = ["omp", "-p", "--model", MODEL, "--thinking", THINKING, "--no-tools", "--no-session", "--no-rules",
                "--no-skills", "--no-context-files", "--no-extensions", "--no-lsp", "--no-title", "--mode", "json",
                "--system-prompt", SYSTEM] + [f"@{path}" for path in images] + ["@" + str(review_dir / "prompt.txt")]
-    result = subprocess.run(command, capture_output=True, text=True, cwd=review_dir)
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, cwd=review_dir,
+                                timeout=REVIEW_TIMEOUT_SECONDS)
+    except FileNotFoundError as error:
+        raise SystemExit(f"film review: cannot run omp ({error}); install it or set GTR_RECORDING_FLIPBOOK=false") from error
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(f"film review: {MODEL} timed out after {REVIEW_TIMEOUT_SECONDS} s") from error
     (review_dir / "raw.jsonl").write_text(result.stdout, encoding="utf-8")
     (review_dir / "stderr.txt").write_text(result.stderr, encoding="utf-8")
     if result.returncode:
         raise SystemExit(f"film review: {MODEL} exited {result.returncode}, see {review_dir / 'stderr.txt'}")
-    messages = [event["message"] for line in result.stdout.splitlines() if (event := json.loads(line)).get("type")
-                == "message_end" and event["message"].get("role") == "assistant"]
+    events = []
+    for line in result.stdout.splitlines():
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    messages = [event["message"] for event in events
+                if isinstance(event, dict) and event.get("type") == "message_end"
+                and event["message"].get("role") == "assistant"]
     if not messages or messages[-1].get("stopReason") != "stop":
         raise SystemExit(f"film review: model did not finish an answer, see {review_dir / 'raw.jsonl'}")
     answer = "".join(part.get("text", "") for part in messages[-1]["content"] if part.get("type") == "text")
@@ -61,6 +75,8 @@ def review(out, events, review_dir):
         raise SystemExit(f"film review: invalid model verdict, see {review_dir / 'answer.txt'}: {error}") from error
     (review_dir / "verdict.json").write_text(json.dumps({"model": MODEL, "format": "G", "images": len(images),
             "issues": issues, "usage": messages[-1].get("usage")}, indent=2) + "\n", encoding="utf-8")
+    for issue in issues:
+        print(f"film review issue frames {issue['first']}-{issue['last']}: {issue['description'].strip()}")
     print(f"film review: {MODEL}, G, {len(issues)} issues, verdict {review_dir / 'verdict.json'}")
     return flipbook.RULE_FAILURE_STATUS if issues else 0
 

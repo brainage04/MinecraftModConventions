@@ -86,10 +86,11 @@ public final class RecordingEvents {
         }
     }
 
-    public static void serverTickEnded(final int tick, final long durationNanos) {
+    public static void serverTickEnded(final int tick, final float tickRate, final long durationNanos) {
         final RecordingEventLog active = serverTickLog;
+        serverTickLog = null;
         if (active != null && active == log && tick == serverTickStartCount + 1) {
-            active.serverTiming(tick, serverTickStartMillis, serverTickStartNanos, durationNanos);
+            active.serverTiming(tick, tickRate, serverTickStartMillis, serverTickStartNanos, durationNanos);
         }
     }
 

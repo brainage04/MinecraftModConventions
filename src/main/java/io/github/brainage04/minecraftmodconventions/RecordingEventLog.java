@@ -201,6 +201,7 @@ final class RecordingEventLog {
 
     synchronized void serverTiming(
             final int tick,
+            final float tickRate,
             final long startMillis,
             final long startNanos,
             final long durationNanos) {
@@ -209,6 +210,7 @@ final class RecordingEventLog {
         }
         this.begin(EVENT_SERVER_TICK_TIMING, this.clientTicks + 1, startMillis);
         this.line.append(",\"server_tick\":").append(tick);
+        this.line.append(",\"tick_rate\":").append(tickRate);
         this.line.append(",\"start_nanos\":").append(startNanos);
         this.line.append(",\"duration_nanos\":").append(durationNanos);
         this.end(startMillis, false);

@@ -87,6 +87,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     /** The script's exit status for a take that breaks R2 or R3, which {@code scripts/flipbook.py} also sets. */
     static final int FLIPBOOK_RULE_FAILURE_STATUS = 3;
     private static final Pattern RULE_FAILURE_LINE = Pattern.compile("^R\\d FAIL .*");
+    private static final Pattern FILM_REVIEW_LINE = Pattern.compile("^film review(?: issue frames \\d+-\\d+)?: .*");
 
     /** Environment variable choosing what the recording captures: {@code game} (default) or {@code x11grab}. */
     static final String CAPTURE_SOURCE_ENV = "GTR_RECORDING_CAPTURE";
@@ -345,7 +346,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
             getLogger().lifecycle("Waiting for client GameTest recording-start signal...");
             long signalDeadline = System.currentTimeMillis() + startWaitSeconds * 1000L;
-            long nextHostLoadCheck = 0;
+            long nextHostLoadCheck = System.nanoTime();
             while (System.currentTimeMillis() < signalDeadline && !startSignal.exists() && gradleProcess.isAlive()) {
                 nextHostLoadCheck = checkHostLoad(nextHostLoadCheck);
                 sleep(100L);
@@ -1173,6 +1174,12 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return output.lines().filter(line -> RULE_FAILURE_LINE.matcher(line).matches()).toList();
     }
 
+    /** The film review's issue lines and its summary line (which names the verdict file), when it found issues. */
+    static List<String> filmReviewFailures(String output) {
+        List<String> lines = output.lines().filter(line -> FILM_REVIEW_LINE.matcher(line).matches()).toList();
+        return lines.stream().anyMatch(line -> line.startsWith("film review: ")) ? lines : List.of();
+    }
+
     /**
      * The take's failures from the flipbook checker's exit status and output: none for status 0, its rule lines
      * for status 3, and a failure naming the status and the output's last line for any other status or for status 3
@@ -1187,13 +1194,17 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             if (!rules.isEmpty()) {
                 return rules;
             }
+            List<String> review = filmReviewFailures(output);
+            if (!review.isEmpty()) {
+                return review;
+            }
         }
         String lastLine = output.lines().reduce((first, second) -> second).orElse("(no output)");
         return List.of(flipbookNotRun("the checker exited with status " + status + ": " + lastLine));
     }
 
     static String flipbookNotRun(String reason) {
-        return "Flipbook checks R2 and R3 did not run to a clean result (" + reason + "). Set " + FLIPBOOK_ENV
+        return "Flipbook checks R2, R3 and R7 and the film review did not run to a clean result (" + reason + "). Set " + FLIPBOOK_ENV
                 + "=false to record without them.";
     }
 
@@ -1217,7 +1228,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 copyFlipbookModule(moduleDirectory);
                 ProcessBuilder builder = new ProcessBuilder(flipbookCommand(video, events, metadata));
                 builder.directory(getProjectDirectory().get().getAsFile());
-                builder.environment().put("PYTHONPATH", moduleDirectory.toString());
+                String inherited = builder.environment().get("PYTHONPATH");
+                builder.environment().put("PYTHONPATH", inherited == null || inherited.isEmpty()
+                        ? moduleDirectory.toString() : moduleDirectory + File.pathSeparator + inherited);
                 builder.environment().put("PYTHONDONTWRITEBYTECODE", "1");
                 builder.redirectErrorStream(true);
                 Process process = builder.start();
@@ -1717,6 +1730,12 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     }
 
     static void requireHealthyHost(Path pressureDirectory) {
+        if (!Files.isDirectory(pressureDirectory)) {
+            throw new GradleException("Cannot record: this host has no " + pressureDirectory
+                    + " (Linux pressure stall information, PSI), so recording cannot tell whether the host is "
+                    + "contended. Run on a kernel with PSI enabled, or run the client GameTests unrecorded "
+                    + "with runProductionClientGameTest.");
+        }
         requireLowPressure(pressureDirectory.resolve("cpu"), "some", CPU_PRESSURE_LIMIT);
         requireLowPressure(pressureDirectory.resolve("memory"), "full", MEMORY_PRESSURE_LIMIT);
         requireLowPressure(pressureDirectory.resolve("io"), "full", IO_PRESSURE_LIMIT);
@@ -1754,7 +1773,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     private static long checkHostLoad(long nextCheck) {
         long now = System.nanoTime();
-        if (now >= nextCheck) {
+        if (now - nextCheck >= 0) {
             requireHealthyHost(HOST_PRESSURE_DIRECTORY);
             return now + HOST_LOAD_CHECK_INTERVAL_NS;
         }

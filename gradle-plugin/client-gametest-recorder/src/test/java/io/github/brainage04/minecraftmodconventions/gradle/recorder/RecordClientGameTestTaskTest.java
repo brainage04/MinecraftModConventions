@@ -440,7 +440,7 @@ class RecordClientGameTestTaskTest {
         String message = RecordClientGameTestTask.flipbookNotRun("the video was not saved");
 
         assertTrue(message.contains("the video was not saved"), message);
-        assertTrue(message.contains("R2 and R3"), message);
+        assertTrue(message.contains("R2, R3 and R7 and the film review"), message);
         assertTrue(message.contains(RecordClientGameTestTask.FLIPBOOK_ENV + "=false"), message);
     }
 
