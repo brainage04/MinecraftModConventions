@@ -8,6 +8,15 @@ from unittest.mock import patch
 import flipbook
 import review_film
 
+REAL_SONNET_RESPONSE = '''```json
+{"issues": [
+  {"first": 10, "last": 11, "description": "The LMB cap is lit (about 127 levels) for two frames, but the event log has no mouse.left press there. The only logged LMB press is at frame 30, which is lit at 30-31 as expected. This is an unlogged press or double press."},
+  {"first": 20, "last": 20, "description": "A caption box appears for a single frame. It is absent at frame 19, white at frame 20 (cap change 461, luma 132) and gone again at frame 21 (cap change 461). This is a one-frame caption blink."},
+  {"first": 40, "last": 42, "description": "The picture goes almost entirely black for three frames (luma 0). Frames 41 and 42 are identical, and frame 43 returns to normal luma 129. The crop of frame 40 is fully black. This is a black flash, not an intentional transition."},
+  {"first": 50, "last": 54, "description": "The picture freezes: frames 50-54 are identical to frame 49 (chg 0, five frames). Every other frame outside the black flash shows a small change (about 2), so the content is normally moving. Motion resumes at frame 55 with a larger jump (chg 12), consistent with a stall followed by a catch-up."}
+]}
+```'''
+
 
 class ReviewTest(unittest.TestCase):
     def setUp(self):
@@ -51,6 +60,22 @@ class ReviewTest(unittest.TestCase):
         status, _ = self.run_review('{"issues":[{"first":1,"last":3,"description":"black flash"}]}')
         self.assertEqual(status, flipbook.RULE_FAILURE_STATUS)
         self.assertEqual(json.loads((self.review_dir / "verdict.json").read_text())["issues"][0]["first"], 1)
+
+    def test_real_sonnet_json_fence_keeps_all_four_reported_faults(self):
+        status, _ = self.run_review(REAL_SONNET_RESPONSE)
+        self.assertEqual(status, flipbook.RULE_FAILURE_STATUS)
+        verdict = json.loads((self.review_dir / "verdict.json").read_text())
+        self.assertEqual([(issue["first"], issue["last"]) for issue in verdict["issues"]],
+                         [(10, 11), (20, 20), (40, 42), (50, 54)])
+
+    def test_extra_prose_or_multiple_fences_never_pass(self):
+        for answer in ("Explanation\n" + REAL_SONNET_RESPONSE,
+                       REAL_SONNET_RESPONSE + "\nExplanation",
+                       REAL_SONNET_RESPONSE + "\n" + REAL_SONNET_RESPONSE,
+                       "```\n" + REAL_SONNET_RESPONSE + "\n```"):
+            with self.subTest(answer=answer), self.assertRaises(SystemExit):
+                self.run_review(answer)
+            self.assertFalse((self.review_dir / "verdict.json").exists())
 
     def test_incomplete_or_invalid_model_answer_never_passes(self):
         for answer, stop in (('{"issues":[]}', "length"), ("not JSON", "stop"), ('{"issues":null}', "stop"),
