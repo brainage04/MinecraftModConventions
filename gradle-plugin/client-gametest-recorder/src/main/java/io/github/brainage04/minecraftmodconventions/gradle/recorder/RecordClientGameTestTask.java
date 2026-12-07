@@ -45,6 +45,12 @@ import java.util.stream.Stream;
 
 @DisableCachingByDefault(because = "The task controls external Minecraft, Xvfb, PulseAudio, and ffmpeg processes.")
 public abstract class RecordClientGameTestTask extends DefaultTask {
+    private static final Path HOST_PRESSURE_DIRECTORY = Path.of("/proc/pressure");
+    private static final long HOST_LOAD_CHECK_INTERVAL_NS = TimeUnit.SECONDS.toNanos(1);
+    static final double CPU_PRESSURE_LIMIT = 20.0;
+    static final double MEMORY_PRESSURE_LIMIT = 1.0;
+    static final double IO_PRESSURE_LIMIT = 5.0;
+
     /**
      * Encoded packets the muxer may hold while a write to the raw capture blocks. ffmpeg's default of 8
      * (with the queues upstream, about 0.6 s of capture) lets a write that waits on a busy
@@ -71,6 +77,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     static final String FLIPBOOK_ENV = "GTR_RECORDING_FLIPBOOK";
     static final String FLIPBOOK_RESOURCE = "/flipbook/flipbook.py";
+    static final String FILM_REVIEW_RESOURCE = "/flipbook/review_film.py";
     /** The script's exit status for a take that breaks R2 or R3, which {@code scripts/flipbook.py} also sets. */
     static final int FLIPBOOK_RULE_FAILURE_STATUS = 3;
     private static final Pattern RULE_FAILURE_LINE = Pattern.compile("^R\\d FAIL .*");
@@ -122,6 +129,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     @TaskAction
     public void record() {
+        requireHealthyHost(HOST_PRESSURE_DIRECTORY);
         boolean gameCapture = capturesGame(env(CAPTURE_SOURCE_ENV, DEFAULT_CAPTURE_SOURCE));
         // Only a screen grab routes the game's sound through a PulseAudio sink; a game take renders its own mix.
         requireTools(gameCapture
@@ -307,6 +315,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             gradleBuilder.redirectErrorStream(true);
             gradleBuilder.environment().clear();
             gradleBuilder.environment().putAll(processEnvironment);
+            requireHealthyHost(HOST_PRESSURE_DIRECTORY);
             gradleProcess = gradleBuilder.start();
             AtomicReference<String> clientCaptureFailure = new AtomicReference<>();
             Thread logThread = streamToStdout(gradleProcess, "client-gametest-output", line -> {
@@ -328,12 +337,15 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
             getLogger().lifecycle("Waiting for client GameTest recording-start signal...");
             long signalDeadline = System.currentTimeMillis() + startWaitSeconds * 1000L;
+            long nextHostLoadCheck = 0;
             while (System.currentTimeMillis() < signalDeadline && !startSignal.exists() && gradleProcess.isAlive()) {
+                nextHostLoadCheck = checkHostLoad(nextHostLoadCheck);
                 sleep(100L);
             }
 
             recordingStartObserved = startSignal.exists();
             if (recordingStartObserved) {
+                requireHealthyHost(HOST_PRESSURE_DIRECTORY);
                 String startFailure = captureFailureMessage(clientCaptureFailure.get());
                 if (startFailure != null) {
                     // The client cannot capture this run at all (no loopback device, another backend), so there is
@@ -390,12 +402,14 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 if (!ffmpegProcess.isAlive()) {
                     throw new GradleException("Capture exited during pre-world padding.");
                 }
+                requireHealthyHost(HOST_PRESSURE_DIRECTORY);
                 Files.writeString(readySignal.toPath(), Long.toString(System.currentTimeMillis()), StandardCharsets.UTF_8);
                 boundaryEvidence.put("captureReadyEpochMs", System.currentTimeMillis());
                 getLogger().lifecycle("[CLIENT_GAMETEST_BOUNDARY] CAPTURE_READY: encoded frames and isolated game audio verified");
             }
 
             while (gradleProcess.isAlive() && !stopSignal.exists()) {
+                nextHostLoadCheck = checkHostLoad(nextHostLoadCheck);
                 sleep(50L);
             }
             recordingStopObserved = stopSignal.exists();
@@ -409,6 +423,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 long stopAfterMs = (long) Math.ceil(Long.parseLong(world.getProperty("worldClearedUs")) / 1000.0
                         + postPadding * 1000 + 2000.0 / frameRate);
                 while (System.currentTimeMillis() < stopAfterMs && ffmpegProcess.isAlive()) {
+                    nextHostLoadCheck = checkHostLoad(nextHostLoadCheck);
                     sleep(10L);
                 }
                 // PulseAudio packets can trail wall time; stopping on video readiness alone
@@ -1119,26 +1134,50 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (!events.isFile()) {
             return List.of(flipbookNotRun("the event log " + events.getAbsolutePath() + " is missing"));
         }
-        try (InputStream script = RecordClientGameTestTask.class.getResourceAsStream(FLIPBOOK_RESOURCE)) {
+        try (InputStream script = RecordClientGameTestTask.class.getResourceAsStream(FILM_REVIEW_RESOURCE)) {
             if (script == null) {
-                return List.of(flipbookNotRun("the plugin jar has no " + FLIPBOOK_RESOURCE));
+                return List.of(flipbookNotRun("the plugin jar has no " + FILM_REVIEW_RESOURCE));
             }
-            ProcessBuilder builder = new ProcessBuilder(flipbookCommand(video, events, metadata));
-            builder.directory(getProjectDirectory().get().getAsFile());
-            builder.redirectErrorStream(true);
-            Process process = builder.start();
-            try (OutputStream stdin = process.getOutputStream()) {
-                script.transferTo(stdin);
+            Path moduleDirectory = Files.createTempDirectory("mmc-film-review-");
+            try {
+                copyFlipbookModule(moduleDirectory);
+                ProcessBuilder builder = new ProcessBuilder(flipbookCommand(video, events, metadata));
+                builder.directory(getProjectDirectory().get().getAsFile());
+                builder.environment().put("PYTHONPATH", moduleDirectory.toString());
+                builder.environment().put("PYTHONDONTWRITEBYTECODE", "1");
+                builder.redirectErrorStream(true);
+                Process process = builder.start();
+                try {
+                    try (OutputStream stdin = process.getOutputStream()) {
+                        script.transferTo(stdin);
+                    }
+                    String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                    int status = process.waitFor();
+                    getLogger().lifecycle("{}", output);
+                    return flipbookFailures(status, output);
+                } finally {
+                    if (process.isAlive()) {
+                        process.destroyForcibly();
+                    }
+                }
+            } finally {
+                Files.deleteIfExists(moduleDirectory.resolve("flipbook.py"));
+                Files.deleteIfExists(moduleDirectory);
             }
-            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-            int status = process.waitFor();
-            getLogger().lifecycle("{}", output);
-            return flipbookFailures(status, output);
         } catch (IOException exception) {
             return List.of(flipbookNotRun(exception.toString()));
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             return List.of(flipbookNotRun("interrupted while it ran"));
+        }
+    }
+
+    static void copyFlipbookModule(Path directory) throws IOException {
+        try (InputStream module = RecordClientGameTestTask.class.getResourceAsStream(FLIPBOOK_RESOURCE)) {
+            if (module == null) {
+                throw new IOException("The plugin jar has no " + FLIPBOOK_RESOURCE);
+            }
+            Files.copy(module, directory.resolve("flipbook.py"));
         }
     }
 
@@ -1599,6 +1638,48 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     }
 
     static void requireHealthyHost(Path pressureDirectory) {
+        requireLowPressure(pressureDirectory.resolve("cpu"), "some", CPU_PRESSURE_LIMIT);
+        requireLowPressure(pressureDirectory.resolve("memory"), "full", MEMORY_PRESSURE_LIMIT);
+        requireLowPressure(pressureDirectory.resolve("io"), "full", IO_PRESSURE_LIMIT);
+    }
+
+    private static void requireLowPressure(Path file, String kind, double limit) {
+        try {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                if (!line.startsWith(kind + " ")) {
+                    continue;
+                }
+                for (String field : line.split("\\s+")) {
+                    if (!field.startsWith("avg10=")) {
+                        continue;
+                    }
+                    double pressure = Double.parseDouble(field.substring("avg10=".length()));
+                    if (!Double.isFinite(pressure) || pressure < 0 || pressure > 100) {
+                        throw new IllegalArgumentException("invalid PSI percentage");
+                    }
+                    if (pressure >= limit) {
+                        throw new GradleException("Recording refused: host " + file.getFileName()
+                                + " pressure (" + kind + " avg10=" + pressure + "%) reaches the "
+                                + limit + "% recording limit.");
+                    }
+                    return;
+                }
+                break;
+            }
+            throw new IllegalArgumentException("missing " + kind + " avg10");
+        } catch (IOException | IllegalArgumentException exception) {
+            throw new GradleException("Cannot check recording host pressure in " + file + ": "
+                    + exception.getMessage(), exception);
+        }
+    }
+
+    private static long checkHostLoad(long nextCheck) {
+        long now = System.nanoTime();
+        if (now >= nextCheck) {
+            requireHealthyHost(HOST_PRESSURE_DIRECTORY);
+            return now + HOST_LOAD_CHECK_INTERVAL_NS;
+        }
+        return nextCheck;
     }
 
     private static void sleep(long millis) {
