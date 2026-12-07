@@ -855,7 +855,7 @@ class Crop(NamedTuple):
 def flag_crops(flags, geometry, width, height, count) -> list:
     """The full-detail pictures of flagged frames: a cap flag has that cap at its first frame and the next, zoomed
     `CAP_ZOOM` times, a caption flag the caption box at the frame before, at and after it, and a dark or still flag the
-    whole frame at the width of the numbers. A frame outside the film is left out."""
+    whole frame at native resolution. A frame outside the film is left out."""
     crops = {}
     for flag in flags:
         if flag.kind == "cap":
@@ -868,7 +868,7 @@ def flag_crops(flags, geometry, width, height, count) -> list:
             x, y, w, h = clamp_rect(geometry.caption, width, height)
             frames, what, filter = (flag.frame - 1, flag.frame, flag.frame + 1), "caption", f"crop={w}:{h}:{x}:{y}"
         else:
-            frames, what, filter = (flag.frame,), "frame", f"scale={G_WIDTH}:-2"
+            frames, what, filter = (flag.frame,), "frame", "null"
         for frame in frames:
             if 0 <= frame < count:
                 name = f"{CROPS_DIR}f{frame:05d}-{what}.png"
