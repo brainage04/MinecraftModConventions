@@ -14,6 +14,7 @@
     "RecordingGuiMixin",
     "RecordingKeyboardHandlerMixin",
     "RecordingMinecraftMixin",
+    "RecordingServerMixin",
     "RecordingMouseHandlerMixin",
     "RecordingSoundChannelMixin",
     "RecordingSoundEngineExecutorMixin",

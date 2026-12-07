@@ -19,6 +19,7 @@ public final class RecordingEvents {
     private static volatile RecordingEventLog log;
     private static long serverTickStartNanos;
     private static long serverTickStartMillis;
+    private static int serverTickStartCount;
     private static RecordingEventLog serverTickLog;
 
     private RecordingEvents() {}
@@ -76,20 +77,19 @@ public final class RecordingEvents {
                 RecordingHooks.caption());
     }
 
-    static void serverTickStarted() {
+    public static void serverTickStarted(final int tick) {
         serverTickLog = log;
         if (serverTickLog != null) {
             serverTickStartNanos = System.nanoTime();
             serverTickStartMillis = GameCapture.timeUs() / 1000L;
+            serverTickStartCount = tick;
         }
     }
 
-    static void serverTickEnded(final int tick) {
-        final long endNanos = System.nanoTime();
+    public static void serverTickEnded(final int tick, final long durationNanos) {
         final RecordingEventLog active = serverTickLog;
-        if (active != null && active == log) {
-            active.serverTiming(
-                    tick, serverTickStartMillis, serverTickStartNanos, endNanos - serverTickStartNanos);
+        if (active != null && active == log && tick == serverTickStartCount + 1) {
+            active.serverTiming(tick, serverTickStartMillis, serverTickStartNanos, durationNanos);
         }
     }
 

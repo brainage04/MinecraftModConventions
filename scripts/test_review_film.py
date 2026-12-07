@@ -32,15 +32,16 @@ class ReviewTest(unittest.TestCase):
             status = review_film.review(self.out, self.events, self.review_dir)
         return status, boundary.call_args.args[0]
 
-    def test_clean_review_keeps_all_frame_evidence_and_b_sheets(self):
+    def test_clean_review_keeps_g_input_and_b_sheets_on_disk(self):
         status, command = self.run_review()
         self.assertEqual(status, 0)
         prompt = (self.review_dir / "prompt.txt").read_text()
         self.assertIn(self.events.read_text(), prompt)
         self.assertIn((self.out / "frames.tsv").read_text(), prompt)
         self.assertIn("dark, frame 1", prompt)
-        self.assertIn("format B scene sheet", prompt)
-        self.assertIn("@" + str(self.out / "01-scene.png"), command)
+        self.assertNotIn("format B scene sheet", prompt)
+        self.assertTrue((self.out / "index.md").exists())
+        self.assertNotIn("@" + str(self.out / "01-scene.png"), command)
         self.assertIn("@" + str(self.out / "crops/f00001-frame.png"), command)
         verdict = json.loads((self.review_dir / "verdict.json").read_text())
         self.assertEqual(verdict["model"], "anthropic/claude-sonnet-5-5")

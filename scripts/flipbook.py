@@ -281,44 +281,43 @@ def film_stages_from(events) -> list:
 
 def tick_timing_failures(events):
     failures = []
-    timings = [event for event in events if event["event"] == "server_tick_timing"]
+    timings = []
+    for event in events:
+        if event["event"] != "server_tick_timing":
+            continue
+        try:
+            epoch = event["time_millis"]
+            start, duration, tick = (event[key] for key in ("start_nanos", "duration_nanos", "server_tick"))
+            if type(epoch) not in (int, float) or not math.isfinite(epoch) \
+                    or any(type(value) is not int for value in (start, duration, tick)) or duration < 0:
+                raise ValueError("non-numeric timing or negative duration")
+        except (KeyError, TypeError, ValueError) as error:
+            return [f"R7 FAIL invalid server tick timing: {error}"]
+        timings.append((epoch, start, duration, tick))
     stages = film_stages_from(events)
     if not stages:
         return ["R7 FAIL missing filmed stages for server tick timing"]
     for stage in stages:
-        samples = [event for event in timings if stage.start_ms <= event["time_millis"] <= stage.end_ms]
-        if len(samples) < 2:
-            failures.append(f"R7 FAIL {stage.id}: missing server tick timing measurements")
+        before = next((index for index in range(len(timings) - 1, -1, -1)
+                       if timings[index][0] <= stage.start_ms), None)
+        after = next((index for index, sample in enumerate(timings) if sample[0] >= stage.end_ms), None)
+        if before is None or after is None or before >= after:
+            failures.append(f"R7 FAIL {stage.id}: missing bracketing server tick timing measurements")
             continue
-        maximum_gap_ms = NORMAL_TICK_GAP_MS + TICK_GAP_TOLERANCE_MS
-        if samples[0]["time_millis"] - stage.start_ms > maximum_gap_ms \
-                or stage.end_ms - samples[-1]["time_millis"] > maximum_gap_ms:
-            failures.append(f"R7 FAIL {stage.id}: missing server tick timing at stage boundary")
-        previous = None
-        for sample in samples:
-            try:
-                start = sample["start_nanos"]
-                duration = sample["duration_nanos"]
-                tick = sample["server_tick"]
-                if any(type(value) is not int for value in (start, duration, tick)) or duration < 0:
-                    raise ValueError("non-integer timing or negative duration")
-            except (KeyError, TypeError, ValueError) as error:
-                failures.append(f"R7 FAIL {stage.id}: invalid server tick timing: {error}")
-                previous = None
-                continue
+        samples = timings[before:after + 1]
+        for epoch, start, duration, tick in samples:
             duration_ms = duration / NANOS_PER_MILLISECOND
-            if duration_ms > MAX_TICK_DURATION_MS:
+            if epoch < stage.end_ms and epoch + duration_ms > stage.start_ms \
+                    and duration_ms > MAX_TICK_DURATION_MS:
                 failures.append(f"R7 FAIL {stage.id}: server tick {tick} duration {duration_ms:.6f} ms "
                                 f"exceeds {MAX_TICK_DURATION_MS:g} ms")
-            if previous is not None:
-                previous_start, previous_tick = previous
-                gap_ms = (start - previous_start) / NANOS_PER_MILLISECOND
-                if tick != previous_tick + 1 or gap_ms <= 0:
-                    failures.append(f"R7 FAIL {stage.id}: missing or unordered server tick {tick}")
-                elif gap_ms > NORMAL_TICK_GAP_MS + TICK_GAP_TOLERANCE_MS:
-                    failures.append(f"R7 FAIL {stage.id}: server tick {tick} gap {gap_ms:.6f} ms "
-                                    f"exceeds {NORMAL_TICK_GAP_MS + TICK_GAP_TOLERANCE_MS:g} ms")
-            previous = (start, tick)
+        for previous, sample in zip(samples, samples[1:]):
+            gap_ms = (sample[1] - previous[1]) / NANOS_PER_MILLISECOND
+            if sample[3] != previous[3] + 1 or gap_ms <= 0 or sample[0] < previous[0]:
+                failures.append(f"R7 FAIL {stage.id}: missing or unordered server tick {sample[3]}")
+            elif gap_ms > NORMAL_TICK_GAP_MS + TICK_GAP_TOLERANCE_MS:
+                failures.append(f"R7 FAIL {stage.id}: server tick {sample[3]} gap {gap_ms:.6f} ms "
+                                f"exceeds {NORMAL_TICK_GAP_MS + TICK_GAP_TOLERANCE_MS:g} ms")
     return failures
 
 
