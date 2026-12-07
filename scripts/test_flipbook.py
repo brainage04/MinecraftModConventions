@@ -27,6 +27,14 @@ def tick(t, tick_number, down=(), press=(), release=(), press_while_down=(), cap
     return line
 
 
+def server_timings(start_ms, end_ms, first_gap_ms=50):
+    times = [start_ms]
+    times.extend(range(start_ms + first_gap_ms, int(end_ms) + 1, 50))
+    return [{"event": "server_tick_timing", "server_tick": index + 1, "time_millis": time,
+             "start_nanos": time * 1_000_000, "duration_nanos": 2_000_000}
+            for index, time in enumerate(times)]
+
+
 def span(stage_id, start_ms, end_ms):
     return {"tick": 0, "client_tick": 0, "time_millis": end_ms, "event": "span", "stage_id": stage_id,
             "start_millis": start_ms}
@@ -1011,12 +1019,13 @@ class FrozenFilmTest(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.dir)
 
-    def run_flipbook(self, name, extra_events=()):
+    def run_flipbook(self, name, extra_events=(), first_server_gap_ms=50):
         end_ms = self.START_MS + (self.FRAMES - self.TAIL_FRAMES) * self.FRAME_MS
         events = [{"tick": 0, "client_tick": 0, "time_millis": self.START_MS, "event": "manifest"},
                   {"tick": 0, "client_tick": 1, "time_millis": self.START_MS, "event": "stage_start", "stage_id": "a"},
                   {"tick": 0, "client_tick": 1, "time_millis": end_ms, "event": "stage_end", "stage_id": "a"}]
         events += [tick(self.START_MS + 50 * n, n) for n in range(40)]
+        events += server_timings(self.START_MS, end_ms, first_server_gap_ms)
         events += list(extra_events)
         events.sort(key=lambda e: e["time_millis"])
         (self.dir / f"{name}.events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
@@ -1047,12 +1056,21 @@ class FrozenFilmTest(unittest.TestCase):
         self.assertEqual(status, 0, printed)
         self.assertIn("R2 and R3 pass.", flags)
 
+    def test_a_single_slow_server_tick_gap_fails_even_inside_a_declared_hold(self):
+        hold = [{"event": "hold_start", "time_millis": self.START_MS},
+                {"event": "hold_end", "time_millis": self.START_MS + self.FRAMES * self.FRAME_MS}]
+        status, printed, flags = self.run_flipbook("servergap", hold, first_server_gap_ms=73)
+        self.assertEqual(status, flipbook.RULE_FAILURE_STATUS, printed)
+        self.assertIn("R7 FAIL", printed)
+        self.assertIn("gap 73.000000 ms exceeds 52 ms", flags)
+
     def run_caption_only_flipbook(self, name, extra_events=()):
         """The same video from a film with no stage lines: one caption on screen from its first frame to its last tick."""
         end_ms = self.START_MS + (self.FRAMES - self.TAIL_FRAMES) * self.FRAME_MS
         events = [{"tick": 0, "client_tick": 0, "time_millis": self.START_MS, "event": "manifest"}]
         events += [tick(self.START_MS + 50 * n, n, caption="Spawn | A command") for n in range(40)]
         events.append(tick(end_ms, 40))
+        events += server_timings(self.START_MS, end_ms)
         events += list(extra_events)
         events.sort(key=lambda e: e["time_millis"])
         (self.dir / f"{name}.events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")

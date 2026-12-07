@@ -12,7 +12,7 @@ class ServerTimingTest(unittest.TestCase):
             {"event": "server_tick_timing", "server_tick": 2, "time_millis": 1000 + gap_ms,
              "start_nanos": 1_000_000_000 + int(gap_ms * 1_000_000),
              "duration_nanos": int(duration_ms * 1_000_000)},
-            {"event": "stage_end", "stage_id": "demo", "time_millis": 1200},
+            {"event": "stage_end", "stage_id": "demo", "time_millis": 1050 + gap_ms},
         ]
 
     def test_normal_server_ticks_pass_despite_irregular_client_completion_times(self):
