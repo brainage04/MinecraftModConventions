@@ -3,7 +3,8 @@
   "id": "recording_view_fixture",
   "version": "1.0.0",
   "environment": "client",
+  "mixins": ["recording-view.mixins.json"],
   "entrypoints": {
-    "fabric-client-gametest": ["io.github.brainage04.fixture.RecordingViewTest"]
+    "fabric-client-gametest": ["io.github.brainage04.fixture.RecordingViewTest", "io.github.brainage04.fixture.ClipMeasureTest"]
   }
 }
