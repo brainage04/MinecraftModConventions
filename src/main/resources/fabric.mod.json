@@ -20,7 +20,8 @@
 		]
 	},
 	"mixins": [
-		"minecraftmodconventions.mixins.json"
+		"minecraftmodconventions.mixins.json",
+		"minecraftmodconventions.recording-view.mixins.json"
 	],
 	"depends": {
 		"fabricloader": ">=${loader_version}",

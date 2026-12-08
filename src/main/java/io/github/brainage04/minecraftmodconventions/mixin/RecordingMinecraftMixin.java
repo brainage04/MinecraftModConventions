@@ -106,6 +106,7 @@ public abstract class RecordingMinecraftMixin {
     private void recordingWorldCleared(final CallbackInfo ci) {
         if (((Minecraft) (Object) this).level == null) {
             ClientGameTestRecordingSession.worldCleared();
+            RecordingView.clearClip();
             RecordingHooks.worldCleared();
             RecordingPerformance.forgetServer();
         }

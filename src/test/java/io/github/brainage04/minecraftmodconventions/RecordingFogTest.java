@@ -1,12 +1,8 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import net.minecraft.client.renderer.fog.FogData;
-import net.minecraft.world.level.material.FogType;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class RecordingFogTest {
@@ -16,11 +12,7 @@ class RecordingFogTest {
     private static final float RENDER_END = 128f;
     private static final float SKY_END = 100f;
     private static final float CLOUD_END = 200f;
-
-    @AfterEach
-    void unforce() {
-        RecordingView.setForced(false);
-    }
+    private static final float COLOUR = 0.75f;
 
     private static FogData fog() {
         final FogData data = new FogData();
@@ -30,6 +22,7 @@ class RecordingFogTest {
         data.renderDistanceEnd = RENDER_END;
         data.skyEnd = SKY_END;
         data.cloudEnd = CLOUD_END;
+        data.color.set(0.5f, 0.25f, COLOUR, 1f);
         return data;
     }
 
@@ -43,21 +36,11 @@ class RecordingFogTest {
     }
 
     @Test
-    void aPlainClientKeepsItsFog() {
-        assertFalse(RecordingView.active(), "no recording flag is set in the unit tests");
+    void theAtmosphericEnvironmentLosesEveryDistanceAndKeepsItsColour() {
         final FogData data = fog();
 
-        RecordingFog.apply(data, FogType.ATMOSPHERIC);
-
-        assertFogKept(data);
-    }
-
-    @Test
-    void aRecordingRemovesEveryAtmosphericDistance() {
-        final FogData data = fog();
-        data.color.set(0.5f, 0.25f, 0.75f, 1f);
-
-        RecordingFog.remove(data, FogType.ATMOSPHERIC);
+        RecordingFog.environmentRan(true);
+        RecordingFog.apply(data);
 
         assertEquals(RecordingFog.OUT_OF_REACH, data.environmentalStart);
         assertEquals(RecordingFog.OUT_OF_REACH, data.environmentalEnd);
@@ -65,31 +48,16 @@ class RecordingFogTest {
         assertEquals(RecordingFog.OUT_OF_REACH, data.renderDistanceEnd);
         assertEquals(RecordingFog.OUT_OF_REACH, data.skyEnd);
         assertEquals(RecordingFog.OUT_OF_REACH, data.cloudEnd);
-        assertEquals(0.75f, data.color.z, "the fog colour is left to the sky");
+        assertEquals(COLOUR, data.color.z);
     }
 
     @Test
-    void aRecordingKeepsWaterLavaAndPowderSnowFog() {
-        for (final FogType type : new FogType[] {FogType.WATER, FogType.LAVA, FogType.POWDER_SNOW}) {
-            final FogData data = fog();
-
-            RecordingFog.remove(data, type);
-
-            assertFogKept(data);
-        }
-    }
-
-    @Test
-    void forcingRemovesTheFogWithoutARecording() {
-        RecordingView.setForced(true);
-        assertTrue(RecordingView.active());
+    void anyOtherEnvironmentKeepsItsFog() {
         final FogData data = fog();
 
-        RecordingFog.apply(data, FogType.ATMOSPHERIC);
+        RecordingFog.environmentRan(false);
+        RecordingFog.apply(data);
 
-        assertEquals(RecordingFog.OUT_OF_REACH, data.environmentalEnd);
-
-        RecordingView.setForced(false);
-        assertFalse(RecordingView.active());
+        assertFogKept(data);
     }
 }

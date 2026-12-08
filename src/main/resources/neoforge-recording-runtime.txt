@@ -6,6 +6,7 @@ io/github/brainage04/minecraftmodconventions/GameTestRecorderEnvironment.java
 io/github/brainage04/minecraftmodconventions/IRecordingSoundExecutor.java
 io/github/brainage04/minecraftmodconventions/RecordingFog.java
 io/github/brainage04/minecraftmodconventions/RecordingView.java
+io/github/brainage04/minecraftmodconventions/RecordingViewMixinPlugin.java
 io/github/brainage04/minecraftmodconventions/RecordingEventLog.java
 io/github/brainage04/minecraftmodconventions/RecordingEvents.java
 io/github/brainage04/minecraftmodconventions/RecordingHooks.java

@@ -1,32 +1,39 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import net.minecraft.client.renderer.fog.FogData;
-import net.minecraft.world.level.material.FogType;
 
 /**
- * Takes the atmospheric fog out of a film. {@code FogRenderer.setupFog} fills a {@link FogData}
- * from the environment attributes of the camera's position (the fog start and end, the sky and
- * cloud fog end of the dimension and biome, weather) and then sets the render-distance fog for every
- * fog type. Pushing every distance out of reach leaves the fog colour, which the sky and clear colour
- * still read.
+ * Takes the atmospheric fog out of a film. {@code FogRenderer.setupFog} runs the first fog
+ * environment that applies (lava, powder snow, blindness, darkness, water, then atmospheric) and
+ * then sets the render-distance fog. When the environment that ran is the atmospheric one, every
+ * distance of the {@link FogData} goes out of reach. The fog colour stays, which the sky and clear
+ * colour still read.
  *
- * <p>Only {@link FogType#ATMOSPHERIC} is touched: water, lava, powder snow, blindness and darkness
- * fog are states a film may show on purpose, and in them the fog is the subject.
+ * <p>Blindness and darkness apply in open air, so they win over the atmospheric environment and
+ * keep their fog with the others: they are states a film may show on purpose.
  *
  * <p>The class refers to no loader API, so it ships with the NeoForge recording runtime.
  */
 public final class RecordingFog {
     /**
-     * Fog starts and ends here. A shader's {@code linear_fog_value} returns 0 up to its start, so a
-     * start this far out never mixes in any fog.
+     * Fog starts and ends here: the value the game's own empty fog buffer holds ({@code
+     * FogRenderer.<init>}), which no shader turns into a fog value.
      */
     static final float OUT_OF_REACH = Float.MAX_VALUE;
 
+    /** Written and read by the render thread only. */
+    private static boolean atmosphericRan;
+
     private RecordingFog() {}
 
-    /** Pushes every distance of {@code data} out of reach when {@code type} is atmospheric. */
-    static void remove(final FogData data, final FogType type) {
-        if (type != FogType.ATMOSPHERIC) {
+    /** Records whether the fog environment that just ran was the atmospheric one. */
+    public static void environmentRan(final boolean atmospheric) {
+        atmosphericRan = atmospheric;
+    }
+
+    /** Pushes every distance of {@code data} out of reach when the atmospheric environment ran. */
+    public static void apply(final FogData data) {
+        if (!atmosphericRan) {
             return;
         }
         data.environmentalStart = OUT_OF_REACH;
@@ -35,12 +42,5 @@ public final class RecordingFog {
         data.renderDistanceEnd = OUT_OF_REACH;
         data.skyEnd = OUT_OF_REACH;
         data.cloudEnd = OUT_OF_REACH;
-    }
-
-    /** {@link #remove} while {@link RecordingView#active()}; what the mixin calls once per frame. */
-    public static void apply(final FogData data, final FogType type) {
-        if (RecordingView.active()) {
-            remove(data, type);
-        }
     }
 }
