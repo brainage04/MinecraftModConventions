@@ -154,13 +154,15 @@ test {
 tasks.register('recordingViewFixture', Exec) {
     group = 'verification'
     description = 'Runs test-fixtures/recording-view as a plain client and as a recording (needs xvfb-run and ffmpeg).'
-    dependsOn 'jar'
+    dependsOn 'jar', ':gradle-plugin:client-gametest-recorder:jar', ':gradle-plugin:production-gametests:jar'
     workingDir = file('test-fixtures/recording-view')
     inputs.dir('test-fixtures/recording-view/src')
     inputs.files('test-fixtures/recording-view/build.gradle', 'test-fixtures/recording-view/settings.gradle')
     inputs.files(tasks.named('jar'))
+    inputs.dir('gradle-plugin/client-gametest-recorder/src')
+    inputs.dir('gradle-plugin/production-gametests/src')
     outputs.file(layout.buildDirectory.file('recording-view-fixture.ok'))
     environment 'EXPECTED_RECORDING_VIEW', 'false'
-    commandLine 'bash', '-c', 'xvfb-run -a ./gradlew --no-daemon --console=plain runClientGameTest && EXPECTED_RECORDING_VIEW=true ./gradlew --no-daemon --console=plain recordClientGameTest'
+    commandLine 'bash', '-c', 'xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --no-daemon --console=plain runClientGameTest && EXPECTED_RECORDING_VIEW=true ./gradlew --no-daemon --console=plain recordClientGameTest'
     doLast { layout.buildDirectory.file('recording-view-fixture.ok').get().asFile.text = 'ok\n' }
 }

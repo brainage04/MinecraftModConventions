@@ -50,17 +50,33 @@ public final class RecordingViewTest implements FabricClientGameTest {
         });
     }
 
+    private static net.minecraft.client.renderer.chunk.RenderSectionRegion region(
+            net.minecraft.client.Minecraft client, BlockPos pos) {
+        var region = new RenderRegionCache().createRegion(client.level, SectionPos.asLong(pos));
+        if (region == null) {
+            throw new AssertionError("no region for " + pos + ": a section the probe reads is clipped whole");
+        }
+        return region;
+    }
+
+    private static boolean emptyMeshesBelow(ClientGameTestContext context, int y) {
+        return context.computeOnClient(client -> {
+            for (var section : client.levelRenderer.visibleSections()) {
+                if (section.getRenderOrigin().getY() + SECTION_LAST < y
+                        && section.getSectionMesh() != net.minecraft.client.renderer.chunk.CompiledSectionMesh.EMPTY) {
+                    return false;
+                }
+            }
+            return true;
+        });
+    }
+
     private static boolean fluidAt(ClientGameTestContext context, BlockPos pos) {
-        return context.computeOnClient(client -> !new RenderRegionCache()
-                .createRegion(client.level, SectionPos.asLong(pos))
-                .getFluidState(pos)
-                .isEmpty());
+        return context.computeOnClient(client -> !region(client, pos).getFluidState(pos).isEmpty());
     }
 
     private static boolean blockEntityAt(ClientGameTestContext context, BlockPos pos) {
-        return context.computeOnClient(client -> new RenderRegionCache()
-                .createRegion(client.level, SectionPos.asLong(pos))
-                .getBlockEntity(pos) != null);
+        return context.computeOnClient(client -> region(client, pos).getBlockEntity(pos) != null);
     }
 
     private static boolean regionBuilt(ClientGameTestContext context, BlockPos pos) {
@@ -69,10 +85,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
     }
 
     private static boolean solidAt(ClientGameTestContext context, BlockPos pos) {
-        return context.computeOnClient(client -> !new RenderRegionCache()
-                .createRegion(client.level, SectionPos.asLong(pos))
-                .getBlockState(pos)
-                .isAir());
+        return context.computeOnClient(client -> !region(client, pos).getBlockState(pos).isAir());
     }
 
     private static void check(boolean condition, String message) {
@@ -89,6 +102,9 @@ public final class RecordingViewTest implements FabricClientGameTest {
         String expected = System.getenv("EXPECTED_RECORDING_VIEW");
         if (expected == null) {
             throw new AssertionError("EXPECTED_RECORDING_VIEW is not set; run this through the recordingViewFixture task");
+        }
+        if (!expected.equals("true") && !expected.equals("false")) {
+            throw new AssertionError("EXPECTED_RECORDING_VIEW is " + expected + ", not true or false");
         }
         boolean recording = Boolean.parseBoolean(expected);
         check(RecordingView.active() == recording, "the recording view is active exactly when the run expects it");
@@ -110,8 +126,17 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
             int below = sectionsWithGeometryBelow(context, CLIP_Y);
             check(below > 0, "the nether has sections below y " + CLIP_Y + " before the clip");
+            BuildCount.belowY = CLIP_Y;
+            context.runOnClient(client -> client.levelExtractor.allChanged());
+            context.waitTicks(SETTLE_TICKS);
+            check(BuildCount.BELOW.get() > 0, "the build counter sees sections below y " + CLIP_Y + " compile when nothing is clipped");
+            BuildCount.BELOW.set(0);
             RecordingView.clipBelow(CLIP_Y);
             context.waitTicks(SETTLE_TICKS);
+            check(recording == (BuildCount.BELOW.get() == 0), "no section wholly below the clip is compiled exactly in a recording");
+            if (recording) {
+                check(emptyMeshesBelow(context, CLIP_Y), "every section wholly below the clip holds the empty mesh");
+            }
             int clipped = sectionsWithGeometryBelow(context, CLIP_Y);
             System.out.println("VIEW sectionsWithGeometryBelow before=" + below + " after=" + clipped);
             check(recording ? clipped == 0 : clipped > 0, "sections below the clip have geometry exactly outside a recording");
