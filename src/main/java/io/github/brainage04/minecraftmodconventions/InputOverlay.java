@@ -19,8 +19,8 @@ import java.util.function.ToIntFunction;
  * The recording's keystrokes overlay: the nine keys a film is watched for, always on screen in the
  * bottom-right corner, each lit while it is down, and the clicks per second of LMB and RMB.
  *
- * <p>The layout and colours follow BrainageHUD's keystrokes HUD ({@code KeystrokesHud}): 20-pixel
- * caps two pixels apart, W over S, A and D beside it, a space bar three caps wide, then LMB and RMB
+ * <p>The layout and colours follow BrainageHUD's keystrokes HUD ({@code KeystrokesHud}): 21-pixel
+ * caps three pixels apart, W over S, A and D beside it, a space bar three caps wide, then LMB and RMB
  * with the clicks-per-second row under them, black at 100/255 with white text, lit to white at the
  * same opacity with black text, drawn without a shadow, over 100 ms. The row reads {@code 3 | 5 CPS}
  * (LMB, RMB), counting the presses of the last second as that HUD does. Shift and CTRL come last,
@@ -46,18 +46,29 @@ public final class InputOverlay {
     /** The switch that turns the overlay off for a run; the Gradle plugin sets it from its extension. */
     public static final String ENABLED_PROPERTY = "minecraftmodconventions.clientGameTestRecorder.inputOverlay";
 
-    /** A cap's side in GUI pixels, and the gap between caps: BrainageHUD's keystrokes HUD. */
-    static final int KEY_SIZE = 20;
+    /**
+     * A cap's side in GUI pixels, and the gap between caps. A capital's ink is 5 columns by 7 rows,
+     * so an odd side leaves an even number of spare pixels and centres it exactly. An odd gap makes
+     * a space bar three caps wide ({@code 3 * 21 + 2 * 3 = 69}) the width of two buttons and the
+     * gap, and 33 leaves an even spare for {@code LMB} and {@code RMB}'s 17 columns of ink.
+     */
+    static final int KEY_SIZE = 21;
 
-    static final int KEY_PADDING = 2;
+    static final int KEY_PADDING = 3;
 
     /**
-     * One spare pixel a widened cap keeps beside its label (on the left, {@link #labelX}). The label's ink and its drop
-     * shadow already sit inside the label's advance (the ink is one pixel narrower, the shadow takes
-     * that pixel, {@link #labelX}), so this pixel is not needed to avoid clipping: it keeps a cap
-     * from being exactly as wide as its text.
+     * One spare pixel a widened cap keeps beside its label. The label's ink and its drop
+     * shadow already sit inside the label's advance (the ink is one pixel narrower and the shadow
+     * takes that pixel), and {@link #labelX} centres the ink, so a cap as wide as the advance holds
+     * both. This pixel keeps a cap from being exactly as wide as its text.
      */
     static final int SPARE_PIXEL = 1;
+
+    /** The empty column after a label's last glyph: each glyph's advance is its ink width plus one. */
+    static final int TRAILING_ADVANCE = 1;
+
+    /** The rows of a line below a capital's ink: the line is 9 rows, the ink 7. */
+    static final int SPARE_LINE_ROWS = 2;
 
     /** The hotbar's top edge is 22 pixels above the bottom of the GUI ({@code Hud.java:575}). */
     static final int HOTBAR_HEIGHT = 22;
@@ -245,12 +256,13 @@ public final class InputOverlay {
      * client's key mapping in {@link #mapping}, so a rebound key still lights its cap.
      *
      * <p>LMB, RMB, Shift and CTRL are one width, so Shift and CTRL sit exactly under LMB and RMB:
-     * BrainageHUD's half-cap (31), or the widest of their labels plus {@link #SPARE_PIXEL} when that
-     * is wider. Two buttons and the gap are then as wide as the space bar and the clicks row (64), so
-     * every row under W/A/S/D shares both edges; a font that widens a button widens the space bar
-     * and the clicks row to the same span. Every cap that carries a word is at least as wide as its
-     * label plus {@link #SPARE_PIXEL}, so a label and its shadow stay inside the cap with a pixel to
-     * spare. The single letters keep BrainageHUD's 20-pixel cap.
+     * the half-cap (33), or the widest of their labels plus {@link #SPARE_PIXEL} when that is
+     * wider. Two buttons and the gap are then as wide as
+     * the space bar and the clicks row (69), so every row under W/A/S/D shares both edges. A font
+     * that widens a button widens the space bar and the clicks row to the same span. Every cap that
+     * carries a word is at least as wide as its label plus {@link #SPARE_PIXEL}, so a label and its
+     * shadow stay inside the cap with a pixel to spare. The single letters keep the
+     * {@link #KEY_SIZE} cap.
      */
     static List<Cap> caps(ToIntFunction<String> textWidth) {
         int size = KEY_SIZE;
@@ -445,31 +457,26 @@ public final class InputOverlay {
     }
 
     /**
-     * Where a label starts inside its cap, from the cap's left edge: it centres the label's ink and
-     * its drop shadow as one box and rounds toward the right. With the default font's glyphs, which
-     * advance by their ink width plus one ({@code BitmapProvider.java}, {@code (int) (0.5 +
-     * inkWidth) + 1}), the ink is {@code labelWidth - 1} pixels wide and its shadow
-     * ({@code GlyphInfo.java:14-15}, one pixel right and down) takes the next column, so the box is
-     * {@code labelWidth} wide and starts at {@code labelX}. A 5-pixel {@code W} in a 20-pixel cap
-     * starts at 7 (7 pixels each side of the box). An odd leftover pixel goes to the left of the box,
-     * which centres the ink itself, without its shadow column: CTRL's ink in a 31-pixel button has 4
-     * pixels each side. BrainageHUD's {@code width / 2 - labelWidth / 2}
-     * ({@code KeystrokesHud.java:224-225}) puts that pixel on the right instead. The box ends at
-     * {@code labelX + labelWidth}, inside the cap whenever the cap is at least that wide, so a cap
-     * sized by {@link #caps} never clips the shadow.
+     * Where a label starts inside its cap, from the cap's left edge: it centres the label's ink. A
+     * glyph advances by its ink width plus one ({@code BitmapProvider.java}, {@code (int) (0.5 +
+     * inkWidth) + 1}), so the label's ink is {@code labelWidth - }{@link #TRAILING_ADVANCE} wide. A
+     * lit label has no shadow to fill the advance's last column, so that column is not part of the
+     * box. An odd leftover pixel goes to the right. A 5-pixel {@code W} in a 21-pixel cap starts at
+     * 8, 8 pixels from each side, and in a 20-pixel cap at 7, 7 from the left and 8 from the right.
+     * The figures are the default font's.
      */
     static int labelX(int capWidth, int labelWidth) {
-        return Math.floorDiv(capWidth - labelWidth + 1, 2);
+        return Math.floorDiv(capWidth - (labelWidth - TRAILING_ADVANCE), 2);
     }
 
     /**
-     * Where a label's line starts inside its cap, from the cap's top edge: BrainageHUD's
-     * {@code height / 2 - lineHeight / 2} ({@code KeystrokesHud.java:228-229}), 6 for a 20-pixel cap
-     * and the 9-pixel line. A capital's 7 rows of ink and the shadow's row below them are then 6
-     * pixels from the top and 6 from the bottom of the cap.
+     * Where a label's line starts inside its cap, from the cap's top edge: it centres the rows a
+     * capital's ink fills. A line is {@code lineHeight} rows ({@code Font.lineHeight}, 9) and a
+     * capital's ink is the first {@code lineHeight - }{@link #SPARE_LINE_ROWS} of them, 7, with the
+     * spare rows below. An odd leftover pixel goes to the bottom.
      */
     static int labelY(int capHeight, int lineHeight) {
-        return capHeight / 2 - lineHeight / 2;
+        return Math.floorDiv(capHeight - (lineHeight - SPARE_LINE_ROWS), 2);
     }
 
     /** The clicks-per-second row's text: BrainageHUD's {@code BOTH} format ({@code KeystrokesHud.java:139}). */
