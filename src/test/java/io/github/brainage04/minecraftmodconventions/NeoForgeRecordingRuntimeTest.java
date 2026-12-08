@@ -79,7 +79,7 @@ class NeoForgeRecordingRuntimeTest {
         List<String> names = Files.readAllLines(Path.of(LIST));
 
         assertTrue(names.contains("io/github/brainage04/minecraftmodconventions/ClientGameTestRecordingSession.java"));
-        for (String mixin : List.of("RecordingMinecraftMixin", "RecordingFogRendererMixin", "RecordingRenderSectionRegionMixin", "RecordingSoundEngineMixin", "RecordingSoundLibraryMixin",
+        for (String mixin : List.of("RecordingMinecraftMixin", "RecordingFogRendererMixin", "RecordingRenderSectionRegionMixin", "RecordingRenderSectionMixin", "RecordingRenderRegionCacheMixin", "RecordingSoundEngineMixin", "RecordingSoundLibraryMixin",
                 "RecordingSoundEngineExecutorMixin", "RecordingSoundChannelMixin")) {
             assertTrue(names.contains("io/github/brainage04/minecraftmodconventions/mixin/" + mixin + ".java"), mixin);
         }

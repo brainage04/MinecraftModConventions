@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.SectionPos;
 
 /**
  * What a recording leaves out of the picture. It applies to a film, a film rehearsal and a client
@@ -16,6 +17,8 @@ import net.minecraft.client.Minecraft;
 public final class RecordingView {
     /** The clip height of a view with no clip: no block is below it. */
     public static final int NO_CLIP = Integer.MIN_VALUE;
+
+    private static final int SECTION_LAST_BLOCK = 15;
 
     private static final boolean FILM = GameTestRecorderEnvironment.isFilm();
 
@@ -41,7 +44,7 @@ public final class RecordingView {
 
     /**
      * Draws no block, fluid or block entity below {@code y} (a block height, so {@code y} itself is
-     * drawn) while {@link #active()}, and rebuilds every chunk section that was already drawn on the next client tick. Call
+     * drawn) while {@link #active()}, builds no mesh for a chunk section wholly below it, and rebuilds every chunk section that was already drawn on the next client tick. Call
      * it from a scenario's setup, and {@link #clearClip} when the scenario ends. Entities are not
      * clipped.
      */
@@ -60,6 +63,14 @@ public final class RecordingView {
     /** Whether the block at height {@code y} is left out of this client's picture. */
     public static boolean clips(final int y) {
         return y < clipBelowY && active();
+    }
+
+    /**
+     * Whether every block of the chunk section {@code sectionY} is left out of this client's
+     * picture, so the section needs no mesh: it is neither copied nor compiled.
+     */
+    public static boolean clipsSection(final int sectionY) {
+        return clips(SectionPos.sectionToBlockCoord(sectionY, SECTION_LAST_BLOCK));
     }
 
     private static void setClip(final int y) {

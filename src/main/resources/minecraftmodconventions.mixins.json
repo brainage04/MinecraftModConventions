@@ -11,6 +11,8 @@
     "ClientPacketListenerMixin",
     "RecordingChatComponentMixin",
     "RecordingFogRendererMixin",
+    "RecordingRenderRegionCacheMixin",
+    "RecordingRenderSectionMixin",
     "RecordingRenderSectionRegionMixin",
     "RecordingGuiGraphicsMixin",
     "RecordingGuiMixin",
