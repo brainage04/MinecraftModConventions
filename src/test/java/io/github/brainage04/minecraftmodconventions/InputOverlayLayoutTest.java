@@ -42,6 +42,8 @@ class InputOverlayLayoutTest {
     private static final int SPACE_ADVANCE = 4;
     /** A glyph's advance is its last ink column plus this: the ink's width, one pixel for the gap. */
     private static final int INK_TO_ADVANCE = 2;
+    /** {@code Font.lineHeight}. */
+    private static final int LINE_HEIGHT = 9;
     /** The rows of a capital's ink in {@code ascii.png}. */
     private static final int CAPITAL_INK_ROWS = 7;
 
@@ -305,8 +307,8 @@ class InputOverlayLayoutTest {
                     left, right,
                     label + " in a " + cap.width() + "-pixel cap has " + left + " pixels left and "
                             + right + " right of its ink");
-            if (label.length() == 1 || label.equals("LMB") || label.equals("RMB")) {
-                int top = InputOverlay.labelY(cap.height(), 9);
+            if (!label.equals("Space")) {
+                int top = InputOverlay.labelY(cap.height(), LINE_HEIGHT);
                 assertEquals(top, cap.height() - CAPITAL_INK_ROWS - top, label + " ink rows, top and bottom margins");
             }
         }
