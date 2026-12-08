@@ -10,6 +10,7 @@
     "ClientGameTestInputMixin",
     "ClientPacketListenerMixin",
     "RecordingChatComponentMixin",
+    "RecordingFogRendererMixin",
     "RecordingGuiGraphicsMixin",
     "RecordingGuiMixin",
     "RecordingKeyboardHandlerMixin",
