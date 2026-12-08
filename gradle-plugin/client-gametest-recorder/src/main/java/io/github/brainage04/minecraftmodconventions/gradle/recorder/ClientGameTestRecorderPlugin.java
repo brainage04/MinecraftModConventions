@@ -29,6 +29,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
     private static final String CLIENT_GAMETEST_ENABLED_PROPERTY = "minecraftmodconventions.clientGameTest";
     private static final String RUNTIME_HELPER_GROUP = "io.github.brainage04";
     private static final String RUNTIME_HELPER_NAME = "minecraftmodconventions";
+    static final String RUNTIME_HELPER_VERSION_PROPERTY = "minecraftmodconventions_version";
     private static final String RUNTIME_PROPERTY_PREFIX = "minecraftmodconventions.clientGameTestRecorder.";
 
     @Override
@@ -174,7 +175,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
     }
 
     private static void addRuntimeHelperDependencies(Project project) {
-        Object version = project.findProperty("minecraftmodconventions_version");
+        Object version = project.findProperty(RUNTIME_HELPER_VERSION_PROPERTY);
         if (version == null || version.toString().isBlank()) {
             throw new GradleException(
                     PLUGIN_ID + " requires project property 'minecraftmodconventions_version' "
@@ -260,14 +261,21 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
      * reaches the run that records. Only the recorder's own switches are forwarded: a property the child
      * does not know is harmless, but forwarding every property would copy paths and secrets into a log.
      */
-    private static Provider<List<String>> forwardedProjectProperties(Project project) {
+    /**
+     * The project properties the recorder's child build needs. The child build is a separate Gradle
+     * run that reads only gradle.properties, so a value given with {@code -P} reaches it only here;
+     * the runtime helper version must be one of them, or the client runs the helper version
+     * gradle.properties names while this build resolved another.
+     */
+    static Provider<List<String>> forwardedProjectProperties(Project project) {
         return project.getProviders().provider(() -> {
             List<String> forwarded = new ArrayList<>();
             for (String name : List.of(ClientGameTestRecorderExtension.INPUT_OVERLAY_PROPERTY,
-                    ClientGameTestRecorderExtension.FILM_PROPERTY)) {
+                    ClientGameTestRecorderExtension.FILM_PROPERTY,
+                    RUNTIME_HELPER_VERSION_PROPERTY)) {
                 Object value = project.findProperty(name);
                 if (value != null) {
-                    forwarded.add(name + "=" + value);
+                    forwarded.add(name + "=" + value.toString().strip());
                 }
             }
             return forwarded;

@@ -54,6 +54,17 @@ class ClientGameTestRecorderPluginTest {
     }
 
     @Test
+    void theChildBuildGetsTheRuntimeHelperVersionThisBuildResolved(@TempDir Path temporaryDirectory) throws Exception {
+        Files.writeString(temporaryDirectory.resolve("gradle.properties"), "minecraftmodconventions_version=3.6.0\n");
+        Project project = ProjectBuilder.builder().withProjectDir(temporaryDirectory.toFile()).build();
+        project.getExtensions().getExtraProperties().set("minecraftmodconventions_version", "3.8.1");
+
+        assertEquals(
+                java.util.List.of("minecraftmodconventions_version=3.8.1"),
+                ClientGameTestRecorderPlugin.forwardedProjectProperties(project).get());
+    }
+
+    @Test
     void theInputOverlayPropertyWinsOverTheBuildScriptSetting(@TempDir Path temporaryDirectory) throws Exception {
         Files.writeString(temporaryDirectory.resolve("gradle.properties"), "inputOverlay=false\n");
         Project project = ProjectBuilder.builder().withProjectDir(temporaryDirectory.toFile()).build();
