@@ -146,4 +146,6 @@ tasks.register("stagePluginReleaseArtifacts", Sync) {
 test {
 	useJUnitPlatform()
 	systemProperty "fabric.side", "client"
+	// InputOverlayFlipbookGeometryTest runs the script, so editing it must rerun the tests.
+	inputs.file("scripts/flipbook.py")
 }

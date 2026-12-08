@@ -135,25 +135,30 @@ MIN_GUI_WIDTH = 320
 MIN_GUI_HEIGHT = 240
 OVERLAY_TRANSITION_MS = 100
 INTERVAL_RATIO_DIGITS = 3
-KEY_SIZE = 20
-KEY_GAP = 2
+KEY_SIZE = 21
+KEY_GAP = 3
 KEY_STEP = KEY_SIZE + KEY_GAP
-OVERLAY_SPAN = 64
-OVERLAY_BUTTON = 31
-OVERLAY_HEIGHT = 6 * KEY_STEP - KEY_GAP
+OVERLAY_SPAN = 3 * KEY_SIZE + 2 * KEY_GAP
+OVERLAY_BUTTON = (OVERLAY_SPAN - KEY_GAP) // 2
+OVERLAY_ROWS = 6
+OVERLAY_HEIGHT = OVERLAY_ROWS * KEY_STEP - KEY_GAP
 SCREEN_MARGIN = 5
 HOTBAR_HEIGHT = 22
+# The caps of the default font as (x, y, width) in GUI pixels from the overlay's top left corner, in the order of
+# `InputOverlay.caps` without the clicks row. `InputOverlayFlipbookGeometryTest` runs `overlay_cells` and fails when
+# the Java layout and these disagree, so the numbers above change together with `InputOverlay.KEY_SIZE` and
+# `KEY_PADDING`.
 CAP_CELLS = {"W": (KEY_STEP, 0, KEY_SIZE), "A": (0, KEY_STEP, KEY_SIZE), "S": (KEY_STEP, KEY_STEP, KEY_SIZE),
              "D": (2 * KEY_STEP, KEY_STEP, KEY_SIZE), "Space": (0, 2 * KEY_STEP, OVERLAY_SPAN),
              "LMB": (0, 3 * KEY_STEP, OVERLAY_BUTTON), "RMB": (OVERLAY_SPAN - OVERLAY_BUTTON, 3 * KEY_STEP, OVERLAY_BUTTON),
-             "Shift": (0, 5 * KEY_STEP, OVERLAY_BUTTON), "CTRL": (OVERLAY_SPAN - OVERLAY_BUTTON, 5 * KEY_STEP, OVERLAY_BUTTON)}
+             "SHIFT": (0, 5 * KEY_STEP, OVERLAY_BUTTON), "CTRL": (OVERLAY_SPAN - OVERLAY_BUTTON, 5 * KEY_STEP, OVERLAY_BUTTON)}
 # The part of each cap without its label, as (dx, dy, w, h) in video pixels from the cap's top left corner at GUI scale
 # PATCH_SCALE. They are the strips the frame-format comparison measured (lib.py PATCH) written as offsets from the caps
 # the layout gives, and its thresholds were chosen against them: the caps are translucent, so what a strip reads
 # depends on where it is.
 PATCH_SCALE = 3
 PATCH_OFFSETS = {"W": (3, 10, 40, 8), "A": (4, 10, 30, 8), "S": (4, 10, 30, 8), "D": (5, 10, 30, 8),
-                 "Space": (5, 9, 80, 8), "LMB": (5, 5, 80, 8), "RMB": (5, 5, 80, 8), "Shift": (5, 6, 80, 8),
+                 "Space": (5, 9, 80, 8), "LMB": (5, 5, 80, 8), "RMB": (5, 5, 80, 8), "SHIFT": (5, 6, 80, 8),
                  "CTRL": (5, 6, 80, 8)}
 CAPTION_TEXT_WIDTH = 360
 CAPTION_PADDING = 4
@@ -631,6 +636,17 @@ def effective_gui_scale(width, height, requested=RECORDING_GUI_SCALE) -> int:
            and width // (scale + 1) >= MIN_GUI_WIDTH and height // (scale + 1) >= MIN_GUI_HEIGHT):
         scale += 1
     return scale
+
+
+def overlay_cells() -> dict:
+    """The overlay's caps as name to (x, y, width, height) in GUI pixels, for the test that compares them with
+    `InputOverlay.caps`, the overlay's (width, height) under the key "panel" and the (screen margin, hotbar height)
+    that place it under "margins", and the caps of a 1920x1080 showcase video under "video"."""
+    cells = {name: (x, y, w, KEY_SIZE) for name, (x, y, w) in CAP_CELLS.items()}
+    cells["panel"] = (OVERLAY_SPAN, OVERLAY_HEIGHT)
+    cells["margins"] = (SCREEN_MARGIN, HOTBAR_HEIGHT)
+    cells["video"] = {name: list(rect) for name, rect in overlay_geometry(1920, 1080, SHOWCASE_PROFILE).caps.items()}
+    return cells
 
 
 def overlay_geometry(width, height, profile, gui_scale=None, caps=None, caption=None) -> Geometry:

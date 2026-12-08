@@ -26,9 +26,9 @@ class InputOverlayLayoutTest {
      * {@code Font.width} rounds up ({@code Font.java:121-123}). A space advances 4, a clicks-per-second
      * label is its digits at 6 each plus 32 for the {@code " | "} and {@code " CPS"} around them.
      */
-    private static final ToIntFunction<String> FONT_WIDTH = label -> switch (label) {
+    static final ToIntFunction<String> FONT_WIDTH = label -> switch (label) {
         case "CTRL" -> 24;
-        case "Shift" -> 23;
+        case "SHIFT" -> 28;
         case "Space" -> 30;
         case "LMB", "RMB" -> 18;
         default -> label.endsWith(" CPS")
@@ -144,7 +144,7 @@ class InputOverlayLayoutTest {
                 List.of("forward", "left", "back", "right", "jump", "attack", "use", "cps", "sneak", "sprint"),
                 ids);
         assertEquals(
-                List.of("W", "A", "S", "D", "Space", "LMB", "RMB", "0 | 0 CPS", "Shift", "CTRL"),
+                List.of("W", "A", "S", "D", "Space", "LMB", "RMB", "0 | 0 CPS", "SHIFT", "CTRL"),
                 InputOverlay.caps(FONT_WIDTH).stream().map(InputOverlay.Cap::label).toList());
     }
 
@@ -152,14 +152,14 @@ class InputOverlayLayoutTest {
     void theSprintCapIsInCapitalsLikeLmbAndRmb() {
         assertEquals("CTRL", InputOverlay.SPRINT_LABEL);
         assertEquals("CTRL", cap(InputOverlay.caps(FONT_WIDTH), "sprint").label());
-        assertEquals("Shift", cap(InputOverlay.caps(FONT_WIDTH), "sneak").label());
+        assertEquals("SHIFT", cap(InputOverlay.caps(FONT_WIDTH), "sneak").label());
     }
 
     @Test
     void theCapsSitInBrainageHudsKeystrokesLayout() {
         // KeystrokesHud's layout with 21-pixel caps three pixels apart, W over S, A and D beside it, a space bar
-        // three caps wide, then LMB and RMB, then the clicks-per-second row (KeystrokesHud.java:45-148).
-        // Shift and CTRL follow, as wide as LMB and RMB. The four buttons keep the half-cap's 33 and
+        // three caps wide, then LMB and RMB, then the clicks-per-second row (KeystrokesHud.layout at BrainageHUD edb596e).
+        // SHIFT and CTRL follow, as wide as LMB and RMB. The four buttons keep the half-cap's 33 and
         // every row ends at 69.
         int size = InputOverlay.KEY_SIZE;
         int pad = InputOverlay.KEY_PADDING;
@@ -177,7 +177,7 @@ class InputOverlayLayoutTest {
         assertEquals(new InputOverlay.Cap("use", "RMB", button + pad, (size + pad) * 3, button, size),
                 caps.get(6));
         assertEquals(new InputOverlay.Cap("cps", "0 | 0 CPS", 0, (size + pad) * 4, space, size), caps.get(7));
-        assertEquals(new InputOverlay.Cap("sneak", "Shift", 0, (size + pad) * 5, button, size), caps.get(8));
+        assertEquals(new InputOverlay.Cap("sneak", "SHIFT", 0, (size + pad) * 5, button, size), caps.get(8));
         assertEquals(new InputOverlay.Cap("sprint", "CTRL", button + pad, (size + pad) * 5, button, size),
                 caps.get(9));
     }
@@ -199,7 +199,7 @@ class InputOverlayLayoutTest {
 
     @Test
     void theFourButtonsStayEquallyWideInAWideFont() {
-        // The widest label of the four sets the width of all four, so Shift and CTRL never drift
+        // The widest label of the four sets the width of all four, so SHIFT and CTRL never drift
         // from LMB and RMB.
         ToIntFunction<String> wide = label -> label.equals("CTRL") ? 50 : 18;
         List<InputOverlay.Cap> caps = InputOverlay.caps(wide);
@@ -216,7 +216,7 @@ class InputOverlayLayoutTest {
     @Test
     void everyRowUnderWasdSharesBothEdges() {
         // The buttons are 33 wide, so two buttons and the gap are as wide as the space bar
-        // and the clicks-per-second row (KeystrokesHud.java:107-148). A font that widens a button
+        // and the clicks-per-second row (KeystrokesHud.layout at BrainageHUD edb596e). A font that widens a button
         // widens the whole column with it, so the right edge stays straight.
         ToIntFunction<String> wide = label -> label.equals("CTRL") ? 50 : 18;
         for (ToIntFunction<String> font : List.<ToIntFunction<String>>of(FONT_WIDTH, wide)) {
@@ -235,7 +235,7 @@ class InputOverlayLayoutTest {
     @Test
     void theClicksPerSecondRowSitsUnderLmbAndRmbAndIsAsWideAsTheSpaceBar() {
         // BrainageHUD's row is keySize * 3 + padding * 2 wide and one cap below the mouse buttons
-        // (KeystrokesHud.java:147-148).
+        // (KeystrokesHud.layout at BrainageHUD edb596e).
         List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
         InputOverlay.Cap lmb = cap(caps, "attack");
         InputOverlay.Cap cps = cap(caps, "cps");
@@ -248,7 +248,7 @@ class InputOverlayLayoutTest {
 
     @Test
     void theClicksPerSecondLabelIsBrainageHudsBothFormat() {
-        // KeystrokesHud.java:139: "%d | %d CPS", with 0 shown as 0.
+        // KeystrokesHud.clicksPerSecondText at BrainageHUD edb596e: "%d | %d CPS", with 0 shown as 0.
         assertEquals("0 | 0 CPS", InputOverlay.cpsLabel(0, 0));
         assertEquals("7 | 12 CPS", InputOverlay.cpsLabel(7, 12));
     }
@@ -258,7 +258,7 @@ class InputOverlayLayoutTest {
         // The label's ink is labelWidth - 1 wide. A 5-pixel W in a 20-pixel cap has 7 pixels on
         // the left and 8 on the right.
         assertEquals(7, InputOverlay.labelX(20, 6));
-        // CTRL (24), Shift (23) and LMB (18) in a 31-pixel cap: an odd spare pixel goes to the right.
+        // Advances of 24, 23 and 18 in a 31-pixel cap: an odd spare pixel goes to the right.
         assertEquals(4, InputOverlay.labelX(31, 24));
         assertEquals(4, InputOverlay.labelX(31, 23));
         assertEquals(7, InputOverlay.labelX(31, 18));
@@ -270,7 +270,7 @@ class InputOverlayLayoutTest {
     @Test
     void everyCapsInkIsCentredExactly() throws IOException {
         // Measured from ascii.png (the default font's glyphs): the ink of the last glyph ends one
-        // column before its advance. Every default cap but Shift has an even spare, so both margins are equal.
+        // column before its advance. Every default cap has an even spare, so both margins are equal.
         BufferedImage atlas;
         try (InputStream in = InputOverlayLayoutTest.class.getClassLoader()
                 .getResourceAsStream("assets/minecraft/textures/font/ascii.png")) {
@@ -296,11 +296,8 @@ class InputOverlayLayoutTest {
             int right = cap.width() - 1 - (start + lastInk);
             assertTrue(left >= 0, label + " ink starts left of its cap");
             assertTrue(right >= 0, label + " ink ends right of its cap");
-            // Shift's 22 columns of ink in the 33-pixel button leave an odd spare, so it is one pixel
-            // off. CTRL's 23 columns centre exactly, and no width centres both in the shared span.
-            int allowed = label.equals("Shift") ? 1 : 0;
             assertEquals(
-                    left, right - allowed,
+                    left, right,
                     label + " in a " + cap.width() + "-pixel cap has " + left + " pixels left and "
                             + right + " right of its ink");
             if (!label.equals("Space")) {
@@ -414,7 +411,7 @@ class InputOverlayLayoutTest {
 
     @Test
     void aCapLightsInAHundredMillisecondsAndDimsInTheSameTime() {
-        // KeystrokesHud lights a cap over 100 ms (KeystrokesHud.java:22, :154-165).
+        // KeystrokesHud lights a cap over 100 ms (KeystrokesHud.KEY_TRANSITION_DURATION_NANOS and advanceTransition at BrainageHUD edb596e).
         assertEquals(0.5F, InputOverlay.advance(0.0F, true, 50_000_000L), 1.0E-6F);
         assertEquals(1.0F, InputOverlay.advance(0.0F, true, 100_000_000L), 1.0E-6F);
         assertEquals(1.0F, InputOverlay.advance(0.9F, true, 100_000_000L), 1.0E-6F);
@@ -428,7 +425,7 @@ class InputOverlayLayoutTest {
     @Test
     void anUnlitCapIsBlackAndALitOneIsWhite() {
         // BrainageHUD's keystrokes HUD: a black backdrop at 100/255 with white text, lit to a white
-        // backdrop at the same opacity with black text (KeystrokesHud.java:188-210).
+        // backdrop at the same opacity with black text (KeystrokesHud.render at BrainageHUD edb596e).
         assertEquals(0x64000000, InputOverlay.backdropColour(0.0F));
         assertEquals(0x64FFFFFF, InputOverlay.backdropColour(1.0F));
         assertEquals(0xFFFFFFFF, InputOverlay.textColour(0.0F));
