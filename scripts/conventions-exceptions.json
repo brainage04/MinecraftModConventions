@@ -22,5 +22,9 @@
   "PlaySuggest": {
     ".github/workflows/build.yml": "builds a legacy 1.8.9 edition beside the modern one",
     ".github/workflows/release.yml": "has no release workflow and no publishing settings yet"
+  },
+  "HudRendererLib": {
+    ".github/workflows/build.yml": "not migrated yet: still calls reusable workflows at an old pin with per-mod inputs",
+    ".github/workflows/release.yml": "not migrated yet: still calls reusable workflows at an old pin with per-mod inputs"
   }
 }
