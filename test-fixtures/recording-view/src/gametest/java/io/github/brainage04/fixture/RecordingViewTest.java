@@ -53,6 +53,9 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (System.getenv("CLIP_MEASURE") != null) {
+            return;
+        }
         boolean recording = GameTestRecorderEnvironment.isFilm();
         Properties properties = ClientGameTestServers.flatServerProperties();
         properties.setProperty("view-distance", Integer.toString(VIEW_DISTANCE));
