@@ -149,11 +149,18 @@ test {
 }
 
 // The mixins of the recording view apply only in a recording run, so the repo's own tests cannot reach them.
-// This runs the fixture client GameTest as a plain run and as a recording, which fail when a mixin is gone.
+// This runs the fixture client GameTest as a plain client and as a recording, which fail when a mixin is gone.
+// It needs xvfb-run, ffmpeg and a GL driver, so the build workflow runs it as its own job, not under check.
 tasks.register('recordingViewFixture', Exec) {
     group = 'verification'
-    description = 'Runs test-fixtures/recording-view as a plain client and as a recording.'
+    description = 'Runs test-fixtures/recording-view as a plain client and as a recording (needs xvfb-run and ffmpeg).'
+    dependsOn 'jar'
     workingDir = file('test-fixtures/recording-view')
-    commandLine 'bash', '-c', 'xvfb-run -a ./gradlew --no-daemon --console=plain runClientGameTest && ./gradlew --no-daemon --console=plain recordClientGameTest'
+    inputs.dir('test-fixtures/recording-view/src')
+    inputs.files('test-fixtures/recording-view/build.gradle', 'test-fixtures/recording-view/settings.gradle')
+    inputs.files(tasks.named('jar'))
+    outputs.file(layout.buildDirectory.file('recording-view-fixture.ok'))
+    environment 'EXPECTED_RECORDING_VIEW', 'false'
+    commandLine 'bash', '-c', 'xvfb-run -a ./gradlew --no-daemon --console=plain runClientGameTest && EXPECTED_RECORDING_VIEW=true ./gradlew --no-daemon --console=plain recordClientGameTest'
+    doLast { layout.buildDirectory.file('recording-view-fixture.ok').get().asFile.text = 'ok\n' }
 }
-tasks.named('check') { dependsOn 'recordingViewFixture' }

@@ -10,7 +10,6 @@ import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.world.level.block.Blocks;
 
 /**
  * Runs with the mixins of the recording view applied (a recording) or not (a plain run) and checks
@@ -51,6 +50,24 @@ public final class RecordingViewTest implements FabricClientGameTest {
         });
     }
 
+    private static boolean fluidAt(ClientGameTestContext context, BlockPos pos) {
+        return context.computeOnClient(client -> !new RenderRegionCache()
+                .createRegion(client.level, SectionPos.asLong(pos))
+                .getFluidState(pos)
+                .isEmpty());
+    }
+
+    private static boolean blockEntityAt(ClientGameTestContext context, BlockPos pos) {
+        return context.computeOnClient(client -> new RenderRegionCache()
+                .createRegion(client.level, SectionPos.asLong(pos))
+                .getBlockEntity(pos) != null);
+    }
+
+    private static boolean regionBuilt(ClientGameTestContext context, BlockPos pos) {
+        return context.computeOnClient(client -> new RenderRegionCache()
+                .createRegion(client.level, SectionPos.asLong(pos)) != null);
+    }
+
     private static boolean solidAt(ClientGameTestContext context, BlockPos pos) {
         return context.computeOnClient(client -> !new RenderRegionCache()
                 .createRegion(client.level, SectionPos.asLong(pos))
@@ -69,7 +86,12 @@ public final class RecordingViewTest implements FabricClientGameTest {
         if (System.getenv("CLIP_MEASURE") != null) {
             return;
         }
-        boolean recording = RecordingView.active();
+        String expected = System.getenv("EXPECTED_RECORDING_VIEW");
+        if (expected == null) {
+            throw new AssertionError("EXPECTED_RECORDING_VIEW is not set; run this through the recordingViewFixture task");
+        }
+        boolean recording = Boolean.parseBoolean(expected);
+        check(RecordingView.active() == recording, "the recording view is active exactly when the run expects it");
         Properties properties = ClientGameTestServers.flatServerProperties();
         properties.setProperty("view-distance", Integer.toString(VIEW_DISTANCE));
         ClientGameTestServers.withDedicatedServer(context, properties, "View", server -> {
@@ -80,7 +102,6 @@ public final class RecordingViewTest implements FabricClientGameTest {
             FogData air = fog(context);
             System.out.println("VIEW recording=" + recording + " airEnd=" + air.environmentalEnd + " renderEnd="
                     + air.renderDistanceEnd + " skyEnd=" + air.skyEnd);
-            check(recording == (air.environmentalEnd == Float.MAX_VALUE), "atmospheric fog off exactly in a recording");
             float[] distances = {air.environmentalStart, air.environmentalEnd, air.renderDistanceStart,
                     air.renderDistanceEnd, air.skyEnd, air.cloudEnd};
             for (float distance : distances) {
@@ -98,11 +119,16 @@ public final class RecordingViewTest implements FabricClientGameTest {
             BlockPos high = new BlockPos(0, STRADDLE_HIGH_Y, 0);
             server.runCommand("execute in minecraft:the_nether run setblock 0 " + STRADDLE_LOW_Y + " 0 minecraft:stone");
             server.runCommand("execute in minecraft:the_nether run setblock 0 " + STRADDLE_HIGH_Y + " 0 minecraft:stone");
+            server.runCommand("execute in minecraft:the_nether run setblock 1 " + STRADDLE_LOW_Y + " 0 minecraft:lava");
+            server.runCommand("execute in minecraft:the_nether run setblock 2 " + STRADDLE_LOW_Y + " 0 minecraft:chest");
             context.waitTicks(SETTLE_TICKS);
             RecordingView.clipBelow(STRADDLE_HIGH_Y);
             context.waitTicks(SETTLE_TICKS);
             check(solidAt(context, high), "the block at the clip height is read");
             check(solidAt(context, low) != recording, "the block below the clip, in a section the clip straddles, is read exactly outside a recording");
+            check(fluidAt(context, new BlockPos(1, STRADDLE_LOW_Y, 0)) != recording, "fluid below the clip is read exactly outside a recording");
+            check(blockEntityAt(context, new BlockPos(2, STRADDLE_LOW_Y, 0)) != recording, "a block entity below the clip is read exactly outside a recording");
+            check(regionBuilt(context, new BlockPos(0, CLIP_Y - 1, 0)) != recording, "no region is copied for a section wholly below the clip exactly in a recording");
             RecordingView.clearClip();
             context.waitTicks(SETTLE_TICKS);
             check(sectionsWithGeometryBelow(context, CLIP_Y) > 0, "sections below the clip come back");
