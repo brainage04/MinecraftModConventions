@@ -60,6 +60,12 @@ public final class InputOverlay {
      */
     static final int SPARE_PIXEL = 1;
 
+    /** The empty column after a label's last glyph: each glyph's advance is its ink width plus one. */
+    static final int TRAILING_ADVANCE = 1;
+
+    /** The rows of a line below a capital's ink: the line is 9 rows, the ink 7. */
+    static final int SPARE_LINE_ROWS = 2;
+
     /** The hotbar's top edge is 22 pixels above the bottom of the GUI ({@code Hud.java:575}). */
     static final int HOTBAR_HEIGHT = 22;
 
@@ -379,29 +385,25 @@ public final class InputOverlay {
     }
 
     /**
-     * Where a label starts inside its cap, from the cap's left edge: it centres the label's ink and
-     * its drop shadow as one box and rounds toward the left. With the default font's glyphs, which
-     * advance by their ink width plus one ({@code BitmapProvider.java}, {@code (int) (0.5 +
-     * inkWidth) + 1}), the ink is {@code labelWidth - 1} pixels wide and its shadow
-     * ({@code GlyphInfo.java:14-15}, one pixel right and down) takes the next column, so the box is
-     * {@code labelWidth} wide and starts at {@code labelX}. A 5-pixel {@code W} in a 20-pixel cap
-     * starts at 7 (7 pixels each side of the box), the same x as BrainageHUD's
-     * {@code width / 2 - labelWidth / 2} ({@code KeystrokesHud.java:224-225}); an odd leftover pixel
-     * goes to the right. The box ends at {@code labelX + labelWidth}, inside the cap whenever the cap is
-     * at least that wide, so a cap sized by {@link #caps} never clips the shadow.
+     * Where a label starts inside its cap, from the cap's left edge: it centres the label's ink. A
+     * glyph advances by its ink width plus one ({@code BitmapProvider.java}, {@code (int) (0.5 +
+     * inkWidth) + 1}), so the label's ink is {@code labelWidth - }{@link #TRAILING_ADVANCE} wide. A
+     * lit label has no shadow to fill the advance's last column, so that column is not part of the
+     * box. An odd leftover pixel goes to the right. A 5-pixel {@code W} in a 20-pixel cap starts at
+     * 7, 7 pixels from the left and 8 from the right.
      */
     static int labelX(int capWidth, int labelWidth) {
-        return Math.floorDiv(capWidth - labelWidth, 2);
+        return Math.floorDiv(capWidth - (labelWidth - TRAILING_ADVANCE), 2);
     }
 
     /**
-     * Where a label's line starts inside its cap, from the cap's top edge: BrainageHUD's
-     * {@code height / 2 - lineHeight / 2} ({@code KeystrokesHud.java:228-229}), 6 for a 20-pixel cap
-     * and the 9-pixel line. A capital's 7 rows of ink and the shadow's row below them are then 6
-     * pixels from the top and 6 from the bottom of the cap.
+     * Where a label's line starts inside its cap, from the cap's top edge: it centres the rows a
+     * capital's ink fills. A line is {@code lineHeight} rows ({@code Font.lineHeight}, 9) and a
+     * capital's ink is the first {@code lineHeight - }{@link #SPARE_LINE_ROWS} of them, 7, with the
+     * spare rows below. An odd leftover pixel goes to the bottom.
      */
     static int labelY(int capHeight, int lineHeight) {
-        return capHeight / 2 - lineHeight / 2;
+        return Math.floorDiv(capHeight - (lineHeight - SPARE_LINE_ROWS), 2);
     }
 
     /** The clicks-per-second row's text: BrainageHUD's {@code BOTH} format ({@code KeystrokesHud.java:139}). */

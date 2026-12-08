@@ -42,8 +42,6 @@ class InputOverlayLayoutTest {
     private static final int SPACE_ADVANCE = 4;
     /** A glyph's advance is its last ink column plus this: the ink's width, one pixel for the gap. */
     private static final int INK_TO_ADVANCE = 2;
-    /** The drop shadow's pixel offset from the ink ({@code GlyphInfo.java:14-15}). */
-    private static final int SHADOW_OFFSET = 1;
     /** How far the margin left of a label's ink may differ from the margin right of its shadow. */
     private static final int MAX_MARGIN_DIFFERENCE = 1;
 
@@ -258,22 +256,20 @@ class InputOverlayLayoutTest {
 
     @Test
     void aLabelsInkAndShadowAreCentredAsOneBoxRoundedTowardsTheLeft() {
-        // The label's ink is labelWidth - 1 wide and its drop shadow takes the next column, so the
-        // box is labelWidth wide. A 5-pixel W in a 20-pixel cap has 7 pixels each side; BrainageHUD's
-        // width / 2 - labelWidth / 2 (KeystrokesHud.java:224-225) gives the same 7.
+        // The label's ink is labelWidth - 1 wide. A 5-pixel W in a 20-pixel cap has 7 pixels on
+        // the left and 8 on the right.
         assertEquals(7, InputOverlay.labelX(20, 6));
-        assertEquals(20 / 2 - 6 / 2, InputOverlay.labelX(20, 6));
         // Ctrl (19), Shift (23) and LMB (18) in a 31-pixel button: the odd pixel goes to the right.
         assertEquals(6, InputOverlay.labelX(31, 19));
         assertEquals(4, InputOverlay.labelX(31, 23));
-        assertEquals(6, InputOverlay.labelX(31, 18));
+        assertEquals(7, InputOverlay.labelX(31, 18));
         // A label wider than its cap spills evenly, rounding toward the left.
         assertEquals(-2, InputOverlay.labelX(64, 68));
-        assertEquals(-2, InputOverlay.labelX(64, 67));
+        assertEquals(-1, InputOverlay.labelX(64, 67));
     }
 
     @Test
-    void everyCapsInkAndShadowBoxHasTheSameMarginOnBothSidesToOnePixel() throws IOException {
+    void everyCapsInkHasTheSameMarginOnBothSidesToOnePixel() throws IOException {
         // Measured from ascii.png (the default font's glyphs): the ink of the last glyph ends one
         // column before its advance, and the shadow sits in the column after the ink.
         BufferedImage atlas;
@@ -298,13 +294,13 @@ class InputOverlayLayoutTest {
             assertEquals(FONT_WIDTH.applyAsInt(label), advance, label + " advance in the test's font widths");
             int start = InputOverlay.labelX(cap.width(), advance);
             int left = start + firstInk;
-            int right = cap.width() - 1 - (start + lastInk + SHADOW_OFFSET);
+            int right = cap.width() - 1 - (start + lastInk);
             assertTrue(left >= 0, label + " ink starts left of its cap");
-            assertTrue(right >= 0, label + " shadow ends right of its cap");
+            assertTrue(right >= 0, label + " ink ends right of its cap");
             assertTrue(
                     left <= right && right - left <= MAX_MARGIN_DIFFERENCE,
                     label + " in a " + cap.width() + "-pixel cap has " + left + " pixels left and "
-                            + right + " right of its ink and shadow");
+                            + right + " right of its ink");
         }
     }
 
@@ -335,11 +331,11 @@ class InputOverlayLayoutTest {
     }
 
     @Test
-    void aLabelSitsOnBrainageHudsBaseline() {
-        // KeystrokesHud.java:227-229: height / 2 - lineHeight / 2. For a 20-pixel cap and the
-        // 9-pixel line that is 6, so a capital's 7 rows of ink plus its shadow row (8 rows) have 6
-        // pixels above and 6 below.
+    void aCapitalsSevenInkRowsAreCentredInTheCap() {
+        // The 9-pixel line's first 7 rows hold a capital's ink: 6 above and 7 below in a 20-pixel
+        // cap, 7 and 7 in a 21-pixel cap.
         assertEquals(6, InputOverlay.labelY(20, 9));
+        assertEquals(7, InputOverlay.labelY(21, 9));
     }
 
     @Test
