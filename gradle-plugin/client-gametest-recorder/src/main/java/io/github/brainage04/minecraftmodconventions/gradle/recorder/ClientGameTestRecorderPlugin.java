@@ -67,7 +67,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             task.getRunDirectory().convention(extension.getRunDir());
             task.getRecordingAudioDeviceProjectProperty().convention(extension.getRecordingAudioDeviceProperty());
             task.getRunTaskName().convention(clientGameTestTaskPath(project.getPath()));
-            task.getForwardedProjectProperties().convention(forwardedProjectProperties(project));
+            task.getForwardedGradleArguments().convention(forwardedGradleArguments(project, extension));
             task.getRecordingDisplay().convention(recordingDisplay(project));
             task.getExpectedRenderer().convention(expectedRenderer(project));
             task.getOutputs().upToDateWhen(_ -> false);
@@ -97,7 +97,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
     }
 
     private static void configureProductionGameTests(Project project, ClientGameTestRecorderExtension extension) {
-        addRuntimeHelperDependencies(project);
+        addRuntimeHelperDependencies(project, extension);
         Provider<Boolean> recorderManaged = project.getProviders().environmentVariable("GTR_RECORDING_MANAGED_XVFB")
                 .map(Boolean::parseBoolean)
                 .orElse(false);
@@ -174,7 +174,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                 .orElse(false);
     }
 
-    private static void addRuntimeHelperDependencies(Project project) {
+    private static void addRuntimeHelperDependencies(Project project, ClientGameTestRecorderExtension extension) {
         Object version = project.findProperty(RUNTIME_HELPER_VERSION_PROPERTY);
         if (version == null || version.toString().isBlank()) {
             throw new GradleException(
@@ -182,6 +182,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                             + "when " + PRODUCTION_GAMETESTS_PLUGIN_ID + " is applied."
             );
         }
+        extension.getRuntimeHelperVersion().set(version.toString().strip());
         String dependency = RUNTIME_HELPER_GROUP + ":" + RUNTIME_HELPER_NAME + ":" + version.toString().strip();
         project.getDependencies().add("gametestImplementation", dependency);
         project.getDependencies().add("productionRuntimeMods", dependency);
@@ -257,29 +258,12 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
     }
 
     /**
-     * The project properties the recorded child build is given, so a switch the outer build was run with
-     * reaches the run that records. Only the recorder's own switches are forwarded: a property the child
-     * does not know is harmless, but forwarding every property would copy paths and secrets into a log.
+     * What the recorder's child build is started with: see {@link ChildBuildArguments}. The runtime
+     * helper version is the one {@code addRuntimeHelperDependencies} resolved, read once.
      */
-    /**
-     * The project properties the recorder's child build needs. The child build is a separate Gradle
-     * run that reads only gradle.properties, so a value given with {@code -P} reaches it only here;
-     * the runtime helper version must be one of them, or the client runs the helper version
-     * gradle.properties names while this build resolved another.
-     */
-    static Provider<List<String>> forwardedProjectProperties(Project project) {
-        return project.getProviders().provider(() -> {
-            List<String> forwarded = new ArrayList<>();
-            for (String name : List.of(ClientGameTestRecorderExtension.INPUT_OVERLAY_PROPERTY,
-                    ClientGameTestRecorderExtension.FILM_PROPERTY,
-                    RUNTIME_HELPER_VERSION_PROPERTY)) {
-                Object value = project.findProperty(name);
-                if (value != null) {
-                    forwarded.add(name + "=" + value.toString().strip());
-                }
-            }
-            return forwarded;
-        });
+    static Provider<List<String>> forwardedGradleArguments(Project project, ClientGameTestRecorderExtension extension) {
+        return project.getProviders().provider(() -> ChildBuildArguments.from(
+                project, extension.getRecordingAudioDeviceProperty().get(), extension.getRuntimeHelperVersion().getOrNull()));
     }
 
     private static String runtimeProperty(String name, boolean value) {

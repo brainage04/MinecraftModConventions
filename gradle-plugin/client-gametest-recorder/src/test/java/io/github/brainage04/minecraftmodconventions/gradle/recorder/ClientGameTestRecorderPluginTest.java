@@ -7,6 +7,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -54,14 +57,61 @@ class ClientGameTestRecorderPluginTest {
     }
 
     @Test
-    void theChildBuildGetsTheRuntimeHelperVersionThisBuildResolved(@TempDir Path temporaryDirectory) throws Exception {
-        Files.writeString(temporaryDirectory.resolve("gradle.properties"), "minecraftmodconventions_version=3.6.0\n");
+    void everyPropertyTheOuterBuildWasStartedWithReachesTheChildBuild(@TempDir Path temporaryDirectory) {
         Project project = ProjectBuilder.builder().withProjectDir(temporaryDirectory.toFile()).build();
-        project.getExtensions().getExtraProperties().set("minecraftmodconventions_version", "3.8.1");
+        project.getGradle().getStartParameter().setProjectProperties(new LinkedHashMap<>(Map.of(
+                "minecraft_version", "26.3", "strictQuality", "false")));
+        project.getGradle().getStartParameter().setOffline(true);
 
+        List<String> arguments = ChildBuildArguments.from(project, "recordingAudioDevice", null);
+
+        assertTrue(arguments.contains("--offline"), arguments.toString());
+        assertTrue(arguments.contains("-Pminecraft_version=26.3"), arguments.toString());
+        assertTrue(arguments.contains("-PstrictQuality=false"), arguments.toString());
+    }
+
+    @Test
+    void theRuntimeHelperVersionTheBuildResolvedBeatsTheCommandLineAndIsGivenOnce(@TempDir Path temporaryDirectory) {
+        Project project = ProjectBuilder.builder().withProjectDir(temporaryDirectory.toFile()).build();
+        project.getGradle().getStartParameter().setProjectProperties(
+                new LinkedHashMap<>(Map.of("minecraftmodconventions_version", "3.6.0")));
+
+        List<String> arguments = ChildBuildArguments.from(project, "recordingAudioDevice", "3.8.1");
+
+        assertTrue(arguments.contains("-Pminecraftmodconventions_version=3.8.1"), arguments.toString());
+        assertEquals(1, arguments.stream().filter(argument -> argument.startsWith("-Pminecraftmodconventions_version=")).count());
+    }
+
+    @Test
+    void thePropertyTheTaskSetsItselfIsNotForwarded(@TempDir Path temporaryDirectory) {
+        Project project = ProjectBuilder.builder().withProjectDir(temporaryDirectory.toFile()).build();
+        project.getGradle().getStartParameter().setProjectProperties(
+                new LinkedHashMap<>(Map.of("recordingAudioDevice", "other")));
+
+        assertFalse(ChildBuildArguments.from(project, "recordingAudioDevice", null).stream()
+                .anyMatch(argument -> argument.startsWith("-PrecordingAudioDevice")));
+    }
+
+    @Test
+    void anIncludedBuildAndAnInitScriptAreRepeated(@TempDir Path temporaryDirectory) throws Exception {
+        Path included = Files.createDirectory(temporaryDirectory.resolve("MinecraftModConventions"));
+        Path init = Files.writeString(temporaryDirectory.resolve("init.gradle"), "");
+        Project project = ProjectBuilder.builder().withProjectDir(temporaryDirectory.toFile()).build();
+        project.getGradle().getStartParameter().includeBuild(included.toFile());
+        project.getGradle().getStartParameter().addInitScript(init.toFile());
+
+        List<String> arguments = ChildBuildArguments.from(project, "recordingAudioDevice", null);
+
+        assertEquals(init.toFile().getAbsolutePath(), arguments.get(arguments.indexOf("-I") + 1));
+        assertEquals(included.toFile().getAbsolutePath(), arguments.get(arguments.indexOf("--include-build") + 1));
+    }
+
+    @Test
+    void theRecordedCommandHidesTheValueOfASecretLookingProperty() {
         assertEquals(
-                java.util.List.of("minecraftmodconventions_version=3.8.1"),
-                ClientGameTestRecorderPlugin.forwardedProjectProperties(project).get());
+                List.of("-PsigningPassword=<redacted>", "-Dmaven.token=<redacted>", "-Pminecraft_version=26.3", "--offline"),
+                ChildBuildArguments.redacted(List.of(
+                        "-PsigningPassword=hunter2", "-Dmaven.token=abc", "-Pminecraft_version=26.3", "--offline")));
     }
 
     @Test

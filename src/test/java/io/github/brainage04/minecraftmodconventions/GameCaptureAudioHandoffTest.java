@@ -24,7 +24,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -35,7 +34,8 @@ class GameCaptureAudioHandoffTest {
     private static final int WARMUP_FRAMES = 20_000;
     private static final int MEASURED_FRAMES = 3_000;
     private static final int ROUNDS = 5;
-    private static final int MAX_ROUNDS = 40;
+    private static final int ALLOCATION_ROUNDS = 40;
+    private static final int MAX_DIRTY_ROUNDS = 2;
     private static final int ORDERING_STRESS_ITERATIONS = 200;
     private static final int CAPTURE_FPS = 30;
     private static final int MEMORY_PROBE_WARMUP_READS = 16;
@@ -177,8 +177,8 @@ class GameCaptureAudioHandoffTest {
         for (int i = 0; i < MEMORY_PROBE_WARMUP_READS; i++) {
             threads.getThreadAllocatedBytes(callerId);
         }
-        long[] rounds = new long[ROUNDS];
-        for (int round = 0; round < ROUNDS; round++) {
+        long[] rounds = new long[ALLOCATION_ROUNDS];
+        for (int round = 0; round < ALLOCATION_ROUNDS; round++) {
             long probeStart = threads.getThreadAllocatedBytes(callerId);
             long probeEnd = threads.getThreadAllocatedBytes(callerId);
             long before = threads.getThreadAllocatedBytes(callerId);
@@ -190,10 +190,31 @@ class GameCaptureAudioHandoffTest {
             rounds[round] = threads.getThreadAllocatedBytes(callerId) - before - (probeEnd - probeStart);
         }
         System.out.printf("[GAP_PADDING] frames=%d rounds=%s%n", MEASURED_FRAMES, Arrays.toString(rounds));
-        assertArrayEquals(new long[ROUNDS], rounds);
+        assertAllocationSteady("GAP_PADDING", rounds, List.of(Arrays.toString(rounds)));
         assertEquals(nextIndex - 1, state.writtenFrames);
         assertEquals(nextIndex / GAP_TEST_INDEX_STEP - 1, state.silentFrames);
         assertEquals(state.writtenFrames * GameCaptureAudio.BYTES_PER_FRAME, writtenBytes.get());
+    }
+
+    /**
+     * Passes when at most MAX_DIRTY_ROUNDS rounds allocated and the last ROUNDS rounds did not. The
+     * bound is on all rounds, not only the first ones, so an allocation that recurs every few
+     * thousand frames fails however it is spread.
+     */
+    private static void assertAllocationSteady(String label, long[] roundBytes, List<String> history) {
+        int dirty = 0;
+        for (long bytes : roundBytes) {
+            if (bytes != 0L) {
+                dirty++;
+            }
+        }
+        boolean cleanFinish = true;
+        for (int r = roundBytes.length - ROUNDS; r < roundBytes.length; r++) {
+            cleanFinish &= roundBytes[r] == 0L;
+        }
+        assertTrue(dirty <= MAX_DIRTY_ROUNDS && cleanFinish,
+                label + " allocated in " + dirty + " of " + roundBytes.length + " rounds (at most "
+                        + MAX_DIRTY_ROUNDS + " allowed, and none in the last " + ROUNDS + "): " + history);
     }
 
     @Test
@@ -293,14 +314,14 @@ class GameCaptureAudioHandoffTest {
                 threads.getThreadAllocatedBytes(writerId);
             }
 
-            // The JIT is still compiling when the warmup ends, and code that has not reached C2 allocates
-            // what C2's escape analysis removes, so an early round can allocate once. A per-frame
-            // allocation never stops, so the test passes when ROUNDS rounds in a row allocate nothing on
-            // every thread, within MAX_ROUNDS rounds.
+            // Every round runs. A transient one-off allocation on the sound thread (272 to 1,984 bytes,
+            // once in a run, seen in 8 of 50 runs and not under interpreter-only or C1-only runs) is
+            // tolerated, but at most MAX_DIRTY_ROUNDS dirty rounds in all and a clean finish are not:
+            // an allocation every few thousand frames dirties more rounds than that.
             List<String> history = new ArrayList<>();
-            int cleanRounds = 0;
+            long[] totals = new long[ALLOCATION_ROUNDS];
             long frameIdx = WARMUP_FRAMES;
-            for (int r = 0; r < MAX_ROUNDS && cleanRounds < ROUNDS; r++) {
+            for (int r = 0; r < ALLOCATION_ROUNDS; r++) {
                 long c1 = threads.getThreadAllocatedBytes(callerId);
                 long c2 = threads.getThreadAllocatedBytes(callerId);
                 long cBefore = threads.getThreadAllocatedBytes(callerId);
@@ -322,12 +343,11 @@ class GameCaptureAudioHandoffTest {
                 long writerNet = wAfter - wBefore;
                 assertTrue(drained, "sound writer did not finish the measured round");
                 history.add("caller=" + callerNet + " sound=" + soundNet + " writer=" + writerNet);
-                cleanRounds = callerNet == 0L && soundNet == 0L && writerNet == 0L ? cleanRounds + 1 : 0;
+                totals[r] = callerNet + soundNet + writerNet;
             }
             System.out.printf("[AFTER_%s] frames=%d dropped=%d rounds=%s%n",
                     label, MEASURED_FRAMES, pipeState.droppedFrames, history);
-            assertEquals(ROUNDS, cleanRounds,
-                    label + " never had " + ROUNDS + " allocation-free rounds in a row: " + history);
+            assertAllocationSteady(label, totals, history);
         } finally {
             stopContention.set(true);
             for (Thread contender : contenders) {

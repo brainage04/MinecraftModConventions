@@ -15,6 +15,7 @@ public abstract class ClientGameTestRecorderExtension {
     /** The Gradle property that declares one run a film, so its runtime checks apply without a recording. */
     public static final String FILM_PROPERTY = "film";
 
+    private final Property<String> runtimeHelperVersion;
     private final Property<String> recordingAudioDeviceProperty;
     private final Property<String> recordingAudioDeviceEnv;
     private final Property<String> managedXvfbEnv;
@@ -32,6 +33,7 @@ public abstract class ClientGameTestRecorderExtension {
 
     @Inject
     public ClientGameTestRecorderExtension(ObjectFactory objects, ProjectLayout layout, ProviderFactory providers) {
+        runtimeHelperVersion = objects.property(String.class);
         recordingAudioDeviceProperty = objects.property(String.class).convention("minecraftModConventionsRecordingAudioDevice");
         recordingAudioDeviceEnv = objects.property(String.class).convention("GTR_RECORDING_AUDIO_DEVICE");
         managedXvfbEnv = objects.property(String.class).convention("GTR_RECORDING_MANAGED_XVFB");
@@ -131,5 +133,10 @@ public abstract class ClientGameTestRecorderExtension {
     /** {@link #getFilm} unless {@code -Pfilm} is given, which wins for one run, as {@link #effectiveInputOverlay} does. */
     Provider<Boolean> effectiveFilm() {
         return effectiveFilm;
+    }
+
+    /** The runtime helper version the build resolved, set when the production GameTests plugin applies. */
+    public Property<String> getRuntimeHelperVersion() {
+        return runtimeHelperVersion;
     }
 }
