@@ -23,7 +23,7 @@ import java.util.function.ToIntFunction;
  * caps three pixels apart, W over S, A and D beside it, a space bar three caps wide, then LMB and RMB
  * with the clicks-per-second row under them, black at 100/255 with white text, lit to white at the
  * same opacity with black text, drawn without a shadow, over 100 ms. The row reads {@code 3 | 5 CPS}
- * (LMB, RMB), counting the presses of the last second as that HUD does. Shift and CTRL come last,
+ * (LMB, RMB), counting the presses of the last second as that HUD does. SHIFT and CTRL come last,
  * as wide as LMB and RMB, and the space bar is labelled {@code Space} rather than drawn as a bar.
  *
  * <p>A cap is lit while its key is down and fades out over {@link #TRANSITION_NANOS} after the
@@ -73,7 +73,7 @@ public final class InputOverlay {
     /** The hotbar's top edge is 22 pixels above the bottom of the GUI ({@code Hud.java:575}). */
     static final int HOTBAR_HEIGHT = 22;
 
-    private static final int SCREEN_MARGIN = 5;
+    static final int SCREEN_MARGIN = 5;
     private static final int LINE_GAP = 2;
 
     /** A cap's backdrop: black at 100/255, as BrainageHUD's keystrokes HUD draws it. */
@@ -84,7 +84,7 @@ public final class InputOverlay {
 
     /**
      * The text colour a fully lit cap fades to over {@link #TRANSITION_NANOS}. BrainageHUD fades to
-     * black too ({@code KeystrokesHud.render} at BrainageHUD 88d8cc0). Changing it is this one
+     * black too ({@code KeystrokesHud.render} at BrainageHUD edb596e). Changing it is this one
      * line.
      */
     static final int HELD_TEXT_COLOUR = 0xFF000000;
@@ -95,7 +95,7 @@ public final class InputOverlay {
      */
     static final float HELD_SHADOW_OFF_PROGRESS = 0.5F;
 
-    static final String SNEAK_LABEL = "Shift";
+    static final String SNEAK_LABEL = "SHIFT";
 
     static final String SPRINT_LABEL = "CTRL";
 
@@ -252,10 +252,10 @@ public final class InputOverlay {
     /**
      * The ten caps, in BrainageHUD's keystrokes layout: W over S, A and D beside it, a space bar
      * three caps wide, LMB and RMB, the clicks-per-second row under them (three caps wide, as
-     * {@code KeystrokesHud.layout} draws it), then Shift and CTRL. The ids select the
+     * {@code KeystrokesHud.layout} at BrainageHUD edb596e draws it), then SHIFT and CTRL. The ids select the
      * client's key mapping in {@link #mapping}, so a rebound key still lights its cap.
      *
-     * <p>LMB, RMB, Shift and CTRL are one width, so Shift and CTRL sit exactly under LMB and RMB:
+     * <p>LMB, RMB, SHIFT and CTRL are one width, so SHIFT and CTRL sit exactly under LMB and RMB:
      * the half-cap (33), or the widest of their labels plus {@link #SPARE_PIXEL} when that is
      * wider. Two buttons and the gap are then as wide as
      * the space bar and the clicks row (69), so every row under W/A/S/D shares both edges. A font
@@ -462,7 +462,7 @@ public final class InputOverlay {
      * inkWidth) + 1}), so the label's ink is {@code labelWidth - }{@link #TRAILING_ADVANCE} wide. A
      * lit label has no shadow to fill the advance's last column, so that column is not part of the
      * box. An odd leftover pixel goes to the right. A 5-pixel {@code W} in a 21-pixel cap starts at
-     * 8, 8 pixels from each side, The figures are the default font's.
+     * 8, 8 pixels from each side. The figures are the default font's.
      */
     static int labelX(int capWidth, int labelWidth) {
         return Math.floorDiv(capWidth - (labelWidth - TRAILING_ADVANCE), 2);
@@ -478,7 +478,7 @@ public final class InputOverlay {
         return Math.floorDiv(capHeight - (lineHeight - SPARE_LINE_ROWS), 2);
     }
 
-    /** The clicks-per-second row's text: BrainageHUD's {@code BOTH} format ({@code KeystrokesHud.clicksPerSecondText}). */
+    /** The clicks-per-second row's text: BrainageHUD's {@code BOTH} format ({@code KeystrokesHud.clicksPerSecondText} at BrainageHUD edb596e). */
     static String cpsLabel(int attackClicks, int useClicks) {
         return "%d | %d CPS".formatted(attackClicks, useClicks);
     }

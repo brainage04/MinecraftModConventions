@@ -151,14 +151,14 @@ HOTBAR_HEIGHT = 22
 CAP_CELLS = {"W": (KEY_STEP, 0, KEY_SIZE), "A": (0, KEY_STEP, KEY_SIZE), "S": (KEY_STEP, KEY_STEP, KEY_SIZE),
              "D": (2 * KEY_STEP, KEY_STEP, KEY_SIZE), "Space": (0, 2 * KEY_STEP, OVERLAY_SPAN),
              "LMB": (0, 3 * KEY_STEP, OVERLAY_BUTTON), "RMB": (OVERLAY_SPAN - OVERLAY_BUTTON, 3 * KEY_STEP, OVERLAY_BUTTON),
-             "Shift": (0, 5 * KEY_STEP, OVERLAY_BUTTON), "CTRL": (OVERLAY_SPAN - OVERLAY_BUTTON, 5 * KEY_STEP, OVERLAY_BUTTON)}
+             "SHIFT": (0, 5 * KEY_STEP, OVERLAY_BUTTON), "CTRL": (OVERLAY_SPAN - OVERLAY_BUTTON, 5 * KEY_STEP, OVERLAY_BUTTON)}
 # The part of each cap without its label, as (dx, dy, w, h) in video pixels from the cap's top left corner at GUI scale
 # PATCH_SCALE. They are the strips the frame-format comparison measured (lib.py PATCH) written as offsets from the caps
 # the layout gives, and its thresholds were chosen against them: the caps are translucent, so what a strip reads
 # depends on where it is.
 PATCH_SCALE = 3
 PATCH_OFFSETS = {"W": (3, 10, 40, 8), "A": (4, 10, 30, 8), "S": (4, 10, 30, 8), "D": (5, 10, 30, 8),
-                 "Space": (5, 9, 80, 8), "LMB": (5, 5, 80, 8), "RMB": (5, 5, 80, 8), "Shift": (5, 6, 80, 8),
+                 "Space": (5, 9, 80, 8), "LMB": (5, 5, 80, 8), "RMB": (5, 5, 80, 8), "SHIFT": (5, 6, 80, 8),
                  "CTRL": (5, 6, 80, 8)}
 CAPTION_TEXT_WIDTH = 360
 CAPTION_PADDING = 4
@@ -640,9 +640,12 @@ def effective_gui_scale(width, height, requested=RECORDING_GUI_SCALE) -> int:
 
 def overlay_cells() -> dict:
     """The overlay's caps as name to (x, y, width, height) in GUI pixels, for the test that compares them with
-    `InputOverlay.caps`, and the overlay's (width, height) under the key "panel"."""
+    `InputOverlay.caps`, the overlay's (width, height) under the key "panel" and the (screen margin, hotbar height)
+    that place it under "margins", and the caps of a 1920x1080 showcase video under "video"."""
     cells = {name: (x, y, w, KEY_SIZE) for name, (x, y, w) in CAP_CELLS.items()}
     cells["panel"] = (OVERLAY_SPAN, OVERLAY_HEIGHT)
+    cells["margins"] = (SCREEN_MARGIN, HOTBAR_HEIGHT)
+    cells["video"] = {name: list(rect) for name, rect in overlay_geometry(1920, 1080, SHOWCASE_PROFILE).caps.items()}
     return cells
 
 

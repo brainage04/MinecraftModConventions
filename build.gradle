@@ -146,6 +146,8 @@ tasks.register("stagePluginReleaseArtifacts", Sync) {
 test {
 	useJUnitPlatform()
 	systemProperty "fabric.side", "client"
+	// InputOverlayFlipbookGeometryTest runs the script, so editing it must rerun the tests.
+	inputs.file("scripts/flipbook.py")
 }
 
 // The mixins of the recording view apply only in a recording run, so the repo's own tests cannot reach them.

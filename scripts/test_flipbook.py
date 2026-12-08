@@ -665,6 +665,11 @@ class CollisionTest(unittest.TestCase):
         self.assertEqual((out / "01-earlier.png").read_bytes(), b"ours")
 
 
+# A capital's ink rows in the default font (Font.lineHeight 9 less InputOverlay.SPARE_LINE_ROWS 2): the label starts
+# at the cap's centred row, `InputOverlay.labelY`.
+CAPITAL_INK_ROWS = 7
+
+
 class GeometryTest(unittest.TestCase):
     def test_the_showcase_overlay_and_caption_box_follow_the_recorders_layout(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
@@ -697,11 +702,15 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual(geometry.caps["RMB"][2:], (66, 42))
         self.assertEqual(geometry.caption, (5, 6, 7, 8))
 
-    def test_the_patch_of_a_cap_lies_inside_it_above_its_label(self):
-        geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
-        for name, (x, y, w, h) in flipbook.g_layout(geometry, 1920, 1080).patches:
-            cx, cy, cw, ch = geometry.caps[name]
-            self.assertTrue(cx <= x and x + w <= cx + cw and cy <= y and y + h <= cy + 7 * geometry.gui_scale, name)
+    def test_the_patch_of_a_cap_lies_inside_it_above_its_label_at_every_scale(self):
+        label_top = (flipbook.KEY_SIZE - CAPITAL_INK_ROWS) // 2
+        for width, height, scale in ((1920, 1080, 3), (1280, 600, 2), (320, 240, 1)):
+            geometry = flipbook.overlay_geometry(width, height, "showcase")
+            self.assertEqual(geometry.gui_scale, scale)
+            for name, (x, y, w, h) in flipbook.g_layout(geometry, width, height).patches:
+                cx, cy, cw, ch = geometry.caps[name]
+                self.assertTrue(cx <= x and x + w <= cx + cw and cy <= y and y + h <= cy + label_top * scale,
+                                f"{name} at scale {scale}")
 
     def test_a_rectangle_option_is_four_comma_separated_numbers(self):
         self.assertEqual(flipbook.parse_rect("1,2,3,4"), (1, 2, 3, 4))
