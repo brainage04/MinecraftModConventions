@@ -21,6 +21,7 @@ public final class RecordingView {
 
     private static volatile boolean forced;
     private static volatile int clipBelowY = NO_CLIP;
+    private static volatile boolean redrawPending;
 
     private RecordingView() {}
 
@@ -40,7 +41,7 @@ public final class RecordingView {
 
     /**
      * Draws no block, fluid or block entity below {@code y} (a block height, so {@code y} itself is
-     * drawn) while {@link #active()}, and rebuilds every chunk section that was already drawn. Call
+     * drawn) while {@link #active()}, and rebuilds every chunk section that was already drawn on the next client tick. Call
      * it from a scenario's setup, and {@link #clearClip} when the scenario ends. Entities are not
      * clipped.
      */
@@ -69,9 +70,17 @@ public final class RecordingView {
     }
 
     private static void redraw() {
-        final Minecraft client = Minecraft.getInstance();
-        if (client != null && active()) {
-            client.execute(client.levelExtractor::allChanged);
+        redrawPending = true;
+    }
+
+    /**
+     * Rebuilds the chunk sections once after a change of the view. Called from the client tick, so
+     * a scenario's thread, which may not touch the client, only sets the clip.
+     */
+    public static void tick(final Minecraft client) {
+        if (redrawPending) {
+            redrawPending = false;
+            client.levelExtractor.allChanged();
         }
     }
 }
