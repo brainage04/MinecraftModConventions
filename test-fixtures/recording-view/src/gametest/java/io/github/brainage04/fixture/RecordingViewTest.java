@@ -1,13 +1,16 @@
 package io.github.brainage04.fixture;
 
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
-import io.github.brainage04.minecraftmodconventions.GameTestRecorderEnvironment;
 import io.github.brainage04.minecraftmodconventions.RecordingView;
 import java.util.Properties;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.FogRenderer;
+import net.minecraft.client.renderer.chunk.RenderRegionCache;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.level.block.Blocks;
 
 /**
  * Runs with the mixins of the recording view applied (a recording) or not (a plain run) and checks
@@ -19,6 +22,9 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int VIEW_DISTANCE = 10;
     private static final int RENDER_DISTANCE = 12;
     private static final int SPAWN_Y = 75;
+    private static final int STRADDLE_LOW_Y = 66;
+    private static final int STRADDLE_HIGH_Y = 70;
+    private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
 
     private static FogData fog(ClientGameTestContext context) {
         return context.computeOnClient(client -> {
@@ -37,12 +43,19 @@ public final class RecordingViewTest implements FabricClientGameTest {
         return context.computeOnClient(client -> {
             int count = 0;
             for (var section : client.levelRenderer.visibleSections()) {
-                if (section.getRenderOrigin().getY() + 15 < y && section.getSectionMesh().hasRenderableLayers()) {
+                if (section.getRenderOrigin().getY() + SECTION_LAST < y && section.getSectionMesh().hasRenderableLayers()) {
                     count++;
                 }
             }
             return count;
         });
+    }
+
+    private static boolean solidAt(ClientGameTestContext context, BlockPos pos) {
+        return context.computeOnClient(client -> !new RenderRegionCache()
+                .createRegion(client.level, SectionPos.asLong(pos))
+                .getBlockState(pos)
+                .isAir());
     }
 
     private static void check(boolean condition, String message) {
@@ -56,7 +69,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
         if (System.getenv("CLIP_MEASURE") != null) {
             return;
         }
-        boolean recording = GameTestRecorderEnvironment.isFilm();
+        boolean recording = RecordingView.active();
         Properties properties = ClientGameTestServers.flatServerProperties();
         properties.setProperty("view-distance", Integer.toString(VIEW_DISTANCE));
         ClientGameTestServers.withDedicatedServer(context, properties, "View", server -> {
@@ -68,7 +81,11 @@ public final class RecordingViewTest implements FabricClientGameTest {
             System.out.println("VIEW recording=" + recording + " airEnd=" + air.environmentalEnd + " renderEnd="
                     + air.renderDistanceEnd + " skyEnd=" + air.skyEnd);
             check(recording == (air.environmentalEnd == Float.MAX_VALUE), "atmospheric fog off exactly in a recording");
-            check(recording == (air.renderDistanceEnd == Float.MAX_VALUE), "render distance fog off exactly in a recording");
+            float[] distances = {air.environmentalStart, air.environmentalEnd, air.renderDistanceStart,
+                    air.renderDistanceEnd, air.skyEnd, air.cloudEnd};
+            for (float distance : distances) {
+                check(recording == (distance == Float.MAX_VALUE), "every atmospheric fog distance is off exactly in a recording");
+            }
 
             int below = sectionsWithGeometryBelow(context, CLIP_Y);
             check(below > 0, "the nether has sections below y " + CLIP_Y + " before the clip");
@@ -77,12 +94,21 @@ public final class RecordingViewTest implements FabricClientGameTest {
             int clipped = sectionsWithGeometryBelow(context, CLIP_Y);
             System.out.println("VIEW sectionsWithGeometryBelow before=" + below + " after=" + clipped);
             check(recording ? clipped == 0 : clipped > 0, "sections below the clip have geometry exactly outside a recording");
+            BlockPos low = new BlockPos(0, STRADDLE_LOW_Y, 0);
+            BlockPos high = new BlockPos(0, STRADDLE_HIGH_Y, 0);
+            server.runCommand("setblock 0 " + STRADDLE_LOW_Y + " 0 minecraft:stone");
+            server.runCommand("setblock 0 " + STRADDLE_HIGH_Y + " 0 minecraft:stone");
+            context.waitTicks(SETTLE_TICKS);
+            RecordingView.clipBelow(STRADDLE_HIGH_Y);
+            context.waitTicks(SETTLE_TICKS);
+            check(solidAt(context, high), "the block at the clip height is read");
+            check(solidAt(context, low) != recording, "the block below the clip, in a section the clip straddles, is read exactly outside a recording");
             RecordingView.clearClip();
             context.waitTicks(SETTLE_TICKS);
             check(sectionsWithGeometryBelow(context, CLIP_Y) > 0, "sections below the clip come back");
 
             server.runCommand("effect give @a minecraft:blindness 60 0 true");
-            context.waitTicks(40);
+            context.waitTicks(SETTLE_TICKS);
             FogData blind = fog(context);
             System.out.println("VIEW blindEnd=" + blind.environmentalEnd);
             check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");

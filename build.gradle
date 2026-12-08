@@ -147,3 +147,13 @@ test {
 	useJUnitPlatform()
 	systemProperty "fabric.side", "client"
 }
+
+// The mixins of the recording view apply only in a recording run, so the repo's own tests cannot reach them.
+// This runs the fixture client GameTest as a plain run and as a recording, which fail when a mixin is gone.
+tasks.register('recordingViewFixture', Exec) {
+    group = 'verification'
+    description = 'Runs test-fixtures/recording-view as a plain client and as a recording.'
+    workingDir = file('test-fixtures/recording-view')
+    commandLine 'bash', '-c', 'xvfb-run -a ./gradlew --no-daemon --console=plain runClientGameTest && ./gradlew --no-daemon --console=plain recordClientGameTest'
+}
+tasks.named('check') { dependsOn 'recordingViewFixture' }
