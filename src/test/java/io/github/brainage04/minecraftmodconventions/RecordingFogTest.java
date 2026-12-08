@@ -19,7 +19,7 @@ class RecordingFogTest {
 
     @AfterEach
     void unforce() {
-        RecordingFog.setForced(false);
+        RecordingView.setForced(false);
     }
 
     private static FogData fog() {
@@ -44,7 +44,7 @@ class RecordingFogTest {
 
     @Test
     void aPlainClientKeepsItsFog() {
-        assertFalse(RecordingFog.removed(), "no recording flag is set in the unit tests");
+        assertFalse(RecordingView.active(), "no recording flag is set in the unit tests");
         final FogData data = fog();
 
         RecordingFog.apply(data, FogType.ATMOSPHERIC);
@@ -81,15 +81,15 @@ class RecordingFogTest {
 
     @Test
     void forcingRemovesTheFogWithoutARecording() {
-        RecordingFog.setForced(true);
-        assertTrue(RecordingFog.removed());
+        RecordingView.setForced(true);
+        assertTrue(RecordingView.active());
         final FogData data = fog();
 
         RecordingFog.apply(data, FogType.ATMOSPHERIC);
 
         assertEquals(RecordingFog.OUT_OF_REACH, data.environmentalEnd);
 
-        RecordingFog.setForced(false);
-        assertFalse(RecordingFog.removed());
+        RecordingView.setForced(false);
+        assertFalse(RecordingView.active());
     }
 }

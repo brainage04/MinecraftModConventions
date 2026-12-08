@@ -22,22 +22,7 @@ public final class RecordingFog {
      */
     static final float OUT_OF_REACH = Float.MAX_VALUE;
 
-    private static volatile boolean forced;
-
     private RecordingFog() {}
-
-    /**
-     * Removes the atmospheric fog from every frame of this client, as a recording does, whether or
-     * not one is running. For a tool that renders its own pictures.
-     */
-    public static void setForced(final boolean removed) {
-        forced = removed;
-    }
-
-    /** Whether atmospheric fog is removed: during a film or recording, or while forced. */
-    public static boolean removed() {
-        return forced || GameTestRecorderEnvironment.isFilm();
-    }
 
     /** Pushes every distance of {@code data} out of reach when {@code type} is atmospheric. */
     static void remove(final FogData data, final FogType type) {
@@ -52,9 +37,9 @@ public final class RecordingFog {
         data.cloudEnd = OUT_OF_REACH;
     }
 
-    /** {@link #remove} when {@link #removed()}; what the mixin calls once per frame. */
+    /** {@link #remove} while {@link RecordingView#active()}; what the mixin calls once per frame. */
     public static void apply(final FogData data, final FogType type) {
-        if (removed()) {
+        if (RecordingView.active()) {
             remove(data, type);
         }
     }
