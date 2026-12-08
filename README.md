@@ -42,7 +42,7 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 The build also runs `scripts/conventions_check.py`: no `todo` or `notes` file at the repo root or in `docs/`, and the workflows, Gradle wrapper, `LICENSE`, `.editorconfig`, `.gitattributes` and `.java-version` match the template commit named in `scripts/conventions-template-ref`. A mod that cannot match a file is listed with its reason in `scripts/conventions-exceptions.json`. A mod that needs a dynamic client GameTest profile (a profile chosen by `workflow_dispatch` input or tag) keeps its own `build.yml` and is listed there.
 
-Films on 3.8: a film that changes a [film profile](#film-profile) setting (`fov`, `cameraType`, `renderDistance`, `particles`, `hideGui`, `guiScale`) fails R6 unless it calls `allowSetting` for the stage or `allowSettingForTake` for the take. `endStage` with a hold and `showStepAndHold` now add the [minimum caption time](#shooting-a-recording) in film runs, so a film that relied on a short hold gets longer. SimpleTPA's film is the one the 3.8.0 notes name. No other mod's film was checked for either change.
+Films on 3.8: a film that changes a [film profile](#film-profile) setting (`fov`, `cameraType`, `renderDistance`, `particles`, `hideGui`, `guiScale`) fails R6 unless it calls `allowSetting` for the stage or `allowSettingForTake` for the take. `endStage` with a hold and `showStepAndHold` now add the [minimum caption time](#shooting-a-recording) in every client GameTest that calls them, filmed or not (neither method checks for a film run), so a test that relied on a short hold or none gets longer. SimpleTPA's film is the one the 3.8.0 notes name. No other mod's film was checked for either change.
 
 ## Plugins
 
