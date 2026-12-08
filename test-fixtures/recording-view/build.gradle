@@ -1,0 +1,44 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.3'
+    id 'io.github.brainage04.client-gametest-recorder'
+}
+version = '1.0.0'
+group = 'io.github.brainage04.fixture'
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.fabricmc.net/' }
+}
+def conventionsProperties = new Properties()
+file('../../gradle.properties').withInputStream { conventionsProperties.load(it) }
+def conventionsVersion = conventionsProperties.getProperty('mod_version')
+dependencies {
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.19.5'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.165.0+26.3'
+    implementation files("../../build/libs/minecraftmodconventions-${conventionsVersion}.jar")
+}
+fabricApi {
+    configureTests {
+        enableGameTests = false
+        createSourceSet = true
+        enableClientGameTests = true
+    }
+}
+java {
+    sourceCompatibility = JavaVersion.VERSION_25
+    targetCompatibility = JavaVersion.VERSION_25
+}
+clientGameTestRecorder {
+    film = false
+}
+configurations.configureEach {
+    exclude group: 'io.github.brainage04', module: 'minecraftmodconventions'
+}
+tasks.withType(JavaCompile).configureEach {
+    dependsOn gradle.includedBuilds.find { it.projectDir == file('../..') }.task(':jar')
+}
+tasks.named('prepareClientGameTestRun') {
+    doLast {
+        file('build/run/clientGameTest/eula.txt').text = 'eula=true\n'
+    }
+}

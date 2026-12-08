@@ -147,3 +147,23 @@ test {
 	useJUnitPlatform()
 	systemProperty "fabric.side", "client"
 }
+
+// The mixins of the recording view apply only in a recording run, so the repo's own tests cannot reach them.
+// This runs the fixture client GameTest as a plain client and as a recording, which fail when a mixin is gone.
+// It needs xvfb-run, ffmpeg and a GL driver, so the build workflow runs it as its own job, not under check.
+tasks.register('recordingViewFixture', Exec) {
+    group = 'verification'
+    description = 'Runs test-fixtures/recording-view as a plain client and as a recording (needs xvfb-run and ffmpeg).'
+    dependsOn 'jar', ':gradle-plugin:client-gametest-recorder:jar', ':gradle-plugin:production-gametests:jar'
+    workingDir = file('test-fixtures/recording-view')
+    inputs.dir('test-fixtures/recording-view/src')
+    inputs.files('test-fixtures/recording-view/build.gradle', 'test-fixtures/recording-view/settings.gradle')
+    inputs.files(tasks.named('jar'))
+    inputs.dir('gradle-plugin/client-gametest-recorder/src')
+    inputs.dir('gradle-plugin/production-gametests/src')
+    inputs.files('gradle-plugin/client-gametest-recorder/build.gradle', 'gradle-plugin/production-gametests/build.gradle', 'gradle/plugin-component.gradle', 'gradle.properties', 'settings.gradle')
+    outputs.file(layout.buildDirectory.file('recording-view-fixture.ok'))
+    environment 'EXPECTED_RECORDING_VIEW', 'false'
+    commandLine 'bash', '-c', "xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --no-daemon --console=plain runClientGameTest && EXPECTED_RECORDING_VIEW=true ./gradlew --no-daemon --console=plain recordClientGameTest"
+    doLast { layout.buildDirectory.file('recording-view-fixture.ok').get().asFile.text = 'ok\n' }
+}

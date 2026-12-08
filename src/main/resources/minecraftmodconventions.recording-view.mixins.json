@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "io.github.brainage04.minecraftmodconventions.mixin",
+  "plugin": "io.github.brainage04.minecraftmodconventions.RecordingViewMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "RecordingFogRendererMixin",
+    "RecordingRenderRegionCacheMixin",
+    "RecordingRenderSectionMixin",
+    "RecordingRenderSectionRegionMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

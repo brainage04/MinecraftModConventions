@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "io.github.brainage04.fixture.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["SectionBuildCounterMixin"],
+  "injectors": {"defaultRequire": 1}
+}

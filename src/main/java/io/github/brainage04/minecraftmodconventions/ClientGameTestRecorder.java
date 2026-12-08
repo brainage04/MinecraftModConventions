@@ -71,6 +71,7 @@ public final class ClientGameTestRecorder {
         try {
             context.runOnClient(client -> RuntimeChecks.endFilm());
         } finally {
+            RecordingView.clearClip();
             context.runOnClient(client -> {
                 if (ClientGameTestRecordingSession.isEnabled() && client.level != null) {
                     throw new IllegalStateException("Stop recording after disconnecting from the world.");
