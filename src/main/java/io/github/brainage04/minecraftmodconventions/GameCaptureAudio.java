@@ -164,7 +164,16 @@ public final class GameCaptureAudio {
     }
 
     public static void setExecutor(final SoundEngineExecutor soundExecutor) {
-        executor = (IRecordingSoundExecutor) soundExecutor;
+        if (!isEnabled()) {
+            return;
+        }
+        if (!(soundExecutor instanceof final IRecordingSoundExecutor recordingExecutor)) {
+            throw new IllegalStateException(
+                    "The sound engine executor does not implement IRecordingSoundExecutor: add"
+                            + " RecordingSoundEngineExecutorMixin and RecordingSoundChannelMixin to"
+                            + " the mod's mixin config (neoforge-recording-runtime.txt lists them)");
+        }
+        executor = recordingExecutor;
     }
 
     public static void deviceOpened(final long openedDevice) {

@@ -47,11 +47,6 @@ jobs:
       prepare_baritone: ${{ steps.props.outputs.prepare_baritone }}
       prepare_siblings: ${{ steps.props.outputs.prepare_siblings }}
       client_gametest_profile: ${{ steps.props.outputs.client_gametest_profile }}
-      publish_modrinth: ${{ steps.props.outputs.publish_modrinth }}
-      publish_curseforge: ${{ steps.props.outputs.publish_curseforge }}
-      curseforge_project_slug: ${{ steps.props.outputs.curseforge_project_slug }}
-      additional_artifact_pattern: ${{ steps.props.outputs.additional_artifact_pattern }}
-      release_name: ${{ steps.props.outputs.release_name }}
     steps:
       - name: checkout repository
         uses: actions/checkout@v5
@@ -61,53 +56,32 @@ jobs:
         shell: bash
         run: |
           # Every per-mod CI input lives in gradle.properties, so the caller workflows are identical in every mod.
-          get() { sed -n "s/^$1=//p" gradle.properties | tail -n 1 | tr -d '\r'; }
+          get() { sed -n -E "s/^$1[[:space:]]*=[[:space:]]*//p" gradle.properties | tail -n 1 | tr -d '\r' | sed -E 's/[[:space:]]+$//'; }
           flag() {
             local value
             value="$(get "$1")"
             value="${value:-$2}"
             if [ "${value}" != true ] && [ "${value}" != false ]; then
-              echo "gradle.properties: $1 must be true or false, not '${value}'"
+              echo "gradle.properties: $1 must be true or false, not '${value}'" >&2
               exit 1
             fi
             printf '%s' "${value}"
           }
           runner="$(get ci_runner)"
-          build_task="$(get ci_build_task)"
-          publish_curseforge="$(flag ci_publish_curseforge true)"
-          slug="$(get curseforge_project_slug)"
-          if [ "${publish_curseforge}" = true ] && [ -z "${slug}" ]; then
-            echo "gradle.properties: curseforge_project_slug is required while ci_publish_curseforge is true"
+          runner="${runner:-\"ubuntu-24.04\"}"
+          if ! printf '%s' "${runner}" | jq -e 'type == "string" or (type == "array" and all(type == "string"))' > /dev/null; then
+            echo "gradle.properties: ci_runner must be a JSON string such as \"ubuntu-24.04\" or an array of strings such as [\"self-hosted\",\"minecraft\"], not '${runner}'" >&2
             exit 1
           fi
           prepare_baritone="$(flag ci_prepare_baritone false)"
-          publish_modrinth="$(flag ci_publish_modrinth true)"
-          pattern=''
-          release_name=''
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then
-            mod_name="$(get mod_name)"
-            archives_base_name="$(get archives_base_name)"
-            if [ -z "${mod_name}" ] || [ -z "${archives_base_name}" ]; then
-              echo "gradle.properties: mod_name and archives_base_name are required to release"
-              exit 1
-            fi
-            release_name="${mod_name} ${GITHUB_REF_NAME}"
-            if [ -d neoforge ]; then
-              pattern="${archives_base_name}-neoforge-*.jar"
-            fi
-          fi
+          build_task="$(get ci_build_task)"
           {
-            echo "runner=${runner:-\"ubuntu-24.04\"}"
+            echo "runner=${runner}"
             echo "is_template=$([ "${GITHUB_REPOSITORY}" = brainage04/ModernMinecraftModTemplate ] && echo true || echo false)"
             echo "build_task=${build_task:-build}"
             echo "prepare_baritone=${prepare_baritone}"
             echo "prepare_siblings=$(get ci_prepare_siblings)"
             echo "client_gametest_profile=$(get ci_client_gametest_profile)"
-            echo "publish_modrinth=${publish_modrinth}"
-            echo "publish_curseforge=${publish_curseforge}"
-            echo "curseforge_project_slug=${slug}"
-            echo "additional_artifact_pattern=${pattern}"
-            echo "release_name=${release_name}"
           } >> "${GITHUB_OUTPUT}"
 
   production-gametests:

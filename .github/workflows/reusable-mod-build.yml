@@ -37,11 +37,6 @@ jobs:
       prepare_baritone: ${{ steps.props.outputs.prepare_baritone }}
       prepare_siblings: ${{ steps.props.outputs.prepare_siblings }}
       client_gametest_profile: ${{ steps.props.outputs.client_gametest_profile }}
-      publish_modrinth: ${{ steps.props.outputs.publish_modrinth }}
-      publish_curseforge: ${{ steps.props.outputs.publish_curseforge }}
-      curseforge_project_slug: ${{ steps.props.outputs.curseforge_project_slug }}
-      additional_artifact_pattern: ${{ steps.props.outputs.additional_artifact_pattern }}
-      release_name: ${{ steps.props.outputs.release_name }}
     steps:
       - name: checkout repository
         uses: actions/checkout@v5
@@ -51,53 +46,32 @@ jobs:
         shell: bash
         run: |
           # Every per-mod CI input lives in gradle.properties, so the caller workflows are identical in every mod.
-          get() { sed -n "s/^$1=//p" gradle.properties | tail -n 1 | tr -d '\r'; }
+          get() { sed -n -E "s/^$1[[:space:]]*=[[:space:]]*//p" gradle.properties | tail -n 1 | tr -d '\r' | sed -E 's/[[:space:]]+$//'; }
           flag() {
             local value
             value="$(get "$1")"
             value="${value:-$2}"
             if [ "${value}" != true ] && [ "${value}" != false ]; then
-              echo "gradle.properties: $1 must be true or false, not '${value}'"
+              echo "gradle.properties: $1 must be true or false, not '${value}'" >&2
               exit 1
             fi
             printf '%s' "${value}"
           }
           runner="$(get ci_runner)"
-          build_task="$(get ci_build_task)"
-          publish_curseforge="$(flag ci_publish_curseforge true)"
-          slug="$(get curseforge_project_slug)"
-          if [ "${publish_curseforge}" = true ] && [ -z "${slug}" ]; then
-            echo "gradle.properties: curseforge_project_slug is required while ci_publish_curseforge is true"
+          runner="${runner:-\"ubuntu-24.04\"}"
+          if ! printf '%s' "${runner}" | jq -e 'type == "string" or (type == "array" and all(type == "string"))' > /dev/null; then
+            echo "gradle.properties: ci_runner must be a JSON string such as \"ubuntu-24.04\" or an array of strings such as [\"self-hosted\",\"minecraft\"], not '${runner}'" >&2
             exit 1
           fi
           prepare_baritone="$(flag ci_prepare_baritone false)"
-          publish_modrinth="$(flag ci_publish_modrinth true)"
-          pattern=''
-          release_name=''
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then
-            mod_name="$(get mod_name)"
-            archives_base_name="$(get archives_base_name)"
-            if [ -z "${mod_name}" ] || [ -z "${archives_base_name}" ]; then
-              echo "gradle.properties: mod_name and archives_base_name are required to release"
-              exit 1
-            fi
-            release_name="${mod_name} ${GITHUB_REF_NAME}"
-            if [ -d neoforge ]; then
-              pattern="${archives_base_name}-neoforge-*.jar"
-            fi
-          fi
+          build_task="$(get ci_build_task)"
           {
-            echo "runner=${runner:-\"ubuntu-24.04\"}"
+            echo "runner=${runner}"
             echo "is_template=$([ "${GITHUB_REPOSITORY}" = brainage04/ModernMinecraftModTemplate ] && echo true || echo false)"
             echo "build_task=${build_task:-build}"
             echo "prepare_baritone=${prepare_baritone}"
             echo "prepare_siblings=$(get ci_prepare_siblings)"
             echo "client_gametest_profile=$(get ci_client_gametest_profile)"
-            echo "publish_modrinth=${publish_modrinth}"
-            echo "publish_curseforge=${publish_curseforge}"
-            echo "curseforge_project_slug=${slug}"
-            echo "additional_artifact_pattern=${pattern}"
-            echo "release_name=${release_name}"
           } >> "${GITHUB_OUTPUT}"
 
   build:
@@ -123,17 +97,24 @@ jobs:
         env:
           IS_TEMPLATE: ${{ needs.config.outputs.is_template }}
         run: |
-          # The conventions script comes from the release this repository's build.yml pins, and the
-          # template is the single source of the files every mod keeps identical.
-          pin="$(grep -ho 'reusable-mod-build\.yml@[^[:space:]]*' .github/workflows/build.yml | head -n 1 | cut -d@ -f2)"
+          # The conventions script comes from the release this repo's workflow pins, and the template files
+          # every mod keeps identical come from the template commit that release records.
+          pin="$(grep -hE '^[^#]*uses:[[:space:]]*[^[:space:]]*reusable-mod-build\.yml@' .github/workflows/*.yml | head -n 1 | sed -E "s/.*reusable-mod-build\.yml@//; s/[\"'[:space:]#].*//")"
           if [ -z "${pin}" ]; then
-            echo ".github/workflows/build.yml does not call reusable-mod-build.yml at a tag"
+            echo "No workflow in .github/workflows calls reusable-mod-build.yml at a tag, branch or commit"
             exit 1
           fi
-          git clone --quiet --depth 1 --branch "${pin}" https://github.com/brainage04/MinecraftModConventions.git "${RUNNER_TEMP}/conventions"
+          fetch_at() {
+            git init -q "$1"
+            git -C "$1" remote add origin "$2"
+            git -C "$1" fetch -q --depth 1 origin "$3"
+            git -C "$1" checkout -q --detach FETCH_HEAD
+          }
+          fetch_at "${RUNNER_TEMP}/conventions" https://github.com/brainage04/MinecraftModConventions.git "${pin}"
           template_args=()
           if [ "${IS_TEMPLATE}" != true ]; then
-            git clone --quiet --depth 1 https://github.com/brainage04/ModernMinecraftModTemplate.git "${RUNNER_TEMP}/template"
+            template_ref="$(tr -d '[:space:]' < "${RUNNER_TEMP}/conventions/scripts/conventions-template-ref")"
+            fetch_at "${RUNNER_TEMP}/template" https://github.com/brainage04/ModernMinecraftModTemplate.git "${template_ref}"
             template_args=(--template "${RUNNER_TEMP}/template")
           fi
           python3 "${RUNNER_TEMP}/conventions/scripts/conventions_check.py" . --name "${GITHUB_REPOSITORY#*/}" "${template_args[@]}"
