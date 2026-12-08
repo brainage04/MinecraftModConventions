@@ -640,9 +640,11 @@ def effective_gui_scale(width, height, requested=RECORDING_GUI_SCALE) -> int:
 
 def overlay_cells() -> dict:
     """The overlay's caps as name to (x, y, width, height) in GUI pixels, for the test that compares them with
-    `InputOverlay.caps`, and the overlay's (width, height) under the key "panel"."""
+    `InputOverlay.caps`, the overlay's (width, height) under the key "panel" and the (screen margin, hotbar height)
+    that place it under "margins"."""
     cells = {name: (x, y, w, KEY_SIZE) for name, (x, y, w) in CAP_CELLS.items()}
     cells["panel"] = (OVERLAY_SPAN, OVERLAY_HEIGHT)
+    cells["margins"] = (SCREEN_MARGIN, HOTBAR_HEIGHT)
     return cells
 
 

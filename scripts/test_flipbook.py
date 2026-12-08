@@ -665,6 +665,11 @@ class CollisionTest(unittest.TestCase):
         self.assertEqual((out / "01-earlier.png").read_bytes(), b"ours")
 
 
+# A capital's ink rows in the default font (Font.lineHeight 9 less InputOverlay.SPARE_LINE_ROWS 2): the label starts
+# at the cap's centred row, `InputOverlay.labelY`.
+CAPITAL_INK_ROWS = 7
+
+
 class GeometryTest(unittest.TestCase):
     def test_the_showcase_overlay_and_caption_box_follow_the_recorders_layout(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
@@ -699,9 +704,10 @@ class GeometryTest(unittest.TestCase):
 
     def test_the_patch_of_a_cap_lies_inside_it_above_its_label(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
+        label_top = (flipbook.KEY_SIZE - CAPITAL_INK_ROWS) // 2
         for name, (x, y, w, h) in flipbook.g_layout(geometry, 1920, 1080).patches:
             cx, cy, cw, ch = geometry.caps[name]
-            self.assertTrue(cx <= x and x + w <= cx + cw and cy <= y and y + h <= cy + 7 * geometry.gui_scale, name)
+            self.assertTrue(cx <= x and x + w <= cx + cw and cy <= y and y + h <= cy + label_top * geometry.gui_scale, name)
 
     def test_a_rectangle_option_is_four_comma_separated_numbers(self):
         self.assertEqual(flipbook.parse_rect("1,2,3,4"), (1, 2, 3, 4))
