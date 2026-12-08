@@ -1,0 +1,30 @@
+{
+  "BrainageLib": {
+    ".github/workflows/build.yml": "not migrated yet: still calls reusable workflows at an old pin with per-mod inputs",
+    ".github/workflows/release.yml": "publishes to Maven Central in its own job besides the shared release"
+  },
+  "ContainerExport": {
+    ".github/workflows/build.yml": "not migrated yet: still calls reusable workflows at an old pin with per-mod inputs",
+    ".github/workflows/release.yml": "has no release workflow and no publishing settings yet"
+  },
+  "TwitchPlaysMinecraft": {
+    ".github/workflows/build.yml": "dispatch inputs choose the client GameTest profile and recording, and tags use the all profile",
+    ".github/workflows/release.yml": "releases to GitHub only and prepares a Baritone fork"
+  },
+  "ActionAssist": {
+    ".github/workflows/build.yml": "builds one jar pair per Minecraft target",
+    ".github/workflows/release.yml": "releases one jar pair per Minecraft target"
+  },
+  "AutoSleep": {
+    ".github/workflows/build.yml": "is also called by the release workflow as its verify job",
+    ".github/workflows/release.yml": "builds and publishes its own multi-target jars"
+  },
+  "PlaySuggest": {
+    ".github/workflows/build.yml": "builds a legacy 1.8.9 edition beside the modern one",
+    ".github/workflows/release.yml": "has no release workflow and no publishing settings yet"
+  },
+  "HudRendererLib": {
+    ".github/workflows/build.yml": "not migrated yet: still calls reusable workflows at an old pin with per-mod inputs",
+    ".github/workflows/release.yml": "not migrated yet: still calls reusable workflows at an old pin with per-mod inputs"
+  }
+}

@@ -3,11 +3,6 @@ name: reusable production GameTests
 on:
   workflow_call:
     inputs:
-      runner:
-        description: JSON runs-on value, a runner label or an array of labels
-        required: false
-        default: '"ubuntu-24.04"'
-        type: string
       java_version:
         description: JDK version used by the Fabric build
         required: false
@@ -28,21 +23,6 @@ on:
         required: false
         default: 20
         type: number
-      client_gametest_profile:
-        description: Optional client GameTest profile exposed to production runs
-        required: false
-        default: ''
-        type: string
-      prepare_baritone:
-        description: Build the required local Baritone fork before the consumer
-        required: false
-        default: false
-        type: boolean
-      prepare_siblings:
-        description: Space-separated brainage04 repositories to clone into ../<name> and publish to their build/local-repo before the consumer; Name for the default branch, Name@ref (branch, tag or full sha) to pin
-        required: false
-        default: ''
-        type: string
       git_ssh_repositories:
         description: Space-separated brainage04 repositories whose HTTPS clone URL, https://github.com/brainage04/<name>.git, is cloned over SSH with the git_ssh_key secret during this job; required with git_ssh_key
         required: false
@@ -57,8 +37,82 @@ permissions:
   contents: read
 
 jobs:
+  config:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      runner: ${{ steps.props.outputs.runner }}
+      is_template: ${{ steps.props.outputs.is_template }}
+      build_task: ${{ steps.props.outputs.build_task }}
+      prepare_baritone: ${{ steps.props.outputs.prepare_baritone }}
+      prepare_siblings: ${{ steps.props.outputs.prepare_siblings }}
+      client_gametest_profile: ${{ steps.props.outputs.client_gametest_profile }}
+      publish_modrinth: ${{ steps.props.outputs.publish_modrinth }}
+      publish_curseforge: ${{ steps.props.outputs.publish_curseforge }}
+      curseforge_project_slug: ${{ steps.props.outputs.curseforge_project_slug }}
+      additional_artifact_pattern: ${{ steps.props.outputs.additional_artifact_pattern }}
+      release_name: ${{ steps.props.outputs.release_name }}
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v5
+
+      - name: read CI settings from gradle.properties
+        id: props
+        shell: bash
+        run: |
+          # Every per-mod CI input lives in gradle.properties, so the caller workflows are identical in every mod.
+          get() { sed -n "s/^$1=//p" gradle.properties | tail -n 1 | tr -d '\r'; }
+          flag() {
+            local value
+            value="$(get "$1")"
+            value="${value:-$2}"
+            if [ "${value}" != true ] && [ "${value}" != false ]; then
+              echo "gradle.properties: $1 must be true or false, not '${value}'"
+              exit 1
+            fi
+            printf '%s' "${value}"
+          }
+          runner="$(get ci_runner)"
+          build_task="$(get ci_build_task)"
+          publish_curseforge="$(flag ci_publish_curseforge true)"
+          slug="$(get curseforge_project_slug)"
+          if [ "${publish_curseforge}" = true ] && [ -z "${slug}" ]; then
+            echo "gradle.properties: curseforge_project_slug is required while ci_publish_curseforge is true"
+            exit 1
+          fi
+          prepare_baritone="$(flag ci_prepare_baritone false)"
+          publish_modrinth="$(flag ci_publish_modrinth true)"
+          pattern=''
+          release_name=''
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            mod_name="$(get mod_name)"
+            archives_base_name="$(get archives_base_name)"
+            if [ -z "${mod_name}" ] || [ -z "${archives_base_name}" ]; then
+              echo "gradle.properties: mod_name and archives_base_name are required to release"
+              exit 1
+            fi
+            release_name="${mod_name} ${GITHUB_REF_NAME}"
+            if [ -d neoforge ]; then
+              pattern="${archives_base_name}-neoforge-*.jar"
+            fi
+          fi
+          {
+            echo "runner=${runner:-\"ubuntu-24.04\"}"
+            echo "is_template=$([ "${GITHUB_REPOSITORY}" = brainage04/ModernMinecraftModTemplate ] && echo true || echo false)"
+            echo "build_task=${build_task:-build}"
+            echo "prepare_baritone=${prepare_baritone}"
+            echo "prepare_siblings=$(get ci_prepare_siblings)"
+            echo "client_gametest_profile=$(get ci_client_gametest_profile)"
+            echo "publish_modrinth=${publish_modrinth}"
+            echo "publish_curseforge=${publish_curseforge}"
+            echo "curseforge_project_slug=${slug}"
+            echo "additional_artifact_pattern=${pattern}"
+            echo "release_name=${release_name}"
+          } >> "${GITHUB_OUTPUT}"
+
   production-gametests:
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    needs: config
+    runs-on: ${{ fromJSON(needs.config.outputs.runner) }}
     # The job's own limit also covers the time a self-hosted runner holds the job before it runs anything, for example
     # waiting for capacity in a job-started hook; the steps that run Gradle have timeout_minutes each.
     timeout-minutes: 360
@@ -155,7 +209,7 @@ jobs:
 
       - name: prepare required local Baritone fork
         timeout-minutes: ${{ inputs.timeout_minutes }}
-        if: inputs.prepare_baritone
+        if: needs.config.outputs.prepare_baritone == 'true'
         run: |
           MINECRAFT_VERSION="$(sed -n 's/^minecraft_version=//p' gradle.properties)"
           rm -rf ../baritone
@@ -168,9 +222,9 @@ jobs:
 
       - name: prepare sibling libraries
         timeout-minutes: ${{ inputs.timeout_minutes }}
-        if: inputs.prepare_siblings != ''
+        if: needs.config.outputs.prepare_siblings != ''
         env:
-          PREPARE_SIBLINGS: ${{ inputs.prepare_siblings }}
+          PREPARE_SIBLINGS: ${{ needs.config.outputs.prepare_siblings }}
         run: |
           # Each entry is Name (the default branch) or Name@ref, where ref is a branch, a tag or a
           # full commit sha, so a build can pin a sibling that is not released yet.
@@ -209,7 +263,7 @@ jobs:
           # for every fbconfig), so SDL's GLX path fails with "Couldn't find matching GLX visual" and the production
           # client never starts; SDL's EGL path finds an sRGB config there.
           SDL_VIDEO_FORCE_EGL: '1'
-          REQUESTED_CLIENT_GAMETEST_PROFILE: ${{ inputs.client_gametest_profile }}
+          REQUESTED_CLIENT_GAMETEST_PROFILE: ${{ needs.config.outputs.client_gametest_profile }}
           REQUESTED_TEST_RUNNER: ${{ inputs.test_runner }}
         run: |
           if [ -n "${REQUESTED_CLIENT_GAMETEST_PROFILE}" ]; then
