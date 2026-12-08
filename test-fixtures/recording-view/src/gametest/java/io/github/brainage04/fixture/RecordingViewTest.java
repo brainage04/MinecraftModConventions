@@ -96,8 +96,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
             check(recording ? clipped == 0 : clipped > 0, "sections below the clip have geometry exactly outside a recording");
             BlockPos low = new BlockPos(0, STRADDLE_LOW_Y, 0);
             BlockPos high = new BlockPos(0, STRADDLE_HIGH_Y, 0);
-            server.runCommand("setblock 0 " + STRADDLE_LOW_Y + " 0 minecraft:stone");
-            server.runCommand("setblock 0 " + STRADDLE_HIGH_Y + " 0 minecraft:stone");
+            server.runCommand("execute in minecraft:the_nether run setblock 0 " + STRADDLE_LOW_Y + " 0 minecraft:stone");
+            server.runCommand("execute in minecraft:the_nether run setblock 0 " + STRADDLE_HIGH_Y + " 0 minecraft:stone");
             context.waitTicks(SETTLE_TICKS);
             RecordingView.clipBelow(STRADDLE_HIGH_Y);
             context.waitTicks(SETTLE_TICKS);
