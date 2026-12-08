@@ -1,8 +1,16 @@
-# Gradle run tasks
+# Building and GameTests
+
+Production JARs are collected in `build/libs`. Check `heavy status` before running Gradle. This builds both loaders and runs every development and production GameTest:
+
+```shell
+heavy --label <mod>-tests -- ./gradlew --no-daemon build runAllGameTests
+```
+
+## Gradle run tasks
 
 The `run*` and `record*` tasks a multi-loader mod gets from `io.github.brainage04.multiloader-mod-conventions`, run from the mod's root. Anything that runs one loader lives in that loader's project and has the same name on both loaders; the root only has tasks that span both.
 
-## Development (dev environment, sources on the classpath)
+### Development (dev environment, sources on the classpath)
 
 | Task | What it runs |
 |---|---|
@@ -12,7 +20,7 @@ The `run*` and `record*` tasks a multi-loader mod gets from `io.github.brainage0
 | `:neoforge:runGameTest` | NeoForge server GameTests in the dev environment |
 | `:fabric:run<Name>GameTest` / `:neoforge:run<Name>GameTest` | One [integration GameTest suite](../README.md#integration-gametests) in the dev environment, with its extra mods; only its filtered GameTests run |
 
-## Release jar (production environment)
+### Release jar (production environment)
 
 | Task | What it runs |
 |---|---|
