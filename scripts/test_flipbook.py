@@ -669,14 +669,14 @@ class GeometryTest(unittest.TestCase):
     def test_the_showcase_overlay_and_caption_box_follow_the_recorders_layout(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
         self.assertEqual(geometry.gui_scale, 3)
-        self.assertEqual(geometry.caps["LMB"], (1713, 807, 93, 60))
-        self.assertEqual(geometry.caps["RMB"], (1812, 807, 93, 60))
+        self.assertEqual(geometry.caps["LMB"], (1698, 792, 99, 63))
+        self.assertEqual(geometry.caps["RMB"], (1806, 792, 99, 63))
         self.assertEqual(geometry.caption, (801, 15, 1104, 117))
 
     def test_a_smoke_profile_recording_has_the_recorders_gui_scale_and_the_taller_caption_box(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "smoke")
         self.assertEqual(geometry.gui_scale, 3)
-        self.assertEqual(geometry.caps["LMB"], (1713, 807, 93, 60))
+        self.assertEqual(geometry.caps["LMB"], (1698, 792, 99, 63))
         self.assertEqual(geometry.caption, (801, 15, 1104, 116 * 3))
 
     def test_minecraft_lowers_the_gui_scale_where_the_gui_would_fall_under_320_by_240(self):
@@ -687,21 +687,21 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual(flipbook.effective_gui_scale(320, 240), 1)
         geometry = flipbook.overlay_geometry(1280, 600, "showcase")
         self.assertEqual(geometry.gui_scale, 2)
-        self.assertEqual(geometry.caps["LMB"], (1142, 418, 62, 40))
+        self.assertEqual(geometry.caps["LMB"], (1132, 408, 66, 42))
 
     def test_options_replace_what_the_layout_gives(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "showcase", gui_scale=2, caps={"LMB": (1, 2, 3, 4)},
                                              caption=(5, 6, 7, 8))
         self.assertEqual(geometry.gui_scale, 2)
         self.assertEqual(geometry.caps["LMB"], (1, 2, 3, 4))
-        self.assertEqual(geometry.caps["RMB"][2:], (62, 40))
+        self.assertEqual(geometry.caps["RMB"][2:], (66, 42))
         self.assertEqual(geometry.caption, (5, 6, 7, 8))
 
     def test_the_patch_of_a_cap_lies_inside_it_above_its_label(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
         for name, (x, y, w, h) in flipbook.g_layout(geometry, 1920, 1080).patches:
             cx, cy, cw, ch = geometry.caps[name]
-            self.assertTrue(cx <= x and x + w <= cx + cw and cy <= y and y + h <= cy + 6 * geometry.gui_scale, name)
+            self.assertTrue(cx <= x and x + w <= cx + cw and cy <= y and y + h <= cy + 7 * geometry.gui_scale, name)
 
     def test_a_rectangle_option_is_four_comma_separated_numbers(self):
         self.assertEqual(flipbook.parse_rect("1,2,3,4"), (1, 2, 3, 4))
@@ -894,7 +894,7 @@ class CropsAndTextTest(unittest.TestCase):
         self.assertEqual([c.name for c in crops], ["crops/f00012-cap-LMB.png", "crops/f00013-cap-LMB.png"])
         self.assertEqual([c.frame for c in crops], [12, 13])
         margin = flipbook.CROP_MARGIN
-        self.assertIn(f"crop={93 + 2 * margin}:{60 + 2 * margin}:{1713 - margin}:{807 - margin}", crops[0].filter)
+        self.assertIn(f"crop={99 + 2 * margin}:{63 + 2 * margin}:{1698 - margin}:{792 - margin}", crops[0].filter)
         self.assertIn(f"scale=iw*{flipbook.CAP_ZOOM}", crops[0].filter)
 
     def test_a_caption_flag_has_the_box_at_the_frame_before_it_and_the_one_after(self):
