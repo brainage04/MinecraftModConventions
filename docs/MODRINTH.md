@@ -7,11 +7,11 @@ The Modrinth job in that workflow does two things:
 1. Creates the Modrinth project if a project with slug `mod_id` does not already exist.
 2. Uploads the built Fabric and NeoForge release jars as Modrinth versions if that `mod_version` has not already been uploaded.
 
-The Modrinth job is skipped unless the repository has a `MODRINTH_TOKEN` secret configured.
+The Modrinth job is skipped unless the repo has a `MODRINTH_TOKEN` secret configured.
 
 ## Required secret
 
-Create a Modrinth personal access token and add it as a repository secret to the GitHub repository as `MODRINTH_TOKEN`.
+Create a Modrinth personal access token and add it as a repo secret to the GitHub repo as `MODRINTH_TOKEN`.
 
 Minimum useful scopes:
 
@@ -32,7 +32,7 @@ The workflow reads:
 
 - `fabric/src/main/resources/fabric.mod.json` for the project slug, title, fallback description, contact links, licence, and side support inference
 - `README.md` for the long project description
-- The GitHub repository description for the Modrinth project summary
+- The GitHub repo description for the Modrinth project summary
 - `.modrinth/project.json` for optional Modrinth-specific overrides
 - `gradle.properties` for `mod_version` and `minecraft_version`
 

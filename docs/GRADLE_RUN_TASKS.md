@@ -48,3 +48,16 @@ Each run has its own run directory: `fabric/build/run/gameTest`, `neoforge/run/g
 ## Tasks that do nothing
 
 Loom also creates `:common:runClient`, `:common:runServer` and `:common:runClientRenderDoc`. `common` has no loader and the conventions clear its run configurations, so these tasks are skipped. Use the `:fabric:` or `:neoforge:` task instead.
+
+## Recording on a shared host
+
+`recordClientGameTest` needs Xvfb with `xdpyinfo`, `pactl`, and ffmpeg with X11 capture, PulseAudio input, H.264 and AAC. On NixOS use `ffmpeg-full`, because the smaller ffmpeg package has no X11 capture:
+
+```shell
+heavy status
+nix shell nixpkgs#ffmpeg-full nixpkgs#xdpyinfo --command \
+  heavy --mem 6G -- env GTR_RECORDING_PROFILE=showcase \
+  ./gradlew --no-daemon :fabric:recordClientGameTest
+```
+
+On a shared host, point `PULSE_SERVER` at a private PulseAudio session. The recorder creates its own Xvfb display and audio sink and leaves the desktop's default sink alone. MP4s, metadata and kept run directories go to `build/recordings`, and `GTR_RECORDING_DIR` selects another directory.
