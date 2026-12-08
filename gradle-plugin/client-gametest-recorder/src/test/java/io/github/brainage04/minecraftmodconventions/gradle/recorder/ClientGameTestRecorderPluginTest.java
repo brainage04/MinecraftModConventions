@@ -98,4 +98,21 @@ class ClientGameTestRecorderPluginTest {
 
         assertTrue(extension.effectiveFilm().get());
     }
+
+    @Test
+    void aRecordingOnTheVirtualDisplayFollowsTheRequestedCaptureRate(@TempDir Path temporaryDirectory) throws Exception {
+        Project project = ProjectBuilder.builder().withProjectDir(temporaryDirectory.toFile()).build();
+        PrepareClientGameTestRunTask task = project.getTasks().create("prepare", PrepareClientGameTestRunTask.class);
+        task.getProfile().set("showcase");
+        task.getRecordingAudioDevice().set("");
+        task.getDisableSocialInteractionsToast().set(false);
+        task.getGpuRendering().set(false);
+        task.getCaptureFrameRate().set("60");
+        task.getOptionsFile().fileValue(temporaryDirectory.resolve("options.txt").toFile());
+
+        task.writeOptions();
+
+        assertTrue(Files.readString(task.getOptionsFile().get().getAsFile().toPath()).contains("maxFps:60"));
+    }
+
 }

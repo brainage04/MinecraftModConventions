@@ -39,8 +39,8 @@ public abstract class PrepareClientGameTestRunTask extends DefaultTask {
     public abstract Property<Boolean> getGpuRendering();
 
     /**
-     * The recorder's capture rate as set, read only for a client on the card; see
-     * {@link ClientGameTestOptions#captureFrameRate(boolean, String)}.
+     * The recorder's capture rate as set. A recording reads it on the virtual display too; see
+     * {@link ClientGameTestOptions#recordingCaptureFrameRate(String)}.
      */
     @Input
     public abstract Property<String> getCaptureFrameRate();
@@ -50,14 +50,16 @@ public abstract class PrepareClientGameTestRunTask extends DefaultTask {
 
     @TaskAction
     public void writeOptions() {
+        boolean gameCapture = RecordClientGameTestTask.capturesGame(System.getenv().getOrDefault(
+                RecordClientGameTestTask.CAPTURE_SOURCE_ENV, RecordClientGameTestTask.DEFAULT_CAPTURE_SOURCE));
         ClientGameTestOptions.write(
                 getOptionsFile().get().getAsFile().toPath(),
                 ClientGameTestOptions.Profile.named(getProfile().get()),
                 getRecordingAudioDevice().get(),
                 getDisableSocialInteractionsToast().get(),
                 getRecorderScreen().get(),
-                getGpuRendering().get(),
-                ClientGameTestOptions.captureFrameRate(getGpuRendering().get(), getCaptureFrameRate().get())
+                getGpuRendering().get() || gameCapture,
+                ClientGameTestOptions.recordingCaptureFrameRate(getCaptureFrameRate().get())
         );
     }
 }

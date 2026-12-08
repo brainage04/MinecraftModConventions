@@ -127,6 +127,13 @@ public final class ClientGameTestOptions {
         return gpuRendering && !rate.isBlank() ? parseCaptureFrameRate(rate) : DEFAULT_CAPTURE_FPS;
     }
 
+    /** The positive capture rate a recording asked for. Unlike a plain test run, a recording must read it even
+     * on the virtual display: a game capture's client frame clock follows it there, and an x11grab rate the
+     * virtual display cannot use is refused by recording preflight before the client starts. */
+    public static int recordingCaptureFrameRate(String rate) {
+        return parseCaptureFrameRate(rate);
+    }
+
     public static int gameCaptureFrameRate(String rate) {
         int parsed = parseCaptureFrameRate(rate);
         if (parsed < MIN_GAME_CAPTURE_FPS) {
