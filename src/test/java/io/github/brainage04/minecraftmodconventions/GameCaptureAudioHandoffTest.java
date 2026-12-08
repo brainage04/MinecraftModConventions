@@ -263,7 +263,7 @@ class GameCaptureAudioHandoffTest {
             for (int i = 0; i < WARMUP_FRAMES; i++) {
                 firstFrame[0] = GameCaptureAudio.sampleIndex(i, CAPTURE_FPS);
                 frameSamples[0] = (int) (GameCaptureAudio.sampleIndex(i + 1, CAPTURE_FPS) - firstFrame[0]);
-                GameCaptureAudio.runOnExecutor(renderTask);
+                GameCaptureAudio.renderBatch(renderTask);
             }
             assertTrue(awaitWriterThrough(pipeState, acceptedThrough[0],
                     TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS)), "sound writer did not finish warmup");
@@ -306,7 +306,7 @@ class GameCaptureAudioHandoffTest {
                     firstFrame[0] = GameCaptureAudio.sampleIndex(frameIdx, CAPTURE_FPS);
                     frameSamples[0] = (int) (GameCaptureAudio.sampleIndex(frameIdx + 1, CAPTURE_FPS) - firstFrame[0]);
                     frameIdx++;
-                    GameCaptureAudio.runOnExecutor(renderTask);
+                    GameCaptureAudio.renderBatch(renderTask);
                 }
                 boolean drained = awaitWriterThrough(pipeState, acceptedThrough[0],
                         TimeUnit.SECONDS.toNanos(TEST_TIMEOUT_SECONDS));
@@ -482,6 +482,21 @@ class GameCaptureAudioHandoffTest {
             executor.execute(afterFailure::incrementAndGet);
             GameCaptureAudio.runOnExecutor(afterFailure::incrementAndGet);
             assertEquals(2, afterFailure.get());
+        } finally {
+            executor.shutDown();
+        }
+    }
+
+    @Test
+    void renderBatchReportsTheFailureItsTaskThrewAsTheCause() {
+        SoundEngineExecutor executor = new SoundEngineExecutor();
+        GameCaptureAudio.setExecutor(executor);
+        try {
+            IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> GameCaptureAudio.renderBatch(() -> {
+                throw new IllegalArgumentException("boom");
+            }));
+            assertEquals("Could not render recording audio.", thrown.getMessage());
+            assertEquals("boom", thrown.getCause().getMessage());
         } finally {
             executor.shutDown();
         }

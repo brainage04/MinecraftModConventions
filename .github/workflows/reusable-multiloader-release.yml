@@ -115,7 +115,7 @@ jobs:
           }
           runner="$(get ci_runner)"
           runner="${runner:-\"ubuntu-24.04\"}"
-          if ! printf '%s' "${runner}" | jq -e '(type == "string" and length > 0) or (type == "array" and length > 0 and all(type == "string" and length > 0))' > /dev/null; then
+          if ! printf '%s' "${runner}" | jq -e '(type == "string" and test("[^[:space:]]")) or (type == "array" and length > 0 and all(type == "string" and test("[^[:space:]]")))' > /dev/null; then
             echo "gradle.properties: ci_runner must be a non-empty JSON string such as \"ubuntu-24.04\" or an array of strings such as [\"self-hosted\",\"minecraft\"], not '${runner}'" >&2
             exit 1
           fi

@@ -59,11 +59,28 @@ public final class GameCaptureAudio {
     private static final LongRenderBatches RENDER_BATCHES =
             new LongRenderBatches(LONG_RENDER_BATCH_FLOOR_FRAMES, LONG_RENDER_BATCH_LOG_LIMIT);
     private static final PipeState PIPE_STATE = new PipeState();
-    private static final Runnable RENDER_FRAME = () -> render(true);
+    // Each batch clears renderFailure, runs, and throws what it recorded. They run on the sound
+    // executor's thread, which hands a task's exception to its caller, so a captured frame
+    // allocates nothing.
+    private static final Runnable RENDER_FRAME =
+            () -> {
+                renderFailure = null;
+                render(true);
+                throwRenderFailure();
+            };
     private static final Runnable ADVANCE_UNCAPTURED =
-            GameCaptureAudio::advanceUncapturedOnSoundThread;
+            () -> {
+                renderFailure = null;
+                advanceUncapturedOnSoundThread();
+                throwRenderFailure();
+            };
     private static final Runnable RELEASE_DEVICE = GameCaptureAudio::releaseDevice;
-    private static final Runnable START_WRITING = GameCaptureAudio::startWritingOnSoundThread;
+    private static final Runnable START_WRITING =
+            () -> {
+                renderFailure = null;
+                startWritingOnSoundThread();
+                throwRenderFailure();
+            };
     private static long pendingCaptureStartUs;
     private static IRecordingSoundExecutor executor;
     private static volatile long device;
@@ -280,27 +297,30 @@ public final class GameCaptureAudio {
         }
     }
 
-    /**
-     * Runs {@code batch} on the sound executor and rethrows its failure. {@code renderFailure} is
-     * written only by tasks on the sound executor's thread (render, advanceUncapturedOnSoundThread
-     * and this wrapper), so the one thread sees its own writes in order. The caller gets the batch's
-     * own failure through {@code failure}, which the executor's handoff publishes, so a later task
-     * that clears the field cannot drop it.
-     */
-    private static void renderBatch(final Runnable batch) {
-        final Throwable[] failure = new Throwable[1];
+    /** Runs {@code batch} on the sound executor and rethrows what it threw. */
+    static void renderBatch(final Runnable batch) {
         try {
-            runOnExecutor(
-                    () -> {
-                        renderFailure = null;
-                        batch.run();
-                        failure[0] = renderFailure;
-                    });
+            runOnExecutor(batch);
+        } catch (RenderFailed failed) {
+            throw fatalRenderFailure(failed.getCause());
         } catch (Throwable thrown) {
             throw fatalRenderFailure(thrown);
         }
-        if (failure[0] != null) {
-            throw fatalRenderFailure(failure[0]);
+    }
+
+    private static void throwRenderFailure() {
+        final Throwable failure = renderFailure;
+        if (failure != null) {
+            throw new RenderFailed(failure);
+        }
+    }
+
+    /** Carries the failure a batch recorded out of the sound executor's task. */
+    private static final class RenderFailed extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        RenderFailed(final Throwable cause) {
+            super(cause);
         }
     }
 
