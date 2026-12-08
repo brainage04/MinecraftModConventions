@@ -60,6 +60,8 @@ import sys
 from pathlib import Path
 from typing import Iterable, NamedTuple
 
+import frame_progress
+
 TILE_WIDTH = 384
 COLUMNS = 5
 ROWS = 4
@@ -945,7 +947,7 @@ def holds_from(events) -> list:
 
 
 def frozen_failures(rows, segments, segment_of, frame_ms, holds, limit=MAX_FROZEN_FRAMES,
-                    slack=HOLD_SLACK_FRAMES) -> list:
+                    slack=HOLD_SLACK_FRAMES, events=None) -> list:
     """R3: for each run of identical frames, the frames that are inside a stage and outside every hold form runs
     of their own, and one longer than `limit` fails. A run of repeats a-b is identical from frame a - 1."""
     interval = (frame_ms[-1] - frame_ms[0]) / (len(frame_ms) - 1) if len(frame_ms) > 1 else 0.0
@@ -956,7 +958,10 @@ def frozen_failures(rows, segments, segment_of, frame_ms, holds, limit=MAX_FROZE
         position = None
         open_run = []
         for i in list(run) + [None]:
-            excused = i is None or not segments[segment_of[i]].staged \
+            progressed = events is not None and i is not None and i != first - 1 and rows[i].diff > 0.0 \
+                and (lambda progress: progress.advanced and not progress.stalled)(
+                    frame_progress.frame_progress(events, frame_ms[i - 1], frame_ms[i]))
+            excused = i is None or not segments[segment_of[i]].staged or progressed \
                 or any(start <= frame_ms[i] <= end for start, end in covered)
             if excused or (position is not None and segment_of[i] != position):
                 if len(open_run) > limit:
@@ -976,6 +981,19 @@ def unfinished_failures(stages, frame_ms, interval_ms, tail_ms=STAGE_TAIL_MS) ->
             f"{abs(film_end - stage.end_ms) / 1000.0:.2f} s {'after' if film_end >= stage.end_ms else 'before'} "
             f"its end marker, it needs {tail_ms / 1000.0:.2f} s after it"
             for stage in stages if stage.end_ms + tail_ms > film_end]
+
+
+def progressed_repeat_warnings(rows, events, frame_ms) -> list:
+    """One warning for each near-identical pair the event log proves is game progress, not a stall."""
+    warnings = []
+    for i, row in enumerate(rows):
+        if i == 0 or row.diff == 0.0 or row.diff >= REPEAT_DIFF:
+            continue
+        progress = frame_progress.frame_progress(events, frame_ms[i - 1], frame_ms[i])
+        if progress.advanced and not progress.stalled:
+            warnings.append(f"frame {i}: near-identical to frame {i - 1}, warning only because "
+                            f"the events log shows the game advanced")
+    return warnings
 
 
 def frames_tsv(rows) -> str:
@@ -1006,7 +1024,7 @@ def event_log_lines(segments, segment_of, bars, frame_ms) -> list:
     return [text for _, text in sorted(lines, key=lambda line: line[0])]
 
 
-def flags_md(video, count, log_lines, repeats, flags, crops_of, rule_failures=()) -> str:
+def flags_md(video, count, log_lines, repeats, flags, crops_of, rule_failures=(), progress_warnings=()) -> str:
     lines = [f"# Frame numbers and flags of {Path(video).name}", "",
              f"`{FRAMES_FILE}` has one row for each of the {count} frames, counting from 0: `luma` is the mean "
              f"brightness of a {G_WIDTH}-wide grey picture (0-255), `chg` is the mean change in that brightness from "
@@ -1021,6 +1039,8 @@ def flags_md(video, count, log_lines, repeats, flags, crops_of, rule_failures=()
         lines.append(f"- {flag.kind}, frame {flag.frame}: {flag.text}. Crops: {', '.join(names) or 'none'}.")
     if not flags:
         lines.append("None.")
+    lines += ["", "## Progress warnings", ""]
+    lines += [f"- {warning}" for warning in progress_warnings] or ["None."]
     lines += ["", "## Rule checks", ""]
     lines += [f"- {failure}" for failure in rule_failures] or ["R2 and R3 pass."]
     return "\n".join(lines) + "\n"
@@ -1207,11 +1227,13 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
         run(["ffmpeg", "-v", "error", "-y", "-ss", f"{seek_of(pts, crop.frame):.6f}", "-i", video, "-vf", crop.filter,
              "-fps_mode", "passthrough", "-frames:v", "1", str(out_dir / crop.name)])
     repeats = [span for span in flag_runs(repeat_flags(numbers)) if span[1] > span[0]]
-    rule_failures = frozen_failures(numbers, segments, segment_of, frame_ms, holds_from(events)) \
+    progress_warnings = progressed_repeat_warnings(numbers, events, frame_ms)
+    rule_failures = frozen_failures(numbers, segments, segment_of, frame_ms, holds_from(events), events=events) \
         + unfinished_failures(film_stages_from(events), frame_ms, interval_ms) + tick_timing_failures(events)
     (out_dir / FLAGS_FILE).write_text(
         flags_md(video, len(pts), event_log_lines(segments, segment_of, bars, frame_ms), repeats, flags,
-                 [[crop.name for crop in group] for group in crops_of], rule_failures), encoding="utf-8")
+                 [[crop.name for crop in group] for group in crops_of], rule_failures, progress_warnings),
+        encoding="utf-8")
     index = write_index(out_dir, video, segments, segment_of, decisions, images, marks, frame_ms, len(pts),
                         interval_ms, pixel_delta, min_changed, flags)
     return images, index, rule_failures

@@ -263,7 +263,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             xvfbProcess = display.process();
             gpuDisplay = display.gpuDisplay();
             gpuFallback = display.fallbackReason();
-            String rateProblem = captureRateFailure(frameRate, gpuDisplay, gpuFallback);
+            String rateProblem = captureRateFailure(frameRate, gpuDisplay, gpuFallback, gameCapture);
             if (rateProblem != null) {
                 throw new RecordingPreflightException(rateProblem);
             }
@@ -755,12 +755,14 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     }
 
     /**
-     * Why a capture at {@code frameRate} cannot run on the display it got, or null. Above the default rate the
-     * client needs the card: on the recorder's own Xvfb its frame cap stays at the default (see
-     * {@link ClientGameTestOptions#frameCap}), so every other captured frame would repeat the one before.
+     * Why a capture at {@code frameRate} cannot run on the display it got, or null. Above the default rate an
+     * x11grab capture needs the card: on the recorder's own Xvfb its frame cap stays at the default (see
+     * {@link ClientGameTestOptions#frameCap}), so every other captured frame would repeat the one before. A game
+     * capture gives every presented picture its own output frame on a fixed frame clock, so a slower virtual display
+     * lengthens the take's wall time instead of repeating frames.
      */
-    static String captureRateFailure(int frameRate, String gpuDisplay, String fallbackReason) {
-        if (frameRate <= ClientGameTestOptions.DEFAULT_CAPTURE_FPS || gpuDisplay != null) {
+    static String captureRateFailure(int frameRate, String gpuDisplay, String fallbackReason, boolean gameCapture) {
+        if (frameRate <= ClientGameTestOptions.DEFAULT_CAPTURE_FPS || gpuDisplay != null || gameCapture) {
             return null;
         }
         return ClientGameTestOptions.CAPTURE_FPS_ENV + "=" + frameRate + " needs a recording display on the card, "

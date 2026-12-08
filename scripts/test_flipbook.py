@@ -308,7 +308,7 @@ class FlipbookEndToEndTest(unittest.TestCase):
         graph = ",".join(["color=c=red:s=320x180:r=30:d=1.3333", fill.format("blue", "between(n,10,19)"),
                           fill.format("white", "gte(n,20)*eq(mod(n,2),0)"),
                           fill.format("black", "gte(n,20)*eq(mod(n,2),1)"), "format=yuv420p"])
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", graph, "-c:v", "libx264", "-crf", "12",
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", graph, "-c:v", "libx264", "-crf", "0",
                         str(video)], check=True)
         events = [{"tick": 0, "client_tick": 0, "time_millis": cls.START_MS, "event": "manifest"},
                   {"tick": 0, "client_tick": 1, "time_millis": cls.START_MS, "event": "stage_start", "stage_id": "a"},
@@ -844,6 +844,30 @@ class FlagsTest(unittest.TestCase):
             self.assertEqual(kinds, ["dark"] if hidden else ["dark", "caption"], first)
 
 
+class FrozenProgressTest(unittest.TestCase):
+    def test_a_near_identical_run_whose_log_shows_progress_is_not_an_r3_freeze(self):
+        rows = [flipbook.FrameNumbers(100.0, 1.0, {"LMB": 0.0, "RMB": 0.0}, 0.0)]
+        rows += [flipbook.FrameNumbers(100.0, 0.01, {"LMB": 0.0, "RMB": 0.0}, 0.0) for _ in range(20)]
+        frame_ms = [1000.0 + index * 50.0 for index in range(len(rows))]
+        events = [{"event": "tick", "client_tick": index + 1, "time_millis": time}
+                  for index, time in enumerate(frame_ms[1:], start=1)]
+        segments = [flipbook.Segment("demo", True, 1000.0, 2000.0)]
+        segment_of = [0] * len(rows)
+
+        self.assertEqual([], flipbook.frozen_failures(rows, segments, segment_of, frame_ms, [], events=events))
+
+    def test_an_exact_repeat_run_still_fails_when_the_log_shows_progress(self):
+        rows = [flipbook.FrameNumbers(100.0, 1.0, {"LMB": 0.0, "RMB": 0.0}, 0.0)]
+        rows += [flipbook.FrameNumbers(100.0, 0.0, {"LMB": 0.0, "RMB": 0.0}, 0.0) for _ in range(20)]
+        frame_ms = [1000.0 + index * 50.0 for index in range(len(rows))]
+        events = [{"event": "tick", "client_tick": index + 1, "time_millis": time}
+                  for index, time in enumerate(frame_ms[1:], start=1)]
+        segments = [flipbook.Segment("demo", True, 1000.0, 2000.0)]
+        segment_of = [0] * len(rows)
+
+        self.assertTrue(flipbook.frozen_failures(rows, segments, segment_of, frame_ms, [], events=events))
+
+
 class LoggedFramesTest(unittest.TestCase):
     FRAME_MS = [n * 1000 / 30 for n in range(60)]
 
@@ -1015,7 +1039,7 @@ class FrozenFilmTest(unittest.TestCase):
                           fill.format("blue", f"between(n,{cls.FROZEN_FIRST},{cls.FROZEN_LAST})"),
                           fill.format("white", f"{changing}*eq(mod(n,2),0)"),
                           fill.format("black", f"{changing}*eq(mod(n,2),1)"), "format=yuv420p"])
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", graph, "-c:v", "libx264", "-crf", "12",
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", graph, "-c:v", "libx264", "-crf", "0",
                         str(video)], check=True)
         cls.video = video
 

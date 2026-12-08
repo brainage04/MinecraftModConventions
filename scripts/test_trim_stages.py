@@ -20,7 +20,7 @@ STAGE_START_S = 3.0
 STAGE_END_S = 6.0
 PUSH_S = 3.005
 TICK_S = 0.05
-FILM_SECONDS = 8
+FILM_SECONDS = 10
 RECORD_MAGIC = b"MMCFCAP1"
 
 # Each frame's top-left corner has a grey level that steps by MARKER_STEP with the frame number, so a frame of the
@@ -335,6 +335,15 @@ class ClipEndTest(unittest.TestCase):
 
         self.assertEqual(status, 0, printed)
 
+    def test_a_live_stage_may_end_on_a_counter_update_inside_the_extended_tail(self):
+        fixture = Fixture(self, stages=[("a", 3.0, 6.0, True)],
+                          captions=[(1, PUSH_S, "a"), (2, 6.20, None)],
+                          shown=[(frame_at_or_after(PUSH_S, 30), 1), (frame_at_or_after(6.20, 30), 2)])
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        self.assertEqual(fixture.held_frames()[0] % fixture.fps, 0, fixture.held_frames())
+
     def test_a_stage_that_is_not_live_may_not_end_on_an_update_pushed_inside_the_trail(self):
         fixture = Fixture(self, stages=[("a", 3.0, 6.0, False)],
                           captions=[(1, PUSH_S, "a"), (2, 6.05, None)],
@@ -401,10 +410,21 @@ class CutIsCheckedAgainstTheRecordTest(unittest.TestCase):
         status, printed = fixture.trim()
         last = frame_at_or_after(2.0 + trim_stages.TRAIL, 30) - 1
 
+        expected = math.ceil((last + 1) / fixture.fps) * fixture.fps
         self.assertEqual(status, 0, printed)
-        self.assertEqual(fixture.held_frames(), [last + 1], printed)
+        self.assertEqual(fixture.held_frames(), [expected], printed)
         self.assertTrue(fixture.first_frame_is(0))
-        self.assertTrue(fixture.cut_frame_is(last, last), "the cut's last frame is not the planned source frame")
+        self.assertTrue(fixture.cut_frame_is(expected - 1, expected - 1),
+                        "the cut's last frame is not the planned source frame")
+
+    def test_a_stage_clip_is_extended_to_a_whole_second_of_frames(self):
+        fixture = Fixture(self)
+        status, printed = fixture.trim()
+
+        self.assertEqual(status, 0, printed)
+        self.assertEqual(len(fixture.held_frames()), 1)
+        self.assertEqual(fixture.held_frames()[0] % fixture.fps, 0, fixture.held_frames())
+        self.assertGreaterEqual(fixture.held_frames()[0], 93, "the extension cut into the end marker plus trail")
 
     def test_a_cut_that_holds_exactly_the_source_frames_of_its_window_passes(self):
         fixture = Fixture(self, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
@@ -524,7 +544,7 @@ class FailsClosedTest(unittest.TestCase):
 
 class VideoStreamEndTest(unittest.TestCase):
     """A real recording whose audio runs past its video: the container is longer than the picture."""
-    AUDIO_SECONDS = 12
+    AUDIO_SECONDS = 14
 
     def trim(self, end_s):
         fixture = Fixture(self, audio_seconds=self.AUDIO_SECONDS, stages=[("a", 3.0, end_s, False)], captions=[],
@@ -715,7 +735,10 @@ class ClipJoinTimingTest(unittest.TestCase):
         self.assert_audio_onsets_match_video(fixture, shown, stages, video_pts, self.TONE_ONSETS_S)
 
     def test_tone_tail_crossing_a_clips_last_kept_frame_survives_the_join(self):
-        clip_a_finish_s = self.STAGES[0][2] + trim_stages.TRAIL
+        first = frame_at_or_after(self.STAGES[0][1] + PUSH_OFFSET_S, self.FPS)
+        initial_last = frame_at_or_after(self.STAGES[0][2] + trim_stages.TRAIL, self.FPS) - 1
+        whole_frames = math.ceil((initial_last - first + 1) / self.FPS) * self.FPS
+        clip_a_finish_s = (first + whole_frames - 1) / self.FPS
         audio_source = tone_burst_source(
             [(clip_a_finish_s - AUDIO_TAIL_LEAD_S, clip_a_finish_s + AUDIO_TAIL_OVERSHOOT_S)]
         )

@@ -319,13 +319,18 @@ class RecordClientGameTestTaskTest {
 
     @Test
     void aCaptureAbove30FramesASecondFailsOnTheVirtualDisplayBeforeTheClientStarts() {
-        String failure = RecordClientGameTestTask.captureRateFailure(60, null, "display :1 is in use by another recording");
+        String failure = RecordClientGameTestTask.captureRateFailure(60, null, "display :1 is in use by another recording", false);
 
         assertTrue(failure.contains("GTR_RECORDING_FPS=60 needs a recording display on the card"), failure);
         assertTrue(failure.contains("display :1 is in use by another recording"), failure);
         assertTrue(failure.contains("The client was not started"), failure);
-        assertNull(RecordClientGameTestTask.captureRateFailure(60, ":1", null));
-        assertNull(RecordClientGameTestTask.captureRateFailure(30, null, null));
+        assertNull(RecordClientGameTestTask.captureRateFailure(60, ":1", null, false));
+        assertNull(RecordClientGameTestTask.captureRateFailure(30, null, null, false));
+    }
+
+    @Test
+    void aGameCaptureAbove30FramesASecondCanRunOnTheVirtualDisplay() {
+        assertNull(RecordClientGameTestTask.captureRateFailure(60, null, "no card display", true));
     }
 
     @Test

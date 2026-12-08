@@ -18,6 +18,7 @@ video, or a log that does not cover a stage stops the trim before it cuts anythi
 """
 import bisect
 import json
+import math
 import re
 import statistics
 import struct
@@ -211,16 +212,15 @@ def caption_frame(start_ms: float, finish_ms: float, stage: str, pushes: list, r
     return frame, start_failure(frame, start_ms, expected, pushes, record, frame_ms), expected
 
 
-def clip_end_failure(finish_ms: float, live: bool, last: int, pushes: list, record: tuple):
+def clip_end_failure(finish_ms: float, live: bool, last: int, pushes: list, record: tuple, last_ms: float):
     """The failure for a clip whose last frame shows a caption the stage may not end on, else None. A stage may end
     on a caption pushed at or before its end marker, a live stage also on a counter update (a push with no stage)
-    pushed within `TRAIL` after it. With no caption pushed by then, the panel is not drawn."""
+    pushed by the clip's extended last frame. With no caption pushed by then, the panel is not drawn."""
     if not 0 <= last < len(record):
         return None
-    trail_ms = finish_ms + TRAIL * MILLIS_PER_SECOND
     allowed = {push[1] for push in pushes if push[0] <= finish_ms}
     if live:
-        allowed |= {push[1] for push in pushes if push[2] is None and finish_ms < push[0] <= trail_ms}
+        allowed |= {push[1] for push in pushes if push[2] is None and finish_ms < push[0] <= last_ms}
     if not allowed:
         allowed = {NO_CAPTION}
     if record[last] in allowed:
@@ -248,6 +248,13 @@ def windows_from(spans: list, lives: list, pushes: list, record: tuple, frame_ms
         begin_ms = (frame_ms[frame] if frame < len(frame_ms) else start_ms) - video_start_ms
         finish = (finish_ms - video_start_ms) / MILLIS_PER_SECOND + TRAIL
         last = min(bisect.bisect_left(frame_ms, video_start_ms + finish * MILLIS_PER_SECOND) - 1, len(record) - 1)
+        if interval_ms > 0:
+            frame_rate = max(1, round(MILLIS_PER_SECOND / interval_ms))
+            held = last - frame + 1
+            whole = math.ceil(held / frame_rate) * frame_rate
+            extra = whole - held
+            finish += extra * interval_ms / MILLIS_PER_SECOND
+            last = min(last + extra, len(record) - 1)
         windows.append([max(0.0, (begin_ms - CUT_MARGIN_FRAMES * interval_ms) / MILLIS_PER_SECOND), finish, stage,
                         frame, last, (start_ms, expected), (stage, finish_ms, live)])
     return windows, failures
@@ -322,7 +329,7 @@ def endpoint_failures(clip: list, part_times: list, source_times: list, pushes: 
     if closed != last:
         failures.append(f"R5 FAIL stage {end_stage}: the clip ends on source frame {closed} ({show(closed)}), "
                         f"the plan ends on frame {last} ({show(last)})")
-    failure = clip_end_failure(end_ms, live, closed, pushes, record)
+    failure = clip_end_failure(end_ms, live, closed, pushes, record, frame_ms[closed])
     if failure:
         failures.append(f"R5 FAIL stage {end_stage}: {failure}")
     return failures
