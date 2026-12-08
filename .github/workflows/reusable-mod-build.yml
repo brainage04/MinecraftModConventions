@@ -59,8 +59,8 @@ jobs:
           }
           runner="$(get ci_runner)"
           runner="${runner:-\"ubuntu-24.04\"}"
-          if ! printf '%s' "${runner}" | jq -e 'type == "string" or (type == "array" and all(type == "string"))' > /dev/null; then
-            echo "gradle.properties: ci_runner must be a JSON string such as \"ubuntu-24.04\" or an array of strings such as [\"self-hosted\",\"minecraft\"], not '${runner}'" >&2
+          if ! printf '%s' "${runner}" | jq -e '(type == "string" and length > 0) or (type == "array" and length > 0 and all(type == "string" and length > 0))' > /dev/null; then
+            echo "gradle.properties: ci_runner must be a non-empty JSON string such as \"ubuntu-24.04\" or an array of strings such as [\"self-hosted\",\"minecraft\"], not '${runner}'" >&2
             exit 1
           fi
           prepare_baritone="$(flag ci_prepare_baritone false)"
@@ -99,7 +99,9 @@ jobs:
         run: |
           # The conventions script comes from the release this repo's workflow pins, and the template files
           # every mod keeps identical come from the template commit that release records.
-          pin="$(grep -hE '^[^#]*uses:[[:space:]]*[^[:space:]]*reusable-mod-build\.yml@' .github/workflows/*.yml | head -n 1 | sed -E "s/.*reusable-mod-build\.yml@//; s/[\"'[:space:]#].*//")"
+          shopt -s nullglob
+          workflows=(.github/workflows/*.yml .github/workflows/*.yaml)
+          pin="$(sed -n -E "/^[^#]*uses:[[:space:]]*[^[:space:]]*reusable-mod-build\.yml@/{s/.*reusable-mod-build\.yml@//;s/[\"'[:space:]#].*//;p;q}" "${workflows[@]}")"
           if [ -z "${pin}" ]; then
             echo "No workflow in .github/workflows calls reusable-mod-build.yml at a tag, branch or commit"
             exit 1

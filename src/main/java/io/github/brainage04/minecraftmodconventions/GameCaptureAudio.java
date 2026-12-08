@@ -150,16 +150,16 @@ public final class GameCaptureAudio {
         if (!isEnabled() || startUs != Long.MIN_VALUE || device == 0) {
             return;
         }
-        renderFailure = null;
         // Channel tasks cannot acquire LOCK while the render thread holds it waiting for this
         // executor.
         if (((SoundEngineExecutor) executor).isSameThread()) {
+            renderFailure = null;
             advanceUncapturedOnSoundThread();
+            if (renderFailure != null) {
+                throw fatalRenderFailure(renderFailure);
+            }
         } else {
             renderBatch(ADVANCE_UNCAPTURED);
-        }
-        if (renderFailure != null) {
-            throw fatalRenderFailure(renderFailure);
         }
     }
 
@@ -280,15 +280,27 @@ public final class GameCaptureAudio {
         }
     }
 
+    /**
+     * Runs {@code batch} on the sound executor and rethrows its failure. {@code renderFailure} is
+     * written only by tasks on the sound executor's thread (render, advanceUncapturedOnSoundThread
+     * and this wrapper), so the one thread sees its own writes in order. The caller gets the batch's
+     * own failure through {@code failure}, which the executor's handoff publishes, so a later task
+     * that clears the field cannot drop it.
+     */
     private static void renderBatch(final Runnable batch) {
-        renderFailure = null;
+        final Throwable[] failure = new Throwable[1];
         try {
-            runOnExecutor(batch);
-        } catch (Throwable failure) {
-            throw fatalRenderFailure(failure);
+            runOnExecutor(
+                    () -> {
+                        renderFailure = null;
+                        batch.run();
+                        failure[0] = renderFailure;
+                    });
+        } catch (Throwable thrown) {
+            throw fatalRenderFailure(thrown);
         }
-        if (renderFailure != null) {
-            throw fatalRenderFailure(renderFailure);
+        if (failure[0] != null) {
+            throw fatalRenderFailure(failure[0]);
         }
     }
 

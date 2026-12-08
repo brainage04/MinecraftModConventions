@@ -68,7 +68,8 @@ public final class GameCapture {
     private static volatile String startFailure;
 
     private final Clock clock;
-    private long timerBaseMillis = Long.MIN_VALUE;
+    private final Object timerLock = new Object();
+    private volatile long timerBaseMillis = Long.MIN_VALUE;
     private volatile long presentationIndex;
     private final GpuBuffer[] buffers = new GpuBuffer[BUFFERS];
     private final int[] states = new int[BUFFERS];
@@ -269,18 +270,29 @@ public final class GameCapture {
                                 / capture.clock.framesPerSecond();
     }
 
+    /**
+     * The game's clock for a recording. The client's render thread (RecordingMinecraftMixin) and the
+     * GameTest thread ({@code ClientGameTestWaits.holdFor}) both call it. Only the render thread
+     * may start the capture, because that creates GPU buffers; the GameTest thread reads the capture
+     * the render thread has started, and gets the real time until then.
+     */
     public static long gameTimeMillis(final long realMillis) {
-        final GameCapture capture = capture();
+        final GameCapture capture = RenderSystem.isOnRenderThread() ? capture() : active;
         if (capture == null) {
             return realMillis;
         }
-        if (capture.timerBaseMillis == Long.MIN_VALUE) {
-            capture.timerBaseMillis =
-                    realMillis
-                            - capture.presentationIndex * 1000L / capture.clock.framesPerSecond();
+        final long offset = capture.presentationIndex * 1000L / capture.clock.framesPerSecond();
+        long base = capture.timerBaseMillis;
+        if (base == Long.MIN_VALUE) {
+            synchronized (capture.timerLock) {
+                base = capture.timerBaseMillis;
+                if (base == Long.MIN_VALUE) {
+                    base = realMillis - offset;
+                    capture.timerBaseMillis = base;
+                }
+            }
         }
-        return capture.timerBaseMillis
-                + capture.presentationIndex * 1000L / capture.clock.framesPerSecond();
+        return base + offset;
     }
 
     private synchronized void frame(final GpuTexture texture, final int captionId) {
