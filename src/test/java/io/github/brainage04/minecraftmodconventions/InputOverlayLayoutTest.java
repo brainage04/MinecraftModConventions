@@ -113,12 +113,12 @@ class InputOverlayLayoutTest {
         int panelWidth = InputOverlay.panelWidth(InputOverlay.caps(FONT_WIDTH));
         int chatColumn = InputOverlay.chatColumnWidth(1.0, 1.0);
 
-        // The chat column is 332 wide and the panel 64, so 332 + 5 + 64 + 5 = 406 is the narrowest
-        // GUI that holds both, and 405 is one short.
+        // The chat column is 332 wide and the panel 69, so 332 + 5 + 69 + 5 = 411 is the narrowest
+        // GUI that holds both, and 410 is one short.
         assertEquals(332, chatColumn);
-        assertEquals(64, panelWidth);
-        assertTrue(InputOverlay.fitsBesideChat(406, panelWidth, chatColumn));
-        assertFalse(InputOverlay.fitsBesideChat(405, panelWidth, chatColumn));
+        assertEquals(69, panelWidth);
+        assertTrue(InputOverlay.fitsBesideChat(411, panelWidth, chatColumn));
+        assertFalse(InputOverlay.fitsBesideChat(410, panelWidth, chatColumn));
     }
 
     @Test
@@ -160,14 +160,14 @@ class InputOverlayLayoutTest {
 
     @Test
     void theCapsSitInBrainageHudsKeystrokesLayout() {
-        // KeystrokesHud: 20-pixel caps two pixels apart, W over S, A and D beside it, a space bar
+        // KeystrokesHud's layout with 21-pixel caps three pixels apart, W over S, A and D beside it, a space bar
         // three caps wide, then LMB and RMB, then the clicks-per-second row (KeystrokesHud.java:45-148).
         // Shift and Ctrl follow, as wide as LMB and RMB. Shift is 23 pixels wide, ink and shadow
-        // included, so the four buttons keep the half-cap's 31 and every row ends at 64.
+        // included, so the four buttons keep the half-cap's 33 and every row ends at 69.
         int size = InputOverlay.KEY_SIZE;
         int pad = InputOverlay.KEY_PADDING;
         int space = size * 3 + pad * 2;
-        int button = 31;
+        int button = 33;
         List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
 
         assertEquals(new InputOverlay.Cap("forward", "W", size + pad, 0, size, size), caps.get(0));
@@ -216,7 +216,7 @@ class InputOverlayLayoutTest {
 
     @Test
     void everyRowUnderWasdSharesBothEdges() {
-        // BrainageHUD's buttons are 31 wide, so two buttons and the gap are as wide as the space bar
+        // The buttons are 33 wide, so two buttons and the gap are as wide as the space bar
         // and the clicks-per-second row (KeystrokesHud.java:107-148). A font that widens a button
         // widens the whole column with it, so the right edge stays straight.
         ToIntFunction<String> wide = label -> label.equals("Ctrl") ? 50 : 18;
@@ -362,7 +362,7 @@ class InputOverlayLayoutTest {
         int half = (int) (size * 1.5 + (double) pad / 2);
 
         // Every row under W/A/S/D ends at the same edge, three caps wide: two buttons and the gap.
-        int button = 31;
+        int button = 33;
         assertEquals(button * 2 + pad, InputOverlay.panelWidth(InputOverlay.caps(FONT_WIDTH)));
         assertEquals(size * 3 + pad * 2, InputOverlay.panelWidth(InputOverlay.caps(FONT_WIDTH)));
         assertEquals((size + pad) * 5 + size, InputOverlay.panelHeight(InputOverlay.caps(FONT_WIDTH)));
@@ -372,7 +372,7 @@ class InputOverlayLayoutTest {
     @Test
     void aWideFontWidensEveryRowThatNeedsIt() {
         // A resource pack's font can widen any label, so every cap that carries a word is measured,
-        // not only the button rows. The single letters keep BrainageHUD's 20-pixel cap.
+        // not only the button rows. The single letters keep the 21-pixel cap.
         ToIntFunction<String> wide = label -> label.length() == 1 ? 6 : 80;
         for (InputOverlay.Cap cap : InputOverlay.caps(wide)) {
             // The spare pixel: the label's ink and shadow already fit its advance, and the cap keeps

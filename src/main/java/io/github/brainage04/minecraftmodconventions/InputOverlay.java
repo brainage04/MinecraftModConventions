@@ -19,8 +19,8 @@ import java.util.function.ToIntFunction;
  * The recording's keystrokes overlay: the nine keys a film is watched for, always on screen in the
  * bottom-right corner, each lit while it is down, and the clicks per second of LMB and RMB.
  *
- * <p>The layout and colours follow BrainageHUD's keystrokes HUD ({@code KeystrokesHud}): 20-pixel
- * caps two pixels apart, W over S, A and D beside it, a space bar three caps wide, then LMB and RMB
+ * <p>The layout and colours follow BrainageHUD's keystrokes HUD ({@code KeystrokesHud}): 21-pixel
+ * caps three pixels apart, W over S, A and D beside it, a space bar three caps wide, then LMB and RMB
  * with the clicks-per-second row under them, black at 100/255 with white text, lit to white at the
  * same opacity with black text, drawn without a shadow, over 100 ms. The row reads {@code 3 | 5 CPS}
  * (LMB, RMB), counting the presses of the last second as that HUD does. Shift and Ctrl come last,
@@ -47,10 +47,15 @@ public final class InputOverlay {
     /** The switch that turns the overlay off for a run; the Gradle plugin sets it from its extension. */
     public static final String ENABLED_PROPERTY = "minecraftmodconventions.clientGameTestRecorder.inputOverlay";
 
-    /** A cap's side in GUI pixels, and the gap between caps: BrainageHUD's keystrokes HUD. */
-    static final int KEY_SIZE = 20;
+    /**
+     * A cap's side in GUI pixels, and the gap between caps. A capital's ink is 5 columns by 7 rows,
+     * so an odd side leaves an even number of spare pixels and centres it exactly. An odd gap makes
+     * a space bar three caps wide ({@code 3 * 21 + 2 * 3 = 69}) the width of two buttons and the
+     * gap, and 33 leaves an even spare for {@code LMB} and {@code RMB}'s 17 columns of ink.
+     */
+    static final int KEY_SIZE = 21;
 
-    static final int KEY_PADDING = 2;
+    static final int KEY_PADDING = 3;
 
     /**
      * One spare pixel a widened cap keeps to the right of its label. The label's ink and its drop
@@ -258,12 +263,12 @@ public final class InputOverlay {
      * client's key mapping in {@link #mapping}, so a rebound key still lights its cap.
      *
      * <p>LMB, RMB, Shift and Ctrl are one width, so Shift and Ctrl sit exactly under LMB and RMB:
-     * BrainageHUD's half-cap (31), or the widest of their labels plus {@link #SPARE_PIXEL} when that
-     * is wider. Two buttons and the gap are then as wide as the space bar and the clicks row (64), so
+     * the half-cap (33), or the widest of their labels plus {@link #SPARE_PIXEL} when that
+     * is wider. Two buttons and the gap are then as wide as the space bar and the clicks row (69), so
      * every row under W/A/S/D shares both edges; a font that widens a button widens the space bar
      * and the clicks row to the same span. Every cap that carries a word is at least as wide as its
      * label plus {@link #SPARE_PIXEL}, so a label and its shadow stay inside the cap with a pixel to
-     * spare. The single letters keep BrainageHUD's 20-pixel cap.
+     * spare. The single letters keep the {@link #KEY_SIZE} cap.
      */
     static List<Cap> caps(ToIntFunction<String> textWidth) {
         int size = KEY_SIZE;
