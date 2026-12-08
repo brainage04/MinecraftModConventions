@@ -180,13 +180,13 @@ class InputOverlayLayoutTest {
         assertEquals(new InputOverlay.Cap("use", "RMB", button + pad, (size + pad) * 3, button, size),
                 caps.get(6));
         assertEquals(new InputOverlay.Cap("cps", "0 | 0 CPS", 0, (size + pad) * 4, space, size), caps.get(7));
-        assertEquals(new InputOverlay.Cap("sneak", "Shift", 0, (size + pad) * 5, button, size), caps.get(8));
-        assertEquals(new InputOverlay.Cap("sprint", "Ctrl", button + pad, (size + pad) * 5, button, size),
+        assertEquals(new InputOverlay.Cap("sneak", "Shift", 0, (size + pad) * 5, button + 1, size), caps.get(8));
+        assertEquals(new InputOverlay.Cap("sprint", "Ctrl", button + 1 + pad, (size + pad) * 5, button - 1, size),
                 caps.get(9));
     }
 
     @Test
-    void shiftAndSprintAreAsWideAsLmbAndRmbAndLineUpWithThem() {
+    void shiftAndSprintTogetherSpanLmbAndRmb() {
         List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
         InputOverlay.Cap lmb = cap(caps, "attack");
         InputOverlay.Cap rmb = cap(caps, "use");
@@ -194,10 +194,12 @@ class InputOverlayLayoutTest {
         InputOverlay.Cap sprint = cap(caps, "sprint");
 
         assertEquals(lmb.width(), rmb.width());
-        assertEquals(lmb.width(), shift.width());
-        assertEquals(lmb.width(), sprint.width());
+        // Shift is one pixel wider and Ctrl one narrower, which leaves both labels' ink an even
+        // number of spare pixels (22 of 34 and 18 of 32).
+        assertEquals(lmb.width() + 1, shift.width());
+        assertEquals(lmb.width() - 1, sprint.width());
         assertEquals(lmb.x(), shift.x());
-        assertEquals(rmb.x(), sprint.x());
+        assertEquals(rmb.x() + rmb.width(), sprint.x() + sprint.width());
     }
 
     @Test
@@ -212,6 +214,8 @@ class InputOverlayLayoutTest {
         assertEquals(width, cap(caps, "attack").width());
         assertEquals(width, cap(caps, "use").width());
         assertEquals(width, cap(caps, "sneak").width());
+        assertEquals(cap(caps, "attack").x(), cap(caps, "sneak").x());
+        assertEquals(cap(caps, "use").x(), cap(caps, "sprint").x());
     }
 
     @Test

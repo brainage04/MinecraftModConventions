@@ -262,7 +262,7 @@ public final class InputOverlay {
      * {@code KeystrokesHud.java:147-148} draws it), then Shift and Ctrl. The ids select the
      * client's key mapping in {@link #mapping}, so a rebound key still lights its cap.
      *
-     * <p>LMB, RMB, Shift and Ctrl are one width, so Shift and Ctrl sit exactly under LMB and RMB:
+     * <p>LMB and RMB are one width, and Shift and Ctrl together are as wide as they are ({@link #sneakWidth}), so the pairs share both edges:
      * the half-cap (33), or the widest of their labels plus {@link #SPARE_PIXEL} when that
      * is wider. Two buttons and the gap are then as wide as the space bar and the clicks row (69), so
      * every row under W/A/S/D shares both edges; a font that widens a button widens the space bar
@@ -297,9 +297,25 @@ public final class InputOverlay {
         row += size + pad;
         caps.add(new Cap(CPS_ID, cpsLabel(0, 0), 0, row, span, size));
         row += size + pad;
-        caps.add(new Cap("sneak", SNEAK_LABEL, 0, row, button, size));
-        caps.add(new Cap("sprint", SPRINT_LABEL, span - button, row, button, size));
+        int sneak = sneakWidth(textWidth, button);
+        caps.add(new Cap("sneak", SNEAK_LABEL, 0, row, sneak, size));
+        caps.add(new Cap("sprint", SPRINT_LABEL, span - (button * 2 - sneak), row, button * 2 - sneak, size));
         return caps;
+    }
+
+    /**
+     * Shift's width when Shift and Ctrl together span the two buttons: {@code button}, or one more
+     * (Ctrl one less) when that leaves an even number of spare pixels around both labels' ink
+     * ({@link #TRAILING_ADVANCE}) and both caps still hold their label plus {@link #SPARE_PIXEL}.
+     */
+    static int sneakWidth(ToIntFunction<String> textWidth, int button) {
+        int sneakInk = textWidth.applyAsInt(SNEAK_LABEL) - TRAILING_ADVANCE;
+        int sprintInk = textWidth.applyAsInt(SPRINT_LABEL) - TRAILING_ADVANCE;
+        int sneak = button + 1;
+        int sprint = button * 2 - sneak;
+        boolean fits = sneak >= sneakInk + TRAILING_ADVANCE + SPARE_PIXEL && sprint >= sprintInk + TRAILING_ADVANCE + SPARE_PIXEL;
+        boolean even = (sneak - sneakInk) % 2 == 0 && (sprint - sprintInk) % 2 == 0;
+        return fits && even ? sneak : button;
     }
 
     static int panelWidth(List<Cap> caps) {
