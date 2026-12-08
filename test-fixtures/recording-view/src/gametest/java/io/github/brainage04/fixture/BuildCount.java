@@ -13,6 +13,12 @@ public final class BuildCount {
 
     private BuildCount() {}
 
+    public static void reset() {
+        BUILDS.set(0);
+        BELOW.set(0);
+        belowY = Integer.MIN_VALUE;
+    }
+
     public static void created(long sectionNode) {
         BUILDS.incrementAndGet();
         if (SectionPos.sectionToBlockCoord(SectionPos.y(sectionNode), SectionPos.SECTION_MAX_INDEX) < belowY) {

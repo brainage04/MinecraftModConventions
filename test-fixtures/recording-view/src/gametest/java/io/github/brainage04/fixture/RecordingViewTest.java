@@ -61,11 +61,17 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     private static boolean emptyMeshesBelow(ClientGameTestContext context, int y) {
         return context.computeOnClient(client -> {
+            int checked = 0;
             for (var section : client.levelRenderer.visibleSections()) {
-                if (section.getRenderOrigin().getY() + SECTION_LAST < y
-                        && section.getSectionMesh() != net.minecraft.client.renderer.chunk.CompiledSectionMesh.EMPTY) {
-                    return false;
+                if (section.getRenderOrigin().getY() + SECTION_LAST < y) {
+                    checked++;
+                    if (section.getSectionMesh() != net.minecraft.client.renderer.chunk.CompiledSectionMesh.EMPTY) {
+                        return false;
+                    }
                 }
+            }
+            if (checked == 0) {
+                throw new AssertionError("no visible section lies wholly below y " + y + ", so the check would pass vacuously");
             }
             return true;
         });
@@ -107,6 +113,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             throw new AssertionError("EXPECTED_RECORDING_VIEW is " + expected + ", not true or false");
         }
         boolean recording = Boolean.parseBoolean(expected);
+        BuildCount.reset();
         check(RecordingView.active() == recording, "the recording view is active exactly when the run expects it");
         Properties properties = ClientGameTestServers.flatServerProperties();
         properties.setProperty("view-distance", Integer.toString(VIEW_DISTANCE));
@@ -130,16 +137,23 @@ public final class RecordingViewTest implements FabricClientGameTest {
             context.runOnClient(client -> client.levelExtractor.allChanged());
             context.waitTicks(SETTLE_TICKS);
             check(BuildCount.BELOW.get() > 0, "the build counter sees sections below y " + CLIP_Y + " compile when nothing is clipped");
-            BuildCount.BELOW.set(0);
             RecordingView.clipBelow(CLIP_Y);
             context.waitTicks(SETTLE_TICKS);
-            check(recording == (BuildCount.BELOW.get() == 0), "no section wholly below the clip is compiled exactly in a recording");
             if (recording) {
                 check(emptyMeshesBelow(context, CLIP_Y), "every section wholly below the clip holds the empty mesh");
             }
             int clipped = sectionsWithGeometryBelow(context, CLIP_Y);
             System.out.println("VIEW sectionsWithGeometryBelow before=" + below + " after=" + clipped);
             check(recording ? clipped == 0 : clipped > 0, "sections below the clip have geometry exactly outside a recording");
+            context.runOnClient(client -> {
+                BuildCount.BELOW.set(0);
+                client.levelExtractor.allChanged();
+            });
+            context.waitTicks(SETTLE_TICKS);
+            int rebuilt = BuildCount.BELOW.get();
+            System.out.println("VIEW compiles of sections wholly below the clip after a forced rebuild=" + rebuilt);
+            check(recording == (rebuilt == 0), "no section wholly below the clip is compiled exactly in a recording");
+            check(recording || rebuilt > 0, "a plain client compiles the sections below the clip");
             BlockPos low = new BlockPos(0, STRADDLE_LOW_Y, 0);
             BlockPos high = new BlockPos(0, STRADDLE_HIGH_Y, 0);
             server.runCommand("execute in minecraft:the_nether run setblock 0 " + STRADDLE_LOW_Y + " 0 minecraft:stone");
