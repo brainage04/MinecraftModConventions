@@ -158,7 +158,7 @@ CAP_CELLS = {"W": (KEY_STEP, 0, KEY_SIZE), "A": (0, KEY_STEP, KEY_SIZE), "S": (K
 # depends on where it is.
 PATCH_SCALE = 3
 PATCH_OFFSETS = {"W": (3, 10, 40, 8), "A": (4, 10, 30, 8), "S": (4, 10, 30, 8), "D": (5, 10, 30, 8),
-                 "Space": (5, 9, 80, 8), "LMB": (5, 5, 80, 8), "RMB": (5, 5, 80, 8), "Shift": (5, 6, 80, 8),
+                 "Space": (5, 9, 80, 8), "LMB": (5, 5, 80, 8), "RMB": (5, 5, 80, 8), "SHIFT": (5, 6, 80, 8),
                  "CTRL": (5, 6, 80, 8)}
 CAPTION_TEXT_WIDTH = 360
 CAPTION_PADDING = 4
