@@ -47,7 +47,7 @@ Defaults:
 - `fabric` is used as the default loader for versions when no override is supplied
 - `utility` is used as the default project category when no override is supplied
 - `discord_url` is always set to `https://discord.gg/N4zfhBx8Fm`
-- The workflow syncs the project summary, long description, `issues_url`, `source_url`, `wiki_url`, and `license_url` on every release so existing Modrinth projects stay aligned with the repository
+- The workflow syncs the project summary, long description, `issues_url`, `source_url`, `wiki_url`, and `license_url` on every release so existing Modrinth projects stay aligned with the repo
 - Existing Modrinth project icons are only replaced when the current Modrinth icon URL does not already contain the SHA-1 of the local icon file
 
 In practice, `.modrinth/project.json` can be kept very small. The template only needs it when you want to override defaults such as:
