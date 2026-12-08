@@ -35,6 +35,7 @@ class GameCaptureAudioHandoffTest {
     private static final int WARMUP_FRAMES = 20_000;
     private static final int MEASURED_FRAMES = 3_000;
     private static final int ROUNDS = 5;
+    private static final int MAX_ROUNDS = 40;
     private static final int ORDERING_STRESS_ITERATIONS = 200;
     private static final int CAPTURE_FPS = 30;
     private static final int MEMORY_PROBE_WARMUP_READS = 16;
@@ -292,11 +293,14 @@ class GameCaptureAudioHandoffTest {
                 threads.getThreadAllocatedBytes(writerId);
             }
 
-            long[] callerNets = new long[ROUNDS];
-            long[] soundNets = new long[ROUNDS];
-            long[] writerNets = new long[ROUNDS];
+            // The JIT is still compiling when the warmup ends, and code that has not reached C2 allocates
+            // what C2's escape analysis removes, so an early round can allocate once. A per-frame
+            // allocation never stops, so the test passes when ROUNDS rounds in a row allocate nothing on
+            // every thread, within MAX_ROUNDS rounds.
+            List<String> history = new ArrayList<>();
+            int cleanRounds = 0;
             long frameIdx = WARMUP_FRAMES;
-            for (int r = 0; r < ROUNDS; r++) {
+            for (int r = 0; r < MAX_ROUNDS && cleanRounds < ROUNDS; r++) {
                 long c1 = threads.getThreadAllocatedBytes(callerId);
                 long c2 = threads.getThreadAllocatedBytes(callerId);
                 long cBefore = threads.getThreadAllocatedBytes(callerId);
@@ -313,26 +317,17 @@ class GameCaptureAudioHandoffTest {
                 long wAfter = threads.getThreadAllocatedBytes(writerId);
                 long sAfter = threads.getThreadAllocatedBytes(soundId);
                 long cAfter = threads.getThreadAllocatedBytes(callerId);
-                callerNets[r] = cAfter - cBefore - (c2 - c1);
-                soundNets[r] = sAfter - sBefore;
-                writerNets[r] = wAfter - wBefore;
+                long callerNet = cAfter - cBefore - (c2 - c1);
+                long soundNet = sAfter - sBefore;
+                long writerNet = wAfter - wBefore;
                 assertTrue(drained, "sound writer did not finish the measured round");
+                history.add("caller=" + callerNet + " sound=" + soundNet + " writer=" + writerNet);
+                cleanRounds = callerNet == 0L && soundNet == 0L && writerNet == 0L ? cleanRounds + 1 : 0;
             }
-            long minCaller = Arrays.stream(callerNets).min().orElseThrow();
-            long minSound = Arrays.stream(soundNets).min().orElseThrow();
-            long minWriter = Arrays.stream(writerNets).min().orElseThrow();
-            System.out.printf(
-                    "[AFTER_%s] frames=%d dropped=%d callerRounds=%s soundRounds=%s writerRounds=%s minCallerBytes=%.2f/frame minSoundBytes=%.2f/frame minWriterBytes=%.2f/frame totalMinBytes=%.2f/frame%n",
-                    label, MEASURED_FRAMES, pipeState.droppedFrames,
-                    Arrays.toString(callerNets), Arrays.toString(soundNets), Arrays.toString(writerNets),
-                    minCaller / (double) MEASURED_FRAMES, minSound / (double) MEASURED_FRAMES,
-                    minWriter / (double) MEASURED_FRAMES, (minCaller + minSound + minWriter) / (double) MEASURED_FRAMES);
-            assertArrayEquals(new long[ROUNDS], callerNets,
-                    label + " caller thread allocated bytes across rounds: " + Arrays.toString(callerNets));
-            assertArrayEquals(new long[ROUNDS], soundNets,
-                    label + " sound thread allocated bytes across rounds: " + Arrays.toString(soundNets));
-            assertArrayEquals(new long[ROUNDS], writerNets,
-                    label + " writer thread allocated bytes across rounds: " + Arrays.toString(writerNets));
+            System.out.printf("[AFTER_%s] frames=%d dropped=%d rounds=%s%n",
+                    label, MEASURED_FRAMES, pipeState.droppedFrames, history);
+            assertEquals(ROUNDS, cleanRounds,
+                    label + " never had " + ROUNDS + " allocation-free rounds in a row: " + history);
         } finally {
             stopContention.set(true);
             for (Thread contender : contenders) {
