@@ -59,14 +59,17 @@ public final class InputOverlay {
 
     /**
      * One spare pixel a widened cap keeps to the right of its label. The label's ink and its drop
-     * shadow already sit inside the label's advance (the ink is one pixel narrower, the shadow takes
-     * that pixel, {@link #labelX}), so this pixel is not needed to avoid clipping: it keeps a cap
-     * from being exactly as wide as its text.
+     * shadow already sit inside the label's advance (the ink is one pixel narrower and the shadow
+     * takes that pixel), and {@link #labelX} centres the ink, so a cap as wide as the advance holds
+     * both. This pixel keeps a cap from being exactly as wide as its text.
      */
     static final int SPARE_PIXEL = 1;
 
     /** The empty column after a label's last glyph: each glyph's advance is its ink width plus one. */
     static final int TRAILING_ADVANCE = 1;
+
+    /** How much wider Shift than Ctrl's half of the pair, when that centres both labels. */
+    static final int SNEAK_WIDEN = 1;
 
     /** The rows of a line below a capital's ink: the line is 9 rows, the ink 7. */
     static final int SPARE_LINE_ROWS = 2;
@@ -262,13 +265,14 @@ public final class InputOverlay {
      * {@code KeystrokesHud.java:147-148} draws it), then Shift and Ctrl. The ids select the
      * client's key mapping in {@link #mapping}, so a rebound key still lights its cap.
      *
-     * <p>LMB and RMB are one width, and Shift and Ctrl together are as wide as they are ({@link #sneakWidth}), so the pairs share both edges:
-     * the half-cap (33), or the widest of their labels plus {@link #SPARE_PIXEL} when that
-     * is wider. Two buttons and the gap are then as wide as the space bar and the clicks row (69), so
-     * every row under W/A/S/D shares both edges; a font that widens a button widens the space bar
-     * and the clicks row to the same span. Every cap that carries a word is at least as wide as its
-     * label plus {@link #SPARE_PIXEL}, so a label and its shadow stay inside the cap with a pixel to
-     * spare. The single letters keep the {@link #KEY_SIZE} cap.
+     * <p>LMB and RMB are one width: the half-cap (33), or the widest of the four labels plus
+     * {@link #SPARE_PIXEL} when that is wider. Shift and Ctrl together are as wide as the two buttons
+     * ({@link #sneakWidth}), so the pairs share both edges. Two buttons and the gap are then as wide as
+     * the space bar and the clicks row (69), so every row under W/A/S/D shares both edges. A font
+     * that widens a button widens the space bar and the clicks row to the same span. Every cap that
+     * carries a word is at least as wide as its label plus {@link #SPARE_PIXEL}, so a label and its
+     * shadow stay inside the cap with a pixel to spare. The single letters keep the
+     * {@link #KEY_SIZE} cap.
      */
     static List<Cap> caps(ToIntFunction<String> textWidth) {
         int size = KEY_SIZE;
@@ -298,8 +302,9 @@ public final class InputOverlay {
         caps.add(new Cap(CPS_ID, cpsLabel(0, 0), 0, row, span, size));
         row += size + pad;
         int sneak = sneakWidth(textWidth, button);
+        int sprint = button * 2 - sneak;
         caps.add(new Cap("sneak", SNEAK_LABEL, 0, row, sneak, size));
-        caps.add(new Cap("sprint", SPRINT_LABEL, span - (button * 2 - sneak), row, button * 2 - sneak, size));
+        caps.add(new Cap("sprint", SPRINT_LABEL, span - sprint, row, sprint, size));
         return caps;
     }
 
@@ -309,12 +314,13 @@ public final class InputOverlay {
      * ({@link #TRAILING_ADVANCE}) and both caps still hold their label plus {@link #SPARE_PIXEL}.
      */
     static int sneakWidth(ToIntFunction<String> textWidth, int button) {
-        int sneakInk = textWidth.applyAsInt(SNEAK_LABEL) - TRAILING_ADVANCE;
-        int sprintInk = textWidth.applyAsInt(SPRINT_LABEL) - TRAILING_ADVANCE;
-        int sneak = button + 1;
+        int sneakAdvance = textWidth.applyAsInt(SNEAK_LABEL);
+        int sprintAdvance = textWidth.applyAsInt(SPRINT_LABEL);
+        int sneak = button + SNEAK_WIDEN;
         int sprint = button * 2 - sneak;
-        boolean fits = sneak >= sneakInk + TRAILING_ADVANCE + SPARE_PIXEL && sprint >= sprintInk + TRAILING_ADVANCE + SPARE_PIXEL;
-        boolean even = (sneak - sneakInk) % 2 == 0 && (sprint - sprintInk) % 2 == 0;
+        boolean fits = sneak >= sneakAdvance + SPARE_PIXEL && sprint >= sprintAdvance + SPARE_PIXEL;
+        boolean even = (sneak - (sneakAdvance - TRAILING_ADVANCE)) % 2 == 0
+                && (sprint - (sprintAdvance - TRAILING_ADVANCE)) % 2 == 0;
         return fits && even ? sneak : button;
     }
 
@@ -410,8 +416,9 @@ public final class InputOverlay {
      * glyph advances by its ink width plus one ({@code BitmapProvider.java}, {@code (int) (0.5 +
      * inkWidth) + 1}), so the label's ink is {@code labelWidth - }{@link #TRAILING_ADVANCE} wide. A
      * lit label has no shadow to fill the advance's last column, so that column is not part of the
-     * box. An odd leftover pixel goes to the right. A 5-pixel {@code W} in a 20-pixel cap starts at
-     * 7, 7 pixels from the left and 8 from the right.
+     * box. An odd leftover pixel goes to the right. A 5-pixel {@code W} in a 21-pixel cap starts at
+     * 8, 8 pixels from each side, and in a 20-pixel cap at 7, 7 from the left and 8 from the right.
+     * The figures are the default font's.
      */
     static int labelX(int capWidth, int labelWidth) {
         return Math.floorDiv(capWidth - (labelWidth - TRAILING_ADVANCE), 2);

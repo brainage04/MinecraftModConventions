@@ -42,8 +42,8 @@ class InputOverlayLayoutTest {
     private static final int SPACE_ADVANCE = 4;
     /** A glyph's advance is its last ink column plus this: the ink's width, one pixel for the gap. */
     private static final int INK_TO_ADVANCE = 2;
-    /** How far the margin left of a label's ink may differ from the margin right of its shadow. */
-    private static final int MAX_MARGIN_DIFFERENCE = 1;
+    /** The rows of a capital's ink in {@code ascii.png}. */
+    private static final int CAPITAL_INK_ROWS = 7;
 
     @Test
     void thePanelSitsAboveTheHotbarInTheBottomRight() {
@@ -91,7 +91,7 @@ class InputOverlayLayoutTest {
     @Test
     void thePanelKeepsClearOfTheChatColumnAndOnScreen() {
         // The real panel, at the GUI a recording uses and at the narrowest a client can have. The
-        // chat column is 332 wide, so a GUI narrower than 406 cannot hold both: there the panel
+        // chat column is 332 wide, so a GUI narrower than 411 cannot hold both: there the panel
         // stays on screen and covers part of the chat.
         int panelWidth = InputOverlay.panelWidth(InputOverlay.caps(FONT_WIDTH));
         int chatColumn = InputOverlay.chatColumnWidth(1.0, 1.0);
@@ -162,8 +162,8 @@ class InputOverlayLayoutTest {
     void theCapsSitInBrainageHudsKeystrokesLayout() {
         // KeystrokesHud's layout with 21-pixel caps three pixels apart, W over S, A and D beside it, a space bar
         // three caps wide, then LMB and RMB, then the clicks-per-second row (KeystrokesHud.java:45-148).
-        // Shift and Ctrl follow, as wide as LMB and RMB. Shift is 23 pixels wide, ink and shadow
-        // included, so the four buttons keep the half-cap's 33 and every row ends at 69.
+        // Shift and Ctrl follow, 34 and 32 wide, together as wide as LMB and RMB. LMB and RMB keep the
+        // half-cap's 33 and every row ends at 69.
         int size = InputOverlay.KEY_SIZE;
         int pad = InputOverlay.KEY_PADDING;
         int space = size * 3 + pad * 2;
@@ -259,11 +259,11 @@ class InputOverlayLayoutTest {
     }
 
     @Test
-    void aLabelsInkAndShadowAreCentredAsOneBoxRoundedTowardsTheLeft() {
+    void aLabelsInkIsCentredRoundedTowardsTheLeft() {
         // The label's ink is labelWidth - 1 wide. A 5-pixel W in a 20-pixel cap has 7 pixels on
         // the left and 8 on the right.
         assertEquals(7, InputOverlay.labelX(20, 6));
-        // Ctrl (19), Shift (23) and LMB (18) in a 31-pixel button: the odd pixel goes to the right.
+        // Ctrl (19), Shift (23) and LMB (18) in a 31-pixel cap: an odd spare pixel goes to the right.
         assertEquals(6, InputOverlay.labelX(31, 19));
         assertEquals(4, InputOverlay.labelX(31, 23));
         assertEquals(7, InputOverlay.labelX(31, 18));
@@ -273,9 +273,9 @@ class InputOverlayLayoutTest {
     }
 
     @Test
-    void everyCapsInkHasTheSameMarginOnBothSidesToOnePixel() throws IOException {
+    void everyCapsInkIsCentredExactly() throws IOException {
         // Measured from ascii.png (the default font's glyphs): the ink of the last glyph ends one
-        // column before its advance, and the shadow sits in the column after the ink.
+        // column before its advance. Every default cap has an even spare, so both margins are equal.
         BufferedImage atlas;
         try (InputStream in = InputOverlayLayoutTest.class.getClassLoader()
                 .getResourceAsStream("assets/minecraft/textures/font/ascii.png")) {
@@ -301,10 +301,14 @@ class InputOverlayLayoutTest {
             int right = cap.width() - 1 - (start + lastInk);
             assertTrue(left >= 0, label + " ink starts left of its cap");
             assertTrue(right >= 0, label + " ink ends right of its cap");
-            assertTrue(
-                    left <= right && right - left <= MAX_MARGIN_DIFFERENCE,
+            assertEquals(
+                    left, right,
                     label + " in a " + cap.width() + "-pixel cap has " + left + " pixels left and "
                             + right + " right of its ink");
+            if (label.length() == 1 || label.equals("LMB") || label.equals("RMB")) {
+                int top = InputOverlay.labelY(cap.height(), 9);
+                assertEquals(top, cap.height() - CAPITAL_INK_ROWS - top, label + " ink rows, top and bottom margins");
+            }
         }
     }
 
@@ -332,6 +336,18 @@ class InputOverlayLayoutTest {
             }
         }
         throw new IllegalArgumentException("no glyph for " + ch);
+    }
+
+    @Test
+    void shiftIsOnePixelWiderOnlyWhenBothLabelsCentreAndFit() {
+        // Default font: Shift 23 (ink 22), Ctrl 19 (ink 18), buttons 33: 34 and 32 leave even spares.
+        assertEquals(34, InputOverlay.sneakWidth(FONT_WIDTH, 33));
+        // Shift 24 (ink 23) would have an odd spare in 34: the buttons' width stays.
+        ToIntFunction<String> oddShift = label -> label.equals("Shift") ? 24 : FONT_WIDTH.applyAsInt(label);
+        assertEquals(33, InputOverlay.sneakWidth(oddShift, 33));
+        // Ctrl 33 (ink 32) does not fit a 32-pixel cap with its spare pixel.
+        ToIntFunction<String> wideCtrl = label -> label.equals("Ctrl") ? 33 : FONT_WIDTH.applyAsInt(label);
+        assertEquals(33, InputOverlay.sneakWidth(wideCtrl, 33));
     }
 
     @Test
