@@ -702,12 +702,15 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual(geometry.caps["RMB"][2:], (66, 42))
         self.assertEqual(geometry.caption, (5, 6, 7, 8))
 
-    def test_the_patch_of_a_cap_lies_inside_it_above_its_label(self):
-        geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
+    def test_the_patch_of_a_cap_lies_inside_it_above_its_label_at_every_scale(self):
         label_top = (flipbook.KEY_SIZE - CAPITAL_INK_ROWS) // 2
-        for name, (x, y, w, h) in flipbook.g_layout(geometry, 1920, 1080).patches:
-            cx, cy, cw, ch = geometry.caps[name]
-            self.assertTrue(cx <= x and x + w <= cx + cw and cy <= y and y + h <= cy + label_top * geometry.gui_scale, name)
+        for width, height, scale in ((1920, 1080, 3), (1280, 600, 2), (320, 240, 1)):
+            geometry = flipbook.overlay_geometry(width, height, "showcase")
+            self.assertEqual(geometry.gui_scale, scale)
+            for name, (x, y, w, h) in flipbook.g_layout(geometry, width, height).patches:
+                cx, cy, cw, ch = geometry.caps[name]
+                self.assertTrue(cx <= x and x + w <= cx + cw and cy <= y and y + h <= cy + label_top * scale,
+                                f"{name} at scale {scale}")
 
     def test_a_rectangle_option_is_four_comma_separated_numbers(self):
         self.assertEqual(flipbook.parse_rect("1,2,3,4"), (1, 2, 3, 4))
