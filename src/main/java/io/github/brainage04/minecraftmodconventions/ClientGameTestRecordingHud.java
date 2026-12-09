@@ -57,6 +57,8 @@ public final class ClientGameTestRecordingHud {
     private static int[] tableColumnX = new int[0];
     /** The table panel's x, y, width and height as this frame drew it, or null when it drew none. */
     private static int[] tableRect;
+    /** The caption panel's x, y, width and height as this frame drew it. */
+    private static int[] captionRect;
     /** The step's title and subtitle as one line, kept so the event log reads a string it need not build every tick. */
     private static volatile String caption = "";
     private static volatile int captionTextLines;
@@ -212,8 +214,13 @@ public final class ClientGameTestRecordingHud {
                 secondName, second[0], second[0] + second[2], second[1], second[1] + second[3]);
     }
 
-    private static void noteOverlap(String message) {
-        if (message != null) {
+    /**
+     * Keeps the first overlap of a frame for R7, but only where the panels have the showcase geometry: an unrecorded
+     * rehearsal draws the test profile's 427 px GUI with a narrower caption and more lines, and its overlaps say
+     * nothing about the recording.
+     */
+    static void noteOverlap(boolean showcase, String message) {
+        if (showcase && message != null) {
             overlap.compareAndSet(null, message);
         }
     }
@@ -247,6 +254,7 @@ public final class ClientGameTestRecordingHud {
         currentStep = null;
         currentTable = null;
         tableRect = null;
+        captionRect = null;
         overlap.set(null);
         caption = "";
         captionTextLines = 0;
@@ -319,9 +327,9 @@ public final class ClientGameTestRecordingHud {
             graphics.text(font, line.text(), panelX + PANEL_PADDING, textY, line.color(), true);
             textY += lineHeight;
         }
-        int[] captionRect = {panelX, panelY, panelWidth, panelHeight};
+        captionRect = new int[] {panelX, panelY, panelWidth, panelHeight};
         int tableBottom = renderTable(graphics, font);
-        noteOverlap(overlapOf("caption", captionRect, "table", tableRect));
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("caption", captionRect, "table", tableRect));
         renderPerformance(
                 graphics,
                 font,
@@ -483,7 +491,7 @@ public final class ClientGameTestRecordingHud {
      * caption has fewer lines.
      */
     static int captionLinesAtMost(boolean showcase) {
-        return showcase ? 3 : 4 + MAX_LOG_LINES;
+        return showcase ? 4 : 4 + MAX_LOG_LINES;
     }
 
     private static void renderPerformance(
@@ -499,10 +507,13 @@ public final class ClientGameTestRecordingHud {
         int[] position = performancePanel(recording, overlayPlacement, client.getWindow().getGuiScaledWidth(),
                 client.getWindow().getGuiScaledHeight(), captionBottom, tableBottom, panelWidth, panelHeight,
                 client.gui.screen() instanceof ChatScreen);
-        recordPerformancePanelRect(position == null ? null : new int[] {position[0], position[1], panelWidth, panelHeight});
+        int[] performanceRect = position == null ? null : new int[] {position[0], position[1], panelWidth, panelHeight};
+        recordPerformancePanelRect(performanceRect);
         if (position == null) {
             return;
         }
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("performance overlay", performanceRect, "caption", captionRect));
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("performance overlay", performanceRect, "table", tableRect));
         int panelX = position[0];
         int panelY = position[1];
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
@@ -629,14 +640,14 @@ public final class ClientGameTestRecordingHud {
         ArrayList<String> out = new ArrayList<>();
         String rest = text.strip();
         while (!rest.isEmpty()) {
+            if (out.size() == maxLines) {
+                break;
+            }
             if (textWidth.applyAsInt(rest) <= maxWidth) {
                 out.add(rest);
                 return out;
             }
-            if (out.size() == maxLines) {
-                break;
-            }
-            int fit = rest.length() - 1;
+            int fit = Math.max(1, rest.length() - 1);
             while (fit > 1 && textWidth.applyAsInt(rest.substring(0, fit)) > maxWidth) {
                 fit--;
             }

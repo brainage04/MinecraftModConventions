@@ -108,9 +108,9 @@ class RuntimeChecksTest {
 
     @Test
     void aStagesVerdictIsOneLineInTheRunsLogWhetherItPassedOrFailed() {
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass R6=pass presses=3",
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass R6=pass R7=pass presses=3",
                 RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict(null, null, null, null, 3)));
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL R6=FAIL presses=0",
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL R6=FAIL R7=pass presses=0",
                 RuntimeChecks.verdictLine(STAGE,
                         new StageChecks.Verdict("R1 FAIL", null, "R4 FAIL", "R6 FAIL", 0)));
     }
@@ -1344,5 +1344,52 @@ class RuntimeChecksTest {
         RuntimeChecks.caption("spawn.first", "First");
 
         assertNull(RuntimeChecks.stageOpenedByCaption(), "a span has no start marker, so no caption opens it");
+    }
+
+    private static final String OVERLAP = "R7 FAIL HUD elements overlap: test";
+
+    @Test
+    void aStageWhoseHudOverlappedFailsAtItsEndMarkerNamingR7() {
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        ClientGameTestRecordingHud.noteOverlap(true, OVERLAP);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertEquals(OVERLAP, failure.getMessage());
+    }
+
+    @Test
+    void anOverlapJoinsTheOtherRulesFailuresInOneMessage() {
+        RuntimeChecks.open(STAGE, StageOptions.atLeast(40));
+        ClientGameTestRecordingHud.noteOverlap(true, OVERLAP);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertTrue(failure.getMessage().startsWith("R2 FAIL stage " + STAGE + ":"), failure.getMessage());
+        assertTrue(failure.getMessage().endsWith("\n" + OVERLAP), failure.getMessage());
+    }
+
+    @Test
+    void anOverlapDrawnBetweenStagesIsNotHeldAgainstTheNextOne() {
+        ClientGameTestRecordingHud.noteOverlap(true, OVERLAP);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+
+        RuntimeChecks.close(STAGE);
+    }
+
+    @Test
+    void anOverlapBeforeTheFirstCaptionSpanIsNotHeldAgainstIt() {
+        ClientGameTestRecordingHud.noteOverlap(true, OVERLAP);
+        RuntimeChecks.caption("s1", "first caption");
+
+        assertNull(ClientGameTestRecordingHud.takeOverlap());
+    }
+
+    @Test
+    void aRehearsalOutsideTheShowcaseProfileNeverFailsR7() {
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        ClientGameTestRecordingHud.noteOverlap(false, OVERLAP);
+
+        RuntimeChecks.close(STAGE);
     }
 }

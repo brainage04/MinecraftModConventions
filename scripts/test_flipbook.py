@@ -676,7 +676,7 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual(geometry.gui_scale, 3)
         self.assertEqual(geometry.caps["LMB"], (1698, 792, 99, 63))
         self.assertEqual(geometry.caps["RMB"], (1806, 792, 99, 63))
-        self.assertEqual(geometry.caption, (960, 15, 945, 117))
+        self.assertEqual(geometry.caption, (960, 15, 945, 150))
 
     def test_a_smoke_profile_recording_has_the_recorders_gui_scale_and_the_taller_caption_box(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "smoke")
@@ -909,7 +909,7 @@ class CropsAndTextTest(unittest.TestCase):
     def test_a_caption_flag_has_the_box_at_the_frame_before_it_and_the_one_after(self):
         crops = self.crops("caption", 20)
         self.assertEqual([c.frame for c in crops], [19, 20, 21])
-        self.assertIn("crop=945:117:960:15", crops[0].filter)
+        self.assertIn("crop=945:150:960:15", crops[0].filter)
 
     def test_a_dark_or_still_flag_has_the_whole_frame_at_the_width_of_the_numbers(self):
         for kind in ("dark", "still"):

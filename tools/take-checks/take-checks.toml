@@ -175,3 +175,8 @@ note = "A-3211 item 5: a caption changes only as its stage starts, unless the st
 value = 1
 unit = "rule"
 note = "A-3499: every film holds one client-settings profile. The harness compares the settings every client tick and writes a rule_check line at each stage end, and one with an empty stage_id for drift outside any stage. A film that changes a setting says so with a setting_opt_out line."
+
+[checks.R7]
+value = 1
+unit = "rule"
+note = "A-4872: the caption and the table panels never share a pixel in a showcase recording. The harness compares their rectangles every frame the HUD draws and writes a rule_check line at each stage end."

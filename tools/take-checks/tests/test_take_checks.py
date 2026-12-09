@@ -15,9 +15,9 @@ CONFIG = TOOLS / "take-checks.toml"
 CHECK_IDS = (
     "P1", "P2", "P3", "P4", "P5", "P6", "I1", "I3", "I4", "C4", "M5", "M1", "M2", "M3",
     "Path", "Work size", "N3", "H1", "H2", "H3", "H4", "H5", "B1", "B6", "B3", "B4", "B5",
-    "M4", "S1", "S2", "R1", "R2", "R4", "R6",
+    "M4", "S1", "S2", "R1", "R2", "R4", "R6", "R7",
 )
-RULES = ("R1", "R2", "R4", "R6")
+RULES = ("R1", "R2", "R4", "R6", "R7")
 BASE_STREAMS = {
     "stage_start", "stage_end", "chat", "command_typed", "command_sent", "block_change",
     "hud", "marker", "goal_reached", "failure", "inventory", "screen_step",

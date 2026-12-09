@@ -358,7 +358,7 @@ public final class RuntimeChecks {
         RecordingEvents.ruleCheck(id, "R4", verdict.r4());
         RecordingEvents.ruleCheck(id, "R6", verdict.r6());
         RecordingEvents.ruleCheck(id, "R7", overlap);
-        System.out.println(verdictLine(id, verdict) + " R7=" + (overlap == null ? "pass" : "FAIL"));
+        System.out.println(verdictLine(id, verdict, overlap));
         if (!verdict.ok() || overlap != null) {
             throw new AssertionError(
                     verdict.ok() ? overlap : overlap == null ? verdict.failures() : verdict.failures() + "\n" + overlap);
@@ -367,9 +367,14 @@ public final class RuntimeChecks {
 
     /** The stage's verdict as the one line the run's log keeps, so a pass is as visible as a failure. */
     static String verdictLine(String id, StageChecks.Verdict verdict) {
-        return String.format(Locale.ROOT, "[RUNTIME_CHECKS] stage=%s R1=%s R2=%s R4=%s R6=%s presses=%d", id,
+        return verdictLine(id, verdict, null);
+    }
+
+    static String verdictLine(String id, StageChecks.Verdict verdict, String overlap) {
+        return String.format(Locale.ROOT, "[RUNTIME_CHECKS] stage=%s R1=%s R2=%s R4=%s R6=%s R7=%s presses=%d", id,
                 verdict.r1() == null ? "pass" : "FAIL", verdict.r2() == null ? "pass" : "FAIL",
-                verdict.r4() == null ? "pass" : "FAIL", verdict.r6() == null ? "pass" : "FAIL", verdict.presses());
+                verdict.r4() == null ? "pass" : "FAIL", verdict.r6() == null ? "pass" : "FAIL",
+                overlap == null ? "pass" : "FAIL", verdict.presses());
     }
 
     /**
@@ -384,6 +389,7 @@ public final class RuntimeChecks {
         }
         if (!explicitSeen && !text.equals(checks.currentCaption())) {
             closeCaptionSpan();
+            ClientGameTestRecordingHud.takeOverlap();
             clientSeenServerTick = serverTick;
             checks.open(id, StageOptions.DEFAULT, clientTick);
             captionSpanOpen = true;

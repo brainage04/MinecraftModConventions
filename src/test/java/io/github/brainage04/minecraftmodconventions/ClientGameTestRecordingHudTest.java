@@ -349,9 +349,31 @@ class ClientGameTestRecordingHudTest {
     }
 
     @Test
-    void anOverlapIsReportedOnceAndForgotten() {
+    void anOverlapIsKeptOnceAndForgottenWhenTaken() {
+        ClientGameTestRecordingHud.noteOverlap(true, "first");
+        ClientGameTestRecordingHud.noteOverlap(true, "second");
+        assertEquals("first", ClientGameTestRecordingHud.takeOverlap());
         assertNull(ClientGameTestRecordingHud.takeOverlap());
-        ClientGameTestRecordingHud.clear();
+    }
+
+    @Test
+    void anOverlapOutsideTheShowcaseProfileIsNotKept() {
+        ClientGameTestRecordingHud.noteOverlap(false, "rehearsal");
         assertNull(ClientGameTestRecordingHud.takeOverlap());
+    }
+
+    @Test
+    void wrapEndsWithAnEllipsisInsteadOfAnExtraLineWhenTheRestFitsOnOne() {
+        List<String> lines = ClientGameTestRecordingHud.wrap("aaaa bbbb cccc dddd eeee", 4 * CHAR_WIDTH + 6, 4, MONOSPACE_WIDTH);
+        assertEquals(4, lines.size(), lines.toString());
+        assertTrue(lines.getLast().endsWith("\u2026"), lines.toString());
+        List<String> two = ClientGameTestRecordingHud.wrap("one two three four", 8 * CHAR_WIDTH, 2, MONOSPACE_WIDTH);
+        assertEquals(2, two.size(), two.toString());
+        assertTrue(two.getLast().endsWith("\u2026"), two.toString());
+    }
+
+    @Test
+    void wrapKeepsAWordThatIsWiderThanTheWidthInsteadOfEmitingEmptyLines() {
+        assertEquals(List.of("a"), ClientGameTestRecordingHud.wrap("a", CHAR_WIDTH - 1, 4, MONOSPACE_WIDTH));
     }
 }
