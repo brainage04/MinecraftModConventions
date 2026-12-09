@@ -330,4 +330,28 @@ class ClientGameTestRecordingHudTest {
         assertThrows(IllegalArgumentException.class, () -> ClientGameTestRecorder.showTable(
                 "Header", List.of(), List.of(), null, true));
     }
+
+    @Test
+    void panelsThatShareAPixelOverlap() {
+        int[] caption = {320, 5, 315, 40};
+        int[] table = {5, 5, 330, 100};
+        String message = ClientGameTestRecordingHud.overlapOf("caption", caption, "table", table);
+        assertTrue(message.startsWith("R7 FAIL"), message);
+        assertTrue(message.contains("caption panel (x 320..635, y 5..45)"), message);
+        assertTrue(message.contains("table panel (x 5..335, y 5..105)"), message);
+    }
+
+    @Test
+    void panelsThatOnlyTouchOrAreApartDoNotOverlap() {
+        assertNull(ClientGameTestRecordingHud.overlapOf("caption", new int[] {320, 5, 315, 40}, "table", new int[] {5, 5, 315, 100}));
+        assertNull(ClientGameTestRecordingHud.overlapOf("caption", new int[] {320, 5, 315, 40}, "table", new int[] {5, 45, 330, 100}));
+        assertNull(ClientGameTestRecordingHud.overlapOf("caption", new int[] {320, 5, 315, 40}, "table", null));
+    }
+
+    @Test
+    void anOverlapIsReportedOnceAndForgotten() {
+        assertNull(ClientGameTestRecordingHud.takeOverlap());
+        ClientGameTestRecordingHud.clear();
+        assertNull(ClientGameTestRecordingHud.takeOverlap());
+    }
 }

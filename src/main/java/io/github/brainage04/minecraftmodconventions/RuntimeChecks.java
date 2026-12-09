@@ -338,6 +338,7 @@ public final class RuntimeChecks {
                 throw new AssertionError(drift);
             }
         }
+        ClientGameTestRecordingHud.takeOverlap();
         clientSeenServerTick = serverTick;
         String failure = checks.open(id, options, clientTick);
         if (failure != null) {
@@ -351,13 +352,16 @@ public final class RuntimeChecks {
             return;
         }
         StageChecks.Verdict verdict = checks.close(id, clientTick);
+        String overlap = ClientGameTestRecordingHud.takeOverlap();
         RecordingEvents.ruleCheck(id, "R1", verdict.r1());
         RecordingEvents.ruleCheck(id, "R2", verdict.r2());
         RecordingEvents.ruleCheck(id, "R4", verdict.r4());
         RecordingEvents.ruleCheck(id, "R6", verdict.r6());
-        System.out.println(verdictLine(id, verdict));
-        if (!verdict.ok()) {
-            throw new AssertionError(verdict.failures());
+        RecordingEvents.ruleCheck(id, "R7", overlap);
+        System.out.println(verdictLine(id, verdict) + " R7=" + (overlap == null ? "pass" : "FAIL"));
+        if (!verdict.ok() || overlap != null) {
+            throw new AssertionError(
+                    verdict.ok() ? overlap : overlap == null ? verdict.failures() : verdict.failures() + "\n" + overlap);
         }
     }
 

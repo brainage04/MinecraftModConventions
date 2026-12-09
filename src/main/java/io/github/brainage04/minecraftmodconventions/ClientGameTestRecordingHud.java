@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.ToIntFunction;
 
 public final class ClientGameTestRecordingHud {
@@ -54,6 +55,8 @@ public final class ClientGameTestRecordingHud {
     private static volatile HudTable currentTable;
     /** The table's column x positions, written by each frame's layout on the render thread. */
     private static int[] tableColumnX = new int[0];
+    /** The table panel's x, y, width and height as this frame drew it, or null when it drew none. */
+    private static int[] tableRect;
     /** The step's title and subtitle as one line, kept so the event log reads a string it need not build every tick. */
     private static volatile String caption = "";
     private static volatile int captionTextLines;
@@ -65,6 +68,8 @@ public final class ClientGameTestRecordingHud {
     private static volatile int drawnCaptionId = NO_CAPTION;
     /** This frame's performance panel, {@code x, y, width, height}, or null when it was not drawn. */
     private static volatile int[] performancePanelRect;
+    /** The first overlap of the caption panel and the table panel since the last {@link #takeOverlap()}, or null. */
+    private static final AtomicReference<String> overlap = new AtomicReference<>();
     private static boolean registered;
 
     private ClientGameTestRecordingHud() {
@@ -186,6 +191,38 @@ public final class ClientGameTestRecordingHud {
         return rect;
     }
 
+    /**
+     * The message for two HUD panels, each given as x, y, width and height in GUI pixels, that share any pixel, or null
+     * when they do not (panels that only touch do not overlap).
+     */
+    static String overlapOf(String firstName, int[] first, String secondName, int[] second) {
+        if (first == null || second == null) {
+            return null;
+        }
+        boolean across = first[0] < second[0] + second[2] && second[0] < first[0] + first[2];
+        boolean down = first[1] < second[1] + second[3] && second[1] < first[1] + first[3];
+        if (!(across && down)) {
+            return null;
+        }
+        return String.format(
+                Locale.ROOT,
+                "R7 FAIL HUD elements overlap: the %s panel (x %d..%d, y %d..%d) and the %s panel (x %d..%d, y %d..%d)"
+                        + " share pixels, so the film hides text behind text",
+                firstName, first[0], first[0] + first[2], first[1], first[1] + first[3],
+                secondName, second[0], second[0] + second[2], second[1], second[1] + second[3]);
+    }
+
+    private static void noteOverlap(String message) {
+        if (message != null) {
+            overlap.compareAndSet(null, message);
+        }
+    }
+
+    /** The first overlap drawn since the last call, and forgets it: R7's verdict for the stage that ends. */
+    static String takeOverlap() {
+        return overlap.getAndSet(null);
+    }
+
     /** The next caption's id: 1 for the first caption of a recording, then one more each time. */
     static int nextCaptionId() {
         return CAPTION_IDS.incrementAndGet();
@@ -209,6 +246,8 @@ public final class ClientGameTestRecordingHud {
     public static void clear() {
         currentStep = null;
         currentTable = null;
+        tableRect = null;
+        overlap.set(null);
         caption = "";
         captionTextLines = 0;
         captionShownTick = 0;
@@ -280,7 +319,9 @@ public final class ClientGameTestRecordingHud {
             graphics.text(font, line.text(), panelX + PANEL_PADDING, textY, line.color(), true);
             textY += lineHeight;
         }
+        int[] captionRect = {panelX, panelY, panelWidth, panelHeight};
         int tableBottom = renderTable(graphics, font);
+        noteOverlap(overlapOf("caption", captionRect, "table", tableRect));
         renderPerformance(
                 graphics,
                 font,
@@ -292,6 +333,7 @@ public final class ClientGameTestRecordingHud {
     private static int renderTable(GuiGraphicsExtractor graphics, Font font) {
         HudTable table = currentTable;
         if (table == null) {
+            tableRect = null;
             return NO_TABLE;
         }
         // Measured every frame, as the caption is: a resource reload or a font option changes the widths
@@ -309,6 +351,7 @@ public final class ClientGameTestRecordingHud {
         int panelX = SCREEN_MARGIN;
         int panelY = SCREEN_MARGIN;
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
+        tableRect = new int[] {panelX, panelY, panelWidth, panelHeight};
 
         int textX = panelX + PANEL_PADDING;
         int textY = panelY + PANEL_PADDING;
