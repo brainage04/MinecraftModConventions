@@ -491,7 +491,7 @@ public final class ClientGameTestRecordingHud {
      * caption has fewer lines.
      */
     static int captionLinesAtMost(boolean showcase) {
-        return showcase ? 4 : 4 + MAX_LOG_LINES;
+        return showcase ? 3 : 4 + MAX_LOG_LINES;
     }
 
     private static void renderPerformance(
