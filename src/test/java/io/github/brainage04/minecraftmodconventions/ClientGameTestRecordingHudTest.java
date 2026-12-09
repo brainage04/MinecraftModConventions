@@ -48,8 +48,81 @@ class ClientGameTestRecordingHudTest {
         ClientGameTestRecordingHud.showStep("b", "Rule on: the bed explodes", "  ");
         assertEquals(1, ClientGameTestRecordingHud.captionTextLines());
 
+        ClientGameTestRecordingHud.showStep("c", "Rule on: the bed explodes", "Drops go to your inventory", "hits 3 of 3");
+        assertEquals(3, ClientGameTestRecordingHud.captionTextLines());
+
         ClientGameTestRecordingHud.clear();
         assertEquals(0, ClientGameTestRecordingHud.captionTextLines());
+    }
+
+    @Test
+    void theCaptionLineJoinsTheTitleSubtitleAndDetailThatAreNotBlank() {
+        assertEquals("a | b | c", ClientGameTestRecordingHud.captionOf(" a ", "b", "c"));
+        assertEquals("a | c", ClientGameTestRecordingHud.captionOf("a", " ", "c"));
+        assertEquals("a | b", ClientGameTestRecordingHud.captionOf("a", "b", ""));
+        assertEquals("a", ClientGameTestRecordingHud.captionOf("a", ""));
+    }
+
+    @Test
+    void theDetailBlockIsHeldToTheSameWordingRuleAsTheTitle() {
+        assertThrows(IllegalArgumentException.class,
+                () -> ClientGameTestRecordingHud.showStep("a", "Rule on", "", "the rule was removed"));
+    }
+
+    @Test
+    void theCaptionPanelNeverReachesLeftOfTheMiddleOfTheScreen() {
+        for (int guiWidth : new int[] {SHOWCASE_GUI_WIDTH, TEST_GUI_WIDTH, 360, 800}) {
+            int panelLeft = guiWidth - ClientGameTestRecordingHud.panelWidth(ClientGameTestRecordingHud.maxTextWidth(guiWidth)) - 5;
+            assertTrue(panelLeft >= guiWidth / 2, "gui " + guiWidth + " panel left " + panelLeft);
+        }
+        assertEquals(307, ClientGameTestRecordingHud.maxTextWidth(SHOWCASE_GUI_WIDTH));
+        assertEquals(WIDEST_TEXT, ClientGameTestRecordingHud.maxTextWidth(2000));
+    }
+
+    @Test
+    void aLongLineWrapsAtSpacesAndEveryWrappedLineFits() {
+        String text = "Trident Riptide III, invincibility and attack cooldown removed: hit 2, health 190.0";
+        List<String> lines = ClientGameTestRecordingHud.wrap(text, 30 * CHAR_WIDTH, 4, MONOSPACE_WIDTH);
+
+        assertEquals(List.of("Trident Riptide III,", "invincibility and attack", "cooldown removed: hit 2,", "health 190.0"), lines);
+        for (String line : lines) {
+            assertTrue(MONOSPACE_WIDTH.applyAsInt(line) <= 30 * CHAR_WIDTH, line);
+        }
+        assertEquals(text, String.join(" ", lines));
+    }
+
+    @Test
+    void aLineThatFitsIsNotWrappedAndABlankLineHasNoLines() {
+        assertEquals(List.of("short"), ClientGameTestRecordingHud.wrap(" short ", 100, 4, MONOSPACE_WIDTH));
+        assertEquals(List.of(), ClientGameTestRecordingHud.wrap("  ", 100, 4, MONOSPACE_WIDTH));
+    }
+
+    @Test
+    void aWordWiderThanTheLineIsSplitInsideTheWord() {
+        List<String> lines = ClientGameTestRecordingHud.wrap("abcdefghij", 4 * CHAR_WIDTH, 4, MONOSPACE_WIDTH);
+
+        assertEquals(List.of("abcd", "efgh", "ij"), lines);
+    }
+
+    @Test
+    void aTextOverTheLineLimitEndsItsLastLineWithAnEllipsis() {
+        List<String> lines = ClientGameTestRecordingHud.wrap("one two three four five six", 8 * CHAR_WIDTH, 2, MONOSPACE_WIDTH);
+
+        assertEquals(2, lines.size());
+        assertEquals("one two", lines.get(0));
+        assertTrue(lines.get(1).endsWith("…"), lines.get(1));
+        assertTrue(MONOSPACE_WIDTH.applyAsInt(lines.get(1)) <= 8 * CHAR_WIDTH, lines.get(1));
+    }
+
+    @Test
+    void everyBlockKeepsItsColourOverItsWrappedLines() {
+        List<ClientGameTestRecordingHud.HudLine> wrapped = ClientGameTestRecordingHud.wrapped(
+                List.of(new ClientGameTestRecordingHud.HudLine("aaaa bbbb", 1), new ClientGameTestRecordingHud.HudLine("cc", 2)),
+                5 * CHAR_WIDTH, MONOSPACE_WIDTH);
+
+        assertEquals(List.of(new ClientGameTestRecordingHud.HudLine("aaaa", 1),
+                new ClientGameTestRecordingHud.HudLine("bbbb", 1),
+                new ClientGameTestRecordingHud.HudLine("cc", 2)), wrapped);
     }
 
     @Test

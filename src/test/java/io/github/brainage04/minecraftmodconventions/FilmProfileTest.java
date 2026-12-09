@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.minecraft.client.AttackIndicatorStatus;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.server.level.ParticleStatus;
@@ -45,7 +46,8 @@ class FilmProfileTest {
     @Test
     void theSettingsTheOptionsFileAlreadyWritesAreHeldFromLaunchNotRestatedHere() {
         for (FilmProfile setting : List.of(FilmProfile.GUI_SCALE, FilmProfile.RENDER_DISTANCE, FilmProfile.PARTICLES,
-                FilmProfile.CHUNK_SECTION_FADE_IN_TIME, FilmProfile.ENTITY_DISTANCE_SCALING, FilmProfile.CLOUD_STATUS)) {
+                FilmProfile.CHUNK_SECTION_FADE_IN_TIME, FilmProfile.ENTITY_DISTANCE_SCALING, FilmProfile.CLOUD_STATUS,
+                FilmProfile.ATTACK_INDICATOR)) {
             assertTrue(setting.heldFromLaunch(), setting.id());
         }
     }
@@ -103,6 +105,7 @@ class FilmProfileTest {
         assertArrayEquals(names(CameraType.values()), FilmProfile.CAMERA_TYPE.labels());
         assertArrayEquals(names(ParticleStatus.values()), FilmProfile.PARTICLES.labels());
         assertArrayEquals(names(CloudStatus.values()), FilmProfile.CLOUD_STATUS.labels());
+        assertArrayEquals(names(AttackIndicatorStatus.values()), FilmProfile.ATTACK_INDICATOR.labels());
     }
 
     private static String[] names(Enum<?>[] constants) {

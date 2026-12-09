@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.client.AttackIndicatorStatus;
 import net.minecraft.client.Options;
 import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.BeforeAll;
@@ -55,6 +56,7 @@ class FilmProfileOptionsTest {
         assertEquals(FilmProfile.GAMMA.value(), values[FilmProfile.GAMMA.ordinal()]);
         assertEquals(FilmProfile.CAMERA_TYPE.value(), values[FilmProfile.CAMERA_TYPE.ordinal()]);
         assertEquals(FilmProfile.encode(1.0), values[FilmProfile.SCREEN_EFFECT_SCALE.ordinal()]);
+        assertEquals(AttackIndicatorStatus.CROSSHAIR.ordinal(), values[FilmProfile.ATTACK_INDICATOR.ordinal()]);
         assertEquals(FilmProfile.DAMAGE_TILT_STRENGTH.value(), values[FilmProfile.DAMAGE_TILT_STRENGTH.ordinal()]);
     }
 }

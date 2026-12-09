@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.minecraft.client.AttackIndicatorStatus;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
@@ -44,6 +45,7 @@ final class FilmProfileOptions {
         out[FilmProfile.AMBIENT_OCCLUSION.ordinal()] = FilmProfile.encode(options.ambientOcclusion().get());
         out[FilmProfile.ENTITY_SHADOWS.ordinal()] = FilmProfile.encode(options.entityShadows().get());
         out[FilmProfile.WEATHER_RADIUS.ordinal()] = options.weatherRadius().get();
+        out[FilmProfile.ATTACK_INDICATOR.ordinal()] = options.attackIndicator().get().ordinal();
     }
 
     /** Puts {@code setting} back to {@code value}, which allocates: it runs only when a setting drifted. */
@@ -80,6 +82,7 @@ final class FilmProfileOptions {
             case AMBIENT_OCCLUSION -> options.ambientOcclusion().set(flag);
             case ENTITY_SHADOWS -> options.entityShadows().set(flag);
             case WEATHER_RADIUS -> options.weatherRadius().set(number);
+            case ATTACK_INDICATOR -> options.attackIndicator().set(AttackIndicatorStatus.values()[number]);
         }
     }
 }

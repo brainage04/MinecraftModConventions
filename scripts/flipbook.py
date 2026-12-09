@@ -161,6 +161,7 @@ PATCH_OFFSETS = {"W": (3, 10, 40, 8), "A": (4, 10, 30, 8), "S": (4, 10, 30, 8), 
                  "Space": (5, 9, 80, 8), "LMB": (5, 5, 80, 8), "RMB": (5, 5, 80, 8), "SHIFT": (5, 6, 80, 8),
                  "CTRL": (5, 6, 80, 8)}
 CAPTION_TEXT_WIDTH = 360
+CAPTION_HALF_SCREEN = 2
 CAPTION_PADDING = 4
 CAPTION_LINE = 11
 CAPTION_LINE_GAP = 2
@@ -665,7 +666,9 @@ def overlay_geometry(width, height, profile, gui_scale=None, caps=None, caption=
     found = {name: ((origin_x + x) * scale, (origin_y + y) * scale, w * scale, KEY_SIZE * scale)
              for name, (x, y, w) in CAP_CELLS.items()}
     found.update(caps or {})
-    panel_width = CAPTION_TEXT_WIDTH + 2 * CAPTION_PADDING
+    # The panel wraps its text so it stays in the right half of the screen (`ClientGameTestRecordingHud.maxTextWidth`).
+    panel_width = min(CAPTION_TEXT_WIDTH, gui_width // CAPTION_HALF_SCREEN - SCREEN_MARGIN - 2 * CAPTION_PADDING) \
+        + 2 * CAPTION_PADDING
     panel_height = (CAPTION_LINES_SHOWCASE if showcase else CAPTION_LINES_TEST) * CAPTION_LINE \
         + 2 * CAPTION_PADDING - CAPTION_LINE_GAP
     return Geometry(scale, found, caption or ((gui_width - panel_width - SCREEN_MARGIN) * scale, SCREEN_MARGIN * scale,

@@ -406,6 +406,7 @@ class PluginComponentIsolationTest {
                 .replace("cutoutLeaves:false", "cutoutLeaves:true")
                 .replace("entityShadows:false", "entityShadows:true")
                 .replace("particles:2", "particles:0")
+                .replace("attackIndicator:1", "attackIndicator:2")
                 .replace("soundDevice:\"\"", "soundDevice:\"gametest_recorder_fixture\"")
                 .replace("soundCategory_master:0.0", "soundCategory_master:0.7")
                 .replaceAll("(soundCategory_(?!master|music)[a-z]+):0\\.0", "$1:1.0");
@@ -569,6 +570,7 @@ class PluginComponentIsolationTest {
                 "menuBackgroundBlurriness:0",
                 "prioritizeChunkUpdates:0",
                 "weatherRadius:5",
+                "attackIndicator:1",
                 "soundDevice:\"\"",
                 "soundCategory_master:0.0",
                 "soundCategory_music:0.0",

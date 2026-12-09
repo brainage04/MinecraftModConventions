@@ -38,7 +38,10 @@ enum FilmProfile {
     BIOME_BLEND_RADIUS("biomeBlendRadius", Kind.INT, "every film blends biome colours the same way"),
     AMBIENT_OCCLUSION("ambientOcclusion", Kind.BOOLEAN, "every film lights block corners the same way"),
     ENTITY_SHADOWS("entityShadows", Kind.BOOLEAN, "every film draws entity shadows the same way"),
-    WEATHER_RADIUS("weatherRadius", Kind.INT, "every film draws rain and snow out to the same distance");
+    WEATHER_RADIUS("weatherRadius", Kind.INT, "every film draws rain and snow out to the same distance"),
+    ATTACK_INDICATOR("attackIndicator", labels("OFF", "CROSSHAIR", "HOTBAR"),
+            "the attack cooldown shows on the hotbar, which draws in every camera perspective, not at the crosshair, "
+                    + "which draws in first person only");
 
     /** How a setting's value is read and printed. */
     enum Kind {

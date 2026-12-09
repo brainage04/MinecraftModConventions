@@ -224,6 +224,10 @@ public final class ClientGameTestOptions {
         options.put("menuBackgroundBlurriness", "0");
         options.put("prioritizeChunkUpdates", "0");
         options.put("weatherRadius", "5");
+        // AttackIndicatorStatus ids (AttackIndicatorStatus.java:9-11 in the 26.3 sources): a recording shows the attack
+        // cooldown on the hotbar (HOTBAR, 2), which Hud.java:609 draws in every camera perspective. The crosshair's
+        // (CROSSHAIR, 1) is drawn only in first person (Hud.java:439-440).
+        options.put("attackIndicator", showcase ? "2" : "1");
         options.put("soundDevice", "\"" + (showcase ? soundDevice : "") + "\"");
         for (String category : SOUND_CATEGORIES) {
             options.put("soundCategory_" + category, showcase ? showcaseVolume(category) : "0.0");
