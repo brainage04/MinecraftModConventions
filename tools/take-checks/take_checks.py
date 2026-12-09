@@ -1386,6 +1386,8 @@ def check_runtime_rule(take: Take, rule: str) -> Result:
     if open_spans:
         return result(rule, "FAIL", "caption span " + ", ".join(open_spans) + " has no close and no verdicts", take)
     verdicts = [event for event in take.events_of("rule_check") if event.get("rule") == rule]
+    if rule == "R7" and not verdicts:
+        return missing(take, "no R7 verdict: recorded before R7")
     for event in verdicts:
         if event.get("ok") is not True:
             return result(rule, "FAIL", str(event.get("text") or f"{rule} failed in stage {event.get('stage_id')}"), take)

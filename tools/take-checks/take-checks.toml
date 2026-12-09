@@ -179,4 +179,4 @@ note = "A-3499: every film holds one client-settings profile. The harness compar
 [checks.R7]
 value = 1
 unit = "rule"
-note = "A-4872: the caption and the table panels never share a pixel in a showcase recording. The harness compares their rectangles every frame the HUD draws and writes a rule_check line at each stage end."
+note = "A-4872: the caption and the table panels never share a pixel in a showcase recording. The harness compares their rectangles, and the performance overlay against both, every frame the HUD draws and writes a rule_check line at each stage end."

@@ -475,6 +475,15 @@ class TakeChecksTest(unittest.TestCase):
             for other in set(RULES) - {rule}:
                 self.assert_verdict(verdicts, other, "PASS")
 
+    def test_a_take_recorded_before_r7_has_no_r7_verdict_and_is_not_evaluated_for_it(self):
+        streams = BASE_STREAMS | {"rule_check"}
+        events = [*boundaries(), *(rule_check(name) for name in RULES if name != "R7")]
+        verdicts = self.run_case(steady_rows(), events, streams=streams)[1]
+        self.assert_verdict(verdicts, "R7", "NOT EVALUATED")
+        self.assertIn("recorded before R7", verdicts["R7"][1])
+        for other in set(RULES) - {"R7"}:
+            self.assert_verdict(verdicts, other, "PASS")
+
     def test_runtime_rules_are_not_evaluated_without_the_rule_check_stream(self):
         verdicts = self.run_case(steady_rows(), boundaries())[1]
         for rule in RULES:
