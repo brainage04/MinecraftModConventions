@@ -735,7 +735,7 @@ Every line is one JSON object with `tick`, `client_tick`, `time_millis` (epoch m
 | `caption` | `showStep` puts a caption on screen | `caption_id` (1 for the first caption of the recording, one more for each later call, also when the text repeats), `text` (the caption, title, subtitle and detail joined by ` \| `), `stage_id` (only when the caption opens a marked stage: a stage is open and the caption came in its first `StageChecks.CAPTION_SETTLE_TICKS` client ticks) |
 | `chat` | a line the chat accepts | `text` |
 | `input_end` | the log closes with input pending | `down`, `press`, `press_while_down`, `release` |
-| `rule_check` | a stage's end marker, once for each of R1, R2, R4, R6 and R7; the end of the take, for R6 drift while no stage was open | `rule`, `stage_id` (empty for that drift), `ok`, `text` (the failure message, when `ok` is false) |
+| `rule_check` | a stage's end marker, once for each of R1, R2, R4, R6 and R7, and at the end of the take, for R6 drift while no stage was open | `rule`, `stage_id` (empty for that drift), `ok`, `text` (the failure message, when `ok` is false) |
 | `setting_opt_out` | `allowSetting` or `allowSettingForTake` | `scope` (`stage` or `take`), `stage_id` (a `stage` scope only), `setting`, `reason` |
 | `span` | a caption span of a film with no stage markers ends (the next caption, or the end of the recording) | `stage_id`, `start_millis` (when its caption came; `time_millis` is when it ended) |
 | `span_start` | a caption span of a film with no stage markers starts (a new caption on screen) | `stage_id`, `start_millis` (the same as `time_millis`, and as `start_millis` of the `span` line that closes it) |
