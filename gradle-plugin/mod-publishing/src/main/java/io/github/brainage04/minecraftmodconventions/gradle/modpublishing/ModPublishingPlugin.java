@@ -370,6 +370,8 @@ public final class ModPublishingPlugin implements Plugin<Project> {
                     task.getFabricModJson().convention(extension.getFabricModJson());
                     task.getProjectConfig().convention(extension.getModrinth().getProjectConfig());
                     task.getProjectBody().convention(extension.getModrinth().getProjectBody());
+                    task.getRepositoryRoot().convention(project.getRootProject().getLayout().getProjectDirectory());
+                    task.getOutputs().upToDateWhen(ignored -> false);
                     task.getLicenseFile().convention(extension.getLicenseFile());
                     task.getIconFile().convention(extension.getModrinth().getIconFile());
                     task.getRepository().convention(extension.getGithub().getRepository().orElse(""));
