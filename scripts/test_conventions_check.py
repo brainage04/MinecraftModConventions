@@ -77,9 +77,19 @@ class HistoryDocsTest(unittest.TestCase):
             self.found({
                 "docs/DEVELOPMENT.md": "# Development\nBuild with `./gradlew build`, see [the conventions](https://example.com/b).\n",
                 "docs/index.md": "# Index\n- [A](a.md)\n- [B](b.md)\n",
-                "docs/start.md": "# Start\n\nThis page has moved to the wiki.\n",
             }),
             [],
+        )
+
+    def test_a_short_page_that_only_says_it_moved_is_found(self) -> None:
+        self.assertEqual(
+            self.found({
+                "docs/start.md": "# Start\n\nThis page has moved to [the wiki](https://example.com/w).\n",
+                "docs/old.md": "# Old\nReplaced by [Building](building.md).\n",
+                "docs/long.md": "# Long\nThis page has moved.\nOne.\nTwo.\nThree.\n",
+                "docs/format.md": "# Format\nThe format has three fields and moved to a new version in 2.0.\nSecond.\nThird.\nFourth.\n",
+            }),
+            ["docs/old.md", "docs/start.md"],
         )
 
     def test_the_changelog_is_exempt_and_mmc_itself_is_not_checked(self) -> None:
