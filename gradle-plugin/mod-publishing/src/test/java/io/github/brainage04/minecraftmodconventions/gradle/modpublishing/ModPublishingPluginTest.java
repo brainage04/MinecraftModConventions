@@ -287,6 +287,56 @@ class ModPublishingPluginTest {
     }
 
     @Test
+    void sendsAbsoluteReadmeLinksInModrinthBody() throws IOException {
+        Files.createDirectories(projectDirectory.resolve("docs"));
+        Files.writeString(projectDirectory.resolve("docs/DEVELOPMENT.md"), "dev\n");
+        Files.writeString(projectDirectory.resolve("README.md"), "# Fixture\n\n[Development](docs/DEVELOPMENT.md)\n");
+        writeBuildFile("""
+                github {
+                    repository = 'brainage04/publisher-fixture'
+                    commitish = 'main'
+                }
+                """, "");
+
+        runGradle("prepareModrinthProjectMetadata");
+        JsonObject metadata = readMetadata();
+        String expected = "# Fixture\n\n[Development](https://github.com/brainage04/publisher-fixture/blob/HEAD/docs/DEVELOPMENT.md)\n";
+
+        assertEquals(expected, metadata.getAsJsonObject("create").get("body").getAsString());
+        assertEquals(expected, metadata.getAsJsonObject("update").get("body").getAsString());
+    }
+
+    @Test
+    void resolvesLinksOfAReadmeInASubdirectoryAgainstItsOwnDirectory() throws IOException {
+        Files.createDirectories(projectDirectory.resolve("docs"));
+        Files.writeString(projectDirectory.resolve("docs/PAGE.md"), "[l](../LICENSE) [d](DEV.md) [r](/LICENSE)\n");
+        writeBuildFile("""
+                github {
+                    repository = 'brainage04/publisher-fixture'
+                    commitish = 'main'
+                }
+                modrinth {
+                    projectBody = layout.projectDirectory.file('docs/PAGE.md')
+                }
+                """, "");
+
+        runGradle("prepareModrinthProjectMetadata");
+        String blob = "https://github.com/brainage04/publisher-fixture/blob/HEAD/";
+
+        assertEquals(
+                "[l](" + blob + "LICENSE) [d](" + blob + "docs/DEV.md) [r](" + blob + "LICENSE)\n",
+                readMetadata().getAsJsonObject("update").get("body").getAsString()
+        );
+    }
+
+    private JsonObject readMetadata() throws IOException {
+        return JsonParser.parseString(Files.readString(
+                projectDirectory.resolve("build/mod-publishing/modrinth-project-metadata.json"),
+                StandardCharsets.UTF_8
+        )).getAsJsonObject();
+    }
+
+    @Test
     void infersDependenciesAndHonorsProjectOverrides() throws IOException {
         writeBuildFile(enabledDestinations(), """
                 tasks.register('verifyInferredMetadata') {

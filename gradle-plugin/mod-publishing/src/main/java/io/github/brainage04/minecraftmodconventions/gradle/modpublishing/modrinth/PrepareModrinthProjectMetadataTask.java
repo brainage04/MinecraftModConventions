@@ -9,16 +9,18 @@ import com.google.gson.JsonParser;
 import io.github.brainage04.minecraftmodconventions.gradle.modpublishing.JsonValues;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
+import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
-import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.Input;
+import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.InputFile;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputFile;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.work.DisableCachingByDefault;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,7 +28,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** Produces deterministic Modrinth project create/update payloads from Fabric metadata. */
-@CacheableTask
+@DisableCachingByDefault(because = "README links are resolved against files that are not declared inputs")
 public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
@@ -53,6 +55,10 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
     @Optional
     public abstract RegularFileProperty getIconFile();
 
+    /** Repo root: the base of root-relative README links and the bound every README link must stay inside. */
+    @Internal
+    public abstract DirectoryProperty getRepositoryRoot();
+
     @Input
     public abstract Property<String> getRepository();
 
@@ -72,8 +78,14 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
         JsonObject config = getProjectConfig().isPresent()
                 ? readObject(getProjectConfig().get().getAsFile().toPath())
                 : new JsonObject();
-        String body = Files.readString(getProjectBody().get().getAsFile().toPath(), StandardCharsets.UTF_8);
+        Path bodyFile = getProjectBody().get().getAsFile().toPath();
         String repository = required(getRepository().getOrElse(""), "GitHub repository");
+        String body = ReadmeLinks.absolutize(
+                Files.readString(bodyFile, StandardCharsets.UTF_8),
+                repository,
+                getRepositoryRoot().get().getAsFile().toPath(),
+                bodyFile.toAbsolutePath().getParent()
+        );
         String repositoryUrl = "https://github.com/" + repository;
         String modId = required(JsonValues.string(mod, "id"), "fabric.mod.json id");
         String slug = firstNonBlank(JsonValues.string(config, "slug"), modId);
