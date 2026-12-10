@@ -31,7 +31,7 @@ The release workflow uses the Modrinth API directly:
 The workflow reads:
 
 - `fabric/src/main/resources/fabric.mod.json` for the project slug, title, fallback description, contact links, licence, and side support inference
-- `README.md` for the long project description
+- `README.md` for the long project description. Relative Markdown links, images and link reference definitions (such as `docs/DEVELOPMENT.md`) are rewritten to absolute `github.com` blob and tree URLs and `raw.githubusercontent.com` image URLs, because Modrinth serves the page from another host. They must be written `[text](path)`, `[text](path "title")`, `[text](<path>)` or `[label]: path` on one line, otherwise the build fails naming the link. Relative links inside raw HTML are not rewritten, so write them absolute
 - The GitHub repo description for the Modrinth project summary
 - `.modrinth/project.json` for optional Modrinth-specific overrides
 - `gradle.properties` for `mod_version` and `minecraft_version`

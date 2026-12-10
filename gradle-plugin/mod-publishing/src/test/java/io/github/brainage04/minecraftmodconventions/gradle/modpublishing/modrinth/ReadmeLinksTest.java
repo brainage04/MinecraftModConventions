@@ -145,38 +145,79 @@ class ReadmeLinksTest {
     }
 
     @Test
-    void htmlHrefAndSrcInsideTagsAreRewrittenAndNothingElseInTheBlock() throws IOException {
-        String html = "<div align=\"center\">\n  <!-- <img src=\"../outside.png\"> -->\n  <img src=\"docs/a.png\" data-src=\"docs/b.png\">\n"
-                + "<a HREF = \"" + DEV + "\">dev</a> <a href=\" https://example.com\">x</a>\n"
-                + "<details>\nPass src=\"config.toml\" to the CLI <pre>href=\"docs/a.md\"</pre>\n"
-                + "<source srcset=\"https://res.cloudinary.com/demo/w_400,c_scale/s.jpg 1x, https://example.com/b.png 2x\">\n"
-                + "<p align=\"center\"><a href=\"" + DEV + "\"><h3>Title</h3></a></p>\n";
-        String expected = html.replace("src=\"docs/a.png\"", "src=\"" + RAW + "docs/a.png\"")
-                .replace("HREF = \"" + DEV + "\"", "HREF = \"" + BLOB + DEV + "\"")
-                .replace("<a href=\"" + DEV + "\"><h3>", "<a href=\"" + BLOB + DEV + "\"><h3>");
-        assertEquals(expected, rewrite(html));
-    }
-
-    @Test
-    void htmlWrittenInAnyOtherRelativeFormFailsNamingTheValue() {
-        assertFails("<video src='docs/demo.mp4'></video>\n", "docs/demo.mp4");
-        assertFails("<a href=docs/my%20dir/>d</a>\n", "docs/my%20dir/");
-        assertFails("<a href=\"docs/x&amp;y.md\">e</a>\n", "docs/x&amp;y.md");
-        assertFails("<a href=\" docs/a.md\">e</a>\n", "docs/a.md");
-        assertFails("<source srcset=\"docs/a.png 1x, docs/c.png 2x\">\n", "docs/a.png");
-        assertFails("<img srcset=\"docs/a,b.png 1x\">\n", "docs/a,b.png");
-        assertFails("<img srcset=\"docs/a.png&#32;1x\">\n", "docs/a.png&#32;1x");
+    void relativeLinksInRawHtmlAreLeftAlone() throws IOException {
+        assertUnchanged("<img src=\"docs/a.png\" alt='Use src=\"docs/a.png\"'>\n\n<a href=\"" + DEV + "\">dev</a>\n\n"
+                + "<video poster=\"docs/t.png\" src=\"docs/d.mp4\"></video>\n\n> <div>\n> <a\n>   href=\"" + DEV + "\">x</a>\n> </div>\n\n"
+                + "<img srcset=\"https://example.com/a.png 1x,https://example.com/b.png 2x\">\n");
     }
 
     @Test
     void relativeLinksWrittenInAnyOtherFormFailNamingTheDestination() {
         assertFails("[a](docs/a\\_b.md)\n", "docs/a_b.md");
         assertFails("[a](docs/a\\\\)\n", "docs/a\\");
-        assertFails("[a](<docs/my dir/a.md>)\n", "docs/my dir/a.md");
         assertFails("[a](&#100;ocs/a.md)\n", "docs/a.md");
         assertFails("> [dev](\n>   " + DEV + "\n> )\n", DEV);
-        assertFails("[dev]\n\n[dev]:\n  " + DEV + "\n", DEV);
-        assertFails("[dev]\n\n[dev]:   " + DEV + "\n", DEV);
+        assertFails("> [dev]:\n>   " + DEV + "\n\n[dev]\n", DEV);
+        assertFails("[a](docs/a.md  \"t\")\n", "docs/a.md");
+        assertFails("[a]( docs/a.md )\n", "docs/a.md");
+        assertFails("[![alt](docs/a.png)](docs/a.png  \"t\")\n", "docs/a.png");
+        assertFails("[a]\n\n[a]: docs/a.md\\\\\n", "docs/a.md\\");
+    }
+
+    @Test
+    void theDestinationIsFoundAtTheEndOfItsOwnNode() throws IOException {
+        assertEquals(
+                "[![alt](" + RAW + "docs/a.png)](<" + RAW + "docs/a.png>)\n",
+                rewrite("[![alt](docs/a.png)](<docs/a.png>)\n")
+        );
+        assertEquals(
+                "[text](" + BLOB + "docs/a.md \"See ](docs/a.md)\")\n",
+                rewrite("[text](docs/a.md \"See ](docs/a.md)\")\n")
+        );
+        assertEquals("[a](<" + BLOB + "docs/my dir/a.md>)\n", rewrite("[a](<docs/my dir/a.md>)\n"));
+    }
+
+    @Test
+    void definitionsAreFoundAfterTheirLabelAndBeforeTheirTitle() throws IOException {
+        assertEquals(
+                "[foo\\]: docs/a.md]\n\n[foo\\]: docs/a.md]: " + BLOB + "docs/a.md\n",
+                rewrite("[foo\\]: docs/a.md]\n\n[foo\\]: docs/a.md]: docs/a.md\n")
+        );
+        assertEquals(
+                "[a]\n\n[a]: <" + BLOB + "docs/a.md> \"see ]: docs/a.md\"\n",
+                rewrite("[a]\n\n[a]: <docs/a.md> \"see ]: docs/a.md\"\n")
+        );
+        assertEquals("[dev]\n\n[dev]:\n  " + BLOB + DEV + "\n", rewrite("[dev]\n\n[dev]:\n  " + DEV + "\n"));
+        assertEquals("[dev]\n\n[dev]:   " + BLOB + DEV + "\n", rewrite("[dev]\n\n[dev]:   " + DEV + "\n"));
+    }
+
+    @Test
+    void linksInTableCellsAreFoundEvenWithLoneBackticksInOtherCells() throws IOException {
+        assertEquals(
+                "| syntax | link | end |\n| --- | --- | --- |\n| ` | [dev](" + BLOB + DEV + ") | ` |\n",
+                rewrite("| syntax | link | end |\n| --- | --- | --- |\n| ` | [dev](" + DEV + ") | ` |\n")
+        );
+        assertEquals(
+                "| col 1 | col 2 |\n| --- | --- |\n| a `b | [dev](" + BLOB + DEV + ") |\n| c `d | text |\n",
+                rewrite("| col 1 | col 2 |\n| --- | --- |\n| a `b | [dev](" + DEV + ") |\n| c `d | text |\n")
+        );
+    }
+
+    @Test
+    void percentEscapesThatAreNotAValidPathOrLeaveTheRepoFailNamingTheLink() {
+        assertFails("[x](docs/a%00b.md)\n", "docs/a%00b.md");
+        assertFails("[x](%2e%2e/secret.md)\n", "%2e%2e/secret.md");
+        assertFails("[x](docs/%2e%2e/%2e%2e/secret.md)\n", "secret.md");
+        assertFails("[x](%2fetc)\n", "%2fetc");
+    }
+
+    @Test
+    void linksThatOverlapAreNeverWritten() throws IOException {
+        // two links never share bytes, so this only documents that nested ones stay separate edits
+        assertEquals(
+                "[![a](" + RAW + "docs/a.png)](" + BLOB + DEV + ")\n",
+                rewrite("[![a](docs/a.png)](" + DEV + ")\n")
+        );
     }
 
     @Test
@@ -202,7 +243,6 @@ class ReadmeLinksTest {
     @Test
     void linkLeavingTheRepoFails() {
         assertFails("[x](../secret.md)\n", "../secret.md");
-        assertFails("<a href=\"docs/my dir/../../../outside.md\">x</a>\n", "outside.md");
     }
 
     @Test

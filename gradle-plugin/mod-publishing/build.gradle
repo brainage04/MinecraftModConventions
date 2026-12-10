@@ -17,4 +17,5 @@ dependencies {
 	implementation "me.modmuss50:mod-publish-plugin:2.1.1"
 	implementation "com.google.code.gson:gson:2.13.2"
 	implementation "org.commonmark:commonmark:0.33.0"
+	implementation "org.commonmark:commonmark-ext-gfm-tables:0.33.0"
 }
