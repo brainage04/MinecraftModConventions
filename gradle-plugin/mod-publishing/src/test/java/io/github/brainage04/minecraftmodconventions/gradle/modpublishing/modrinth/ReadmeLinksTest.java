@@ -7,6 +7,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -20,14 +22,23 @@ class ReadmeLinksTest {
     private static final String RAW = "https://raw.githubusercontent.com/brainage04/Fixture/HEAD/";
     private static final String DEV = "docs/DEVELOPMENT.md";
 
+    private static final String[] FILES = {
+            DEV, "LICENSE", "docs/a.png", "docs/clip.avif", "docs/shot_(1).png", "docs/100%.png", "docs/50%_off.md",
+            "docs/a.md", "docs/my dir/a.md"
+    };
+
     @TempDir
     Path root;
 
+    private final List<String> warnings = new ArrayList<>();
+
     private String rewrite(String body) throws IOException {
-        Files.createDirectories(root.resolve("docs/my dir"));
         Files.createDirectories(root.resolve("docs/\uD83C\uDFAE"));
-        Files.writeString(root.resolve(DEV), "x");
-        return ReadmeLinks.absolutize(body, REPO, root, root);
+        for (String file : FILES) {
+            Files.createDirectories(root.resolve(file).getParent());
+            Files.writeString(root.resolve(file), "x");
+        }
+        return ReadmeLinks.absolutize(body, REPO, root, root, warnings::add);
     }
 
     private void assertUnchanged(String body) throws IOException {
@@ -145,10 +156,28 @@ class ReadmeLinksTest {
     }
 
     @Test
-    void relativeLinksInRawHtmlAreLeftAlone() throws IOException {
-        assertUnchanged("<img src=\"docs/a.png\" alt='Use src=\"docs/a.png\"'>\n\n<a href=\"" + DEV + "\">dev</a>\n\n"
-                + "<video poster=\"docs/t.png\" src=\"docs/d.mp4\"></video>\n\n> <div>\n> <a\n>   href=\"" + DEV + "\">x</a>\n> </div>\n\n"
-                + "<img srcset=\"https://example.com/a.png 1x,https://example.com/b.png 2x\">\n");
+    void relativeLinksInRawHtmlAreLeftAloneAndEachOneIsReported() throws IOException {
+        assertUnchanged("<img src=\"docs/a.png\" alt='Use src=\"docs/b.png\"'>\n\n<a href=\"" + DEV + "\">dev</a> <i>x</i>\n\n"
+                + "<video poster=\"docs/t.png\" src='docs/d.mp4'></video>\n\n> <div>\n> <a\n>   href=docs/c.md>x</a>\n> </div>\n\n"
+                + "<img srcset=\"https://example.com/a.png 1x,https://example.com/b.png 2x\" src=\"https://example.com/a.png\">\n");
+        assertEquals(5, warnings.size(), warnings.toString());
+        assertTrue(warnings.get(0).startsWith("README line 1:") && warnings.get(0).contains("docs/a.png"), warnings.get(0));
+        assertTrue(warnings.get(2).startsWith("README line 3:") && warnings.get(2).contains(DEV), warnings.get(2));
+        assertTrue(warnings.stream().anyMatch(w -> w.contains("docs/d.mp4")));
+        assertTrue(warnings.stream().anyMatch(w -> w.contains("docs/c.md")));
+    }
+
+    @Test
+    void absoluteHtmlLinksAndMarkdownLinksGiveNoWarning() throws IOException {
+        rewrite("<a href=\"https://example.com\">x</a> <img src=\"//cdn/x.png\"> <a href=\"#top\">t</a>\n\n[a](" + DEV + ")\n");
+        assertEquals(List.of(), warnings);
+    }
+
+    @Test
+    void aLinkToAFileThatDoesNotExistFailsNamingIt() {
+        assertFails("[dev](docs/DEVELOPEMENT.md)\n", "docs/DEVELOPEMENT.md");
+        assertFails("![s](docs/missing.png)\n[ok](docs/a.md)\n", "docs/missing.png");
+        assertFails("[d]\n\n[d]: docs/missing.md\n", "docs/missing.md");
     }
 
     @Test
@@ -212,12 +241,17 @@ class ReadmeLinksTest {
     }
 
     @Test
-    void linksThatOverlapAreNeverWritten() throws IOException {
-        // two links never share bytes, so this only documents that nested ones stay separate edits
+    void nestedLinksAreSeparateEditsAndOverlappingEditsFail() throws IOException {
         assertEquals(
                 "[![a](" + RAW + "docs/a.png)](" + BLOB + DEV + ")\n",
                 rewrite("[![a](docs/a.png)](" + DEV + ")\n")
         );
+        ReadmeLinks.requireDisjoint(List.of(new ReadmeLinks.Edit(0, 5, "a"), new ReadmeLinks.Edit(5, 8, "b")));
+        GradleException overlap = assertThrows(
+                GradleException.class,
+                () -> ReadmeLinks.requireDisjoint(List.of(new ReadmeLinks.Edit(0, 5, "a"), new ReadmeLinks.Edit(3, 8, "b")))
+        );
+        assertTrue(overlap.getMessage().contains("overlap"));
     }
 
     @Test
@@ -229,13 +263,14 @@ class ReadmeLinksTest {
     void linksOfAReadmeInASubdirectoryResolveAgainstItsDirectoryAndStayInsideTheRepo() throws IOException {
         Files.createDirectories(root.resolve("docs"));
         Files.writeString(root.resolve("docs/DEV.md"), "x");
+        Files.writeString(root.resolve("LICENSE"), "x");
         assertEquals(
                 "[a](" + BLOB + "LICENSE) [b](" + BLOB + "docs/DEV.md) [c](" + BLOB + "LICENSE)\n",
-                ReadmeLinks.absolutize("[a](../LICENSE) [b](DEV.md) [c](/LICENSE)\n", REPO, root, root.resolve("docs"))
+                ReadmeLinks.absolutize("[a](../LICENSE) [b](DEV.md) [c](/LICENSE)\n", REPO, root, root.resolve("docs"), warning -> { })
         );
         GradleException leaving = assertThrows(
                 GradleException.class,
-                () -> ReadmeLinks.absolutize("[x](../../secret.md)\n", REPO, root, root.resolve("docs"))
+                () -> ReadmeLinks.absolutize("[x](../../secret.md)\n", REPO, root, root.resolve("docs"), warning -> { })
         );
         assertTrue(leaving.getMessage().contains("../../secret.md"));
     }
@@ -248,7 +283,7 @@ class ReadmeLinksTest {
     @Test
     void malformedRepoFails() {
         for (String repo : new String[]{" owner/repo ", "owner/repo/", "https://github.com/owner/repo", "owner"}) {
-            assertThrows(GradleException.class, () -> ReadmeLinks.absolutize("x\n", repo, root, root), repo);
+            assertThrows(GradleException.class, () -> ReadmeLinks.absolutize("x\n", repo, root, root, warning -> { }), repo);
         }
     }
 }

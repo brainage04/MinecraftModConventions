@@ -310,6 +310,7 @@ class ModPublishingPluginTest {
     void resolvesLinksOfAReadmeInASubdirectoryAgainstItsOwnDirectory() throws IOException {
         Files.createDirectories(projectDirectory.resolve("docs"));
         Files.writeString(projectDirectory.resolve("docs/PAGE.md"), "[l](../LICENSE) [d](DEV.md) [r](/LICENSE)\n");
+        Files.writeString(projectDirectory.resolve("docs/DEV.md"), "dev\n");
         writeBuildFile("""
                 github {
                     repository = 'brainage04/publisher-fixture'
