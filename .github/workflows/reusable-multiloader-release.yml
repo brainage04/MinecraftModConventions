@@ -157,7 +157,7 @@ jobs:
     needs: config
     permissions:
       contents: write
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-release-prepare.yml@v3.8.2
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-release-prepare.yml@v3.8.3
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
@@ -176,7 +176,7 @@ jobs:
       - prepare
     permissions:
       contents: write
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-github.yml@v3.8.2
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-github.yml@v3.8.3
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
@@ -196,7 +196,7 @@ jobs:
     if: needs.config.outputs.publish_modrinth == 'true'
     permissions:
       contents: read
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-modrinth.yml@v3.8.2
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-modrinth.yml@v3.8.3
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
@@ -221,7 +221,7 @@ jobs:
     if: needs.config.outputs.publish_modrinth == 'true' && needs.config.outputs.additional_artifact_pattern != ''
     permissions:
       contents: read
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-modrinth.yml@v3.8.2
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-modrinth.yml@v3.8.3
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
@@ -244,7 +244,7 @@ jobs:
     if: needs.config.outputs.publish_curseforge == 'true'
     permissions:
       contents: read
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v3.8.2
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v3.8.3
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
@@ -268,7 +268,7 @@ jobs:
     if: needs.config.outputs.publish_curseforge == 'true' && needs.config.outputs.additional_artifact_pattern != ''
     permissions:
       contents: read
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v3.8.2
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v3.8.3
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
