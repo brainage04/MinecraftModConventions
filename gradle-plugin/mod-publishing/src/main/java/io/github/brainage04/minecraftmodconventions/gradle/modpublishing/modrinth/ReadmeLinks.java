@@ -2,6 +2,8 @@ package io.github.brainage04.minecraftmodconventions.gradle.modpublishing.modrin
 
 import org.commonmark.Extension;
 import org.commonmark.ext.gfm.tables.TablesExtension;
+import org.commonmark.node.HtmlBlock;
+import org.commonmark.node.HtmlInline;
 import org.commonmark.node.Image;
 import org.commonmark.node.Link;
 import org.commonmark.node.LinkReferenceDefinition;
@@ -21,6 +23,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -31,7 +35,7 @@ import java.util.regex.Pattern;
  * is replaced in the original text, where it sits at the end of the node: {@code [text](dest)}, with a title
  * {@code [text](dest "title")}, in angle brackets {@code [text](<dest>)}, or {@code [label]: dest}. A relative
  * destination written any other way fails the build with its name, because readme-lint governs the shape of the READMEs.
- * Every other byte is left as it was. Relative links inside raw HTML are not rewritten.
+ * Every other byte is left as it was. Relative links inside raw HTML are not rewritten, each one is reported as a warning.
  */
 final class ReadmeLinks {
     private static final String BASE_REF = "HEAD";
@@ -39,6 +43,10 @@ final class ReadmeLinks {
     private static final Pattern REPO = Pattern.compile("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+");
     private static final Pattern URL_SCHEME = Pattern.compile("^(?:[A-Za-z][A-Za-z0-9+.-]*:|//)");
     private static final Pattern DEFINITION_LABEL = Pattern.compile("(?s)\\[.*]:\\s*");
+    private static final Pattern HTML_LINK_ATTRIBUTE = Pattern.compile(
+            "(?<![\\w:.-])(?:href|src)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'<>=`]+))",
+            Pattern.CASE_INSENSITIVE
+    );
     private static final Set<String> RAW_EXTENSIONS = Set.of(
             "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "apng", "bmp", "ico", "mp4", "webm", "mov"
     );
@@ -51,7 +59,7 @@ final class ReadmeLinks {
     private ReadmeLinks() {
     }
 
-    private record Edit(int start, int end, String text) {
+    record Edit(int start, int end, String text) {
     }
 
     /** Where relative links point: the repo, the repo root, and the directory the README sits in. */
@@ -66,23 +74,20 @@ final class ReadmeLinks {
      * @param repo       GitHub repo as owner/name
      * @param repoRoot   repo root, the base of root-relative links and the bound every link must stay inside
      * @param readmeDir  directory the README sits in, the base of the other relative links
+     * @param warn       receives one message for each relative link in raw HTML, which is not rewritten
      * @return the README with every relative Markdown link made absolute and every other byte unchanged
      * @throws GradleException when the repo is not owner/name, a relative link leaves the repo, or a relative link is
      *                         not written in one of the supported forms
      */
-    static String absolutize(String body, String repo, Path repoRoot, Path readmeDir) {
+    static String absolutize(String body, String repo, Path repoRoot, Path readmeDir, Consumer<String> warn) {
         if (!REPO.matcher(repo).matches()) {
             throw new GradleException("GitHub repo must be owner/name, got: " + repo);
         }
         Target target = new Target(repo, repoRoot.toAbsolutePath().normalize(), readmeDir.toAbsolutePath().normalize());
         List<Edit> edits = new ArrayList<>();
-        collect(PARSER.parse(body), body, target, edits);
+        collect(PARSER.parse(body), body, target, edits, warn);
         edits.sort(Comparator.comparingInt(Edit::start));
-        for (int i = 1; i < edits.size(); i++) {
-            if (edits.get(i).start() < edits.get(i - 1).end()) {
-                throw new GradleException("Two README link rewrites overlap at offset " + edits.get(i).start());
-            }
-        }
+        requireDisjoint(edits);
         StringBuilder out = new StringBuilder(body);
         for (int i = edits.size() - 1; i >= 0; i--) {
             out.replace(edits.get(i).start(), edits.get(i).end(), edits.get(i).text());
@@ -90,20 +95,45 @@ final class ReadmeLinks {
         return out.toString();
     }
 
+    /** @param edits sorted by start */
+    static void requireDisjoint(List<Edit> edits) {
+        for (int i = 1; i < edits.size(); i++) {
+            if (edits.get(i).start() < edits.get(i - 1).end()) {
+                throw new GradleException("Two README link rewrites overlap at offset " + edits.get(i).start());
+            }
+        }
+    }
+
     private static boolean isRelative(String url) {
         return !url.isEmpty() && !url.startsWith("#") && !URL_SCHEME.matcher(url).find();
     }
 
-    private static void collect(Node node, String body, Target target, List<Edit> edits) {
+    private static void collect(Node node, String body, Target target, List<Edit> edits, Consumer<String> warn) {
         if (node instanceof Link link) {
             collectDestination(node, link.getDestination(), link.getTitle(), false, body, target, edits);
         } else if (node instanceof Image image) {
             collectDestination(node, image.getDestination(), image.getTitle(), false, body, target, edits);
         } else if (node instanceof LinkReferenceDefinition definition) {
             collectDestination(node, definition.getDestination(), definition.getTitle(), true, body, target, edits);
+        } else if (node instanceof HtmlBlock || node instanceof HtmlInline) {
+            warnAboutRelativeHtmlLinks(node, body, warn);
         }
         for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
-            collect(child, body, target, edits);
+            collect(child, body, target, edits, warn);
+        }
+    }
+
+    /** A warning only: a simple pattern finds the href and src values, nothing is edited. */
+    private static void warnAboutRelativeHtmlLinks(Node node, String body, Consumer<String> warn) {
+        Matcher attribute = HTML_LINK_ATTRIBUTE.matcher(body.substring(spanStart(node), spanEnd(node)));
+        while (attribute.find()) {
+            for (int group = 1; group <= 3; group++) {
+                String value = attribute.group(group);
+                if (value != null && isRelative(value.strip())) {
+                    warn.accept("README line " + (requireSpans(node).get(0).getLineIndex() + 1) + ": raw HTML links to "
+                            + value + ", which is not rewritten and will not work on Modrinth, write it as an absolute URL");
+                }
+            }
         }
     }
 
@@ -192,6 +222,9 @@ final class ReadmeLinks {
             throw new GradleException("README link leaves the repo: " + url);
         }
         Path onDisk = decodedPath(from, relativePath, url, root);
+        if (!Files.exists(onDisk)) {
+            throw new GradleException("README link points to a path that does not exist: " + url);
+        }
         String relative = root.relativize(target).toString().replace('\\', '/');
         String repoUrl = "https://github.com/" + repo;
         if (relative.isEmpty()) {
