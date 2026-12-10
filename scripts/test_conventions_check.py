@@ -59,30 +59,27 @@ class HistoryDocsTest(unittest.TestCase):
             ["docs/MODRINTH.md", "docs/PUBLISHING.md", "docs/release.md"],
         )
 
-    def test_a_page_whose_body_only_links_elsewhere_is_found(self) -> None:
+    def test_a_name_matches_only_as_a_whole_word(self) -> None:
         self.assertEqual(
             self.found({
-                "docs/building.md": "# Building\n\nSee [Building](https://example.com/b).\n",
-                "docs/index.md": "# Index\n- [A](a.md)\n- [B](b.md)\n",
+                "docs/removed-features.md": "# R\nText.",
+                "docs/unmovedcamera.md": "# U\nText.",
+                "docs/historyless.md": "# H\nText.",
+                "docs/MOVED.md": "# M\nText.",
+                "docs/data_migration.md": "# D\nText.",
+                "docs/World.History.md": "# W\nText.",
             }),
-            ["docs/building.md", "docs/index.md"],
+            ["docs/MOVED.md", "docs/World.History.md", "docs/data_migration.md"],
         )
 
-    def test_a_page_with_prose_beside_its_link_is_kept(self) -> None:
+    def test_short_and_linking_pages_are_kept(self) -> None:
         self.assertEqual(
             self.found({
-                "docs/exports.md": "# Exports\nThe export format has three fields.\nSee [the spec](https://example.com/s).\n",
+                "docs/DEVELOPMENT.md": "# Development\nBuild with `./gradlew build`, see [the conventions](https://example.com/b).\n",
+                "docs/index.md": "# Index\n- [A](a.md)\n- [B](b.md)\n",
+                "docs/start.md": "# Start\n\nThis page has moved to the wiki.\n",
             }),
             [],
-        )
-
-    def test_a_page_that_opens_with_a_moved_notice_is_found(self) -> None:
-        self.assertEqual(
-            self.found({
-                "docs/start.md": "# Start\n\nThis page has moved to the wiki, and the steps there are longer.\nMore text.\nEven more text.\nStill more.\nAnd more.\nLast line.\n",
-                "docs/format.md": "# Format\n\nThe format is described here.\n",
-            }),
-            ["docs/start.md"],
         )
 
     def test_the_changelog_is_exempt_and_mmc_itself_is_not_checked(self) -> None:
