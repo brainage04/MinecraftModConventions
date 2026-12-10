@@ -28,6 +28,79 @@ class LocalListsTest(unittest.TestCase):
             )
 
 
+class HistoryDocsTest(unittest.TestCase):
+    def found(self, files: dict[str, str]) -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, files)
+            return [message.split(" ", 1)[0] for message in conventions_check.history_docs(root)]
+
+    def test_history_names_at_the_root_and_anywhere_in_docs_are_found(self) -> None:
+        self.assertEqual(
+            self.found({
+                "docs/getenchantinfo-migration.md": "# Migration\nHow the old mod's data maps to this one.",
+                "docs/old-moved.md": "# Old\nText that is long enough.",
+                "docs/guides/Renamed-keys.md": "# Keys\nText.",
+                "MIGRATION.md": "# M\nText.",
+                "docs/design.md": "# Design\nHow the mod works.",
+            }),
+            ["MIGRATION.md", "docs/getenchantinfo-migration.md", "docs/guides/Renamed-keys.md", "docs/old-moved.md"],
+        )
+
+    def test_copies_of_mmc_pages_are_found_only_directly_in_docs(self) -> None:
+        self.assertEqual(
+            self.found({
+                "docs/MODRINTH.md": "# Modrinth\nLong text.",
+                "docs/release.md": "# Releases\nLong text.",
+                "docs/PUBLISHING.md": "# P\nText.",
+                "docs/sub/RELEASE.md": "# Mod release notes\nThis mod's own steps.",
+                "RELEASE.md": "# Root file\nNot a docs copy.",
+            }),
+            ["docs/MODRINTH.md", "docs/PUBLISHING.md", "docs/release.md"],
+        )
+
+    def test_a_page_whose_body_only_links_elsewhere_is_found(self) -> None:
+        self.assertEqual(
+            self.found({
+                "docs/building.md": "# Building\n\nSee [Building](https://example.com/b).\n",
+                "docs/index.md": "# Index\n- [A](a.md)\n- [B](b.md)\n",
+            }),
+            ["docs/building.md", "docs/index.md"],
+        )
+
+    def test_a_page_with_prose_beside_its_link_is_kept(self) -> None:
+        self.assertEqual(
+            self.found({
+                "docs/exports.md": "# Exports\nThe export format has three fields.\nSee [the spec](https://example.com/s).\n",
+            }),
+            [],
+        )
+
+    def test_a_page_that_opens_with_a_moved_notice_is_found(self) -> None:
+        self.assertEqual(
+            self.found({
+                "docs/start.md": "# Start\n\nThis page has moved to the wiki, and the steps there are longer.\nMore text.\nEven more text.\nStill more.\nAnd more.\nLast line.\n",
+                "docs/format.md": "# Format\n\nThe format is described here.\n",
+            }),
+            ["docs/start.md"],
+        )
+
+    def test_the_changelog_is_exempt_and_mmc_itself_is_not_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, {"CHANGELOG.md": "# History\nText.", "docs/History.md": "# H\nText."})
+            self.assertEqual(conventions_check.history_docs(root), ["docs/History.md is a history doc (migration, move, rename or history): delete it, current behaviour only"])
+            self.assertEqual(conventions_check.check(root, "MinecraftModConventions", None, {}), [])
+            self.assertEqual(len(conventions_check.check(root, "Mod", None, {})), 1)
+
+    def test_a_listed_exception_silences_only_its_doc(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, {"docs/keep-history.md": "# K\nText.", "docs/RELEASE.md": "# R\nText."})
+            problems = conventions_check.check(root, "Mod", None, {"Mod": {"docs/keep-history.md": "own page"}})
+            self.assertEqual([problem.split(" ", 1)[0] for problem in problems], ["docs/RELEASE.md"])
+
+
 class DifferencesTest(unittest.TestCase):
     def test_a_changed_wrapper_or_workflow_is_reported_and_a_missing_one_too(self) -> None:
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
