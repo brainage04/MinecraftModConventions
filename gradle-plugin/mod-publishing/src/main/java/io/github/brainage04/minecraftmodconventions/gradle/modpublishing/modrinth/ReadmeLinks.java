@@ -1,13 +1,21 @@
 package io.github.brainage04.minecraftmodconventions.gradle.modpublishing.modrinth;
 
+import org.commonmark.node.HtmlBlock;
+import org.commonmark.node.HtmlInline;
+import org.commonmark.node.Image;
+import org.commonmark.node.Link;
+import org.commonmark.node.LinkReferenceDefinition;
+import org.commonmark.node.Node;
+import org.commonmark.node.SourceSpan;
+import org.commonmark.parser.IncludeSourceSpans;
+import org.commonmark.parser.Parser;
 import org.gradle.api.GradleException;
 
-import java.net.URLDecoder;
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -17,26 +25,25 @@ import java.util.regex.Pattern;
 
 /**
  * Rewrites repo-relative links of a README to absolute GitHub URLs. The repo keeps relative links so they work on
- * GitHub, but the Modrinth page is served from another host where they 404. Code spans, fenced code blocks and HTML
- * comments are left alone.
+ * GitHub, but the Modrinth page is served from another host where they 404. CommonMark decides what is a link, so
+ * code spans, fenced code, HTML comments and prose are never touched, and every byte outside a destination stays as it
+ * was.
  */
 final class ReadmeLinks {
     private static final String BASE_REF = "HEAD";
+    private static final int HEX_RADIX = 16;
     private static final Pattern REPO = Pattern.compile("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+");
-    private static final Pattern REFERENCE_DEFINITION = Pattern.compile(
-            "^ {0,3}\\[[^\\]\\n]+\\]:[ \\t]*(<[^<>\\n]*>|[^\\s<]\\S*)"
-                    + "(?:[ \\t]+(?:\"[^\"\\n]*\"|'[^'\\n]*'|\\([^)\\n]*\\)))?[ \\t]*$",
-            Pattern.MULTILINE
-    );
     private static final Pattern HTML_ATTRIBUTE = Pattern.compile(
             "(?<![\\w:.-])(href|src|srcset)[ \\t]*=[ \\t]*(?:\"([^\"]*)\"|'([^']*)')",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern URL_SCHEME = Pattern.compile("^(?:[A-Za-z][A-Za-z0-9+.-]*:|//)");
-    private static final Pattern FENCE_OPEN = Pattern.compile("^ {0,3}(`{3,}|~{3,})(.*)$");
     private static final Set<String> RAW_EXTENSIONS = Set.of(
             "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "apng", "bmp", "ico", "mp4", "webm", "mov"
     );
+    private static final Parser PARSER = Parser.builder()
+            .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
+            .build();
 
     private ReadmeLinks() {
     }
@@ -49,7 +56,8 @@ final class ReadmeLinks {
      * @param repo       GitHub repo as owner/name
      * @param repoRoot   repo root, the base of root-relative links and the bound every link must stay inside
      * @param readmeDir  directory the README sits in, the base of the other relative links
-     * @throws GradleException when the repo is not owner/name or a relative link leaves the repo
+     * @throws GradleException when the repo is not owner/name, a relative link leaves the repo, or the source text
+     *                         of a destination differs from the parsed one (escapes or entities)
      */
     static String absolutize(String body, String repo, Path repoRoot, Path readmeDir) {
         if (!REPO.matcher(repo).matches()) {
@@ -57,11 +65,8 @@ final class ReadmeLinks {
         }
         Path root = repoRoot.toAbsolutePath().normalize();
         Path base = readmeDir.toAbsolutePath().normalize();
-        boolean[] skip = skippedRanges(body);
         List<Edit> edits = new ArrayList<>();
-        collectInline(body, skip, edits);
-        collectReferences(body, skip, edits);
-        collectHtml(body, skip, edits);
+        collect(PARSER.parse(body), body, edits);
         edits.sort(Comparator.comparingInt(Edit::start));
 
         StringBuilder out = new StringBuilder(body.length() + 256);
@@ -75,233 +80,113 @@ final class ReadmeLinks {
         return out.toString();
     }
 
-    /** Marks fenced code blocks, code spans and HTML comments. */
-    private static boolean[] skippedRanges(String body) {
-        int length = body.length();
-        boolean[] skip = new boolean[length];
-        boolean[] fenceLine = new boolean[length + 1];
-        String fence = null;
-        int lineStart = 0;
-        while (lineStart < length) {
-            int lineEnd = body.indexOf('\n', lineStart);
-            lineEnd = lineEnd < 0 ? length : lineEnd;
-            String line = body.substring(lineStart, lineEnd);
-            boolean inFence = fence != null;
-            if (fence == null) {
-                Matcher open = FENCE_OPEN.matcher(line);
-                if (open.matches() && !(open.group(1).charAt(0) == '`' && open.group(2).indexOf('`') >= 0)) {
-                    fence = open.group(1);
-                    inFence = true;
-                }
-            } else if (closesFence(line, fence)) {
-                fence = null;
-            }
-            if (inFence) {
-                Arrays.fill(skip, lineStart, lineEnd, true);
-                fenceLine[lineStart] = true;
-            }
-            lineStart = lineEnd + 1;
+    private static void collect(Node node, String body, List<Edit> edits) {
+        if (node instanceof Link || node instanceof Image) {
+            collectInlineLink(node, body, edits);
+        } else if (node instanceof LinkReferenceDefinition definition) {
+            collectDefinition(definition, body, edits);
+        } else if (node instanceof HtmlInline inline) {
+            collectHtml(node, inline.getLiteral(), body, edits);
+        } else if (node instanceof HtmlBlock block) {
+            collectHtml(node, block.getLiteral(), body, edits);
         }
-
-        int i = 0;
-        while (i < length) {
-            if (skip[i]) {
-                i++;
-                continue;
-            }
-            char c = body.charAt(i);
-            if (c == '\\') {
-                i += 2;
-            } else if (c == '`') {
-                int run = 1;
-                while (i + run < length && body.charAt(i + run) == '`') {
-                    run++;
-                }
-                int close = findClosingRun(body, skip, fenceLine, i + run, run);
-                if (close < 0) {
-                    i += run;
-                } else {
-                    Arrays.fill(skip, i, close + run, true);
-                    i = close + run;
-                }
-            } else if (body.startsWith("<!--", i)) {
-                int end = body.indexOf("-->", i + 4);
-                int stop = end < 0 ? length : end + 3;
-                Arrays.fill(skip, i, stop, true);
-                i = stop;
-            } else {
-                i++;
-            }
-        }
-        return skip;
-    }
-
-    private static boolean closesFence(String line, String fence) {
-        int indent = 0;
-        while (indent < line.length() && indent < 3 && line.charAt(indent) == ' ') {
-            indent++;
-        }
-        int run = 0;
-        while (indent + run < line.length() && line.charAt(indent + run) == fence.charAt(0)) {
-            run++;
-        }
-        return run >= fence.length() && line.substring(indent + run).isBlank();
-    }
-
-    /** Finds a backtick run of exactly {@code run} characters within the paragraph, or -1. */
-    private static int findClosingRun(String body, boolean[] skip, boolean[] fenceLine, int from, int run) {
-        int length = body.length();
-        int i = from;
-        while (i < length) {
-            if (fenceLine[i] || (body.charAt(i) == '\n' && i + 1 < length && isBlankLineAt(body, i + 1))) {
-                return -1;
-            }
-            if (body.charAt(i) == '`') {
-                int found = 1;
-                while (i + found < length && body.charAt(i + found) == '`') {
-                    found++;
-                }
-                if (found == run) {
-                    return i;
-                }
-                i += found;
-            } else {
-                i++;
-            }
-        }
-        return -1;
-    }
-
-    private static boolean isBlankLineAt(String body, int lineStart) {
-        int end = body.indexOf('\n', lineStart);
-        end = end < 0 ? body.length() : end;
-        return body.substring(lineStart, end).isBlank();
-    }
-
-    /** Inline links and images: the destination after {@code ](}, with balanced parentheses and an optional title. */
-    private static void collectInline(String body, boolean[] skip, List<Edit> edits) {
-        int length = body.length();
-        int i = body.indexOf("](");
-        while (i >= 0) {
-            if (!skip[i]) {
-                int p = skipBlanks(body, i + 2);
-                int start;
-                int end;
-                if (p < length && body.charAt(p) == '<') {
-                    int close = p + 1;
-                    while (close < length && body.charAt(close) != '>' && body.charAt(close) != '<'
-                            && body.charAt(close) != '\n') {
-                        close++;
-                    }
-                    if (close >= length || body.charAt(close) != '>') {
-                        i = body.indexOf("](", i + 2);
-                        continue;
-                    }
-                    start = p + 1;
-                    end = close;
-                    p = close + 1;
-                } else {
-                    start = p;
-                    int depth = 0;
-                    while (p < length && !Character.isWhitespace(body.charAt(p))) {
-                        char c = body.charAt(p);
-                        if (c == '\\') {
-                            p++;
-                        } else if (c == '(') {
-                            depth++;
-                        } else if (c == ')') {
-                            if (depth == 0) {
-                                break;
-                            }
-                            depth--;
-                        }
-                        p++;
-                    }
-                    p = Math.min(p, length);
-                    end = p;
-                }
-                if (end > start && closesLink(body, p)) {
-                    edits.add(new Edit(start, end, body.substring(start, end)));
-                }
-            }
-            i = body.indexOf("](", i + 2);
+        for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
+            collect(child, body, edits);
         }
     }
 
-    /** True when an optional title and the closing parenthesis follow position {@code from}. */
-    private static boolean closesLink(String body, int from) {
-        int length = body.length();
-        int p = skipBlanks(body, from);
-        if (p < length && body.charAt(p) == ')') {
-            return true;
-        }
-        if (p >= length || (body.charAt(p) != '"' && body.charAt(p) != '\'' && body.charAt(p) != '(')) {
-            return false;
-        }
-        char open = body.charAt(p);
-        char close = open == '(' ? ')' : open;
-        int q = body.indexOf(close, p + 1);
-        if (q < 0) {
-            return false;
-        }
-        q = skipBlanks(body, q + 1);
-        return q < length && body.charAt(q) == ')';
+    private static int spanStart(Node node) {
+        return requireSpans(node).get(0).getInputIndex();
     }
 
-    private static int skipBlanks(String body, int from) {
-        int p = from;
-        while (p < body.length() && Character.isWhitespace(body.charAt(p))) {
-            p++;
-        }
-        return p;
+    private static int spanEnd(Node node) {
+        List<SourceSpan> spans = requireSpans(node);
+        SourceSpan last = spans.get(spans.size() - 1);
+        return last.getInputIndex() + last.getLength();
     }
 
-    private static void collectReferences(String body, boolean[] skip, List<Edit> edits) {
-        Matcher matcher = REFERENCE_DEFINITION.matcher(body);
-        while (matcher.find()) {
-            if (skip[matcher.start()]) {
-                continue;
-            }
-            int start = matcher.start(1);
-            int end = matcher.end(1);
-            if (body.charAt(start) == '<') {
-                start++;
-                end--;
-            }
-            edits.add(new Edit(start, end, body.substring(start, end)));
+    private static List<SourceSpan> requireSpans(Node node) {
+        if (node.getSourceSpans().isEmpty()) {
+            throw new GradleException("The Markdown parser gave no source position for " + node.getClass().getSimpleName());
         }
+        return node.getSourceSpans();
     }
 
-    private static void collectHtml(String body, boolean[] skip, List<Edit> edits) {
+    /** Inline links and images. Reference links, shortcut references and autolinks have no {@code ](} and are skipped. */
+    private static void collectInlineLink(Node node, String body, List<Edit> edits) {
+        String destination = node instanceof Link link ? link.getDestination() : ((Image) node).getDestination();
+        if (destination.isEmpty()) {
+            return;
+        }
+        int end = spanEnd(node);
+        int from = node.getLastChild() == null ? spanStart(node) + 1 : spanEnd(node.getLastChild());
+        int open = body.indexOf("](", from);
+        if (open < 0 || open >= end) {
+            return;
+        }
+        addDestination(body, open + 2, end, destination, edits);
+    }
+
+    private static void collectDefinition(LinkReferenceDefinition definition, String body, List<Edit> edits) {
+        int end = spanEnd(definition);
+        int close = spanStart(definition);
+        do {
+            close = body.indexOf("]:", close + 1);
+        } while (close > 0 && close < end && body.charAt(close - 1) == '\\');
+        if (close < 0 || close >= end) {
+            throw new GradleException("Cannot find the label of a README link reference definition");
+        }
+        addDestination(body, close + 2, end, definition.getDestination(), edits);
+    }
+
+    /** Finds the destination text in the source: nothing but whitespace and one {@code <} may precede it. */
+    private static void addDestination(String body, int from, int end, String destination, List<Edit> edits) {
+        int start = body.indexOf(destination, from);
+        if (start < 0 || start + destination.length() > end || !body.substring(from, start).matches("\\s*<?\\s*")) {
+            throw new GradleException("Cannot locate the README link destination in the source: " + destination
+                    + " (escapes and entities in a link destination are not supported)");
+        }
+        edits.add(new Edit(start, start + destination.length(), destination));
+    }
+
+    private static void collectHtml(Node node, String literal, String body, List<Edit> edits) {
+        if (literal.startsWith("<!--")) {
+            return;
+        }
         Matcher matcher = HTML_ATTRIBUTE.matcher(body);
+        matcher.region(spanStart(node), spanEnd(node));
         while (matcher.find()) {
-            if (skip[matcher.start()]) {
-                continue;
-            }
             int group = matcher.start(2) >= 0 ? 2 : 3;
             int valueStart = matcher.start(group);
             String value = matcher.group(group);
             if (matcher.group(1).equalsIgnoreCase("srcset")) {
                 int offset = 0;
                 for (String candidate : value.split(",", -1)) {
-                    addToken(candidate, valueStart + offset, edits);
+                    addToken(candidate, valueStart + offset, true, edits);
                     offset += candidate.length() + 1;
                 }
             } else {
-                addToken(value, valueStart, edits);
+                addToken(value, valueStart, false, edits);
             }
         }
     }
 
-    /** Adds the first whitespace-delimited token of {@code text}, which starts at {@code offset} in the body. */
-    private static void addToken(String text, int offset, List<Edit> edits) {
+    /** Adds {@code text} trimmed, or only its first word for a srcset candidate, which starts at {@code offset}. */
+    private static void addToken(String text, int offset, boolean firstWordOnly, List<Edit> edits) {
         int start = 0;
         while (start < text.length() && Character.isWhitespace(text.charAt(start))) {
             start++;
         }
-        int end = start;
-        while (end < text.length() && !Character.isWhitespace(text.charAt(end))) {
-            end++;
+        int end = text.length();
+        if (firstWordOnly) {
+            end = start;
+            while (end < text.length() && !Character.isWhitespace(text.charAt(end))) {
+                end++;
+            }
+        } else {
+            while (end > start && Character.isWhitespace(text.charAt(end - 1))) {
+                end--;
+            }
         }
         if (end > start) {
             edits.add(new Edit(offset + start, offset + end, text.substring(start, end)));
@@ -321,8 +206,7 @@ final class ReadmeLinks {
         if (!target.startsWith(root)) {
             throw new GradleException("README link leaves the repo: " + url);
         }
-        Path onDisk = from.resolve(URLDecoder.decode(relativePath.replace("+", "%2B"), StandardCharsets.UTF_8))
-                .normalize();
+        Path onDisk = from.resolve(percentDecode(relativePath)).normalize();
         String relative = root.relativize(target).toString().replace('\\', '/');
         String repoUrl = "https://github.com/" + repo;
         if (relative.isEmpty()) {
@@ -337,6 +221,25 @@ final class ReadmeLinks {
             return "https://raw.githubusercontent.com/" + repo + "/" + BASE_REF + "/" + relative + suffix;
         }
         return repoUrl + "/blob/" + BASE_REF + "/" + relative + suffix;
+    }
+
+    /** Decodes valid %XX escapes and leaves a stray percent sign as it is. */
+    private static String percentDecode(String text) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(text.length());
+        for (int i = 0; i < text.length(); ) {
+            char c = text.charAt(i);
+            int high = c == '%' && i + 2 < text.length() ? Character.digit(text.charAt(i + 1), HEX_RADIX) : -1;
+            int low = high >= 0 ? Character.digit(text.charAt(i + 2), HEX_RADIX) : -1;
+            if (low >= 0) {
+                bytes.write(high * HEX_RADIX + low);
+                i += 3;
+            } else {
+                byte[] encoded = String.valueOf(c).getBytes(StandardCharsets.UTF_8);
+                bytes.write(encoded, 0, encoded.length);
+                i++;
+            }
+        }
+        return bytes.toString(StandardCharsets.UTF_8);
     }
 
     private static int indexOfAny(String text, char first, char second) {

@@ -112,6 +112,72 @@ class ReadmeLinksTest {
     }
 
     @Test
+    void destinationsContainingBracketsParenthesesAndAttributeLookalikesAreRewrittenOnce() throws IOException {
+        assertEquals("[a](" + BLOB + DEV + "?href=\"x\")\n", rewrite("[a](" + DEV + "?href=\"x\")\n"));
+        assertUnchanged("[a]: https://example.com/?src='x'\n");
+        assertEquals("[a](<" + BLOB + "docs/a](b).md>)\n", rewrite("[a](<docs/a](b).md>)\n"));
+        assertEquals("[a](" + BLOB + "docs/foo_(bar](baz)).md)\n", rewrite("[a](docs/foo_(bar](baz)).md)\n"));
+    }
+
+    @Test
+    void crlfLineEndingsKeepFencesWorkingAndSurvive() throws IOException {
+        assertEquals(
+                "~~~md\r\n[a](" + DEV + ")\r\n~~~\r\n[real](" + BLOB + DEV + ")\r\n",
+                rewrite("~~~md\r\n[a](" + DEV + ")\r\n~~~\r\n[real](" + DEV + ")\r\n")
+        );
+    }
+
+    @Test
+    void aLiteralPercentSignInAPathIsNotAnEscape() throws IOException {
+        assertEquals(
+                "![done](" + RAW + "docs/100%.png)\n[sale](" + BLOB + "docs/50%_off.md)\n",
+                rewrite("![done](docs/100%.png)\n[sale](docs/50%_off.md)\n")
+        );
+    }
+
+    @Test
+    void htmlAttributeValuesKeepTheirSpacesAndStayInsideTheRepo() throws IOException {
+        assertEquals(
+                "<img src=\"" + RAW + "docs/my shot.png\">\n\n<a href=\"" + GITHUB + "/tree/HEAD/docs/my dir\">d</a>\n",
+                rewrite("<img src=\"docs/my shot.png\">\n\n<a href=\"docs/my dir/\">d</a>\n")
+        );
+        assertThrows(GradleException.class, () -> rewrite("<a href=\"docs/my dir/../../../outside.md\">x</a>\n"));
+    }
+
+    @Test
+    void attributeLookalikesInProseAndLinkTitlesAreNotRewritten() throws IOException {
+        assertUnchanged("Pass src=\"config.toml\" to the CLI\n");
+        assertEquals(
+                "[dev](" + BLOB + DEV + " \"use src='docs/a.png'\")\n",
+                rewrite("[dev](" + DEV + " \"use src='docs/a.png'\")\n")
+        );
+    }
+
+    @Test
+    void fencesInCommentsBlockquotesAndListItemsFollowCommonMark() throws IOException {
+        String link = "[real](" + DEV + ")";
+        String done = "[real](" + BLOB + DEV + ")";
+        assertEquals("<!--\n```\n-->\n" + done + "\n", rewrite("<!--\n```\n-->\n" + link + "\n"));
+        assertEquals("> ~~~\n> " + link + "\n> ~~~\n" + done + "\n", rewrite("> ~~~\n> " + link + "\n> ~~~\n" + link + "\n"));
+        assertUnchanged("1. Step:\n\n    ```md\n    " + link + "\n\n    " + link + "\n    ```\n");
+    }
+
+    @Test
+    void definitionsMayBreakTheLineAndTitlesMayEscapeQuotes() throws IOException {
+        assertEquals("[dev]:\n  " + BLOB + DEV + "\n", rewrite("[dev]:\n  " + DEV + "\n"));
+        assertEquals(
+                "[dev](" + BLOB + DEV + " \"See \\\"Dev\\\" Guide\")\n\n[d]: " + BLOB + DEV + " \"See \\\"Dev\\\"\"\n",
+                rewrite("[dev](" + DEV + " \"See \\\"Dev\\\" Guide\")\n\n[d]: " + DEV + " \"See \\\"Dev\\\"\"\n")
+        );
+    }
+
+    @Test
+    void aDestinationWrittenWithEscapesFailsInsteadOfStayingRelative() {
+        GradleException failure = assertThrows(GradleException.class, () -> rewrite("[a](docs/a\\_b.md)\n"));
+        assertTrue(failure.getMessage().contains("docs/a_b.md"));
+    }
+
+    @Test
     void queryOnlyLinkPointsAtTheRepo() throws IOException {
         assertEquals("[q](" + GITHUB + "?tab=a)\n", rewrite("[q](?tab=a)\n"));
     }
