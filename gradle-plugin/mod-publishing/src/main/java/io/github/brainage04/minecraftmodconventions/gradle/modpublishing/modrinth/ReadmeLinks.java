@@ -1,21 +1,15 @@
 package io.github.brainage04.minecraftmodconventions.gradle.modpublishing.modrinth;
 
-import org.commonmark.Extension;
-import org.commonmark.ext.gfm.tables.TablesExtension;
 import org.commonmark.node.HtmlBlock;
 import org.commonmark.node.HtmlInline;
 import org.commonmark.node.Image;
 import org.commonmark.node.Link;
 import org.commonmark.node.LinkReferenceDefinition;
 import org.commonmark.node.Node;
+import org.commonmark.node.SourceSpan;
+import org.commonmark.parser.IncludeSourceSpans;
 import org.commonmark.parser.Parser;
-import org.commonmark.renderer.markdown.MarkdownRenderer;
 import org.gradle.api.GradleException;
-import org.jsoup.Jsoup;
-import org.jsoup.nodes.Attribute;
-import org.jsoup.nodes.Document;
-import org.jsoup.nodes.Element;
-import org.jsoup.nodes.Range;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
@@ -26,27 +20,39 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * Rewrites repo-relative links of a README to absolute GitHub URLs. The repo keeps relative links so they work on
- * GitHub, but the Modrinth page is served from another host where they 404. CommonMark decides what is a link: the
- * README is parsed, the destinations of links, images and link reference definitions are changed in the tree, and the
- * tree is rendered back to Markdown that means the same. The attributes of raw HTML are found by jsoup, so comments,
- * code and prose are never touched.
+ * GitHub, but the Modrinth page is served from another host where they 404.
+ *
+ * <p>CommonMark (read only) decides what is a link, image or link reference definition. Each relative destination is
+ * replaced in the original text, in the one of these forms the READMEs use: {@code [text](dest)},
+ * {@code [text](dest "title")} and {@code [label]: dest}, or {@code href="dest"} and {@code src="dest"} inside an HTML
+ * tag. A relative destination written any other way fails the build with its name, because readme-lint governs the
+ * shape of the READMEs. Every other byte is left as it was.
  */
 final class ReadmeLinks {
     private static final String BASE_REF = "HEAD";
     private static final int HEX_RADIX = 16;
     private static final Pattern REPO = Pattern.compile("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+");
     private static final Pattern URL_SCHEME = Pattern.compile("^(?:[A-Za-z][A-Za-z0-9+.-]*:|//)");
-    private static final Set<String> HTML_LINK_ATTRIBUTES = Set.of("href", "src", "srcset");
+    private static final Pattern HTML_COMMENT = Pattern.compile("<!--.*?(?:-->|$)", Pattern.DOTALL);
+    private static final Pattern HTML_TAG = Pattern.compile(
+            "<[A-Za-z][A-Za-z0-9-]*(?:[^<>\"']|\"[^\"]*\"|'[^']*')*>"
+    );
+    private static final Pattern HTML_ATTRIBUTE = Pattern.compile(
+            "(?<![\\w:.-])(href|src|srcset)\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s\"'<>=`]+)",
+            Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern SRCSET_DESCRIPTOR = Pattern.compile("\\d+(?:\\.\\d+)?[xw]");
     private static final Set<String> RAW_EXTENSIONS = Set.of(
             "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "apng", "bmp", "ico", "mp4", "webm", "mov"
     );
-    private static final List<Extension> EXTENSIONS = List.of(TablesExtension.create());
-    private static final Parser PARSER = Parser.builder().extensions(EXTENSIONS).build();
-    private static final MarkdownRenderer RENDERER = MarkdownRenderer.builder().extensions(EXTENSIONS).build();
+    private static final Parser PARSER = Parser.builder()
+            .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
+            .build();
 
     private ReadmeLinks() {
     }
@@ -66,105 +72,142 @@ final class ReadmeLinks {
      * @param repo       GitHub repo as owner/name
      * @param repoRoot   repo root, the base of root-relative links and the bound every link must stay inside
      * @param readmeDir  directory the README sits in, the base of the other relative links
-     * @return Markdown with the same meaning, every relative link made absolute
-     * @throws GradleException when the repo is not owner/name or a relative link leaves the repo
+     * @return the README with every relative link made absolute and every other byte unchanged
+     * @throws GradleException when the repo is not owner/name, a relative link leaves the repo, or a relative link is
+     *                         not written in one of the supported forms
      */
     static String absolutize(String body, String repo, Path repoRoot, Path readmeDir) {
         if (!REPO.matcher(repo).matches()) {
             throw new GradleException("GitHub repo must be owner/name, got: " + repo);
         }
         Target target = new Target(repo, repoRoot.toAbsolutePath().normalize(), readmeDir.toAbsolutePath().normalize());
-        Node document = PARSER.parse(body);
-        rewrite(document, target);
-        return RENDERER.render(document);
-    }
-
-    private static void rewrite(Node node, Target target) {
-        if (node instanceof Link link) {
-            link.setDestination(target.absolute(link.getDestination()));
-        } else if (node instanceof Image image) {
-            image.setDestination(target.absolute(image.getDestination()));
-        } else if (node instanceof LinkReferenceDefinition definition) {
-            definition.setDestination(target.absolute(definition.getDestination()));
-        } else if (node instanceof HtmlBlock block) {
-            block.setLiteral(rewriteHtml(block.getLiteral(), target));
-        } else if (node instanceof HtmlInline inline) {
-            inline.setLiteral(rewriteHtml(inline.getLiteral(), target));
-        }
-        for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
-            rewrite(child, target);
-        }
-    }
-
-    /**
-     * Rewrites href, src and srcset of the elements jsoup finds in {@code html}. Only the attribute values change, at
-     * the source ranges jsoup reports, so an unclosed tag stays unclosed.
-     */
-    private static String rewriteHtml(String html, Target target) {
-        org.jsoup.parser.Parser parser = org.jsoup.parser.Parser.htmlParser().setTrackPosition(true);
-        Document document = Jsoup.parse(html, "", parser);
         List<Edit> edits = new ArrayList<>();
-        for (Element element : document.getAllElements()) {
-            for (Attribute attribute : element.attributes()) {
-                Range.AttributeRange range = attribute.sourceRange();
-                if (!HTML_LINK_ATTRIBUTES.contains(attribute.getKey().toLowerCase(Locale.ROOT))
-                        || !range.valueRange().isTracked()) {
-                    continue;
-                }
-                int start = range.valueRange().startPos();
-                int end = range.valueRange().endPos();
-                if (attribute.getKey().equalsIgnoreCase("srcset")) {
-                    collectSrcset(html.substring(start, end), start, target, edits);
-                } else if (!attribute.getValue().isBlank()) {
-                    String value = attribute.getValue().strip();
-                    String rewritten = target.absolute(value);
-                    if (!rewritten.equals(value)) {
-                        edits.add(new Edit(start, end, attributeText(html, start, rewritten)));
-                    }
-                }
-            }
-        }
+        collect(PARSER.parse(body), body, target, edits);
         edits.sort(Comparator.comparingInt(Edit::start).reversed());
-        StringBuilder out = new StringBuilder(html);
+        StringBuilder out = new StringBuilder(body);
         for (Edit edit : edits) {
             out.replace(edit.start(), edit.end(), edit.text());
         }
         return out.toString();
     }
 
-    /** The URL of every candidate of a srcset: the first word of each comma-separated part. */
-    private static void collectSrcset(String srcset, int offset, Target target, List<Edit> edits) {
-        int partStart = 0;
-        for (String part : srcset.split(",", -1)) {
-            int start = 0;
-            while (start < part.length() && Character.isWhitespace(part.charAt(start))) {
-                start++;
-            }
-            int end = start;
-            while (end < part.length() && !Character.isWhitespace(part.charAt(end))) {
-                end++;
-            }
-            if (end > start) {
-                String url = part.substring(start, end);
-                String rewritten = target.absolute(url);
-                if (!rewritten.equals(url)) {
-                    edits.add(new Edit(offset + partStart + start, offset + partStart + end, escapeAttribute(rewritten)));
-                }
-            }
-            partStart += part.length() + 1;
+    private static boolean isRelative(String url) {
+        return !url.isEmpty() && !url.startsWith("#") && !URL_SCHEME.matcher(url).find();
+    }
+
+    private static void collect(Node node, String body, Target target, List<Edit> edits) {
+        if (node instanceof Link link) {
+            collectInline(node, link.getDestination(), body, target, edits);
+        } else if (node instanceof Image image) {
+            collectInline(node, image.getDestination(), body, target, edits);
+        } else if (node instanceof LinkReferenceDefinition definition) {
+            collectDefinition(definition, body, target, edits);
+        } else if (node instanceof HtmlBlock || node instanceof HtmlInline) {
+            collectHtml(spanStart(node), body.substring(spanStart(node), spanEnd(node)), target, edits);
+        }
+        for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
+            collect(child, body, target, edits);
         }
     }
 
-    /** An unquoted source value needs quotes once the URL may hold spaces. */
-    private static String attributeText(String html, int valueStart, String url) {
-        char before = valueStart > 0 ? html.charAt(valueStart - 1) : ' ';
-        String escaped = escapeAttribute(url);
-        return before == '"' || before == '\'' ? escaped : "\"" + escaped + "\"";
+    private static int spanStart(Node node) {
+        return requireSpans(node).get(0).getInputIndex();
     }
 
-    private static String escapeAttribute(String value) {
-        return value.replace("&", "&amp;").replace("\"", "&quot;").replace("'", "&#39;")
-                .replace("<", "&lt;").replace(">", "&gt;");
+    private static int spanEnd(Node node) {
+        List<SourceSpan> spans = requireSpans(node);
+        SourceSpan last = spans.get(spans.size() - 1);
+        return last.getInputIndex() + last.getLength();
+    }
+
+    private static List<SourceSpan> requireSpans(Node node) {
+        if (node.getSourceSpans().isEmpty()) {
+            throw new GradleException("The Markdown parser gave no source position for " + node.getClass().getSimpleName());
+        }
+        return node.getSourceSpans();
+    }
+
+    /** A link or image written {@code [text](dest)} or {@code [text](dest "title")}. Reference links are skipped. */
+    private static void collectInline(Node node, String destination, String body, Target target, List<Edit> edits) {
+        if (!isRelative(destination)) {
+            return;
+        }
+        int start = spanStart(node);
+        String source = body.substring(start, spanEnd(node));
+        if (source.endsWith("]")) {
+            return;
+        }
+        int found = source.lastIndexOf("](" + destination + ")");
+        for (String titleOpen : new String[]{" \"", " '", " ("}) {
+            found = Math.max(found, source.lastIndexOf("](" + destination + titleOpen));
+        }
+        if (found < 0) {
+            throw unsupported(destination, "[text](" + destination + ") or [text](" + destination + " \"title\")");
+        }
+        addEdit(start + found + 2, destination, target, edits);
+    }
+
+    /** A definition written {@code [label]: dest} on one line. */
+    private static void collectDefinition(LinkReferenceDefinition definition, String body, Target target, List<Edit> edits) {
+        String destination = definition.getDestination();
+        if (!isRelative(destination)) {
+            return;
+        }
+        int start = spanStart(definition);
+        int found = body.substring(start, spanEnd(definition)).indexOf("]: " + destination);
+        if (found < 0) {
+            throw unsupported(destination, "[label]: " + destination);
+        }
+        addEdit(start + found + 3, destination, target, edits);
+    }
+
+    private static void addEdit(int start, String destination, Target target, List<Edit> edits) {
+        edits.add(new Edit(start, start + destination.length(), target.absolute(destination)));
+    }
+
+    private static GradleException unsupported(String destination, String form) {
+        return new GradleException("Cannot make the README link " + destination + " absolute: write it as " + form
+                + " on one line, without escapes or entities in the destination");
+    }
+
+    /** The href and src attributes inside the tags of an HTML node, never comments, prose or code between tags. */
+    private static void collectHtml(int offset, String html, Target target, List<Edit> edits) {
+        Matcher comment = HTML_COMMENT.matcher(html);
+        StringBuilder masked = new StringBuilder(html);
+        while (comment.find()) {
+            masked.replace(comment.start(), comment.end(), " ".repeat(comment.end() - comment.start()));
+        }
+        Matcher tag = HTML_TAG.matcher(masked);
+        while (tag.find()) {
+            Matcher attribute = HTML_ATTRIBUTE.matcher(tag.group());
+            while (attribute.find()) {
+                collectAttribute(
+                        offset + tag.start() + attribute.start(2),
+                        attribute.group(1).toLowerCase(Locale.ROOT),
+                        attribute.group(2),
+                        target,
+                        edits
+                );
+            }
+        }
+    }
+
+    private static void collectAttribute(int valueStart, String name, String raw, Target target, List<Edit> edits) {
+        boolean quoted = raw.startsWith("\"") || raw.startsWith("'");
+        String value = quoted ? raw.substring(1, raw.length() - 1) : raw;
+        if (name.equals("srcset")) {
+            for (String token : value.split("\\s+")) {
+                String url = token.replaceAll(",+$", "");
+                if (!url.isEmpty() && !SRCSET_DESCRIPTOR.matcher(url).matches() && isRelative(url)) {
+                    throw unsupported(url, "a src instead of a srcset, or absolute URLs in the srcset");
+                }
+            }
+        } else if (isRelative(value.strip())) {
+            if (!raw.startsWith("\"") || !value.equals(value.strip()) || value.contains("&")) {
+                throw unsupported(value, name + "=\"path\" with double quotes, no spaces around the value and no entities");
+            }
+            addEdit(valueStart + 1, value, target, edits);
+        }
     }
 
     private static String absoluteUrl(String url, String repo, Path root, Path readmeDir) {
