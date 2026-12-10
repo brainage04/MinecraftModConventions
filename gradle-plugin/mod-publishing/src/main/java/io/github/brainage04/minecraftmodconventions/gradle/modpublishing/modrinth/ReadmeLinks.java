@@ -1,7 +1,7 @@
 package io.github.brainage04.minecraftmodconventions.gradle.modpublishing.modrinth;
 
-import org.commonmark.node.HtmlBlock;
-import org.commonmark.node.HtmlInline;
+import org.commonmark.Extension;
+import org.commonmark.ext.gfm.tables.TablesExtension;
 import org.commonmark.node.Image;
 import org.commonmark.node.Link;
 import org.commonmark.node.LinkReferenceDefinition;
@@ -14,43 +14,37 @@ import org.gradle.api.GradleException;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Rewrites repo-relative links of a README to absolute GitHub URLs. The repo keeps relative links so they work on
- * GitHub, but the Modrinth page is served from another host where they 404.
+ * Rewrites repo-relative Markdown links of a README to absolute GitHub URLs. The repo keeps relative links so they work
+ * on GitHub, but the Modrinth page is served from another host where they 404.
  *
- * <p>CommonMark (read only) decides what is a link, image or link reference definition. Each relative destination is
- * replaced in the original text, in the one of these forms the READMEs use: {@code [text](dest)},
- * {@code [text](dest "title")} and {@code [label]: dest}, or {@code href="dest"} and {@code src="dest"} inside an HTML
- * tag. A relative destination written any other way fails the build with its name, because readme-lint governs the
- * shape of the READMEs. Every other byte is left as it was.
+ * <p>CommonMark (read only) decides what is a link, image or link reference definition. The relative destination of each
+ * is replaced in the original text, where it sits at the end of the node: {@code [text](dest)}, with a title
+ * {@code [text](dest "title")}, in angle brackets {@code [text](<dest>)}, or {@code [label]: dest}. A relative
+ * destination written any other way fails the build with its name, because readme-lint governs the shape of the READMEs.
+ * Every other byte is left as it was. Relative links inside raw HTML are not rewritten.
  */
 final class ReadmeLinks {
     private static final String BASE_REF = "HEAD";
     private static final int HEX_RADIX = 16;
     private static final Pattern REPO = Pattern.compile("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+");
     private static final Pattern URL_SCHEME = Pattern.compile("^(?:[A-Za-z][A-Za-z0-9+.-]*:|//)");
-    private static final Pattern HTML_COMMENT = Pattern.compile("<!--.*?(?:-->|$)", Pattern.DOTALL);
-    private static final Pattern HTML_TAG = Pattern.compile(
-            "<[A-Za-z][A-Za-z0-9-]*(?:[^<>\"']|\"[^\"]*\"|'[^']*')*>"
-    );
-    private static final Pattern HTML_ATTRIBUTE = Pattern.compile(
-            "(?<![\\w:.-])(href|src|srcset)\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s\"'<>=`]+)",
-            Pattern.CASE_INSENSITIVE
-    );
-    private static final Pattern SRCSET_DESCRIPTOR = Pattern.compile("\\d+(?:\\.\\d+)?[xw]");
+    private static final Pattern DEFINITION_LABEL = Pattern.compile("(?s)\\[.*]:\\s*");
     private static final Set<String> RAW_EXTENSIONS = Set.of(
             "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "apng", "bmp", "ico", "mp4", "webm", "mov"
     );
+    private static final List<Extension> PARSE_ONLY_EXTENSIONS = List.of(TablesExtension.create());
     private static final Parser PARSER = Parser.builder()
+            .extensions(PARSE_ONLY_EXTENSIONS)
             .includeSourceSpans(IncludeSourceSpans.BLOCKS_AND_INLINES)
             .build();
 
@@ -72,7 +66,7 @@ final class ReadmeLinks {
      * @param repo       GitHub repo as owner/name
      * @param repoRoot   repo root, the base of root-relative links and the bound every link must stay inside
      * @param readmeDir  directory the README sits in, the base of the other relative links
-     * @return the README with every relative link made absolute and every other byte unchanged
+     * @return the README with every relative Markdown link made absolute and every other byte unchanged
      * @throws GradleException when the repo is not owner/name, a relative link leaves the repo, or a relative link is
      *                         not written in one of the supported forms
      */
@@ -83,10 +77,15 @@ final class ReadmeLinks {
         Target target = new Target(repo, repoRoot.toAbsolutePath().normalize(), readmeDir.toAbsolutePath().normalize());
         List<Edit> edits = new ArrayList<>();
         collect(PARSER.parse(body), body, target, edits);
-        edits.sort(Comparator.comparingInt(Edit::start).reversed());
+        edits.sort(Comparator.comparingInt(Edit::start));
+        for (int i = 1; i < edits.size(); i++) {
+            if (edits.get(i).start() < edits.get(i - 1).end()) {
+                throw new GradleException("Two README link rewrites overlap at offset " + edits.get(i).start());
+            }
+        }
         StringBuilder out = new StringBuilder(body);
-        for (Edit edit : edits) {
-            out.replace(edit.start(), edit.end(), edit.text());
+        for (int i = edits.size() - 1; i >= 0; i--) {
+            out.replace(edits.get(i).start(), edits.get(i).end(), edits.get(i).text());
         }
         return out.toString();
     }
@@ -97,13 +96,11 @@ final class ReadmeLinks {
 
     private static void collect(Node node, String body, Target target, List<Edit> edits) {
         if (node instanceof Link link) {
-            collectInline(node, link.getDestination(), body, target, edits);
+            collectDestination(node, link.getDestination(), link.getTitle(), false, body, target, edits);
         } else if (node instanceof Image image) {
-            collectInline(node, image.getDestination(), body, target, edits);
+            collectDestination(node, image.getDestination(), image.getTitle(), false, body, target, edits);
         } else if (node instanceof LinkReferenceDefinition definition) {
-            collectDefinition(definition, body, target, edits);
-        } else if (node instanceof HtmlBlock || node instanceof HtmlInline) {
-            collectHtml(spanStart(node), body.substring(spanStart(node), spanEnd(node)), target, edits);
+            collectDestination(node, definition.getDestination(), definition.getTitle(), true, body, target, edits);
         }
         for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
             collect(child, body, target, edits);
@@ -127,87 +124,58 @@ final class ReadmeLinks {
         return node.getSourceSpans();
     }
 
-    /** A link or image written {@code [text](dest)} or {@code [text](dest "title")}. Reference links are skipped. */
-    private static void collectInline(Node node, String destination, String body, Target target, List<Edit> edits) {
+    /**
+     * Finds the destination at the end of the node's own source text and queues its replacement. A link or image must
+     * end in {@code ](dest)}, a definition in {@code ]: dest}, either with the title written after one space.
+     * Reference links and shortcut references end in {@code ]} and have no destination of their own.
+     */
+    private static void collectDestination(
+            Node node, String destination, String title, boolean definition, String body, Target target, List<Edit> edits
+    ) {
         if (!isRelative(destination)) {
             return;
         }
-        int start = spanStart(node);
-        String source = body.substring(start, spanEnd(node));
-        if (source.endsWith("]")) {
+        int nodeStart = spanStart(node);
+        String source = body.substring(nodeStart, spanEnd(node)).stripTrailing();
+        if (!definition && source.endsWith("]")) {
             return;
         }
-        int found = source.lastIndexOf("](" + destination + ")");
-        for (String titleOpen : new String[]{" \"", " '", " ("}) {
-            found = Math.max(found, source.lastIndexOf("](" + destination + titleOpen));
+        for (boolean angle : new boolean[]{false, true}) {
+            String written = angle ? "<" + destination + ">" : destination;
+            for (String titlePart : titleWrittenAs(title)) {
+                String tail = written + titlePart + (definition ? "" : ")");
+                if (!source.endsWith(tail)) {
+                    continue;
+                }
+                int tailStart = source.length() - tail.length();
+                String before = source.substring(0, tailStart);
+                if (definition ? DEFINITION_LABEL.matcher(before).matches() : before.endsWith("](")) {
+                    int start = nodeStart + tailStart + (angle ? 1 : 0);
+                    edits.add(new Edit(start, start + destination.length(), target.absolute(destination)));
+                    return;
+                }
+            }
         }
-        if (found < 0) {
-            throw unsupported(destination, "[text](" + destination + ") or [text](" + destination + " \"title\")");
-        }
-        addEdit(start + found + 2, destination, target, edits);
-    }
-
-    /** A definition written {@code [label]: dest} on one line. */
-    private static void collectDefinition(LinkReferenceDefinition definition, String body, Target target, List<Edit> edits) {
-        String destination = definition.getDestination();
-        if (!isRelative(destination)) {
-            return;
-        }
-        int start = spanStart(definition);
-        int found = body.substring(start, spanEnd(definition)).indexOf("]: " + destination);
-        if (found < 0) {
-            throw unsupported(destination, "[label]: " + destination);
-        }
-        addEdit(start + found + 3, destination, target, edits);
-    }
-
-    private static void addEdit(int start, String destination, Target target, List<Edit> edits) {
-        edits.add(new Edit(start, start + destination.length(), target.absolute(destination)));
-    }
-
-    private static GradleException unsupported(String destination, String form) {
-        return new GradleException("Cannot make the README link " + destination + " absolute: write it as " + form
+        throw new GradleException("Cannot make the README link " + destination + " absolute: write it as [text]("
+                + destination + "), [text](" + destination + " \"title\") or [label]: " + destination
                 + " on one line, without escapes or entities in the destination");
     }
 
-    /** The href and src attributes inside the tags of an HTML node, never comments, prose or code between tags. */
-    private static void collectHtml(int offset, String html, Target target, List<Edit> edits) {
-        Matcher comment = HTML_COMMENT.matcher(html);
-        StringBuilder masked = new StringBuilder(html);
-        while (comment.find()) {
-            masked.replace(comment.start(), comment.end(), " ".repeat(comment.end() - comment.start()));
+    /** The ways the title can follow the destination: nothing, or one space and a quoted or parenthesised title. */
+    private static List<String> titleWrittenAs(String title) {
+        if (title == null) {
+            return List.of("");
         }
-        Matcher tag = HTML_TAG.matcher(masked);
-        while (tag.find()) {
-            Matcher attribute = HTML_ATTRIBUTE.matcher(tag.group());
-            while (attribute.find()) {
-                collectAttribute(
-                        offset + tag.start() + attribute.start(2),
-                        attribute.group(1).toLowerCase(Locale.ROOT),
-                        attribute.group(2),
-                        target,
-                        edits
-                );
+        List<String> forms = new ArrayList<>();
+        for (String[] quotes : new String[][]{{"\"", "\""}, {"'", "'"}, {"(", ")"}}) {
+            String escaped = title.replace("\\", "\\\\");
+            for (String quote : quotes[0].equals(quotes[1]) ? List.of(quotes[0]) : List.of(quotes[0], quotes[1])) {
+                escaped = escaped.replace(quote, "\\" + quote);
             }
+            forms.add(" " + quotes[0] + title + quotes[1]);
+            forms.add(" " + quotes[0] + escaped + quotes[1]);
         }
-    }
-
-    private static void collectAttribute(int valueStart, String name, String raw, Target target, List<Edit> edits) {
-        boolean quoted = raw.startsWith("\"") || raw.startsWith("'");
-        String value = quoted ? raw.substring(1, raw.length() - 1) : raw;
-        if (name.equals("srcset")) {
-            for (String token : value.split("\\s+")) {
-                String url = token.replaceAll(",+$", "");
-                if (!url.isEmpty() && !SRCSET_DESCRIPTOR.matcher(url).matches() && isRelative(url)) {
-                    throw unsupported(url, "a src instead of a srcset, or absolute URLs in the srcset");
-                }
-            }
-        } else if (isRelative(value.strip())) {
-            if (!raw.startsWith("\"") || !value.equals(value.strip()) || value.contains("&")) {
-                throw unsupported(value, name + "=\"path\" with double quotes, no spaces around the value and no entities");
-            }
-            addEdit(valueStart + 1, value, target, edits);
-        }
+        return forms;
     }
 
     private static String absoluteUrl(String url, String repo, Path root, Path readmeDir) {
@@ -223,7 +191,7 @@ final class ReadmeLinks {
         if (!target.startsWith(root)) {
             throw new GradleException("README link leaves the repo: " + url);
         }
-        Path onDisk = from.resolve(percentDecode(relativePath)).normalize();
+        Path onDisk = decodedPath(from, relativePath, url, root);
         String relative = root.relativize(target).toString().replace('\\', '/');
         String repoUrl = "https://github.com/" + repo;
         if (relative.isEmpty()) {
@@ -238,6 +206,20 @@ final class ReadmeLinks {
             return "https://raw.githubusercontent.com/" + repo + "/" + BASE_REF + "/" + relative + suffix;
         }
         return repoUrl + "/blob/" + BASE_REF + "/" + relative + suffix;
+    }
+
+    /** The path the link names on disk, with %XX escapes decoded, which must also stay inside the repo. */
+    private static Path decodedPath(Path from, String relativePath, String url, Path root) {
+        Path onDisk;
+        try {
+            onDisk = from.resolve(percentDecode(relativePath)).normalize();
+        } catch (InvalidPathException e) {
+            throw new GradleException("README link is not a valid path: " + url, e);
+        }
+        if (!onDisk.startsWith(root)) {
+            throw new GradleException("README link leaves the repo: " + url);
+        }
+        return onDisk;
     }
 
     /** Decodes valid %XX escapes and leaves a stray percent sign as it is. */
