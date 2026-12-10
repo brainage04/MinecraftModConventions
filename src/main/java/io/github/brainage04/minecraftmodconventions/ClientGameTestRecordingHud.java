@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.ToIntFunction;
 
 public final class ClientGameTestRecordingHud {
@@ -33,6 +34,10 @@ public final class ClientGameTestRecordingHud {
     static final int MIN_COLUMN_GAP = 8;
     static final int NO_TABLE = 0;
     private static final int MAX_WIDTH = 360;
+    /** The most wrapped lines one block of caption text (title, subtitle or detail) takes before it is cut. */
+    static final int MAX_BLOCK_LINES = 4;
+    /** The ellipsis a block cut at {@link #MAX_BLOCK_LINES} ends with. */
+    private static final String ELLIPSIS = "…";
     private static final int MAX_LOG_LINES = 6;
     private static final int BACKGROUND_COLOR = 0xA0000000;
     private static final int HEADER_COLOR = 0xFF55FFFF;
@@ -41,6 +46,7 @@ public final class ClientGameTestRecordingHud {
     private static final int SUBTITLE_COLOR = 0xFF90EE90;
     private static final int STATUS_BAD_COLOR = 0xFFFF5555;
     private static final int LOG_COLOR = 0xFFFFD54F;
+    private static final int DETAIL_COLOR = 0xFFFFD54F;
     /** The id of a frame in which no caption was drawn; every caption has an id of 1 or more. */
     static final int NO_CAPTION = RecordingHooks.NO_CAPTION;
     private static final Object LOG_LOCK = new Object();
@@ -49,6 +55,10 @@ public final class ClientGameTestRecordingHud {
     private static volatile HudTable currentTable;
     /** The table's column x positions, written by each frame's layout on the render thread. */
     private static int[] tableColumnX = new int[0];
+    /** The table panel's x, y, width and height as this frame drew it, or null when it drew none. */
+    private static int[] tableRect;
+    /** The caption panel's x, y, width and height as this frame drew it. */
+    private static int[] captionRect;
     /** The step's title and subtitle as one line, kept so the event log reads a string it need not build every tick. */
     private static volatile String caption = "";
     private static volatile int captionTextLines;
@@ -60,6 +70,8 @@ public final class ClientGameTestRecordingHud {
     private static volatile int drawnCaptionId = NO_CAPTION;
     /** This frame's performance panel, {@code x, y, width, height}, or null when it was not drawn. */
     private static volatile int[] performancePanelRect;
+    /** The first overlap of the caption panel and the table panel since the last {@link #takeOverlap()}, or null. */
+    private static final AtomicReference<String> overlap = new AtomicReference<>();
     private static boolean registered;
 
     private ClientGameTestRecordingHud() {
@@ -83,10 +95,21 @@ public final class ClientGameTestRecordingHud {
     }
 
     public static void showStep(String id, String title, String subtitle) {
+        showStep(id, title, subtitle, "");
+    }
+
+    /**
+     * Shows a step with a third block of text under the subtitle, for numbers that change while the step runs. Each
+     * block wraps onto as many lines as it needs, and the panel stays in the right half of the screen
+     * ({@link #maxTextWidth}).
+     */
+    public static void showStep(String id, String title, String subtitle, String detail) {
         CaptionWording.requireDescribesTheMod(title);
         CaptionWording.requireDescribesTheMod(subtitle);
-        String text = captionOf(title, subtitle);
-        captionTextLines = (clean(title).isBlank() ? 0 : 1) + (clean(subtitle).isBlank() ? 0 : 1);
+        CaptionWording.requireDescribesTheMod(detail);
+        String text = captionOf(title, subtitle, detail);
+        captionTextLines = (clean(title).isBlank() ? 0 : 1) + (clean(subtitle).isBlank() ? 0 : 1)
+                + (clean(detail).isBlank() ? 0 : 1);
         captionShownTick = RuntimeChecks.clientTicks();
         Minecraft client = Minecraft.getInstance();
         captionShownGuiTick = client == null ? 0 : client.gui.hud.getGuiTicks();
@@ -95,7 +118,7 @@ public final class ClientGameTestRecordingHud {
             return;
         }
 
-        Step step = new Step(clean(id), clean(title), clean(subtitle), nextCaptionId());
+        Step step = new Step(clean(id), clean(title), clean(subtitle), clean(detail), nextCaptionId());
         RecordingEvents.caption(step.captionId(), text, RuntimeChecks.stageOpenedByCaption());
         RuntimeChecks.caption(id, text);
         currentStep = step;
@@ -170,6 +193,43 @@ public final class ClientGameTestRecordingHud {
         return rect;
     }
 
+    /**
+     * The message for two HUD panels, each given as x, y, width and height in GUI pixels, that share any pixel, or null
+     * when they do not (panels that only touch do not overlap).
+     */
+    static String overlapOf(String firstName, int[] first, String secondName, int[] second) {
+        if (first == null || second == null) {
+            return null;
+        }
+        boolean across = first[0] < second[0] + second[2] && second[0] < first[0] + first[2];
+        boolean down = first[1] < second[1] + second[3] && second[1] < first[1] + first[3];
+        if (!(across && down)) {
+            return null;
+        }
+        return String.format(
+                Locale.ROOT,
+                "R7 FAIL HUD elements overlap: the %s panel (x %d..%d, y %d..%d) and the %s panel (x %d..%d, y %d..%d)"
+                        + " share pixels, so the film hides text behind text",
+                firstName, first[0], first[0] + first[2], first[1], first[1] + first[3],
+                secondName, second[0], second[0] + second[2], second[1], second[1] + second[3]);
+    }
+
+    /**
+     * Keeps the first overlap of a frame for R7, but only where the panels have the showcase geometry: an unrecorded
+     * rehearsal draws the test profile's 427 px GUI with a narrower caption and more lines, and its overlaps say
+     * nothing about the recording.
+     */
+    static void noteOverlap(boolean showcase, String message) {
+        if (showcase && message != null) {
+            overlap.compareAndSet(null, message);
+        }
+    }
+
+    /** The first overlap drawn since the last call, and forgets it: R7's verdict for the stage that ends. */
+    static String takeOverlap() {
+        return overlap.getAndSet(null);
+    }
+
     /** The next caption's id: 1 for the first caption of a recording, then one more each time. */
     static int nextCaptionId() {
         return CAPTION_IDS.incrementAndGet();
@@ -193,6 +253,9 @@ public final class ClientGameTestRecordingHud {
     public static void clear() {
         currentStep = null;
         currentTable = null;
+        tableRect = null;
+        captionRect = null;
+        overlap.set(null);
         caption = "";
         captionTextLines = 0;
         captionShownTick = 0;
@@ -207,10 +270,10 @@ public final class ClientGameTestRecordingHud {
     }
 
     /**
-     * The lines of text the current caption shows a viewer: its title and its subtitle when each is not blank. The
-     * panel draws each on one line, cut with an ellipsis past {@link #MAX_WIDTH}, and its header, scenario id and
-     * log lines are the recorder's own and not counted. Counted from the step even when the panel is not drawn, so a
-     * rehearsal paces as the recording does.
+     * The blocks of text the current caption shows a viewer: its title, its subtitle and its detail when each is not
+     * blank. The panel wraps each block onto as many lines as it needs, and its header, scenario id and log lines are
+     * the recorder's own and not counted. Counted from the step even when the panel is not drawn, so a rehearsal
+     * paces as the recording does.
      */
     static int captionTextLines() {
         return captionTextLines;
@@ -244,42 +307,41 @@ public final class ClientGameTestRecordingHud {
         noteDrawnCaption(step == null ? NO_CAPTION : step.captionId());
 
         Font font = client.font;
+        int guiWidth = client.getWindow().getGuiScaledWidth();
+        List<HudLine> wrapped = wrapped(lines, maxTextWidth(guiWidth), font::width);
         int width = 0;
-        for (HudLine line : lines) {
-            width = Math.max(width, Math.min(MAX_WIDTH, font.width(line.text())));
+        for (HudLine line : wrapped) {
+            width = Math.max(width, font.width(line.text()));
         }
 
         int lineHeight = FONT_LINE_HEIGHT + LINE_GAP;
         int panelWidth = panelWidth(width);
-        int panelHeight = panelHeight(lines.size());
-        int panelX = client.getWindow().getGuiScaledWidth() - panelWidth - SCREEN_MARGIN;
+        int panelHeight = panelHeight(wrapped.size());
+        int panelX = guiWidth - panelWidth - SCREEN_MARGIN;
         int panelY = SCREEN_MARGIN;
         graphics.fill(
                 panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
 
         int textY = panelY + PANEL_PADDING;
-        for (HudLine line : lines) {
-            graphics.text(
-                    font,
-                    fit(font, line.text(), MAX_WIDTH),
-                    panelX + PANEL_PADDING,
-                    textY,
-                    line.color(),
-                    true);
+        for (HudLine line : wrapped) {
+            graphics.text(font, line.text(), panelX + PANEL_PADDING, textY, line.color(), true);
             textY += lineHeight;
         }
+        captionRect = new int[] {panelX, panelY, panelWidth, panelHeight};
         int tableBottom = renderTable(graphics, font);
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("caption", captionRect, "table", tableRect));
         renderPerformance(
                 graphics,
                 font,
                 client,
-                SCREEN_MARGIN + panelHeight(captionLinesAtMost(SHOWCASE_PROFILE)),
+                SCREEN_MARGIN + panelHeight(Math.max(captionLinesAtMost(SHOWCASE_PROFILE), wrapped.size())),
                 tableBottom);
     }
 
     private static int renderTable(GuiGraphicsExtractor graphics, Font font) {
         HudTable table = currentTable;
         if (table == null) {
+            tableRect = null;
             return NO_TABLE;
         }
         // Measured every frame, as the caption is: a resource reload or a font option changes the widths
@@ -297,6 +359,7 @@ public final class ClientGameTestRecordingHud {
         int panelX = SCREEN_MARGIN;
         int panelY = SCREEN_MARGIN;
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
+        tableRect = new int[] {panelX, panelY, panelWidth, panelHeight};
 
         int textX = panelX + PANEL_PADDING;
         int textY = panelY + PANEL_PADDING;
@@ -444,10 +507,13 @@ public final class ClientGameTestRecordingHud {
         int[] position = performancePanel(recording, overlayPlacement, client.getWindow().getGuiScaledWidth(),
                 client.getWindow().getGuiScaledHeight(), captionBottom, tableBottom, panelWidth, panelHeight,
                 client.gui.screen() instanceof ChatScreen);
-        recordPerformancePanelRect(position == null ? null : new int[] {position[0], position[1], panelWidth, panelHeight});
+        int[] performanceRect = position == null ? null : new int[] {position[0], position[1], panelWidth, panelHeight};
+        recordPerformancePanelRect(performanceRect);
         if (position == null) {
             return;
         }
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("performance overlay", performanceRect, "caption", captionRect));
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("performance overlay", performanceRect, "table", tableRect));
         int panelX = position[0];
         int panelY = position[1];
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
@@ -497,6 +563,9 @@ public final class ClientGameTestRecordingHud {
             if (!step.subtitle().isBlank()) {
                 lines.add(new HudLine(step.subtitle(), SUBTITLE_COLOR));
             }
+            if (!step.detail().isBlank()) {
+                lines.add(new HudLine(step.detail(), DETAIL_COLOR));
+            }
         }
 
         if (SHOWCASE_PROFILE) {
@@ -534,24 +603,83 @@ public final class ClientGameTestRecordingHud {
         return lineCount * lineHeight + PANEL_PADDING * 2 - LINE_GAP;
     }
 
-    private static String fit(Font font, String text, int maxWidth) {
-        if (font.width(text) <= maxWidth) {
-            return text;
-        }
+    /**
+     * The widest text a caption line may be in a GUI {@code guiWidth} pixels wide: the panel keeps to the right half
+     * of the screen, so its left edge ({@code guiWidth - panelWidth - SCREEN_MARGIN}) is never left of the middle, and
+     * it is never wider than {@link #MAX_WIDTH}.
+     */
+    static int maxTextWidth(int guiWidth) {
+        return Math.min(MAX_WIDTH, guiWidth / 2 - SCREEN_MARGIN - 2 * PANEL_PADDING);
+    }
 
-        String suffix = "…";
-        int end = text.length();
-        while (end > 0 && font.width(text.substring(0, end) + suffix) > maxWidth) {
-            end--;
+    /**
+     * Every line of {@code lines} wrapped at {@code maxWidth}, each wrapped line in its block's colour. A block that
+     * needs more than {@link #MAX_BLOCK_LINES} lines is cut there and ends with an ellipsis.
+     */
+    static List<HudLine> wrapped(List<HudLine> lines, int maxWidth, ToIntFunction<String> textWidth) {
+        ArrayList<HudLine> out = new ArrayList<>(lines.size());
+        for (HudLine line : lines) {
+            for (String part : wrap(line.text(), maxWidth, MAX_BLOCK_LINES, textWidth)) {
+                out.add(new HudLine(part, line.color()));
+            }
         }
-        return end == 0 ? suffix : text.substring(0, end).stripTrailing() + suffix;
+        return out;
+    }
+
+    /**
+     * {@code text} broken at spaces into lines no wider than {@code maxWidth}, at most {@code maxLines} of them. A
+     * word wider than a line is split inside the word, and a text that needs more than {@code maxLines} lines ends the
+     * last one with an ellipsis.
+     */
+    static List<String> wrap(String text, int maxWidth, int maxLines, ToIntFunction<String> textWidth) {
+        Objects.requireNonNull(text, "text");
+        Objects.requireNonNull(textWidth, "textWidth");
+        if (maxWidth < 1 || maxLines < 1) {
+            throw new IllegalArgumentException("maxWidth and maxLines must be at least 1: " + maxWidth + ", " + maxLines);
+        }
+        ArrayList<String> out = new ArrayList<>();
+        String rest = text.strip();
+        while (!rest.isEmpty()) {
+            if (out.size() == maxLines) {
+                break;
+            }
+            if (textWidth.applyAsInt(rest) <= maxWidth) {
+                out.add(rest);
+                return out;
+            }
+            int fit = Math.max(1, rest.length() - 1);
+            while (fit > 1 && textWidth.applyAsInt(rest.substring(0, fit)) > maxWidth) {
+                fit--;
+            }
+            int space = rest.lastIndexOf(' ', fit);
+            int end = space > 0 ? space : fit;
+            out.add(rest.substring(0, end).stripTrailing());
+            rest = rest.substring(end).stripLeading();
+        }
+        if (!rest.isEmpty()) {
+            String cut = out.removeLast();
+            while (cut.length() > 1 && textWidth.applyAsInt(cut + ELLIPSIS) > maxWidth) {
+                cut = cut.substring(0, cut.length() - 1);
+            }
+            out.add(cut.stripTrailing() + ELLIPSIS);
+        }
+        return out;
     }
 
     /** The caption's line, the title and subtitle as {@code showStep} cleans them, joined by {@code " | "}. */
     static String captionOf(String title, String subtitle) {
-        String cleanTitle = clean(title);
-        String cleanSubtitle = clean(subtitle);
-        return cleanSubtitle.isBlank() ? cleanTitle : cleanTitle + " | " + cleanSubtitle;
+        return captionOf(title, subtitle, "");
+    }
+
+    /** The caption's line, the title, subtitle and detail as {@code showStep} cleans them, joined by {@code " | "}. */
+    static String captionOf(String title, String subtitle, String detail) {
+        StringBuilder text = new StringBuilder(clean(title));
+        for (String block : new String[] {clean(subtitle), clean(detail)}) {
+            if (!block.isBlank()) {
+                text.append(" | ").append(block);
+            }
+        }
+        return text.toString();
     }
 
     private static String clean(String value) {
@@ -579,9 +707,9 @@ public final class ClientGameTestRecordingHud {
             boolean statusGood) {
     }
 
-    private record Step(String id, String title, String subtitle, int captionId) {
+    private record Step(String id, String title, String subtitle, String detail, int captionId) {
     }
 
-    private record HudLine(String text, int color) {
+    record HudLine(String text, int color) {
     }
 }

@@ -82,13 +82,24 @@ public final class ClientGameTestRecorder {
     }
 
     public static void showStep(ClientGameTestContext context, String id, String title, String subtitle) {
+        showStep(context, id, title, subtitle, "");
+    }
+
+    /**
+     * Shows a step with a third block of text under the subtitle, for numbers that change while the step runs. The
+     * panel wraps every block, so none is cut off, and stays in the right half of the screen.
+     */
+    public static void showStep(
+            ClientGameTestContext context, String id, String title, String subtitle, String detail) {
         Objects.requireNonNull(context, "context");
         CaptionWording.requireDescribesTheMod(title);
         CaptionWording.requireDescribesTheMod(subtitle);
+        CaptionWording.requireDescribesTheMod(detail);
         String message = "[CLIENT_GAMETEST_RECORDER] " + clean(id) + " | " + clean(title)
-                + (clean(subtitle).isBlank() ? "" : " | " + clean(subtitle));
+                + (clean(subtitle).isBlank() ? "" : " | " + clean(subtitle))
+                + (clean(detail).isBlank() ? "" : " | " + clean(detail));
         System.out.println(message);
-        context.runOnClient(_ -> ClientGameTestRecordingHud.showStep(id, title, subtitle));
+        context.runOnClient(_ -> ClientGameTestRecordingHud.showStep(id, title, subtitle, detail));
     }
 
     /**

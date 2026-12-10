@@ -39,6 +39,8 @@ class ClientGameTestOptionsTest {
                 Map.entry("cutoutLeaves", "true"),
                 Map.entry("entityShadows", "true"),
                 Map.entry("particles", "0"),
+                // The hotbar draws the attack cooldown in every perspective, the crosshair only in first person.
+                Map.entry("attackIndicator", "2"),
                 Map.entry("soundDevice", "\"sink\""),
                 Map.entry("soundCategory_master", "0.7"),
                 Map.entry("soundCategory_record", "1.0"),
