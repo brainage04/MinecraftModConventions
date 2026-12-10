@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -52,11 +53,11 @@ class HistoryDocsTest(unittest.TestCase):
             self.found({
                 "docs/MODRINTH.md": "# Modrinth\nLong text.",
                 "docs/release.md": "# Releases\nLong text.",
-                "docs/PUBLISHING.md": "# P\nText.",
+                "docs/PUBLISHING.md": "# Maven Central\nThis mod publishes its library to Central.",
                 "docs/sub/RELEASE.md": "# Mod release notes\nThis mod's own steps.",
                 "RELEASE.md": "# Root file\nNot a docs copy.",
             }),
-            ["docs/MODRINTH.md", "docs/PUBLISHING.md", "docs/release.md"],
+            ["docs/MODRINTH.md", "docs/release.md"],
         )
 
     def test_a_name_matches_only_as_a_whole_word(self) -> None:
@@ -92,6 +93,16 @@ class HistoryDocsTest(unittest.TestCase):
             ["docs/old.md", "docs/start.md"],
         )
 
+    def test_a_moved_phrase_matches_only_as_whole_words(self) -> None:
+        self.assertEqual(
+            self.found({
+                "docs/cache.md": "# Cache\nStale entries are removed to save memory.\n",
+                "docs/where.md": "# Where\nThe guide moved to the wiki.\n",
+                "docs/link.md": "# Note\n[This page has moved](https://example.com)\n",
+            }),
+            ["docs/link.md", "docs/where.md"],
+        )
+
     def test_the_changelog_is_exempt_and_mmc_itself_is_not_checked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -106,6 +117,15 @@ class HistoryDocsTest(unittest.TestCase):
             write(root, {"docs/keep-history.md": "# K\nText.", "docs/RELEASE.md": "# R\nText."})
             problems = conventions_check.check(root, "Mod", None, {"Mod": {"docs/keep-history.md": "own page"}})
             self.assertEqual([problem.split(" ", 1)[0] for problem in problems], ["docs/RELEASE.md"])
+
+
+    def test_the_shipped_exceptions_keep_twitchplaysminecraft_modrinth_page(self) -> None:
+        exceptions = json.loads(conventions_check.EXCEPTIONS_FILE.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, {"docs/MODRINTH.md": "# Modrinth publishing\nOwn page."})
+            self.assertEqual(conventions_check.check(root, "TwitchPlaysMinecraft", None, exceptions), [])
+            self.assertEqual(len(conventions_check.check(root, "OtherMod", None, exceptions)), 1)
 
 
 class DifferencesTest(unittest.TestCase):
