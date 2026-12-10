@@ -8,9 +8,9 @@ and pull requests, so a local list is deleted and its open items become issues.
 
 Always, except in MinecraftModConventions itself: no history doc. The repository root and docs/ hold no Markdown file
 with migration, moved, renamed, history, tombstone or replaces as a whole word of its name (getenchantinfo-migration.md,
-MOVED.md, but not removed-features.md), and docs/ holds no copy of an MMC page (MODRINTH.md, RELEASE.md, PUBLISHING.md,
-GRADLE_RUN_TASKS.md, CURSEFORGE.md), and no docs/ page that is a moved notice (at most 3 lines of text outside
-headings and links, one saying has moved, moved to, now lives at, was renamed, replaced by or see instead).
+MOVED.md, but not removed-features.md), and docs/ holds no copy of an MMC page (MODRINTH.md, RELEASE.md, GRADLE_RUN_TASKS.md,
+CURSEFORGE.md), and no docs/ page that is a moved notice (at most 3 lines of text outside
+headings and link targets, one saying has moved, moved to, now lives at, was renamed, replaced by or see instead).
 CHANGELOG.md is exempt.
 
 With --template: the workflow files, the Gradle wrapper, LICENSE, .editorconfig, .gitattributes and
@@ -43,9 +43,10 @@ HISTORY_WORDS = frozenset((
     "migration", "migrations", "migrate", "migrating", "moved", "renamed", "history", "tombstone", "replaces",
 ))
 NAME_WORD = re.compile(r"[a-z0-9]+")
-MMC_PAGES = frozenset(("modrinth.md", "release.md", "publishing.md", "gradle_run_tasks.md", "curseforge.md"))
-MOVED_NOTICE = re.compile(r"has moved|moved to|now lives at|was renamed|replaced by|see instead", re.IGNORECASE)
-MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\([^)]*\)|https?://\S+")
+MMC_PAGES = frozenset(("modrinth.md", "release.md", "gradle_run_tasks.md", "curseforge.md"))
+MOVED_NOTICE = re.compile(r"\b(?:has moved|moved to|now lives at|was renamed|replaced by|see instead)\b", re.IGNORECASE)
+MARKDOWN_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
+BARE_URL = re.compile(r"https?://\S+")
 NOTICE_MAX_LINES = 3
 EXEMPT_DOCS = frozenset(("changelog.md",))
 MMC_REPO = "MinecraftModConventions"
@@ -65,10 +66,10 @@ def local_lists(repo: Path) -> list[str]:
 
 
 def is_moved_notice(text: str) -> bool:
-    """A page whose text outside headings and links is at most NOTICE_MAX_LINES lines and says it moved."""
+    """A page whose text outside headings and link targets is at most NOTICE_MAX_LINES lines and says it moved."""
     prose = [
         line
-        for line in (MARKDOWN_LINK.sub("", raw).strip() for raw in text.splitlines() if not raw.lstrip().startswith("#"))
+        for line in (BARE_URL.sub("", MARKDOWN_LINK.sub(r"\1", raw)).strip() for raw in text.splitlines() if not raw.lstrip().startswith("#"))
         if line
     ]
     return 0 < len(prose) <= NOTICE_MAX_LINES and any(MOVED_NOTICE.search(line) for line in prose)

@@ -8,6 +8,7 @@
     ".github/workflows/release.yml": "has no release workflow and no publishing settings yet"
   },
   "TwitchPlaysMinecraft": {
+    "docs/MODRINTH.md": "its own page: why the private mod is not on Modrinth and which .modrinth files hold its metadata",
     ".github/workflows/build.yml": "dispatch inputs choose the client GameTest profile and recording, and tags use the all profile",
     ".github/workflows/release.yml": "releases to GitHub only and prepares a Baritone fork"
   },
