@@ -5,6 +5,7 @@ import io.github.brainage04.minecraftmodconventions.GameCapture;
 import io.github.brainage04.minecraftmodconventions.RecordingEvents;
 import io.github.brainage04.minecraftmodconventions.RecordingHooks;
 import io.github.brainage04.minecraftmodconventions.RecordingPerformance;
+import io.github.brainage04.minecraftmodconventions.RecordingView;
 import net.minecraft.client.Minecraft;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -52,6 +53,7 @@ public abstract class RecordingMinecraftMixin {
     @Inject(method = "tick", at = @At("RETURN"))
     private void recordingClientTick(final CallbackInfo ci) {
         RecordingEvents.tick((Minecraft) (Object) this);
+        RecordingView.tick((Minecraft) (Object) this);
     }
 
     @Inject(
@@ -104,6 +106,7 @@ public abstract class RecordingMinecraftMixin {
     private void recordingWorldCleared(final CallbackInfo ci) {
         if (((Minecraft) (Object) this).level == null) {
             ClientGameTestRecordingSession.worldCleared();
+            RecordingView.clearClip();
             RecordingHooks.worldCleared();
             RecordingPerformance.forgetServer();
         }

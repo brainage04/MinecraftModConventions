@@ -121,11 +121,11 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     public abstract Property<String> getRunTaskName();
 
     /**
-     * The project properties the recorded child build must be given, as {@code name=value}: the outer
-     * build's own values, so a switch such as {@code -PinputOverlay=false} reaches the run that records.
+     * The arguments the recorded child build is given besides the task and the audio device: the outer
+     * build's start parameters, see {@link ChildBuildArguments}. Internal because it can hold secrets.
      */
-    @Input
-    public abstract ListProperty<String> getForwardedProjectProperties();
+    @Internal
+    public abstract ListProperty<String> getForwardedGradleArguments();
 
     @TaskAction
     public void record() {
@@ -220,9 +220,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         gradleCommand.add("./gradlew");
         gradleCommand.add("--no-daemon");
         gradleCommand.add("-P" + getRecordingAudioDeviceProjectProperty().get() + "=" + audioDevice);
-        for (String property : getForwardedProjectProperties().get()) {
-            gradleCommand.add("-P" + property);
-        }
+        gradleCommand.addAll(getForwardedGradleArguments().get());
         gradleCommand.add(getRunTaskName().get());
 
         recordingDir.mkdirs();
@@ -639,7 +637,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         selectors.put("CLIENT_GAMETEST_ONLY", processEnvironment.get("CLIENT_GAMETEST_ONLY"));
         selectors.put("CLIENT_GAMETEST_SUITE", processEnvironment.get("CLIENT_GAMETEST_SUITE"));
         metadataModel.put("selectors", selectors);
-        metadataModel.put("gradleArgs", List.copyOf(gradleCommand.subList(1, gradleCommand.size())));
+        metadataModel.put("gradleArgs", ChildBuildArguments.redacted(gradleCommand.subList(1, gradleCommand.size())));
         metadataModel.put("recordingFailures", List.copyOf(recordingFailures));
 
         try {

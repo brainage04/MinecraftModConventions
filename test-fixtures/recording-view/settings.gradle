@@ -1,0 +1,13 @@
+pluginManagement {
+    includeBuild('../..')
+    repositories {
+        maven { url = 'https://maven.fabricmc.net/' }
+        gradlePluginPortal()
+    }
+}
+rootProject.name = 'recording-view-fixture'
+includeBuild('../..') {
+    dependencySubstitution {
+        substitute module('io.github.brainage04:minecraftmodconventions') using project(':')
+    }
+}
