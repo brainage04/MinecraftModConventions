@@ -72,8 +72,13 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
         JsonObject config = getProjectConfig().isPresent()
                 ? readObject(getProjectConfig().get().getAsFile().toPath())
                 : new JsonObject();
-        String body = Files.readString(getProjectBody().get().getAsFile().toPath(), StandardCharsets.UTF_8);
+        Path bodyFile = getProjectBody().get().getAsFile().toPath();
         String repository = required(getRepository().getOrElse(""), "GitHub repository");
+        String body = ReadmeLinks.absolutize(
+                Files.readString(bodyFile, StandardCharsets.UTF_8),
+                repository,
+                bodyFile.toAbsolutePath().getParent()
+        );
         String repositoryUrl = "https://github.com/" + repository;
         String modId = required(JsonValues.string(mod, "id"), "fabric.mod.json id");
         String slug = firstNonBlank(JsonValues.string(config, "slug"), modId);
