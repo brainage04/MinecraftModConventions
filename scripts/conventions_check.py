@@ -9,7 +9,9 @@ and pull requests, so a local list is deleted and its open items become issues.
 Always, except in MinecraftModConventions itself: no history doc. The repository root and docs/ hold no Markdown file
 with migration, moved, renamed, history, tombstone or replaces as a whole word of its name (getenchantinfo-migration.md,
 MOVED.md, but not removed-features.md), and docs/ holds no copy of an MMC page (MODRINTH.md, RELEASE.md, PUBLISHING.md,
-GRADLE_RUN_TASKS.md, CURSEFORGE.md). CHANGELOG.md is exempt.
+GRADLE_RUN_TASKS.md, CURSEFORGE.md), and no docs/ page that is a moved notice (at most 3 lines of text outside
+headings and links, one saying has moved, moved to, now lives at, was renamed, replaced by or see instead).
+CHANGELOG.md is exempt.
 
 With --template: the workflow files, the Gradle wrapper, LICENSE, .editorconfig, .gitattributes and
 .java-version are byte-identical to the template's. A repository that cannot follow one of them is
@@ -42,6 +44,9 @@ HISTORY_WORDS = frozenset((
 ))
 NAME_WORD = re.compile(r"[a-z0-9]+")
 MMC_PAGES = frozenset(("modrinth.md", "release.md", "publishing.md", "gradle_run_tasks.md", "curseforge.md"))
+MOVED_NOTICE = re.compile(r"has moved|moved to|now lives at|was renamed|replaced by|see instead", re.IGNORECASE)
+MARKDOWN_LINK = re.compile(r"!?\[[^\]]*\]\([^)]*\)|https?://\S+")
+NOTICE_MAX_LINES = 3
 EXEMPT_DOCS = frozenset(("changelog.md",))
 MMC_REPO = "MinecraftModConventions"
 EXCEPTIONS_FILE = Path(__file__).with_name("conventions-exceptions.json")
@@ -57,6 +62,16 @@ def local_lists(repo: Path) -> list[str]:
                 if path.is_file() and LOCAL_LIST.match(path.name)
             ]
     return found
+
+
+def is_moved_notice(text: str) -> bool:
+    """A page whose text outside headings and links is at most NOTICE_MAX_LINES lines and says it moved."""
+    prose = [
+        line
+        for line in (MARKDOWN_LINK.sub("", raw).strip() for raw in text.splitlines() if not raw.lstrip().startswith("#"))
+        if line
+    ]
+    return 0 < len(prose) <= NOTICE_MAX_LINES and any(MOVED_NOTICE.search(line) for line in prose)
 
 
 def history_docs(repo: Path) -> list[str]:
@@ -75,6 +90,8 @@ def history_docs(repo: Path) -> list[str]:
             found.append(f"{relative} is a history doc (migration, move, rename or history): delete it, current behaviour only")
         elif relative.startswith("docs/") and relative.count("/") == 1 and lower in MMC_PAGES:
             found.append(f"{relative} is a copy of a MinecraftModConventions page: delete it and link the upstream page")
+        elif relative.startswith("docs/") and is_moved_notice(path.read_text(encoding="utf-8", errors="replace")):
+            found.append(f"{relative} only says the page moved: delete it and link the target where it is needed")
     return found
 
 
