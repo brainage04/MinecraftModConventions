@@ -1,6 +1,6 @@
-# Modrinth and CurseForge publishing
+# Modrinth publishing
 
-A mod made from ModernMinecraftModTemplate publishes to Modrinth and CurseForge from `.github/workflows/release.yml`, after the GitHub release is created. Both are optional. [RELEASE.md](RELEASE.md) covers cutting the release and the CurseForge secrets.
+A mod made from ModernMinecraftModTemplate publishes to Modrinth from `.github/workflows/release.yml`, after the GitHub release is created. It is optional and off until `gradle.properties` sets `ci_publish_modrinth=true`. [RELEASE.md](RELEASE.md) covers cutting the release and [CURSEFORGE.md](CURSEFORGE.md) covers CurseForge.
 
 The Modrinth job in that workflow does two things:
 

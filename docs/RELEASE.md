@@ -13,5 +13,5 @@ If the tag has no annotation text, GitHub auto-generated release notes are used 
 GitHub Actions checks out tag pushes in a way that can obscure annotated tag contents, so the workflow fetches the remote tag object before reading the notes.
 
 The release workflow builds both loader JARs and attaches the Fabric and NeoForge artifacts to the GitHub Release.
-If `MODRINTH_TOKEN` is configured, the same workflow creates or updates the Modrinth project and publishes both loader JARs. If both `CURSEFORGE_TOKEN` and `CURSEFORGE_PROJECT_ID` are configured, it publishes both loader JARs to CurseForge.
+If `ci_publish_modrinth=true` is set in `gradle.properties` and the `MODRINTH_TOKEN` secret is configured, the same workflow creates or updates the Modrinth project and publishes both loader JARs. If `ci_publish_curseforge=true` and `curseforge_project_slug` are set in `gradle.properties`, the `CURSEFORGE_TOKEN` secret is configured and the `CURSEFORGE_PROJECT_ID` variable holds the project id, it publishes both loader JARs to CurseForge. See [MODRINTH.md](MODRINTH.md) and [CURSEFORGE.md](CURSEFORGE.md).
 All destinations use the same tag notes. Missing third-party credentials skip only that destination, and the GitHub Release still proceeds.
