@@ -1,4 +1,9 @@
 {
+  "DebugHudBackport": {
+    ".github/workflows/build.yml": "builds bespoke Minecraft 1.16.1 Java 8 full and speedrun variants",
+    ".github/workflows/release.yml": "publishes bespoke Minecraft 1.16.1 Java 8 full and speedrun variants",
+    "LICENSE": "excludes Mojang textures, fonts and screenshots from the mod's license"
+  },
   "BrainageLib": {
     ".github/workflows/build.yml": "not migrated yet: still calls reusable workflows at an old pin with per-mod inputs",
     ".github/workflows/release.yml": "publishes to Maven Central in its own job besides the shared release"
@@ -8,6 +13,7 @@
     ".github/workflows/release.yml": "has no release workflow and no publishing settings yet"
   },
   "TwitchPlaysMinecraft": {
+    "LICENSE": "preserves the copyright notice for brainage04 and CaptainPuffy",
     "docs/MODRINTH.md": "its own page: why the private mod is not on Modrinth and which .modrinth files hold its metadata",
     ".github/workflows/build.yml": "dispatch inputs choose the client GameTest profile and recording, and tags use the all profile",
     ".github/workflows/release.yml": "releases to GitHub only and prepares a Baritone fork"
