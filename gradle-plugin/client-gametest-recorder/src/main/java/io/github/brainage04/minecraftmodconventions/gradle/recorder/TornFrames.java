@@ -5,28 +5,6 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Finds the frames x11grab tears on a display that has the graphics card behind it, and builds the filter
- * that replaces them.
- *
- * <p>x11grab copies the screen from the top down while the client keeps presenting. The NVIDIA driver does
- * not make the X server's copy wait for a present ("Implicit sync not fully supported" in the display's
- * Xorg log), so a present that lands during the copy leaves the older image above the tear and the newer one
- * below it, with nothing of its own. ffmpeg reduces every frame to grey {@value #WIDTH}x{@value #ROWS} and
- * marks, in frame i, each pixel that equals frame i-1 (under {@value #SAME} levels apart) while differing
- * from frame i+1 by over {@value #CHANGED} levels, each pixel that does the opposite, and each pixel that
- * differs from both by over {@value #CHANGED} levels: the frame's own content. A row shows the previous frame
- * when at least {@value #MIN_PIXELS} of its pixels are marked and {@value #RATIO} times more of them match
- * the previous frame than the next, and the next frame the other way round. A frame is torn when those rows
- * split into a band above that shows the previous frame and a band below that shows the next, each holding
- * at least {@value #MIN_ROWS} rows and agreeing in at least {@value #AGREE} of them, and at most
- * {@value #OWN_SHARE} of its marked pixels are its own. A fresh image between its neighbours has content of
- * its own wherever something moves, so an object moving up the screen, which leaves the same two bands,
- * does not count.
- *
- * <p>A torn frame holds nothing its neighbours do not, so the recording replaces it with the frame before it.
- * {@code scripts/check_tears.py} applies the same test to any finished video.
- */
 final class TornFrames {
     static final int WIDTH = 480;
     static final int ROWS = 270;
@@ -49,16 +27,9 @@ final class TornFrames {
     private TornFrames() {
     }
 
-    /**
-     * The ffmpeg command that writes one grey mask per frame of {@code video} but its first. The last frame's mask
-     * compares it with the frame before on both sides, so it holds no previous or next pixel and is never torn.
-     */
     static List<String> maskCommand(String video) {
         String shift = "trim=start_frame=%d,setpts=PTS-STARTPTS";
-        // blend pairs its two inputs' frames by timestamp, so every frame gets its number as an exact timestamp.
-        // setpts=N/(30*TB) is inexact in any time base where 1/30 s is not a whole number of ticks, such as a raw
-        // capture's 1/1000 or a saved video's 1/16000: there it paired 928 of carpetsound3's 3497 raw frames with
-        // the wrong neighbour, and the check missed the tear in its frame 1655.
+        // blend pairs inputs by timestamp. setpts=N/(30*TB) rounds in 1/1000 or 1/16000 timebases and mispairs frames.
         String graph = "[0:v]format=gray,scale=" + WIDTH + ":" + ROWS + ":flags=area,settb=1/30,setpts=N,split=3[f0][f1][f2];"
                 + "[f1]" + shift.formatted(1) + ",split[m1][m2];[f2]" + shift.formatted(2) + "[n];"
                 + "[m1][f0]blend=all_mode=difference:shortest=1[to_previous];"
@@ -70,7 +41,6 @@ final class TornFrames {
                 "-f", "rawvideo", "-pix_fmt", "gray", "-");
     }
 
-    /** The torn frames, by frame number in the video, from the masks {@link #maskCommand} writes. */
     static List<Integer> find(InputStream masks) throws IOException {
         List<Integer> torn = new ArrayList<>();
         int frame = 1;
@@ -84,10 +54,6 @@ final class TornFrames {
         return torn;
     }
 
-    /**
-     * The first row of the band that shows the next frame, at the split where the most rows agree with their
-     * band, or -1 when the mask's frame is not torn.
-     */
     static int tearRow(byte[] mask) {
         int own = 0;
         int marked = 0;
@@ -152,11 +118,6 @@ final class TornFrames {
         return LABEL_MIXED;
     }
 
-    /**
-     * The filter that follows a video stream labelled {@code input} and replaces each run of torn frames
-     * (frame numbers of that stream, ascending) with the frame before the run, or after it for a run that
-     * opens the stream, ending in a stream labelled {@code output}. With no torn frames it passes the stream on.
-     */
     static String repairFilter(String input, String output, List<Integer> torn) {
         List<int[]> runs = new ArrayList<>();
         for (int frame : torn) {

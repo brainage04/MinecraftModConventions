@@ -6,7 +6,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import java.util.Objects;
 
 public final class ClientGameTestRecorder {
-
     private ClientGameTestRecorder() {
     }
 
@@ -22,10 +21,6 @@ public final class ClientGameTestRecorder {
         ClientGameTestRecordingSession.start(context::waitTick, windowRect(context));
     }
 
-    /**
-     * The client window's position and screen size, which the recorder uses to place its capture on the
-     * window. The screen size, not the framebuffer size, is the region x11grab copies.
-     */
     private static int[] windowRect(ClientGameTestContext context) {
         return context.computeOnClient(client -> {
             Window window = client.getWindow();
@@ -69,7 +64,6 @@ public final class ClientGameTestRecorder {
         context.runOnClient(_ -> ClientGameTestRecordingHud.showStep(id, title, subtitle));
     }
 
-    /** Shows a step and keeps it on screen for {@code holdTicks}, the length of its shot. */
     public static void showStepAndHold(
             ClientGameTestContext context, String id, String title, String subtitle, int holdTicks) {
         Objects.requireNonNull(context, "context");
@@ -85,11 +79,6 @@ public final class ClientGameTestRecorder {
         context.runOnClient(_ -> ClientGameTestRecordingHud.log(message));
     }
 
-    /**
-     * Moves the performance overlay to {@code placement}, or hides it with {@link PerformanceOverlayPlacement#HIDDEN},
-     * from the next frame until the next call. {@link #startRecording} puts it back at
-     * {@link PerformanceOverlayPlacement#TOP_RIGHT}, under the caption panel.
-     */
     public static void placePerformanceOverlay(ClientGameTestContext context, PerformanceOverlayPlacement placement) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(placement, "placement");

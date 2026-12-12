@@ -42,46 +42,24 @@ import java.util.stream.Stream;
 
 @DisableCachingByDefault(because = "The task controls external Minecraft, Xvfb, PulseAudio, and ffmpeg processes.")
 public abstract class RecordClientGameTestTask extends DefaultTask {
-    /**
-     * Encoded packets the muxer may hold while a write to the raw capture blocks. ffmpeg's default of 8
-     * (with the queues upstream, about 0.6 s of capture) lets a write that waits on a busy
-     * disk's filesystem journal stop the capture, which leaves a frame gap as long as the remaining wait. At about
-     * 50 packets and 0.5 MB per second, 4096 packets cover over a minute of blocked writes in about 40 MB.
-     */
     static final int MUX_QUEUE_PACKETS = 4096;
 
-    /** Frames {@link #requireChangingPicture} decodes beside the four boundary images of a capture. */
     static final int PICTURE_SAMPLES = 8;
 
-    /**
-     * Raw frames ffmpeg's input thread may hold on a game take's video pipe. One rawvideo packet is one whole
-     * frame, so this queue is what a slow encoder costs in memory: four 1920x1080 RGBA frames are 33 MB, where
-     * ffmpeg's 64 would be 530 MB beside the client's own 75 MB, four GPU buffers and the muxer queue below.
-     */
     static final int VIDEO_QUEUE_PACKETS = 4;
 
-    /** Environment variable naming the raw capture's video encoder; see {@link #videoEncoder}. */
     static final String VIDEO_ENCODER_ENV = "GTR_RECORDING_VIDEO_ENCODER";
 
-    /** Environment variable that turns a torn frame left after the repair from a failure into a warning. */
     static final String TEAR_CHECK_ENV = "GTR_RECORDING_TEAR_CHECK";
 
-    /** Environment variable choosing what the recording captures: {@code game} (default) or {@code x11grab}. */
     static final String CAPTURE_SOURCE_ENV = "GTR_RECORDING_CAPTURE";
 
-    /** What a recording captures when {@value #CAPTURE_SOURCE_ENV} does not say. */
     static final String DEFAULT_CAPTURE_SOURCE = "game";
 
-    /** The sample rate of the game's sound, which the client renders into the recording (its GameCaptureAudio). */
     static final int GAME_SOUND_RATE = 48_000;
 
-    /** The line the client logs once its sound plays into the recording's loopback device. */
     static final String GAME_SOUND_LINE = "Game sound renders into the recording through an OpenAL loopback device";
 
-    /**
-     * The line the client prints with the reason when it cannot capture the game, such as a frame that stopped
-     * matching the recording's size or a libopenal without {@code ALC_SOFT_loopback}.
-     */
     static final String CAPTURE_FAILURE_LINE = "CAPTURE_FAILURE: ";
 
     @Internal
@@ -90,11 +68,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     @Internal
     public abstract DirectoryProperty getRunDirectory();
 
-    /** The display in force, resolved from the Gradle property, the environment and the host's file. */
     @Input
     public abstract Property<String> getRecordingDisplay();
 
-    /** The renderer a recording on that display must name, from the host's file; empty when unknown. */
     @Input
     public abstract Property<String> getExpectedRenderer();
 
@@ -107,7 +83,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     @TaskAction
     public void record() {
         boolean gameCapture = capturesGame(env(CAPTURE_SOURCE_ENV, DEFAULT_CAPTURE_SOURCE));
-        // Only a screen grab routes the game's sound through a PulseAudio sink; a game take renders its own mix.
         requireTools(gameCapture
                 ? List.of("ffmpeg", "ffprobe", "Xvfb", "xdpyinfo")
                 : List.of("ffmpeg", "ffprobe", "Xvfb", "xdpyinfo", "pactl"));
@@ -187,7 +162,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         boolean audioNonSilent = false;
         String captureFailure = null;
         Map<String, String> processEnvironment = new LinkedHashMap<>(System.getenv());
-        // A game take names no sound device; the client's own recording mark still selects the showcase options.
         String audioDevice = audioRoute.sink() == null ? "" : audioRoute.sink();
         List<String> gradleCommand = List.of(
                 "./gradlew",
@@ -245,14 +219,11 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             processEnvironment.clear();
             processEnvironment.putAll(System.getenv());
             processEnvironment.put("DISPLAY", xvfbDisplay);
-            // The child build's options follow the display that was really used, also when a named one fell back.
             processEnvironment.put(ClientGpuCapture.DISPLAY_ENV, gpuDisplay == null ? "" : gpuDisplay);
             ClientLaunchEnvironment.useX11(processEnvironment);
-            // The showcase window covers this whole display (see ClientGameTestOptions).
             processEnvironment.put(ClientGameTestOptions.RECORDER_SCREEN_ENV, xvfbScreen);
             processEnvironment.putAll(audioRoute.environment());
             processEnvironment.put("GTR_RECORDING_MANAGED_XVFB", "true");
-            // The client's options take their window size from this, so a named display's own size wins.
             processEnvironment.put("GTR_RECORDING_XVFB_SCREEN", xvfbScreen);
             processEnvironment.put("GTR_RECORDING_NAME", recordingName);
             processEnvironment.put("GTR_RECORDING_PROFILE", recordingProfile);
@@ -310,8 +281,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             if (recordingStartObserved) {
                 String startFailure = captureFailureMessage(clientCaptureFailure.get());
                 if (startFailure != null) {
-                    // The client cannot capture this run at all (no loopback device, another backend), so there is
-                    // nothing for ffmpeg to read: fail at once with the client's own reason instead of waiting.
                     throw new GradleException(startFailure);
                 }
                 String videoSize = videoSizeFromXvfbScreen(xvfbScreen);
@@ -326,8 +295,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                             audioPipe.getAbsolutePath(), progress.getAbsolutePath(), audioProgress.getAbsolutePath(),
                             rawCapture.getAbsolutePath(), videoEncoder);
                 } else {
-                    // Vanilla centres a windowed client on its monitor (Window.java:118-119 in the 26.3
-                    // sources), so a grab from the display's origin misses the window's right and bottom edges.
                     int[] grab = gpuDisplay == null
                             ? new int[] {0, 0}
                             : windowGrabOffset(windowSignal, xvfbDisplay, display.displayScreen(), videoSize);
@@ -348,7 +315,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 ffmpegProcess = ffmpegBuilder.start();
                 streamToStdout(ffmpegProcess, "ffmpeg-output", _ -> {});
                 if (gameCapture) {
-                    // The client starts writing once it sees the clock; ffmpeg is already opening the pipes.
                     writeAtomically(captureClock.toPath(), captureStartFrames * 1_000_000L / frameRate + " " + frameRate
                             + " " + videoSize.replace('x', ' '));
                 }
@@ -385,8 +351,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 while (System.currentTimeMillis() < stopAfterMs && ffmpegProcess.isAlive()) {
                     sleep(10L);
                 }
-                // PulseAudio packets can trail wall time; stopping on video readiness alone
-                // truncates the game's final audio even when the audio stream is non-empty.
                 boundaryEvidence.put("audioCapturedThroughEpochSeconds",
                         waitForAudioCoverage(ffmpegProcess, audioProgress, stopAfterMs / 1000.0));
                 stopFfmpeg(ffmpegProcess);
@@ -443,7 +407,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 }
             }
             if (display != null) {
-                // The display is free for another recording only after this one's capture has stopped.
                 display.release();
             }
             deleteIfExists(startSignal.toPath());
@@ -516,7 +479,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
         String gameCaptureFailure = captureFailureMessage(gameCaptureFailure(boundaryEvidence));
         if (gameCaptureFailure != null) {
-            // A capture that stopped working still writes metadata; the take itself must not pass as recorded.
             recordingFailures.add(gameCaptureFailure);
         }
         if (!audioRouteVerified || !soundInitialized.get() || soundFailed.get() || !audioDecoded) {
@@ -649,10 +611,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return failures;
     }
 
-    /**
-     * The raw capture's video encoder options for {@value #VIDEO_ENCODER_ENV}: {@code libx264} on the CPU (the
-     * default), or {@code h264_nvenc} on an NVIDIA card's encoder, which takes the capture's frames as they are.
-     */
     static List<String> videoEncoder(String name) {
         return switch (name) {
             case "libx264" -> List.of("-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p");
@@ -661,7 +619,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         };
     }
 
-    /** The command that encodes one frame with the capture's encoder options, run before the client starts. */
     static List<String> encoderProbeCommand(List<String> encoder) {
         List<String> command = new ArrayList<>(List.of(
                 "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256", "-frames:v", "1"));
@@ -670,7 +627,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return command;
     }
 
-    /** Why the capture cannot encode with {@code encoder}, from the probe's exit status and output, or null. */
     static String encoderProbeFailure(String encoder, int status, String output) {
         if (status == 0) {
             return null;
@@ -680,11 +636,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 + (encoder.equals("libx264") ? "" : ". Unset " + VIDEO_ENCODER_ENV + " to encode on the CPU with libx264.");
     }
 
-    /**
-     * Why a capture at {@code frameRate} cannot run on the display it got, or null. Above the default rate the
-     * client needs the card: on the recorder's own Xvfb its frame cap stays at the default (see
-     * {@link ClientGameTestOptions#frameCap}), so every other captured frame would repeat the one before.
-     */
     static String captureRateFailure(int frameRate, String gpuDisplay, String fallbackReason) {
         if (frameRate <= ClientGameTestOptions.DEFAULT_CAPTURE_FPS || gpuDisplay != null) {
             return null;
@@ -696,12 +647,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 + " frames a second. The client was not started.";
     }
 
-    /**
-     * The torn frames of the kept range {@code [firstKept, endKept)} of the raw capture, by frame number of the
-     * saved video. Only a take on a card display is checked: there x11grab's copy does not wait for the client's
-     * present (see {@link TornFrames}). On the recorder's own Xvfb the check found one frame in 19 takes, and that
-     * frame was a genuine image, so {@code rawTornFrames} is not run there.
-     */
     static List<Integer> tornFramesToReplace(boolean cardDisplay, long firstKept, long endKept,
             Supplier<List<Integer>> rawTornFrames) {
         if (!cardDisplay) {
@@ -713,7 +658,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 .toList();
     }
 
-    /** Whether a torn frame left after the repair fails the recording: {@value #TEAR_CHECK_ENV} is fail or warn. */
     static boolean failsOnTornFrames(String mode) {
         return switch (mode) {
             case "fail" -> true;
@@ -722,7 +666,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         };
     }
 
-    /** Whether {@value #CAPTURE_SOURCE_ENV} asks for the game's own picture and sound, or for a screen grab. */
     static boolean capturesGame(String source) {
         return switch (source) {
             case "game" -> true;
@@ -731,11 +674,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         };
     }
 
-    /**
-     * Where a capture's sound comes from. A game take renders the game's own mix into the recording from an OpenAL
-     * Soft loopback device, so it needs no PulseAudio server, sink or monitor; a screen grab records the monitor of
-     * a dedicated null sink and needs all three. {@code environment} is what the client's sound has to be pointed at.
-     */
     record AudioRoute(boolean virtualSink, String route, String source, String sink, Map<String, String> environment) {
     }
 
@@ -749,21 +687,15 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         environment.put("ALSOFT_PULSE_DEFAULT", sinkName);
         environment.put("PULSE_SINK", sinkName);
         environment.put("PULSE_PROP", "application.id=" + applicationId);
-        // Vanilla selects an enumerated OpenAL device; environment defaults alone do not pin it.
         environment.put("GTR_RECORDING_AUDIO_DEVICE", sinkName);
         return new AudioRoute(true, "virtual", sinkName + ".monitor", sinkName, environment);
     }
 
-    /**
-     * The client's own account of a capture that stopped before the take ended, from the recording's boundary
-     * evidence ({@code gameCaptureFailure}), or null when the capture ran to the end.
-     */
     static String gameCaptureFailure(Map<?, ?> evidence) {
         Object failure = evidence.get("gameCaptureFailure");
         return failure == null ? null : failure.toString();
     }
 
-    /** The recording's error for a capture the client could not finish, or null when it finished. */
     static String captureFailureMessage(String reason) {
         if (reason == null || reason.isBlank()) {
             return null;
@@ -771,44 +703,21 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return "Capturing the game failed: " + reason.strip();
     }
 
-    /**
-     * The error for a game take whose first encoded frame never arrived: the client's own reason when it reported
-     * one, so a size mismatch or a missing loopback device is not hidden behind the frame count.
-     */
     static String noFrameMessage(String reason) {
         String message = "ffmpeg did not report an encoded video frame before world entry";
         return reason == null || reason.isBlank() ? message + "." : message + ": " + reason.strip();
     }
 
-    /**
-     * Writes {@code value} to {@code path} so a reader sees either nothing or the whole text. The client polls the
-     * capture clock every 50 ms and parses what it reads, so a length-0 or part-written file would be a clock it
-     * cannot use; a move into place is the same handover the client's own signal writer uses
-     * ({@code ClientGameTestRecordingSession.java:250-263}).
-     */
     static void writeAtomically(Path path, String value) throws IOException {
         Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
         Files.writeString(temporary, value, StandardCharsets.UTF_8);
         Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
-    /**
-     * The game capture's first frame, as a count of capture frames since the epoch: the next whole frame after
-     * {@code nowUs}, so frame {@code k} of the capture is at exactly {@code (start + k) / fps} seconds.
-     */
     static long captureStartFrames(long nowUs, int frameRate) {
         return Math.ceilDiv(nowUs * frameRate, 1_000_000L);
     }
 
-    /**
-     * The ffmpeg command for the game's own picture and sound: the client writes raw RGBA frames (the main target is
-     * {@code RGBA8_UNORM}, {@code MainTarget.java:18}, and its readback comes bottom row first, which vanilla's
-     * screenshot flips too, {@code Screenshot.java:102} in the 26.3 sources) on the capture clock to {@code videoPipe},
-     * and 48 kHz 16-bit stereo to {@code audioPipe}, both starting at frame {@code startFrames} of the capture rate.
-     * The two streams' timestamps are shifted to the epoch clock in whole frames and whole samples, as a screen
-     * grab's are with {@code -copyts}, so the trimming and the audio checks work the same on both.
-     * ({@code -itsoffset} leaves raw PCM at zero in ffmpeg 8.1.)
-     */
     static List<String> gameCaptureCommand(int frameRate, String videoSize, long startFrames, String videoPipe,
             String audioPipe, String progress, String audioProgress, String rawCapture, List<String> encoder) {
         long startSamples = Math.round(startFrames * (double) GAME_SOUND_RATE / frameRate);
@@ -831,7 +740,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     static List<String> captureCommand(String fps, String videoSize, String display, String audioSource,
             String progress, String audioProgress, String rawCapture, int offsetX, int offsetY, List<String> encoder) {
-        // The grab starts at the client's window, not at the display's origin: vanilla centres the window.
         String input = display + ".0+" + offsetX + "," + offsetY;
         List<String> command = new ArrayList<>(List.of(
                 "ffmpeg", "-y", "-copyts", "-stats_period", "0.05", "-progress", progress,
@@ -839,7 +747,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 "-f", "pulse", "-thread_queue_size", "1024", "-i", audioSource,
                 "-map", "0:v:0", "-map", "1:a:0"));
         command.addAll(encoder);
-        // Passthrough alone still rounds timestamps into the encoder's default 1/fps timebase.
         command.addAll(List.of("-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "pcm_s16le",
                 "-stats_mux_pre:a:0", audioProgress,
                 "-stats_mux_pre_fmt:a:0", "{pts} {tb}",
@@ -860,15 +767,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return null;
     }
 
-    /**
-     * When the job runs in a cgroup of its own with a memory limit (a job runner's slot), asks the kernel to
-     * reclaim from sibling jobs first by setting {@code memory.low} to that limit. When the parent hits its
-     * limit it otherwise evicts the capture's own libraries and the game's files from the page cache, and
-     * every thread of ffmpeg then waits on a busy disk to read them back: x11grab stops for seconds. A cgroup
-     * without a limit may be shared with unrelated processes and is left alone.
-     *
-     * @return the previous {@code memory.low} to restore, or null when nothing was changed
-     */
     static String protectMemory(Path cgroup) {
         try {
             String limit = Files.readString(cgroup.resolve("memory.max"), StandardCharsets.UTF_8).strip();
@@ -888,17 +786,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         try {
             Files.writeString(cgroup.resolve("memory.low"), previous, StandardCharsets.UTF_8);
         } catch (IOException exception) {
-            // The job's cgroup is gone with its last process; there is nothing left to restore.
         }
     }
 
-    /**
-     * The display this recording captures, and the process that serves it when the recorder started
-     * one. A display named by {@code GTR_RECORDING_DISPLAY} is used as it is: the machine's card is
-     * behind its GLX, which is what makes the client present as fast as the card does. A named display
-     * that does not answer falls back to the recorder's own virtual one, so an unattended run on a host
-     * without a card still records.
-     */
     private DisplayResolution startDisplay(String requested, String configuredDisplay, String configuredScreen) {
         String gpuDisplay = ClientGpuCapture.display(requested);
         String fallback = null;
@@ -921,8 +811,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 CommandResult info = runCommand(List.of("xdpyinfo", "-display", gpuDisplay), Map.of(), true);
                 String screen = ClientGpuCapture.screen(info.output());
                 if (info.status() == 0 && !screen.isEmpty()) {
-                    // One overlay standard: the window and the capture stay the standard size, whatever
-                    // the card display's own size is, and a display too small to hold it is an error.
                     String standard = ClientGameTestOptions.DEFAULT_RECORDER_SCREEN;
                     if (!ClientGpuCapture.fits(screen, standard)) {
                         lock.close();
@@ -970,7 +858,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         try {
             waitForXDisplay(display, xvfb);
         } catch (RuntimeException exception) {
-            // A display that never answered must not keep running and hold its number and lock file.
             xvfb.destroy();
             waitForProcess(xvfb, 2, TimeUnit.SECONDS);
             if (xvfb.isAlive()) {
@@ -981,11 +868,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return new DisplayResolution(display, configuredScreen, configuredScreen, xvfb, null, fallback, null);
     }
 
-    /**
-     * Where x11grab starts for the client's window: the window's own origin and size, reported by the
-     * recording helper from inside the client and read from the window signal. Vanilla centres a
-     * windowed client on its monitor, so the display's origin is not the window's.
-     */
     private int[] windowGrabOffset(File windowSignal, String display, String displayScreen, String videoSize) {
         long deadline = System.currentTimeMillis() + 5_000L;
         while (System.currentTimeMillis() < deadline && (!windowSignal.isFile() || windowSignal.length() == 0)) {
@@ -1007,7 +889,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
     }
 
-    /** The start of the client's own log, where it names the graphics device and the SDL video driver. */
     private static String readClientLog(File runDirectory) {
         if (runDirectory == null) {
             return "";
@@ -1101,8 +982,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (exists) {
             throw new GradleException("Refusing to reuse an existing audio sink: " + sinkName);
         }
-        // Use the same PulseAudio server as Minecraft, ffmpeg, and route verification.
-        // Direct pw-cli calls would ignore PULSE_SERVER and touch another session.
+        // Must use pactl over PULSE_SERVER. Direct pw-cli bypasses PULSE_SERVER and hits another session.
         return runCommand(List.of(
                 "pactl", "load-module", "module-null-sink",
                 "sink_name=" + sinkName, "rate=48000", "channels=2",
@@ -1249,7 +1129,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (!torn.isEmpty()) {
             getLogger().lifecycle("Replacing {} torn frame(s) with the frame before each: {}", torn.size(), torn);
         }
-        // Reserve 6 dB of AAC reconstruction headroom independently of game-mix peaks.
         runCommand(List.of("ffmpeg", "-y", "-copyts", "-i", raw.getAbsolutePath(),
                 "-filter_complex", "[0:v]trim=start_frame=" + startIndex + ":end_frame=" + endIndex
                         + ",setpts=PTS-STARTPTS[trimmed];" + TornFrames.repairFilter("trimmed", "video", torn),
@@ -1300,7 +1179,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 firstTick - selectedStart, selectedEnd - lastTick, startIndex, endIndex);
     }
 
-    /** The torn frames of a video, by frame number; see {@link TornFrames}. */
     private List<Integer> tornFrames(File video) {
         ProcessBuilder builder = new ProcessBuilder(TornFrames.maskCommand(video.getAbsolutePath()));
         builder.redirectError(ProcessBuilder.Redirect.INHERIT);
@@ -1319,16 +1197,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
     }
 
-    /**
-     * Fails a capture whose images never change. A client whose frames never reach the display, such
-     * as one whose OpenGL backend cannot drive the faker library of a GPU recording, otherwise records
-     * a black still and reports nothing wrong.
-     *
-     * <p>The four boundary images alone can all fall inside a stretch of the film that stands still,
-     * such as a caption that does not change between two world ticks, so the check also decodes a frame
-     * at each of {@value #PICTURE_SAMPLES} evenly spaced points of the recorded window and fails only
-     * when every one of them is identical.
-     */
     private void requireChangingPicture(File video, double seconds, Map<String, File> boundaryImages) {
         if (seconds < 3 || boundaryImages.size() < 2) {
             return;
@@ -1515,21 +1383,14 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     private record CommandResult(int status, String output) {
     }
 
-    /** A check that stops the recording before the client starts, failing the task with only its own message. */
     private static final class RecordingPreflightException extends GradleException {
         private RecordingPreflightException(String message) {
             super(message);
         }
     }
 
-    /**
-     * The display a recording captures, the size of the client's window and of the capture, the display's
-     * own size, the process serving it when the recorder started one, the display it was asked to use,
-     * and why that one was not used.
-     */
     private record DisplayResolution(String display, String screen, String displayScreen, Process process,
             String gpuDisplay, String fallbackReason, ExclusiveDisplayLock lock) {
-        /** Releases the display's claim, if this recording took it. */
         private void release() {
             if (lock != null) {
                 lock.close();

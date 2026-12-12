@@ -16,10 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Machine-local development conveniences: local-first sibling Maven repositories with Maven Central fallback, and a
- * shared Minecraft options file for development clients.
- */
 public final class WorkspaceDependenciesPlugin implements Plugin<Project> {
     public static final String PLUGIN_ID = "io.github.brainage04.workspace-dependencies";
 
@@ -74,9 +70,7 @@ public final class WorkspaceDependenciesPlugin implements Plugin<Project> {
             }
         }
 
-        // Only move repositories that are not already in the leading block of local repositories.
-        // Re-adding a repository fires every repositories.all hook again, and Gradle's exclusiveContent
-        // hook then mutates its content filter, which fails once the repository has been used.
+        // Re-adding an already-leading repo refires `repositories.all` and breaks Gradle's finalized exclusiveContent filter.
         int leading = 0;
         while (leading < repositories.size() && localRepositories.contains(repositories.get(leading))) {
             leading++;
@@ -96,7 +90,6 @@ public final class WorkspaceDependenciesPlugin implements Plugin<Project> {
             repositories.mavenCentral();
         }
     }
-
 
     private static MavenCoordinate coordinate(WorkspaceDependencyDeclaration declaration) {
         String notation = declaration.getCoordinate().getOrNull();

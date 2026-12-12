@@ -10,7 +10,6 @@ import org.gradle.work.DisableCachingByDefault;
 
 import java.util.Set;
 
-/** Validates credentials, signing, and Central release settings without contacting Central. */
 @DisableCachingByDefault(because = "Validation tasks have no reusable output")
 public abstract class ValidateMavenCentralPublishingTask extends DefaultTask {
     private static final Set<String> SUPPORTED_PUBLISHING_TYPES = Set.of(

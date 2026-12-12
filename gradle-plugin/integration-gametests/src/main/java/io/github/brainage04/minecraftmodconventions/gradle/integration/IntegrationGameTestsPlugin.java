@@ -23,12 +23,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * Registers integration GameTest suites: GameTests that need extra mods (published Maven artifacts or pinned
- * commits of other mod repositories) loaded beside the mod under test. Each suite has its own source set, packaged
- * as its own mod, and its own runs; the {@code gametest} source set and its runs never see the extra mods or the
- * suite's sources.
- */
 public final class IntegrationGameTestsPlugin implements Plugin<Project> {
     public static final String PLUGIN_ID = "io.github.brainage04.integration-gametests";
     public static final String EXTENSION_NAME = "integrationGameTests";
@@ -44,9 +38,6 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
                 project.getObjects().domainObjectContainer(IntegrationGameTestSuite.class);
         project.getExtensions().add(EXTENSION_NAME, suites);
         project.afterEvaluate(_ -> suites.forEach(suite -> configureSuite(project, suite)));
-        // Registered once production-gametests is applied, so this runs after its afterEvaluate creates the
-        // GameTest JAR, the ordinary production server run and the single-loader aggregate, whichever plugin is
-        // applied first.
         project.getPluginManager().withPlugin(ProductionGameTestsPlugin.PLUGIN_ID, _ -> project.afterEvaluate(_ -> {
             if (!project.getTasks().getNames().contains(FABRIC_PRODUCTION_SERVER_TASK)) {
                 return;
@@ -59,12 +50,10 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
         }));
     }
 
-    /** True for an Architectury Loom NeoForge project ({@code loom.platform=neoforge}). */
     public static boolean isNeoForge(Project project) {
         return "neoforge".equalsIgnoreCase(String.valueOf(project.findProperty("loom.platform")).strip());
     }
 
-    /** The extra mods and the suite's own mod JAR, as the production runs load them. */
     public static FileCollection suiteMods(Project project, IntegrationGameTestSuite suite) {
         return project.files(
                 project.getTasks().named(suite.getJarTaskName(), Jar.class).flatMap(Jar::getArchiveFile),
@@ -117,10 +106,7 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
             task.getArchiveClassifier().set(name + "-gametest");
             task.from(sources.getOutput());
         });
-        // The suite is loaded as a JAR: its classes and resources stay one mod on both loaders.
         sources.setRuntimeClasspath(gameTest.getRuntimeClasspath().plus(mods).plus(project.files(jar)));
-        // `check` runs Checkstyle on every source set; this configuration needs no compiled classes, so a plain
-        // build checks the suite's sources without compiling them against the extra mods.
         project.getTasks().withType(Checkstyle.class)
                 .matching(task -> task.getName().equals(sources.getTaskName("checkstyle", null)))
                 .configureEach(task -> task.setClasspath(project.files()));
@@ -155,7 +141,7 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
                     + ") with their extra mods in Loom's production server environment.");
             task.getRunDir().convention(project.getLayout().getBuildDirectory()
                     .dir("run/" + uncapitalized(suite.getProductionRunTaskName().substring("run".length()))));
-            // doFirst prepends: the world reset runs first, then the EULA is written, then Loom launches the server.
+            // doFirst prepends: world reset runs first, then EULA write, then Loom server launch.
             task.doFirst("acceptEula", _ -> writeEula(task.getRunDir().get()));
             task.doFirst("resetGameTestWorld", _ -> task.resetWorld());
             task.getMods().from(ordinary.getMods());

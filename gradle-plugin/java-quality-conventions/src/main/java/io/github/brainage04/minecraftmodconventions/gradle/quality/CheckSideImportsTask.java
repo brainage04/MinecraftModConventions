@@ -19,15 +19,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Fails the build on a client-only import or qualified reference in a source set that a dedicated server loads,
- * unless the file is client code itself: it sits in a {@code client} package or is a mixin that the mixin configs
- * register for a client only, in a {@code "client"} array and in no {@code "mixins"} or {@code "server"} array.
- */
 @DisableCachingByDefault(because = "It either finds nothing or fails, and it has no output to cache.")
 public abstract class CheckSideImportsTask extends DefaultTask {
     static final String GUIDANCE = """
@@ -37,19 +31,16 @@ public abstract class CheckSideImportsTask extends DefaultTask {
             mixin config for a mixin. Move a call into a client entrypoint (a ClientModInitializer on Fabric, a \
             @Mod(dist = Dist.CLIENT) class on NeoForge) so shared and server initialization never reaches it.""";
 
-    /** The non-client Java sources: {@code main}, never {@code client}. */
     @InputFiles
     @IgnoreEmptyDirectories
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getSources();
 
-    /** Every mixin config of the build's main and client resources; JSON that is not a mixin config is ignored. */
     @InputFiles
     @IgnoreEmptyDirectories
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getMixinConfigs();
 
-    /** The package the mod's own classes sit under. */
     @Input
     public abstract Property<String> getOwnPackagePrefix();
 
@@ -65,10 +56,7 @@ public abstract class CheckSideImportsTask extends DefaultTask {
         }
         Set<String> clientMixins = registrations.clientOnly();
         Path root = Path.of(getRootDirectory().get());
-        List<File> files = getSources().getAsFileTree().getFiles().stream()
-                .filter(file -> file.getName().endsWith(".java"))
-                .sorted(Comparator.comparing(File::getPath))
-                .toList();
+        List<File> files = SourceCheckSupport.sortedJavaFiles(getSources());
         List<String> hits = new ArrayList<>();
         for (File file : files) {
             SideImportScanner.Result result = scanner.scan(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8));

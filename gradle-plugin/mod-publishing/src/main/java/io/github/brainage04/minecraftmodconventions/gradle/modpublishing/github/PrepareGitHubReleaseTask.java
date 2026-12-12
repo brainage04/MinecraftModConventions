@@ -22,7 +22,6 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-/** Finds a GitHub release by tag and skips an asset whose exact file name already exists. */
 @DisableCachingByDefault(because = "GitHub releases and assets are remote state")
 public abstract class PrepareGitHubReleaseTask extends DefaultTask {
     @Input

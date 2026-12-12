@@ -37,7 +37,6 @@ public abstract class ClientGameTestRecorderExtension {
         disableAdvancementChatMessages = objects.property(Boolean.class).convention(true);
     }
 
-
     public Property<String> getRecordingAudioDeviceProperty() {
         return recordingAudioDeviceProperty;
     }
@@ -54,10 +53,6 @@ public abstract class ClientGameTestRecorderExtension {
         return runDir;
     }
 
-    /**
-     * How long an automated client launch may take to finish loading before it is stopped and its task fails;
-     * defaults to the Gradle property {@value ClientStartupDeadline#TIMEOUT_PROPERTY}, else 300 seconds.
-     */
     public Property<Integer> getClientStartupTimeoutSeconds() {
         return clientStartupTimeoutSeconds;
     }

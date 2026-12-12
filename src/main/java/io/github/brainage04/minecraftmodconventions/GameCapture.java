@@ -18,43 +18,23 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 
-/**
- * Records the game's own picture: each frame is copied out of the main render target before it is presented, the
- * way vanilla's screenshot and Tracy frame capture read it ({@code Screenshot.java:76-130},
- * {@code TracyFrameCapture.java:65-110} in the 26.3 sources), and written as raw RGBA to the recorder's ffmpeg. The
- * copy is asynchronous: the GPU fills a mappable buffer, and a fenced task marks it ready a frame or two later.
- *
- * <p>The video runs on the capture clock the recorder writes ({@code t0} and the capture rate): slot {@code k} is at
- * {@code t0 + k / fps} and shows the newest frame presented before it, so the video keeps the timing of a screen
- * grab without its tears. A present waits only while the present before it falls between the same two slots, so the
- * client presents at most once per slot and a late frame never waits.
- */
 public final class GameCapture {
     private static final String PREFIX = "CLIENT_GAMETEST_RECORDING_";
     private static final Path CLOCK = path("CAPTURE_CLOCK");
     private static final Path VIDEO = path("CAPTURE_VIDEO");
-    /** Copies in flight: the GPU finishes a copy a frame or two after it is issued. */
     private static final int BUFFERS = 4;
-    /** Frames waiting for the writer; a full queue drops the newest frame instead of stalling the render thread. */
     private static final int QUEUED_FRAMES = 3;
-    /** The main target's format: four bytes a pixel, which is what the copy buffers and ffmpeg's rgba read. */
     private static final int BYTES_PER_PIXEL = 4;
     private static final long CLOCK_POLL_NANOS = 50_000_000L;
     private static final long SPIN_NANOS = 500_000L;
-    /**
-     * How old a slot must be before it repeats the frame shown because no newer frame came: a frame reaches the
-     * writer up to {@link #BUFFERS} presents after its own, once its copy is read back.
-     */
     static final long HOLD_US = 250_000L;
     private static final Object LOCK = new Object();
     private static final Poll CLOCK_POLL = new Poll(CLOCK_POLL_NANOS);
 
     private static GameCapture active;
-    /** Why this run cannot capture the game at all; reported once, then never retried. */
     private static String startFailure;
 
     private final Clock clock;
-    /** The wall clock's reading when the capture started, and the monotonic reading it is anchored to. */
     private final long epochBaseUs;
     private final long nanoBase;
     private final GpuBuffer[] buffers = new GpuBuffer[BUFFERS];
@@ -71,10 +51,8 @@ public final class GameCapture {
     private long readbackNanosMax;
     private volatile long slotsWritten;
     private volatile long repeatedSlots;
-    /** The last present's time, on the render thread only. */
     private long lastPresentUs = Long.MIN_VALUE;
     private volatile String failure;
-    /** Set when the writer sees the pipe close: the recording has ended and no more frames are wanted. */
     private volatile boolean stopped;
 
     private GameCapture(Clock clock) {
@@ -94,17 +72,10 @@ public final class GameCapture {
         writer.start();
     }
 
-    /** True when the recorder captures the game's own picture and sound instead of grabbing the screen. */
     public static boolean isEnabled() {
         return CLOCK != null && VIDEO != null;
     }
 
-    /**
-     * Call right before the present, on the render thread: holds the present until the next slot when the present
-     * before it still owns the current one, then copies the frame out of {@code target}. A capture that has failed
-     * copies nothing more, and one whose pipe has closed neither copies nor waits; the recorder fails a failed take
-     * with the reason.
-     */
     public static void beforePresent(RenderTarget target) {
         GameCapture capture = capture();
         GpuTexture texture = target.getColorTexture();
@@ -124,7 +95,6 @@ public final class GameCapture {
         capture.frame(texture, capture.awaitPresentTime());
     }
 
-    /** Adds the capture's counts to the recording's boundary evidence; nothing when the game is not captured. */
     public static void describe(Properties evidence) {
         GameCapture capture;
         synchronized (LOCK) {
@@ -178,11 +148,6 @@ public final class GameCapture {
         }
     }
 
-    /**
-     * The capture clock in {@code file}, or null when it is not there whole yet. The recorder replaces the file in
-     * one move, but a poll may still catch it missing, empty or part-read, and the next poll must retry: an exception
-     * here would be thrown out of {@code Minecraft.renderFrame} on the render thread and crash the client.
-     */
     static Clock readClock(Path file) {
         String text;
         try {
@@ -197,7 +162,6 @@ public final class GameCapture {
         }
     }
 
-    /** Waits for the time {@link Clock#presentAtUs} gives and returns the present's time. */
     private long awaitPresentTime() {
         long now = nowUs();
         long waitUs = clock.presentAtUs(lastPresentUs, now) - now;
@@ -214,16 +178,10 @@ public final class GameCapture {
         return lastPresentUs;
     }
 
-    /**
-     * The capture's wall-clock time, anchored to one monotonic reading when the capture started. The sound's samples
-     * follow {@link System#nanoTime()} (see {@link GameCaptureAudio}), so a wall-clock step during a take would
-     * otherwise move the video timeline against the sound by the size of the step.
-     */
     private long nowUs() {
         return anchoredUs(epochBaseUs, nanoBase, System.nanoTime());
     }
 
-    /** The wall-clock microsecond time {@code nowNanos} of a clock anchored at {@code epochBaseUs}/{@code nanoBase}. */
     static long anchoredUs(long epochBaseUs, long nanoBase, long nowNanos) {
         return epochBaseUs + (nowNanos - nanoBase) / 1000L;
     }
@@ -299,8 +257,6 @@ public final class GameCapture {
                 if (frame == null && shown == null) {
                     continue;
                 }
-                // Every slot before this frame's present shows the frame before it (the first frame for the slots
-                // before any frame arrived).
                 long until = clock.slotsToFill(frame == null ? null : frame.presentUs(), nowUs());
                 byte[] fill = shown == null ? frame.bytes() : shown;
                 for (; slot < until; slot++) {
@@ -324,19 +280,12 @@ public final class GameCapture {
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
         } catch (IOException exception) {
-            // The recorder stops ffmpeg once it has the video it needs, which closes the pipe under the writer;
-            // a capture that ends early fails in the recorder, which sees the video stop.
             System.out.println("[CLIENT_GAMETEST_RECORDING] The capture pipe closed: " + exception.getMessage());
         } finally {
             stopped = true;
         }
     }
 
-    /**
-     * Why a frame whose format has {@code blockSize} bytes a pixel cannot be captured, or null. The copy buffers
-     * hold four bytes a pixel and ffmpeg is told {@code rgba}, the main target's format ({@code MainTarget.java:18}
-     * in the 26.3 sources) and the size vanilla's screenshot asks the format for ({@code Screenshot.java:85}).
-     */
     static String captureFormatProblem(int blockSize) {
         if (blockSize == BYTES_PER_PIXEL) {
             return null;
@@ -345,13 +294,6 @@ public final class GameCapture {
                 + BYTES_PER_PIXEL + " (RGBA8): this graphics format is not one the capture can record.";
     }
 
-    /**
-     * Why the capture cannot run on the graphics backend the client uses, or null on the one it was verified on.
-     * The copy reads the main target's rows and the video flips them ({@code vflip}), which is GL's bottom-up
-     * order and what vanilla's screenshot does ({@code Screenshot.java:102} in the 26.3 sources). No Vulkan run
-     * has checked what {@code VulkanCommandEncoder.copyTextureToBuffer} hands back, so a game take refuses a
-     * backend it has not been tried on instead of shipping a picture that may be upside down.
-     */
     static String backendProblem(String backendName) {
         if ("OpenGL".equals(backendName)) {
             return null;
@@ -369,15 +311,12 @@ public final class GameCapture {
         }
     }
 
-    /** Prints the reason on the recorder's failure line, which fails the take with it. */
     private static void reportFailure(String message) {
-        // The recorder reads this line from the client's output; see RecordClientGameTestTask.CAPTURE_FAILURE_LINE.
         System.err.println("[CLIENT_GAMETEST_RECORDING] CAPTURE_FAILURE: " + message);
     }
 
     private record Frame(byte[] bytes, long presentUs) {}
 
-    /** The capture's start, rate and frame size, as the recorder writes them: {@code t0Us fps width height}. */
     record Clock(long startUs, int framesPerSecond, int width, int height) {
         static Clock parse(String text) {
             String[] fields = text.strip().split("\\s+");
@@ -388,7 +327,6 @@ public final class GameCapture {
                     Integer.parseInt(fields[3]));
         }
 
-        /** The slots at or before {@code timeUs}: slot {@code k} is at {@code startUs + k / fps}. */
         static long slotsBefore(long timeUs, long startUs, int framesPerSecond) {
             if (timeUs < startUs) {
                 return 0;
@@ -396,20 +334,10 @@ public final class GameCapture {
             return (timeUs - startUs) * framesPerSecond / 1_000_000L + 1;
         }
 
-        /**
-         * The slots the writer can fill: those before a new frame's present, or, while no frame comes (the client is
-         * not presenting, such as while a lockstep test step holds it), those more than {@link #HOLD_US} old, which
-         * repeat the frame shown the way a screen grab would. Without them ffmpeg, which reads its two inputs
-         * interleaved, stops reading the sound, and the sound writer blocks with it.
-         */
         long slotsToFill(Long presentUs, long nowUs) {
             return slotsBefore(presentUs != null ? presentUs : nowUs - HOLD_US, startUs, framesPerSecond);
         }
 
-        /**
-         * When a present may go: now, unless the present before it ({@code Long.MIN_VALUE} for none) falls between
-         * the same two slots as now, and then at the next slot, so every present gets a slot of its own.
-         */
         long presentAtUs(long lastPresentUs, long nowUs) {
             if (lastPresentUs == Long.MIN_VALUE || lastPresentUs < startUs) {
                 return nowUs;
@@ -419,7 +347,6 @@ public final class GameCapture {
         }
     }
 
-    /** Says when a check that runs every frame should look again, at most once per {@code intervalNanos}. */
     static final class Poll {
         private final long intervalNanos;
         private long nextNanos = Long.MIN_VALUE;

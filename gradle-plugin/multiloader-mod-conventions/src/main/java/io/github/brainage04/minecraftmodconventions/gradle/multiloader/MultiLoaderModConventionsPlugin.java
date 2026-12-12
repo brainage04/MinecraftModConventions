@@ -53,7 +53,6 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Configures the common, Fabric, and NeoForge modules used by the mod fleet. */
 public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
     public static final String PLUGIN_ID = "io.github.brainage04.multiloader-mod-conventions";
 
@@ -69,7 +68,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
     private static final String DEVAUTH_VERSION = "1.2.2";
     private static final String DEVAUTH_REPOSITORY =
             "https://pkgs.dev.azure.com/djtheredstoner/DevAuth/_packaging/public/maven/v1";
-    /** Fabric API's development server GameTest run task; the NeoForge one is given the same name. */
     private static final String DEVELOPMENT_GAMETEST_TASK = "runGameTest";
     private static final String PRODUCTION_CLIENT_GAMETEST_TASK = "runProductionClientGameTest";
     private static final String PRODUCTION_SERVER_GAMETEST_TASK = "runProductionServerGameTest";
@@ -137,11 +135,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         }
     }
 
-    /**
-     * Declares only the repositories every mod needs. Owned libraries come from Maven Central (or a sibling
-     * {@code build/local-repo} via workspace-dependencies); repositories only some mods need are declared by
-     * those mods with {@code exclusiveContent} next to the dependency.
-     */
     private static void configureRepositories(Project project) {
         RepositoryHandler repositories = project.getRepositories();
         repositories.mavenCentral();
@@ -188,9 +181,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         );
         LoomGradleExtensionAPI loom = common.getExtensions().getByType(LoomGradleExtensionAPI.class);
         configureAccessWidener(root, loom);
-        // Loom gives every project default client and server runs, but common has no loader
-        // metadata, so its game is plain Minecraft without the mod. Removing the runs drops
-        // their IDE run configurations; Loom's run tasks stay listed and are left as Loom makes them.
         loom.getRuns().clear();
 
         SourceSet commonMain = sourceSets(common).getByName(SourceSet.MAIN_SOURCE_SET_NAME);
@@ -214,10 +204,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             loom.splitEnvironmentSourceSets();
         }
         fabric.getPluginManager().apply(RECORDER_PLUGIN);
-        // The recorder drives :fabric:runProductionClientGameTest, so loom's development clientGameTest run
-        // (and its :fabric:runClientGameTest task) must never be created.
-        // The root runAllGameTests aggregates every Fabric and NeoForge GameTest run, so the production
-        // plugin's :fabric:runAllProductionGameTests would only duplicate part of it.
         fabric.getExtensions().getExtraProperties()
                 .set(ProductionGameTestsPlugin.DEVELOPMENT_CLIENT_GAMETEST_RUN_PROPERTY, false);
         fabric.getExtensions().getExtraProperties()
@@ -239,7 +225,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         }
         configureDefaultRunDirectories(loom);
         useX11ForRuns(fabric);
-        // Fabric reuses its dedicated-server world; NeoForge's GameTest entrypoint already replaces its test world.
         fabric.getTasks().matching(task -> task.getName().equals(DEVELOPMENT_GAMETEST_TASK))
                 .configureEach(task -> task.doFirst("resetGameTestWorld", _ ->
                         fabric.delete(fabric.file(loom.getRuns().getByName("gameTest").getRunDir())
@@ -319,10 +304,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 .getByName(IntegrationGameTestsPlugin.EXTENSION_NAME);
     }
 
-    /**
-     * Adds DevAuth to the development runtime only ({@code localRuntime} is neither packaged, published nor part
-     * of the production runs). DevAuth stays inactive until the developer enables it.
-     */
     private static void configureDevAuth(
             Project root,
             Project loader,
@@ -367,12 +348,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 .configureEach(run -> run.setRunDir("run/server"));
     }
 
-    /**
-     * Every Loom GameTest run of the loader, including ones a mod's own build script adds (a NeoForge client GameTest,
-     * which the recorder can also drive), opens its window through SDL's X11 driver; see
-     * {@link ClientLaunchEnvironment}. Interactive runs such as {@code runClient} are left alone. Applied when the run
-     * starts, after the build script has set its environment.
-     */
     private static void useX11ForRuns(Project loader) {
         loader.getTasks().withType(AbstractRunTask.class)
                 .matching(task -> task.getName().contains("GameTest"))
@@ -408,8 +383,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             task.getRunTaskName().set("runProductionClientGameTest");
             task.onlyIf("Fabric client GameTests are enabled", spec -> fleetExtension.getFabricClientGameTests().get());
         });
-        // CI always calls :fabric:runProductionClientGameTest; with client GameTests off it has to exist and
-        // do nothing. This runs after the production plugin's afterEvaluate, which registers the real task.
         fabric.afterEvaluate(_ -> {
             if (!fabric.getTasks().getNames().contains(PRODUCTION_CLIENT_GAMETEST_TASK)) {
                 fabric.getTasks().register(PRODUCTION_CLIENT_GAMETEST_TASK, task -> {
@@ -480,7 +453,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         loom.getMods().maybeCreate("main").sourceSet(main);
         loom.getMods().getByName("main").sourceSet(sourceSets(common).getByName(SourceSet.MAIN_SOURCE_SET_NAME));
         loom.getMods().getByName("main").sourceSet(gameTest);
-        // Named like Fabric API's dev server GameTest run, so both loaders have :<loader>:runGameTest.
         loom.getRuns().maybeCreate("gameTest").server();
         loom.getRuns().named("gameTest").configure(run -> {
             run.forgeTemplate("gameTestServer");
@@ -571,7 +543,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 javaLauncher, enabled);
         run.register(PRODUCTION_SERVER_GAMETEST_TASK, "Runs the NeoForge server GameTests against the release JAR on a"
                 + " production NeoForge server.", neoForge.files(), List.of());
-        // The integration plugin creates each suite's JAR and mods configuration in an earlier afterEvaluate.
         neoForge.afterEvaluate(_ -> integrationGameTestSuites(neoForge).forEach(suite -> {
             String filter = IntegrationGameTestsPlugin.filter(suite);
             run.register(suite.getProductionRunTaskName(), "Runs the " + suite.getName() + " integration GameTests ("
@@ -720,21 +691,14 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             Project neoForge,
             MultiLoaderModConventionsExtension fleetExtension
     ) {
-        // Only tasks that span both loaders live at the root; single-loader tasks are run as
-        // :fabric:<task> or :neoforge:<task>.
         TaskProvider<Task> runAllGameTests = root.getTasks().register("runAllGameTests", task -> {
             task.setGroup("verification");
             task.setDescription("Runs every configured loader's development and production GameTests,"
                     + " including integration suites and the optional Fabric production client suite.");
         });
-        // The Fabric production runs are registered in :fabric's afterEvaluate and the extension is final only
-        // once every build script ran, so the runs are collected when all projects are evaluated.
         root.getGradle().projectsEvaluated(_ -> {
             List<TaskProvider<? extends Task>> runs = gameTestRuns(fabric, neoForge, fleetExtension);
             runAllGameTests.configure(task -> task.dependsOn(runs));
-            // Every run starts a Minecraft server or client; with --parallel they would otherwise launch side by
-            // side. Running them one at a time, development runs first, keeps a failing source-level test from
-            // waiting behind the production installs and runs.
             for (int index = 1; index < runs.size(); index++) {
                 List<TaskProvider<? extends Task>> earlier = runs.subList(0, index);
                 runs.get(index).configure(task -> task.mustRunAfter(earlier));
@@ -743,13 +707,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         configureReleaseArtifacts(root, fabric, neoForge);
     }
 
-    /**
-     * The GameTest runs of {@code runAllGameTests}, in run order: development runs, each integration GameTest suite's
-     * development runs, the ordinary production runs, then each suite's production runs. {@code :fabric:runGameTest}
-     * exists only when Fabric API's server GameTests are on (not for {@code mod_side=client}), and is left out with
-     * {@code fabricServerGameTests = false} like the production server run and every Fabric suite run. Every
-     * NeoForge run is always included: with {@code neoForgeGameTests = false} they are skipped.
-     */
     private static List<TaskProvider<? extends Task>> gameTestRuns(
             Project fabric,
             Project neoForge,
@@ -774,7 +731,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             runs.add(fabric.getTasks().named(PRODUCTION_SERVER_GAMETEST_TASK));
             fabricSuites.forEach(suite -> fabricRuns.add(suite.getProductionRunTaskName()));
         }
-        // The vanilla-server run is opt-in and starts a server of its own; it is not one of the ordinary runs.
         fabric.getTasks().withType(ClientGameTestProductionRunTask.class).getNames().stream()
                 .filter(name -> !name.equals(ProductionGameTestsPlugin.VANILLA_SERVER_CLIENT_GAMETEST_TASK))
                 .forEach(name -> runs.add(fabric.getTasks().named(name)));
@@ -824,7 +780,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
     }
 
     private static ProjectDependency projectDependency(Project owner, Project target) {
-
         ProjectDependency dependency = (ProjectDependency) owner.getDependencies()
                 .project(Map.of("path", target.getPath()));
         dependency.setTransitive(false);

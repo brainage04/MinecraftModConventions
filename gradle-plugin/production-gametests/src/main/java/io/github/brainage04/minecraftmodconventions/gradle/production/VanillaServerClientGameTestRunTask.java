@@ -15,15 +15,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 
-/**
- * The production client GameTests run against a plain vanilla dedicated server of the mod's Minecraft version: the
- * server is started (see {@link VanillaServer}) before the client and stopped after it, and the client gets the
- * server's address in {@value #SERVER_ADDRESS_ENV}. The client GameTests that join it come from the conventions'
- * {@code VanillaServerClientGameTests}; the run fails when no client joined, since then nothing was checked.
- */
 @DisableCachingByDefault(because = "Runs a vanilla server and a production Minecraft client.")
 public abstract class VanillaServerClientGameTestRunTask extends ClientGameTestProductionRunTask {
-    /** The environment variable that carries {@code host:port} of the vanilla server to the client. */
     public static final String SERVER_ADDRESS_ENV = "MINECRAFTMODCONVENTIONS_VANILLA_SERVER";
 
     private String serverAddress;
@@ -31,22 +24,18 @@ public abstract class VanillaServerClientGameTestRunTask extends ClientGameTestP
     @Input
     public abstract Property<String> getMinecraftVersion();
 
-    /** Where Mojang's version manifest is read; only tests change it. */
     @Input
     public abstract Property<String> getVersionManifestUrl();
 
-    /** The server's maximum heap, as for {@code -Xmx}. */
     @Input
     public abstract Property<String> getServerMaxHeap();
 
     @Input
     public abstract Property<Integer> getServerStartupTimeoutSeconds();
 
-    /** Shared by every project of the user: {@code <Gradle user home>/caches/minecraftmodconventions/vanilla-server}. */
     @Internal
     public abstract DirectoryProperty getServerJarCache();
 
-    /** The server's directory, emptied before every run; its console is {@code console.log}. */
     @Internal
     public abstract DirectoryProperty getServerDir();
 

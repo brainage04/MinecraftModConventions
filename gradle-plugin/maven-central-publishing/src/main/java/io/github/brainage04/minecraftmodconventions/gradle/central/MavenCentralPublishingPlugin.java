@@ -19,7 +19,6 @@ import java.net.URI;
 import java.util.List;
 import java.util.concurrent.Callable;
 
-/** Configures reusable Maven Central publication metadata, signing, and Portal upload behavior. */
 public final class MavenCentralPublishingPlugin implements Plugin<Project> {
     public static final String PLUGIN_ID = "io.github.brainage04.maven-central-publishing";
     public static final String EXTENSION_NAME = "mavenCentralPublishing";
@@ -280,13 +279,11 @@ public final class MavenCentralPublishingPlugin implements Plugin<Project> {
         });
     }
 
-
     private static boolean isCentralPublishingTask(Task task) {
         String name = task.getName();
         return PUBLISH_TASK_NAME.equals(name)
                 || (name.startsWith("publish") && name.endsWith("PublicationToCentralRepository"));
     }
-
 
     private static String githubUrl(String repository) {
         return "https://github.com/" + ValidateMavenPublicationMetadataTask.normalizedRepository(repository);

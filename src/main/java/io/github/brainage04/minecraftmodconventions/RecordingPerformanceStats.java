@@ -5,14 +5,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 
-/**
- * The performance overlay's lines and the summary a recording's metadata keeps: the client's frame rate and
- * the time it spends rendering a frame, the server's ticks per second and milliseconds per tick (see
- * {@link ServerTickWindow}), and the client's Java heap.
- */
 final class RecordingPerformanceStats {
     private static final double MEBIBYTE = 1024.0 * 1024.0;
-    /** Frame times up to this many milliseconds are counted per millisecond for the percentiles. */
     private static final int FRAME_TIME_BUCKETS = 250;
 
     private final long[] frameTimeBuckets = new long[FRAME_TIME_BUCKETS + 1];
@@ -24,15 +18,10 @@ final class RecordingPerformanceStats {
     private double msptTotal;
     private double msptMax;
     private double tpsMin = Double.MAX_VALUE;
-    /** Per second of the recording: the lowest ticks per second and the most milliseconds a tick took. */
     private final List<double[]> seconds = new ArrayList<>();
     private double memoryMaxMb;
     private double memoryLimitMb;
 
-    /**
-     * One rendered frame's numbers, {@code second} whole seconds after the first world tick; {@code server} is null
-     * when no server is in reach or it is paused.
-     */
     synchronized void add(int fps, double frameTimeMs, ServerTickWindow.Reading server, long usedBytes, long maxBytes,
             int second) {
         frames++;
@@ -77,7 +66,6 @@ final class RecordingPerformanceStats {
                 String.format(Locale.ROOT, "heap %.0f/%.0f MB", usedBytes / MEBIBYTE, maxBytes / MEBIBYTE));
     }
 
-    /** The summary, as {@code perf*} properties, or none when no frame was sampled. */
     synchronized Properties summary() {
         Properties summary = new Properties();
         if (frames == 0) {
@@ -107,7 +95,6 @@ final class RecordingPerformanceStats {
         return summary;
     }
 
-    /** The lowest whole millisecond that at least {@code share} of the frames took no longer than. */
     private int percentile(double share) {
         long wanted = (long) Math.ceil(share * frames);
         long seen = 0;

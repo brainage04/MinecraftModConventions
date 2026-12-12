@@ -9,15 +9,12 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Properties;
 
-/** Loader-independent recording protocol. Tick and presentation callbacks come from Minecraft, not tests. */
 public final class ClientGameTestRecordingSession {
     private static final String PREFIX = "CLIENT_GAMETEST_RECORDING_";
     private static final boolean ENABLED = path("START_SIGNAL") != null;
-    /** With the trace on, every world present's CPU timestamps go to a file beside the boundaries. */
     private static final boolean TRACE = "true".equalsIgnoreCase(System.getenv(PREFIX + "TRACE"));
     private static long[] presentTimesUs = new long[TRACE ? 1 << 16 : 0];
     private static int presentTimes;
-    /** With the trace on, the time and name of every sound the game plays, to match against the recording's sound. */
     private static final StringBuilder SOUND_TRACE = new StringBuilder("playUs,sound\n");
     private static final RecordingPerformanceStats PERFORMANCE = new RecordingPerformanceStats();
     private static boolean armed;
@@ -46,15 +43,10 @@ public final class ClientGameTestRecordingSession {
         return armed;
     }
 
-    /** Call outside a world. The waiter must keep the client rendering while capture becomes ready. */
     public static void start(Runnable waitForClient) {
         start(waitForClient, null);
     }
 
-    /**
-     * Starts the session and reports the client window's {@code x, y, width, height}, so the recorder can
-     * place its capture on the window instead of on the display's origin.
-     */
     public static void start(Runnable waitForClient, int[] window) {
         if (!ENABLED) {
             return;
@@ -130,17 +122,12 @@ public final class ClientGameTestRecordingSession {
         }
     }
 
-    /** Notes a sound the game starts, with the trace on and the capture ready. */
     public static synchronized void notePlayedSound(String sound) {
         if (TRACE && ready && !finished) {
             SOUND_TRACE.append(epochMicros()).append(',').append(sound).append('\n');
         }
     }
 
-    /**
-     * One rendered frame's performance numbers, kept while the capture runs; see {@link RecordingPerformanceStats}.
-     * {@code server} is null when no server is in reach or it is paused.
-     */
     static void recordPerformance(int fps, double frameTimeMs, ServerTickWindow.Reading server, long usedBytes,
             long maxBytes) {
         int second;
@@ -162,7 +149,6 @@ public final class ClientGameTestRecordingSession {
         }
     }
 
-    /** Call after actual disconnection, keeping the client alive until the capture file is finalized. */
     public static void finish(Runnable waitForClient) {
         if (!ENABLED) {
             return;

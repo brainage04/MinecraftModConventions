@@ -23,25 +23,10 @@ import java.util.TreeSet;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
-/**
- * The vanilla tag memberships read from the Minecraft jar a mod compiles against, so the check always matches the
- * game version of the project instead of a list copied from one release.
- *
- * <p>Two filters keep the advice usable. A tag must name the identity it lists: its last path segment, with a leading
- * {@code is_} dropped and a plural {@code s} removed, must be the end of the identity id, so {@code beds} names
- * {@code red_bed} and {@code oak_logs} names {@code oak_log}, while {@code beacon_base_blocks} and
- * {@code bookshelf_books} only classify a thing for one use. Tags that classify a block for a tool, an enchantment, a
- * spawn rule or a structure placement are left out as well, because replacing {@code block == Blocks.ICE} with the
- * pickaxe tag would be wrong.
- *
- * <p>{@code scripts/mod_fleet.py} mirrors these rules for its fleet listing, so a change here needs the same change
- * there.
- */
 public final class VanillaTagIndex {
     private static final String TAG_ROOT = "data/minecraft/tags/";
     private static final String VANILLA_NAMESPACE = "minecraft:";
     private static final String VANILLA_TAG_PREFIX = "#minecraft:";
-    /** The tag directories of {@code data/minecraft/tags}, including the {@code blocks}/{@code items} of 1.20 and earlier. */
     private static final Map<String, String> REGISTRY_DIRECTORIES = new LinkedHashMap<>();
 
     static {
@@ -60,7 +45,6 @@ public final class VanillaTagIndex {
             "fall_damage_resetting", "stronghold_biased_to", "enchantment_power_transmitter", "breaks_decorated_pots",
             "trimmable_armor", "snow_layer_cannot_survive_on");
 
-    /** A vanilla tag that names the identity; {@code path} is the tag's path, such as {@code beds}. */
     public record Member(String registry, String path) {
     }
 
@@ -70,7 +54,6 @@ public final class VanillaTagIndex {
         this.members = members;
     }
 
-    /** Reads every {@code data/minecraft/tags} entry of the given jars; later jars only add what earlier ones lack. */
     public static VanillaTagIndex load(Iterable<File> jars) {
         Map<String, Map<String, List<String>>> raw = new TreeMap<>();
         for (File file : jars) {
@@ -126,10 +109,6 @@ public final class VanillaTagIndex {
         return members.size();
     }
 
-    /**
-     * The tag reference to report, such as {@code block tag #minecraft:beds}. The Java constant depends on the game
-     * version (26.x moved many tags to {@code BlockItemTags}), so the id is the one thing that is always right.
-     */
     public static String reference(Member member) {
         String registry = switch (member.registry()) {
             case "block" -> "block tag";
@@ -205,7 +184,6 @@ public final class VanillaTagIndex {
         return ids;
     }
 
-    /** The id inside the vanilla namespace, or null for another namespace, whose tags only that namespace knows. */
     private static String withoutNamespace(String value) {
         return value.startsWith(VANILLA_NAMESPACE) ? value.substring(VANILLA_NAMESPACE.length()) : null;
     }

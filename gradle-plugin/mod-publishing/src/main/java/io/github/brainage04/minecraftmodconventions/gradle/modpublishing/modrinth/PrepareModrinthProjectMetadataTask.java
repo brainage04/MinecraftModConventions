@@ -25,7 +25,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Produces deterministic Modrinth project create/update payloads from Fabric metadata. */
 @CacheableTask
 public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -158,7 +157,6 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
         }
         return value.getAsJsonObject();
     }
-
 
     private static JsonObject object(JsonObject source, String name) {
         return source.has(name) && source.get(name).isJsonObject()

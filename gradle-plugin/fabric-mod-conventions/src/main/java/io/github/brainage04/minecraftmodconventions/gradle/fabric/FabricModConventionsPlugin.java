@@ -33,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Applies low-risk Fabric build defaults shared by convention consumers. */
 public final class FabricModConventionsPlugin implements Plugin<Project> {
     public static final String PLUGIN_ID = "io.github.brainage04.fabric-mod-conventions";
     public static final String CLIENT_GAMETEST_ENABLED_PROPERTY = "minecraftmodconventions.clientGameTest";
@@ -63,7 +62,6 @@ public final class FabricModConventionsPlugin implements Plugin<Project> {
         WorldHeightCheck.register(project);
         DeprecatedGameTestApiCheck.register(project);
         SideImportsCheck.register(project, modSide == ModSide.CLIENT);
-        // Read the run configuration at execution time so custom GameTest run directories are respected.
         project.getTasks().matching(task -> task.getName().equals("runGameTest"))
                 .configureEach(task -> task.doFirst("resetGameTestWorld", _ ->
                         project.delete(project.file(loom.getRuns().getByName("gameTest").getRunDir())
@@ -72,7 +70,6 @@ public final class FabricModConventionsPlugin implements Plugin<Project> {
         configureRepositoriesBeforeResolution(project, extension);
         project.afterEvaluate(_ -> configureConventions(project, extension));
     }
-
 
     private static void configureProjectIdentity(Project project) {
         project.setVersion(requiredProperty(project, "mod_version"));
@@ -100,10 +97,8 @@ public final class FabricModConventionsPlugin implements Plugin<Project> {
     private static void configureSourceLayout(Project project, ModSide modSide) {
         LoomGradleExtensionAPI loom = project.getExtensions().getByType(LoomGradleExtensionAPI.class);
         String modId = requiredProperty(project, "mod_id");
-        // Idempotent on purpose: the multi-loader plug-in also needs the split, and calling
-        // splitEnvironmentSourceSets twice aborts plugin application with "The value for extension
-        // 'loom' property 'minecraftJarConfiguration' is final and cannot be changed any further".
         SourceSetContainer existingSourceSets = project.getExtensions().getByType(SourceSetContainer.class);
+        // Guarded: calling loom.splitEnvironmentSourceSets() twice fails on finalized minecraftJarConfiguration.
         if (modSide == ModSide.BOTH && existingSourceSets.findByName("client") == null) {
             loom.splitEnvironmentSourceSets();
             SourceSetContainer sourceSets = project.getExtensions().getByType(SourceSetContainer.class);

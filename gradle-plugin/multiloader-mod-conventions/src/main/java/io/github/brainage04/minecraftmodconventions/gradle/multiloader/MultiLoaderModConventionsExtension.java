@@ -41,12 +41,10 @@ public abstract class MultiLoaderModConventionsExtension {
         return publishing;
     }
 
-    /** Adds DevAuth to the Fabric and NeoForge development runtime; defaults to true unless {@code mod_side=server}. */
     public Property<Boolean> getDevAuth() {
         return devAuth;
     }
 
-    /** Named GameTest suites that run on both loaders with extra mods loaded; see the README. */
     public NamedDomainObjectContainer<MultiLoaderIntegrationGameTestSuite> getIntegrationGameTests() {
         return integrationGameTests;
     }

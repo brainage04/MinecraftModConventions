@@ -22,7 +22,6 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-/** Prevents an exact Modrinth version from being uploaded more than once. */
 @DisableCachingByDefault(because = "Modrinth version existence is remote state")
 public abstract class CheckModrinthVersionTask extends DefaultTask {
     @Input

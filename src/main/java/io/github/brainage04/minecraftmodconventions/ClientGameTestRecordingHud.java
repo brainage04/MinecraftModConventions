@@ -21,12 +21,7 @@ public final class ClientGameTestRecordingHud {
     private static final int SCREEN_MARGIN = 5;
     private static final int PANEL_PADDING = 4;
     private static final int LINE_GAP = 2;
-    /**
-     * The height of the chat screen's input box above the bottom of the GUI: {@code ChatScreen.java:275} in the 26.3
-     * sources fills it from {@code height - 14}, and vanilla exposes no constant for it.
-     */
     static final int CHAT_INPUT_HEIGHT = 14;
-    /** Minecraft's default font line height, which the panel's height is computed from. */
     static final int FONT_LINE_HEIGHT = 9;
     private static final int MAX_WIDTH = 360;
     private static final int MAX_LOG_LINES = 6;
@@ -92,7 +87,6 @@ public final class ClientGameTestRecordingHud {
         }
     }
 
-    /** Puts the performance overlay at {@code placement} until the next call or the next recording. */
     public static void placePerformanceOverlay(PerformanceOverlayPlacement placement) {
         overlayPlacement = Objects.requireNonNull(placement, "placement");
     }
@@ -148,11 +142,6 @@ public final class ClientGameTestRecordingHud {
         renderPerformance(graphics, font, client, SCREEN_MARGIN + panelHeight(captionLinesAtMost(SHOWCASE_PROFILE)));
     }
 
-    /**
-     * The most lines the caption panel holds: a title card has a header, a title and a subtitle, and a diagnostic
-     * panel adds the scenario id and its log lines. The overlay sits under that height, so it does not move when a
-     * caption has fewer lines.
-     */
     static int captionLinesAtMost(boolean showcase) {
         return showcase ? 3 : 4 + MAX_LOG_LINES;
     }
@@ -182,11 +171,6 @@ public final class ClientGameTestRecordingHud {
         }
     }
 
-    /**
-     * The performance overlay's top-left corner, or null when it is not drawn: outside a recording, or hidden.
-     * {@link PerformanceOverlayPlacement#TOP_RIGHT} sits right under the caption panel at its tallest, whose bottom
-     * edge is {@code captionBottom}. A bottom placement rises above the chat screen's input box while chat is open.
-     */
     static int[] performancePanel(boolean recording, PerformanceOverlayPlacement placement, int guiWidth,
             int guiHeight, int captionBottom, int panelWidth, int panelHeight, boolean chatOpen) {
         if (!recording) {
@@ -236,12 +220,6 @@ public final class ClientGameTestRecordingHud {
         return lines;
     }
 
-    /**
-     * Whether the caption panel fits a GUI of this size. The overlay standard is 1920x1080 at GUI scale 3,
-     * a 640x360 GUI; a test run uses 854x480 at scale 2, a 427x240 GUI. The widest text the panel draws is
-     * {@link #MAX_WIDTH} pixels and a diagnostic step fills {@link #MAX_LOG_LINES} log lines, so this is
-     * the worst case the panel has to fit.
-     */
     static boolean fits(int guiWidth, int guiHeight, int textWidth, int lineCount) {
         return panelWidth(textWidth) + SCREEN_MARGIN <= guiWidth
                 && panelHeight(lineCount) + SCREEN_MARGIN <= guiHeight;

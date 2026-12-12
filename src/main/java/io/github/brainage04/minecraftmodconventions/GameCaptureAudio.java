@@ -14,14 +14,6 @@ import java.time.Instant;
 import java.util.Properties;
 import java.util.concurrent.locks.LockSupport;
 
-/**
- * Records the game's own sound mix. While the recorder captures the game, the sound engine opens an OpenAL Soft
- * loopback device ({@code ALC_SOFT_loopback}, {@code SOFTLoopback} in LWJGL 3.4.3, which 26.3 ships) instead of an
- * output device, so the game plays to nothing and this class renders its mix on the wall clock: sample {@code n}
- * of the recording is the mix at {@code t0 + n / 48000}, the same clock the picture's slots follow. Rendering never
- * stops while the device is open: OpenAL Soft advances sources only as samples are rendered, so a paused render
- * would leave sounds playing forever. Samples before the capture starts are rendered and discarded.
- */
 public final class GameCaptureAudio {
     public static final int SAMPLE_RATE = 48_000;
     private static final int CHANNELS = 2;
@@ -33,27 +25,19 @@ public final class GameCaptureAudio {
 
     private static Thread renderer;
     private static volatile boolean running;
-    /** Set when a renderer could not be stopped within its join: it still owns the sound pipe. */
     private static boolean stuck;
     private static volatile long startUs = Long.MIN_VALUE;
-    /** The sound pipe, shared by every device the sound engine opens, so a reload does not end the stream. */
     private static OutputStream out;
-    // Written under WRITE_LOCK, read without it: the sound writer holds that lock while it waits on the pipe, and the
-    // test thread that describes the recording must not wait for ffmpeg.
+    // Volatile read without WRITE_LOCK so test thread does not block behind ffmpeg pipe writes.
     private static volatile long writtenFrames;
     private static volatile long silentFrames;
 
     private GameCaptureAudio() {}
 
-    /** True when the sound engine should open a loopback device for the recording. */
     public static boolean isEnabled() {
         return GameCapture.isEnabled() && AUDIO != null;
     }
 
-    /**
-     * The context attributes a loopback device needs: its sample format and rate, then {@code attributes} (a
-     * zero-terminated list), in a buffer that lives as long as {@code memory}'s frame.
-     */
     public static IntBuffer loopbackAttributes(IntBuffer attributes, IntBuffer memory) {
         memory.put(SOFTLoopback.ALC_FORMAT_CHANNELS_SOFT).put(SOFTLoopback.ALC_STEREO_SOFT);
         memory.put(SOFTLoopback.ALC_FORMAT_TYPE_SOFT).put(SOFTLoopback.ALC_SHORT_SOFT);
@@ -64,12 +48,10 @@ public final class GameCaptureAudio {
         return memory.put(0).flip();
     }
 
-    /** The number of ints {@link #loopbackAttributes} may write for {@code attributes}. */
     public static int loopbackAttributeCapacity(IntBuffer attributes) {
         return attributes.remaining() + 7;
     }
 
-    /** Opens a loopback device that renders 48 kHz 16-bit stereo; 0 when OpenAL Soft cannot. */
     public static long openDevice() {
         long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((CharSequence) null);
         if (device != 0 && !SOFTLoopback.alcIsRenderFormatSupportedSOFT(device, SAMPLE_RATE,
@@ -80,11 +62,6 @@ public final class GameCaptureAudio {
         return device;
     }
 
-    /**
-     * The failure a game take ends with when this libopenal has no {@code ALC_SOFT_loopback}: a recording that
-     * cannot render the mix has no sound to fall back on, so the message names the missing extension and the
-     * recording route that does not need it. Printed on the recorder's failure line, which fails the take at once.
-     */
     public static IllegalStateException loopbackUnavailable() {
         String message = "Failed to open OpenAL device: the recording renders the game's own mix through an OpenAL"
                 + " Soft loopback device (ALC_SOFT_loopback), and this libopenal does not offer one. Record with"
@@ -94,7 +71,6 @@ public final class GameCaptureAudio {
         return new IllegalStateException(message);
     }
 
-    /** Starts rendering the device's mix; call once its context is current. */
     public static void deviceOpened(long device) {
         synchronized (LOCK) {
             stopRendering();
@@ -109,19 +85,16 @@ public final class GameCaptureAudio {
         System.out.println("[CLIENT_GAMETEST_RECORDING] Game sound renders into the recording through an OpenAL loopback device");
     }
 
-    /** Stops rendering before the sound engine closes the device. */
     public static void deviceClosing() {
         synchronized (LOCK) {
             stopRendering();
         }
     }
 
-    /** From now on the rendered mix goes to the recording, sample 0 at {@code captureStartUs}. */
     static void startWriting(long captureStartUs) {
         startUs = captureStartUs;
     }
 
-    /** Adds the sound capture's counts to the recording's boundary evidence. */
     static void describe(Properties evidence) {
         if (startUs == Long.MIN_VALUE) {
             return;
@@ -134,16 +107,12 @@ public final class GameCaptureAudio {
         running = false;
         if (renderer != null) {
             try {
-                // The writer can be blocked in out.write on a full pipe while holding WRITE_LOCK; waiting for it
-                // without a bound would hang the client's shutdown behind ffmpeg. It is a daemon thread, and the
-                // sound it still writes is the recording's tail.
+                // Bounded wait on daemon writer: out.write may block on a full pipe and hang JVM shutdown.
                 renderer.join(1000L);
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
             }
             if (renderer.isAlive()) {
-                // It dies with the JVM. A second renderer would write into the same pipe behind it, and the sound
-                // it still writes is the recording's tail, so nothing else starts one.
                 stuck = true;
                 System.out.println("[CLIENT_GAMETEST_RECORDING] The sound writer did not stop within a second.");
                 return;
@@ -158,7 +127,6 @@ public final class GameCaptureAudio {
         ByteBuffer buffer = MemoryUtil.memAlloc(SAMPLE_RATE * BYTES_PER_FRAME);
         byte[] bytes = new byte[buffer.capacity()];
         long rendered = 0;
-        // The recording's sample index of this device's rendered sample 0, once the capture has started.
         long offset = Long.MIN_VALUE;
         boolean writing = true;
         try {
@@ -180,7 +148,6 @@ public final class GameCaptureAudio {
                     try {
                         write(buffer, bytes, count, offset + first);
                     } catch (IOException exception) {
-                        // The recorder stops ffmpeg once it has the sound it needs, which closes the pipe.
                         System.out.println("[CLIENT_GAMETEST_RECORDING] The sound pipe closed: " + exception.getMessage());
                         writing = false;
                     }
@@ -192,11 +159,6 @@ public final class GameCaptureAudio {
         }
     }
 
-    /**
-     * Writes rendered frames whose recording index is {@code firstIndex} onwards: frames before the capture's start
-     * are dropped, and a gap before the first rendered frame is filled with silence, so the recording's sample
-     * {@code n} stays at {@code t0 + n / rate}.
-     */
     private static void write(ByteBuffer buffer, byte[] bytes, int count, long firstIndex) throws IOException {
         synchronized (WRITE_LOCK) {
             if (out == null) {
@@ -222,11 +184,9 @@ public final class GameCaptureAudio {
         }
     }
 
-    /** The recording's sample clock. */
     static final class SoundClock {
         private SoundClock() {}
 
-        /** The index of the sample at {@code timeUs} in a recording whose sample 0 is at {@code startUs}. */
         static long frameIndex(long timeUs, long startUs) {
             return Math.floorDiv((timeUs - startUs) * SAMPLE_RATE, 1_000_000L);
         }

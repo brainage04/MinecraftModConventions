@@ -7,7 +7,6 @@ import org.gradle.api.model.ObjectFactory;
 
 import javax.inject.Inject;
 
-/** Typed local-sibling and released-artifact dependency policy. */
 public abstract class WorkspaceDependenciesExtension {
     private final NamedDomainObjectContainer<WorkspaceDependencyDeclaration> declarations;
 

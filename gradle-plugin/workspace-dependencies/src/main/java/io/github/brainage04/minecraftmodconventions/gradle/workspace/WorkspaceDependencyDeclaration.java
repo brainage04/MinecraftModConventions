@@ -8,7 +8,6 @@ import org.gradle.api.provider.Property;
 
 import javax.inject.Inject;
 
-/** Describes one Maven artifact that may be supplied by a sibling workspace checkout. */
 public abstract class WorkspaceDependencyDeclaration implements Named {
     private final String name;
     private final Property<String> coordinate;

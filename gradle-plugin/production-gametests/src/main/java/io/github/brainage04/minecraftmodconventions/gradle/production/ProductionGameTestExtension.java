@@ -47,7 +47,6 @@ public abstract class ProductionGameTestExtension {
         serverInstallerVersion = objects.property(String.class);
     }
 
-
     public Property<Boolean> getIncludeClient() {
         return includeClient;
     }
@@ -84,7 +83,6 @@ public abstract class ProductionGameTestExtension {
         return clientUseXvfb;
     }
 
-    /** Forces OpenAL's null driver for the production client; a recorder that routes audio turns it off. */
     public Property<Boolean> getClientSilenceAudio() {
         return clientSilenceAudio;
     }

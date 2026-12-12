@@ -26,7 +26,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-/** Installs a NeoForge dedicated server with the official installer ({@code --install-server}). */
 @DisableCachingByDefault(because = "The installation is large and machine-specific; it stays in the build directory.")
 public abstract class InstallNeoForgeServerTask extends DefaultTask {
     @InputFiles
@@ -59,9 +58,8 @@ public abstract class InstallNeoForgeServerTask extends DefaultTask {
         getFileSystemOperations().delete(spec -> spec.delete(serverDirectory));
         Files.createDirectories(serverDirectory.toPath());
 
-        // The installer writes <jar name>.log to its working directory, not beside the jar
-        // (LegacyInstaller 3.0.48 SimpleInstaller.getLog), so running the cached jar leaves the log here.
         File installer = getInstaller().getSingleFile();
+        // NeoForge installer writes <jar>.log to workingDir, so run in temporaryDir to keep cache clean.
         Path log = getTemporaryDir().toPath().resolve(installer.getName() + ".log");
 
         getLogger().lifecycle("Installing the NeoForge {} server into {}", getNeoForgeVersion().get(), serverDirectory);

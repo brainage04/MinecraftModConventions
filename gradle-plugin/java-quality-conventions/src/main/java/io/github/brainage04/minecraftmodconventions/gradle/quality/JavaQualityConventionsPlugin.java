@@ -12,21 +12,10 @@ import org.gradle.api.tasks.compile.JavaCompile;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Configures one staged Java quality policy across every Java project in a build. */
 public final class JavaQualityConventionsPlugin implements Plugin<Project> {
     public static final String PLUGIN_ID = "io.github.brainage04.java-quality-conventions";
-    /**
-     * The default of {@code -PstrictQuality}: formatting, Checkstyle, and deprecation, unchecked and
-     * rawtypes warnings as errors. {@code -PstrictQuality=false} turns all of it off.
-     */
     static final boolean DEFAULT_STRICT_QUALITY = true;
-    /**
-     * The default of {@code -PstrictUnchecked} while strict quality is on: whether unchecked and
-     * rawtypes warnings are errors too. {@code -PstrictUnchecked=false} keeps formatting, Checkstyle
-     * and the deprecation group while leaving those two as warnings, which is the finer opt-out.
-     */
     static final boolean DEFAULT_STRICT_UNCHECKED = true;
-    /** The Gradle property that turns the whole strict policy, and the deprecated API check, off. */
     static final String STRICT_QUALITY_PROPERTY = "strictQuality";
 
     private static final String GOOGLE_JAVA_FORMAT_VERSION = "1.36.1";
@@ -67,7 +56,6 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
         ));
     }
 
-    /** The {@code strictQuality} switch of this build, with the plugin's default when it is not set. */
     static Provider<Boolean> strictQuality(Project project) {
         return project.getProviders()
                 .gradleProperty(STRICT_QUALITY_PROPERTY)
@@ -75,7 +63,6 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                 .orElse(DEFAULT_STRICT_QUALITY);
     }
 
-    /** Whether the unchecked group is on when only {@code strictQuality} decides: with it, and with the group. */
     static boolean uncheckedDefault(boolean strictQuality) {
         return strictQuality && DEFAULT_STRICT_UNCHECKED;
     }
@@ -110,15 +97,6 @@ public final class JavaQualityConventionsPlugin implements Plugin<Project> {
                 task.getOptions().getCompilerArgs().addAll(lintArguments));
     }
 
-    /**
-     * The javac lint arguments of the two strict groups.
-     *
-     * <p>{@code -Werror} turns every enabled warning into an error, and javac cannot promote one
-     * lint category alone, so the groups decide which lints are enabled: the deprecation group enables
-     * {@code -Xlint:deprecation}, the unchecked group enables {@code -Xlint:unchecked} and
-     * {@code -Xlint:rawtypes}, and only then does {@code -Werror} make them fail. With neither group
-     * on, all three are warnings, which is where the fleet's counts come from.
-     */
     static List<String> lintArguments(boolean strictQuality, boolean strictUnchecked) {
         List<String> arguments = new ArrayList<>();
         if (strictQuality || !strictUnchecked) {

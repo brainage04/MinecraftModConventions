@@ -9,13 +9,6 @@ import com.google.gson.JsonParser;
 import java.util.HashSet;
 import java.util.Set;
 
-/**
- * The mixin classes that mixin configs register for a client only, and the ones they register for a server too.
- *
- * <p>A config's {@code "client"} array is applied on a client only, and its {@code "server"} array on a server
- * only; {@code "mixins"} is applied on both (Sponge Mixin 0.8.7, {@code MixinConfig.java:858-866}). Class names
- * are relative to the config's {@code "package"}.
- */
 final class MixinSides {
     private static final String PACKAGE = "package";
     private static final String CLIENT = "client";
@@ -25,7 +18,6 @@ final class MixinSides {
     private MixinSides() {
     }
 
-    /** Fully qualified class names a config registers for a client only, and for a server (alone or with a client). */
     record Registrations(Set<String> client, Set<String> server) {
         static Registrations empty() {
             return new Registrations(new HashSet<>(), new HashSet<>());
@@ -36,7 +28,6 @@ final class MixinSides {
             server.addAll(other.server);
         }
 
-        /** Classes that no config registers where a server loads them. */
         Set<String> clientOnly() {
             Set<String> only = new HashSet<>(client);
             only.removeAll(server);
@@ -44,7 +35,6 @@ final class MixinSides {
         }
     }
 
-    /** Empty for JSON that is not a mixin config. */
     static Registrations read(String json) {
         Registrations registrations = Registrations.empty();
         JsonObject config;

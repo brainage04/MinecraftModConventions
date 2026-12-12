@@ -8,12 +8,9 @@ import org.gradle.api.tasks.Input;
 import org.gradle.work.DisableCachingByDefault;
 import org.gradle.process.ExecSpec;
 
-/** Production client GameTest task with an explicit non-mod runtime library classpath. */
 @DisableCachingByDefault(because = "Runs a production Minecraft client process.")
 public abstract class ClientGameTestProductionRunTask extends ClientProductionRunTask {
     public ClientGameTestProductionRunTask() {
-        // A GameTest run checks the environment as well as its declared inputs, so every invocation must
-        // start the client.
         getOutputs().upToDateWhen(task -> false);
     }
 

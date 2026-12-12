@@ -16,23 +16,13 @@ import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * Runs commands as the client player and reads what the mod told them, for the client GameTests of
- * mods with commands.
- *
- * <p>A command is sent the way the client sends a typed one, so the server applies its permissions
- * and the reply arrives as a chat message; {@link #awaitChat} then waits for that reply. The chat
- * lines come from the chat component's own message list, which has no accessor.
- */
 public final class ClientGameTestCommands {
-    /** Ticks {@link #awaitChat} waits for a server reply by default. */
     public static final int DEFAULT_CHAT_TIMEOUT_TICKS = 200;
     private static final String ALL_MESSAGES_FIELD = "allMessages";
 
     private ClientGameTestCommands() {
     }
 
-    /** Fails unless the connected client's command tree has every one of these root commands. */
     public static void assertCommandTree(ClientGameTestContext context, String... commands) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(commands, "commands");
@@ -54,7 +44,6 @@ public final class ClientGameTestCommands {
         });
     }
 
-    /** Sends a command as the client player; the caller waits for its effect. */
     public static void runCommand(ClientGameTestContext context, String command) {
         Objects.requireNonNull(context, "context");
         String line = commandWithoutSlash(command);
@@ -66,11 +55,6 @@ public final class ClientGameTestCommands {
         });
     }
 
-    /**
-     * Opens the chat screen, types a command whole and submits it, the way a player does. A command
-     * is typed whole rather than character by character, because the partial command shows a parse
-     * error above it and that error would be filmed.
-     */
     public static void typeCommand(ClientGameTestContext context, String command, int visibleTicks) {
         Objects.requireNonNull(context, "context");
         if (visibleTicks < 0) {
@@ -83,13 +67,11 @@ public final class ClientGameTestCommands {
         context.getInput().pressKey(InputConstants.KEY_RETURN);
     }
 
-    /** Clears the chat panel, so the next stage's messages are the only ones on screen. */
     public static void clearChat(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
         context.runOnClient(client -> client.gui.hud.getChat().clearMessages(false));
     }
 
-    /** The text of every message the chat panel currently holds, oldest first. */
     public static List<String> chatLines(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
         return context.computeOnClient(client -> {
@@ -105,12 +87,10 @@ public final class ClientGameTestCommands {
         });
     }
 
-    /** Waits until each of these texts appears in some chat message, then fails naming what is there. */
     public static void awaitChat(ClientGameTestContext context, String... expected) {
         awaitChat(context, DEFAULT_CHAT_TIMEOUT_TICKS, expected);
     }
 
-    /** Waits up to {@code timeoutTicks} for each of these texts to appear in some chat message. */
     public static void awaitChat(ClientGameTestContext context, int timeoutTicks, String... expected) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(expected, "expected");
@@ -128,12 +108,6 @@ public final class ClientGameTestCommands {
         throw new AssertionError("Missing chat " + wanted + "; received " + chatLines(context));
     }
 
-    /**
-     * Clicks a chat line's run-command link, such as the {@code [ACCEPT]} of a teleport request.
-     * The click is a real mouse click at the link's centre, so the chat screen must be open: with no
-     * screen open the click lands on the world instead of the link. {@code settleTicks} is how long the
-     * cursor rests over the link before the click, which a film uses to show the hover.
-     */
     public static void clickChatCommand(ClientGameTestContext context, String command, int settleTicks) {
         Objects.requireNonNull(context, "context");
         if (settleTicks < 0) {
@@ -158,7 +132,6 @@ public final class ClientGameTestCommands {
         context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
     }
 
-    /** The window position, in pixels, of the centre of the chat text that runs this command. */
     public static double[] chatCommandScreenPoint(ClientGameTestContext context, String command) {
         Objects.requireNonNull(context, "context");
         String line = commandWithoutSlash(command);
@@ -223,7 +196,6 @@ public final class ClientGameTestCommands {
         return line;
     }
 
-    /** A command without its slash and surrounding space, which may be empty in a chat link. */
     static String trimmedCommand(String command) {
         Objects.requireNonNull(command, "command");
         String line = command.strip();

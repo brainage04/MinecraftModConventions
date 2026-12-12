@@ -14,19 +14,8 @@ import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
-import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 
-/**
- * Reports lines of mod sources that compare with a vanilla dimension identity instead of asking the game's data.
- * The hits go to the report file and to a warning; a place that is about the dimension by name keeps its comparison.
- */
 @DisableCachingByDefault(because = "It scans source lines and rewrites a small report; a cache entry saves nothing.")
 public abstract class CheckVanillaIdentityTask extends DefaultTask {
     static final String GUIDANCE = """
@@ -60,25 +49,19 @@ public abstract class CheckVanillaIdentityTask extends DefaultTask {
     @TaskAction
     public void check() throws IOException {
         VanillaIdentityScanner scanner = VanillaIdentityScanner.load();
-        Path root = Path.of(getRootDirectory().get());
-        List<File> files = getSources().getAsFileTree().getFiles().stream()
-                .filter(file -> file.getName().endsWith(".java"))
-                .sorted(Comparator.comparing(File::getPath))
-                .toList();
-        List<String> hits = new ArrayList<>();
-        for (File file : files) {
-            String path = root.relativize(file.toPath().toAbsolutePath()).toString();
-            for (VanillaIdentityScanner.Finding finding
-                    : scanner.scan(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8))) {
-                hits.add("  " + path + ":" + finding.line() + ": " + finding.source()
-                        + (finding.missingReason() ? "  (the vanilla-identity opt-out needs a reason)" : ""));
-            }
-        }
-        Files.writeString(getReport().get().getAsFile().toPath(),
-                hits.isEmpty() ? "" : String.join("\n", hits) + "\n");
-        if (!hits.isEmpty()) {
-            getLogger().warn("Vanilla dimension identity in mod sources (check: place or property?):\n"
-                    + String.join("\n", hits) + "\n\n" + GUIDANCE);
-        }
+        SourceCheckSupport.runReportCheck(
+                getSources(),
+                getRootDirectory(),
+                getReport(),
+                getLogger(),
+                "Vanilla dimension identity in mod sources (check: place or property?):",
+                GUIDANCE,
+                (path, lines, hits) -> {
+                    for (VanillaIdentityScanner.Finding finding : scanner.scan(lines)) {
+                        hits.add("  " + path + ":" + finding.line() + ": " + finding.source()
+                                + (finding.missingReason() ? "  (the vanilla-identity opt-out needs a reason)" : ""));
+                    }
+                }
+        );
     }
 }
