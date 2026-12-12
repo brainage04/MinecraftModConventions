@@ -516,6 +516,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             getLogger().lifecycle("Recording saved: {}", output.getAbsolutePath());
         }
         EffectiveFrameRate.Measurement effectiveFrameRate = null;
+        AtomicReference<String> uniqueFpsProbeError = new AtomicReference<>();
         if (videoSaved) {
             CommandResult audioProbe = runCommand(List.of("ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_type", "-of", "csv=p=0", output.getAbsolutePath()), Map.of(), true);
             audioSaved = audioProbe.status() == 0 && !audioProbe.output().trim().isBlank();
@@ -531,7 +532,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             } catch (IOException exception) {
                 throw new UncheckedIOException(exception);
             }
-            effectiveFrameRate = measureEffectiveFrameRate(output);
+            effectiveFrameRate = measureEffectiveFrameRate(output, uniqueFpsProbeError);
             if (effectiveFrameRate != null) {
                 getLogger().lifecycle(
                         "Effective unique FPS: {} ({}/{} unique frames over {}s, nominal {} fps)",
@@ -590,7 +591,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 && Math.abs(Long.parseLong(boundaryEvidence.get("clockDriftUs").toString())) > 10_000L) {
             recordingFailures.add("Wall clock drift exceeded 10ms during capture; boundary timing requires review.");
         }
-        String uniqueFpsFailure = EffectiveFrameRate.uniqueFpsFailure(effectiveFrameRate, minUniqueFps);
+        String uniqueFpsFailure = EffectiveFrameRate.uniqueFpsFailure(
+                effectiveFrameRate, minUniqueFps, uniqueFpsProbeError.get());
         if (uniqueFpsFailure != null) {
             recordingFailures.add(uniqueFpsFailure);
         }
@@ -1158,19 +1160,29 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
     }
 
-    private EffectiveFrameRate.Measurement measureEffectiveFrameRate(File video) {
+    private EffectiveFrameRate.Measurement measureEffectiveFrameRate(
+            File video, AtomicReference<String> probeError) {
         CommandResult framesResult = runCommand(EffectiveFrameRate.frameCountCommand(video.getAbsolutePath()), Map.of(), true);
         if (framesResult.status() != 0) {
+            String message = "ffprobe frame count exited " + framesResult.status() + ": " + framesResult.output().strip();
+            probeError.set(message);
+            getLogger().warn("Could not measure effective unique FPS for {}: {}", video.getName(), message);
             return null;
         }
         CommandResult durationResult = runCommand(EffectiveFrameRate.durationCommand(video.getAbsolutePath()), Map.of(), true);
         String durationText = durationResult.status() == 0 ? durationResult.output().strip() : "";
-        if (durationText.isEmpty() || "N/A".equalsIgnoreCase(durationText)) {
-            durationResult = runCommand(EffectiveFrameRate.formatDurationCommand(video.getAbsolutePath()), Map.of(), true);
-            durationText = durationResult.status() == 0 ? durationResult.output().strip() : "";
+        if (durationResult.status() != 0 || durationText.isEmpty() || "N/A".equalsIgnoreCase(durationText)) {
+            String message = "ffprobe video stream duration failed (status " + durationResult.status()
+                    + ", output '" + durationResult.output().strip() + "')";
+            probeError.set(message);
+            getLogger().warn("Could not measure effective unique FPS for {}: {}", video.getName(), message);
+            return null;
         }
         CommandResult mpdecimateResult = runCommand(EffectiveFrameRate.mpdecimateCommand(video.getAbsolutePath()), Map.of(), true);
         if (mpdecimateResult.status() != 0) {
+            String message = "ffmpeg mpdecimate exited " + mpdecimateResult.status() + ": " + mpdecimateResult.output().strip();
+            probeError.set(message);
+            getLogger().warn("Could not measure effective unique FPS for {}: {}", video.getName(), message);
             return null;
         }
         try {
@@ -1179,12 +1191,13 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             long uniqueFrames = EffectiveFrameRate.parseProgressFrames(mpdecimateResult.output());
             return EffectiveFrameRate.compute(totalFrames, uniqueFrames, durationSeconds);
         } catch (RuntimeException exception) {
+            probeError.set(exception.getMessage());
             getLogger().warn("Could not compute effective unique FPS for {}: {}", video.getName(), exception.getMessage());
             return null;
         }
     }
 
-    private static Integer parseOptionalInt(Object value) {
+    private Integer parseOptionalInt(Object value) {
         if (value == null) {
             return null;
         }
@@ -1195,6 +1208,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         try {
             return Integer.parseInt(text);
         } catch (NumberFormatException exception) {
+            getLogger().warn("Ignoring malformed integer boundary value '{}'", text);
             return null;
         }
     }

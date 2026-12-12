@@ -146,10 +146,11 @@ tasks.register("stagePluginReleaseArtifacts", Sync) {
 test {
 	useJUnitPlatform()
 	systemProperty "fabric.side", "client"
-	// InputOverlayFlipbookGeometryTest and ShowcaseKeystrokesParityTest read these scripts, so editing them must rerun the tests.
+	// InputOverlayFlipbookGeometryTest and ShowcaseKeystrokesParityTest read these files directly, so editing them must rerun the tests.
 	inputs.file("scripts/flipbook.py")
 	inputs.file("scripts/verify_recording.py")
 	inputs.file("scripts/delta_film.py")
+	inputs.file("gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/ClientGameTestOptions.java")
 }
 
 // The mixins of the recording view apply only in a recording run, so the repo's own tests cannot reach them.

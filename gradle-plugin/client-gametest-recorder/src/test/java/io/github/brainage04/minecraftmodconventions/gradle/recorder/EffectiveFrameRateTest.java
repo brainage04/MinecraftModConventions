@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class EffectiveFrameRateTest {
     @Test
@@ -38,15 +39,30 @@ class EffectiveFrameRateTest {
         assertEquals(0.16, crawl.uniqueFrameRatio());
 
         String crawlFailure = EffectiveFrameRate.uniqueFpsFailure(
-                crawl, EffectiveFrameRate.DEFAULT_SHOWCASE_MIN_UNIQUE_FPS);
+                crawl, EffectiveFrameRate.DEFAULT_SHOWCASE_MIN_UNIQUE_FPS, null);
         assertNotNull(crawlFailure);
-        assertTrue(crawlFailure.contains("4.80"), crawlFailure);
+        assertTrue(crawlFailure.contains("4.800"), crawlFailure);
         assertTrue(crawlFailure.contains("48/300"), crawlFailure);
 
         EffectiveFrameRate.Measurement smooth = EffectiveFrameRate.compute(300, 285, 10.0);
         assertEquals(28.5, smooth.effectiveUniqueFps());
         assertNull(EffectiveFrameRate.uniqueFpsFailure(
-                smooth, EffectiveFrameRate.DEFAULT_SHOWCASE_MIN_UNIQUE_FPS));
+                smooth, EffectiveFrameRate.DEFAULT_SHOWCASE_MIN_UNIQUE_FPS, null));
+    }
+
+    @Test
+    void gateComparesUnroundedUniqueFpsAndSurfacesProbeErrors() {
+        // 2999 / 250.0 = 11.996 fps rounds to 12.00 for display but must fail a 12.0 gate.
+        EffectiveFrameRate.Measurement justBelow = EffectiveFrameRate.compute(7500, 2999, 250.0);
+        assertEquals(12.0, justBelow.effectiveUniqueFps());
+        assertNotNull(EffectiveFrameRate.uniqueFpsFailure(justBelow, 12.0, null));
+
+        EffectiveFrameRate.Measurement exact = EffectiveFrameRate.compute(7500, 3000, 250.0);
+        assertNull(EffectiveFrameRate.uniqueFpsFailure(exact, 12.0, null));
+
+        String missingFailure = EffectiveFrameRate.uniqueFpsFailure(null, 12.0, "ffprobe exited 1");
+        assertNotNull(missingFailure);
+        assertTrue(missingFailure.contains("ffprobe exited 1"), missingFailure);
     }
 
     @Test
@@ -64,6 +80,7 @@ class EffectiveFrameRateTest {
     @Test
     void mpdecimateDistinguishesTrue30FpsFromDuplicated5FpsCrawl(@TempDir Path dir)
             throws IOException, InterruptedException {
+        assumeTrue(toolAvailable("ffmpeg") && toolAvailable("ffprobe"), "ffmpeg/ffprobe not installed");
         Path smoothVideo = dir.resolve("smooth.mp4");
         Path crawlVideo = dir.resolve("crawl.mp4");
 
@@ -85,14 +102,27 @@ class EffectiveFrameRateTest {
         EffectiveFrameRate.Measurement smooth = measure(smoothVideo);
         EffectiveFrameRate.Measurement crawl = measure(crawlVideo);
 
-        assertTrue(smooth.effectiveUniqueFps() >= 25.0,
+        assertTrue(smooth.rawEffectiveUniqueFps() >= 25.0,
                 "Expected smooth 30fps video >= 25 unique fps, got " + smooth);
-        assertTrue(crawl.effectiveUniqueFps() <= 6.5,
+        assertTrue(crawl.rawEffectiveUniqueFps() <= 6.5,
                 "Expected 5fps-in-30fps crawl video <= 6.5 unique fps, got " + crawl);
         assertNull(EffectiveFrameRate.uniqueFpsFailure(
-                smooth, EffectiveFrameRate.DEFAULT_SHOWCASE_MIN_UNIQUE_FPS));
+                smooth, EffectiveFrameRate.DEFAULT_SHOWCASE_MIN_UNIQUE_FPS, null));
         assertNotNull(EffectiveFrameRate.uniqueFpsFailure(
-                crawl, EffectiveFrameRate.DEFAULT_SHOWCASE_MIN_UNIQUE_FPS));
+                crawl, EffectiveFrameRate.DEFAULT_SHOWCASE_MIN_UNIQUE_FPS, null));
+    }
+
+    private static boolean toolAvailable(String tool) {
+        try {
+            Process process = new ProcessBuilder(tool, "-version").redirectErrorStream(true).start();
+            process.getInputStream().readAllBytes();
+            return process.waitFor() == 0;
+        } catch (IOException | InterruptedException exception) {
+            if (exception instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        }
     }
 
     private static EffectiveFrameRate.Measurement measure(Path video) throws IOException, InterruptedException {

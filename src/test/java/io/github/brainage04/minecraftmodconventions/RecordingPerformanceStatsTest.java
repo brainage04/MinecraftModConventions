@@ -37,10 +37,43 @@ class RecordingPerformanceStatsTest {
         assertEquals("GPU llvmpipe (SOFTWARE)", lines.get(3));
 
         assertTrue(RecordingPerformanceStats.isSoftwareRenderer("llvmpipe (LLVM 21.1.8, 256 bits)"));
+        assertTrue(RecordingPerformanceStats.isSoftwareRenderer("Mesa Offscreen"));
         assertTrue(RecordingPerformanceStats.isSoftwareRenderer("softpipe"));
         assertTrue(RecordingPerformanceStats.isSoftwareRenderer("Microsoft Basic Render Driver"));
         assertFalse(RecordingPerformanceStats.isSoftwareRenderer("NVIDIA GeForce RTX 3080"));
         assertNull(RecordingPerformanceStats.formatRendererLine("   ", false));
+        assertEquals("GPU CPU (SOFTWARE)", RecordingPerformanceStats.formatRendererLine("   ", true));
+    }
+
+    @Test
+    void midRecordingSettingsDriftIsPreservedEvenWhenRestoredLater() {
+        RecordingPerformanceStats stats = new RecordingPerformanceStats();
+        stats.recordEnvironment("NVIDIA GeForce RTX 3080", false, 3, 1920, 1080, 70, 0.0);
+        stats.add(60, 16.0, STEADY, MB, MB, 0);
+        // Temporary drift to guiScale 2 mid-recording, then restored to 3 before finishing.
+        stats.recordEnvironment("NVIDIA GeForce RTX 3080", false, 2, 1920, 1080, 90, 0.0);
+        stats.add(60, 16.0, STEADY, MB, MB, 1);
+        stats.recordEnvironment("NVIDIA GeForce RTX 3080", false, 3, 1920, 1080, 70, 0.0);
+        stats.add(60, 16.0, STEADY, MB, MB, 2);
+
+        Properties summary = stats.summary();
+        assertEquals("false", summary.getProperty("perfSettingsConsistent"));
+        assertTrue(summary.getProperty("perfSettingsDrift").contains("guiScale:3->2"),
+                summary.getProperty("perfSettingsDrift"));
+        assertTrue(summary.getProperty("perfSettingsDrift").contains("fov:70->90"),
+                summary.getProperty("perfSettingsDrift"));
+    }
+
+    @Test
+    void blankSoftwareDeviceStillEmitsSoftwareRendererDiagnostics() {
+        RecordingPerformanceStats stats = new RecordingPerformanceStats();
+        stats.recordEnvironment("", true, 3, 1920, 1080, 70, 0.0);
+        stats.add(30, 33.3, STEADY, MB, MB, 0);
+
+        Properties summary = stats.summary();
+        assertEquals("CPU", summary.getProperty("perfRenderer"));
+        assertEquals("true", summary.getProperty("perfSoftwareRenderer"));
+        assertEquals("true", summary.getProperty("perfSettingsConsistent"));
     }
 
     @Test

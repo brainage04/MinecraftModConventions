@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * The performance overlay's lines and the summary a recording's metadata keeps: the client's frame
  * rate and the time it spends rendering a frame, the server's ticks per second and milliseconds per
  * tick (see {@link ServerTickWindow}), the client's Java heap, and the active graphics renderer and
- * showcase client settings so software rasterizers and settings drift are immediately visible.
+ * showcase client settings observed across the whole recording.
  */
 final class RecordingPerformanceStats {
     private static final double MEBIBYTE = 1024.0 * 1024.0;
@@ -24,9 +24,11 @@ final class RecordingPerformanceStats {
     private static final String RENDERER_PREFIX = "GPU ";
     private static final String SOFTWARE_SUFFIX = " (SOFTWARE)";
     private static final String ELLIPSIS = "\u2026";
+    // Extends MC 26.3 GlHeuristics.java:20 ("mesa offscreen", "llvmpipe") with other software
+    // rasterizers that may not set DeviceType.CPU on every driver.
     private static final Pattern SOFTWARE_RENDERER =
             Pattern.compile(
-                    "(?i)llvmpipe|softpipe|swrast|software rasterizer|microsoft basic render");
+                    "(?i)llvmpipe|mesa offscreen|softpipe|swrast|software rasterizer|microsoft basic render");
 
     private final long[] frameTimeBuckets = new long[FRAME_TIME_BUCKETS + 1];
     private long frames;
@@ -48,11 +50,21 @@ final class RecordingPerformanceStats {
     private double memoryLimitMb;
     private String renderer = "";
     private boolean softwareRenderer;
+    private boolean environmentRecorded;
     private int guiScale = -1;
     private int windowWidth = -1;
     private int windowHeight = -1;
     private int fov = -1;
     private double fovEffectScale = Double.NaN;
+    private boolean guiScaleDrifted;
+    private int driftedGuiScale = -1;
+    private boolean windowSizeDrifted;
+    private int driftedWindowWidth = -1;
+    private int driftedWindowHeight = -1;
+    private boolean fovDrifted;
+    private int driftedFov = -1;
+    private boolean fovEffectScaleDrifted;
+    private double driftedFovEffectScale = Double.NaN;
 
     /**
      * One rendered frame's numbers, {@code second} whole seconds after the first world tick; {@code
@@ -93,7 +105,10 @@ final class RecordingPerformanceStats {
         this.memoryLimitMb = maxBytes / MEBIBYTE;
     }
 
-    /** Records the active GPU renderer and showcase client settings observed during capture. */
+    /**
+     * Records the active GPU renderer and showcase client settings observed on a frame. Keeps the
+     * initial values and flags any mid-recording drift even if a later frame restores them.
+     */
     synchronized void recordEnvironment(
             final String rendererName,
             final boolean software,
@@ -102,15 +117,45 @@ final class RecordingPerformanceStats {
             final int observedWindowHeight,
             final int observedFov,
             final double observedFovEffectScale) {
+        if (software) {
+            this.softwareRenderer = true;
+        }
         if (rendererName != null && !rendererName.isBlank() && !rendererName.equals(this.renderer)) {
             this.renderer = rendererName.strip();
-            this.softwareRenderer = software;
+            this.softwareRenderer = this.softwareRenderer || software;
+        } else if (software && this.renderer.isEmpty()) {
+            this.renderer = "CPU";
         }
-        this.guiScale = observedGuiScale;
-        this.windowWidth = observedWindowWidth;
-        this.windowHeight = observedWindowHeight;
-        this.fov = observedFov;
-        this.fovEffectScale = observedFovEffectScale;
+        if (!this.environmentRecorded) {
+            this.environmentRecorded = true;
+            this.guiScale = observedGuiScale;
+            this.windowWidth = observedWindowWidth;
+            this.windowHeight = observedWindowHeight;
+            this.fov = observedFov;
+            this.fovEffectScale = observedFovEffectScale;
+            return;
+        }
+        if (!this.guiScaleDrifted && observedGuiScale != this.guiScale) {
+            this.guiScaleDrifted = true;
+            this.driftedGuiScale = observedGuiScale;
+        }
+        if (!this.windowSizeDrifted
+                && (observedWindowWidth != this.windowWidth
+                        || observedWindowHeight != this.windowHeight)) {
+            this.windowSizeDrifted = true;
+            this.driftedWindowWidth = observedWindowWidth;
+            this.driftedWindowHeight = observedWindowHeight;
+        }
+        if (!this.fovDrifted && observedFov != this.fov) {
+            this.fovDrifted = true;
+            this.driftedFov = observedFov;
+        }
+        if (!this.fovEffectScaleDrifted
+                && Double.doubleToLongBits(observedFovEffectScale)
+                        != Double.doubleToLongBits(this.fovEffectScale)) {
+            this.fovEffectScaleDrifted = true;
+            this.driftedFovEffectScale = observedFovEffectScale;
+        }
     }
 
     static boolean isSoftwareRenderer(final String rendererName) {
@@ -119,14 +164,14 @@ final class RecordingPerformanceStats {
 
     /**
      * Compact GPU renderer line for the performance overlay, or null when no renderer name is
-     * available. Software rasterizers are explicitly tagged {@code (SOFTWARE)} so a software-crawl
-     * take stands out immediately on screen.
+     * available and not flagged as software. Software rasterizers are explicitly tagged
+     * {@code (SOFTWARE)} so a software-crawl take stands out immediately on screen.
      */
     static String formatRendererLine(final String rendererName, final boolean software) {
-        if (rendererName == null || rendererName.isBlank()) {
-            return null;
+        String cleaned = rendererName == null ? "" : rendererName.strip();
+        if (cleaned.isEmpty()) {
+            return software ? RENDERER_PREFIX + "CPU" + SOFTWARE_SUFFIX : null;
         }
-        String cleaned = rendererName.strip();
         final int slash = cleaned.indexOf(" / ");
         if (slash > 0) {
             cleaned = cleaned.substring(0, slash).strip();
@@ -136,15 +181,13 @@ final class RecordingPerformanceStats {
             if (paren > 0) {
                 cleaned = cleaned.substring(0, paren).strip();
             }
-            final String suffix =
-                    cleaned.toUpperCase(Locale.ROOT).endsWith(SOFTWARE_SUFFIX)
-                            ? ""
-                            : SOFTWARE_SUFFIX;
             final int maxName =
                     Math.max(
                             1,
-                            MAX_RENDERER_LABEL_CHARS - RENDERER_PREFIX.length() - suffix.length());
-            return RENDERER_PREFIX + truncate(cleaned, maxName) + suffix;
+                            MAX_RENDERER_LABEL_CHARS
+                                    - RENDERER_PREFIX.length()
+                                    - SOFTWARE_SUFFIX.length());
+            return RENDERER_PREFIX + truncate(cleaned, maxName) + SOFTWARE_SUFFIX;
         }
         final int maxName = Math.max(1, MAX_RENDERER_LABEL_CHARS - RENDERER_PREFIX.length());
         return RENDERER_PREFIX + truncate(cleaned, maxName);
@@ -222,22 +265,53 @@ final class RecordingPerformanceStats {
         summary.setProperty("perfMemoryLimitMb", format(this.memoryLimitMb));
         summary.setProperty(
                 "perfOverlayStandardVersion", ShowcaseStandard.OVERLAY_STANDARD_VERSION);
-        if (!this.renderer.isEmpty()) {
-            summary.setProperty("perfRenderer", this.renderer);
+        if (!this.renderer.isEmpty() || this.softwareRenderer) {
+            summary.setProperty("perfRenderer", this.renderer.isEmpty() ? "CPU" : this.renderer);
             summary.setProperty("perfSoftwareRenderer", Boolean.toString(this.softwareRenderer));
         }
-        if (this.guiScale >= 0) {
-            summary.setProperty("perfGuiScale", Integer.toString(this.guiScale));
-        }
-        if (this.windowWidth > 0 && this.windowHeight > 0) {
-            summary.setProperty("perfWindowWidth", Integer.toString(this.windowWidth));
-            summary.setProperty("perfWindowHeight", Integer.toString(this.windowHeight));
-        }
-        if (this.fov > 0) {
-            summary.setProperty("perfFov", Integer.toString(this.fov));
-        }
-        if (Double.isFinite(this.fovEffectScale)) {
-            summary.setProperty("perfFovEffectScale", format(this.fovEffectScale));
+        if (this.environmentRecorded) {
+            if (this.guiScale >= 0) {
+                summary.setProperty("perfGuiScale", Integer.toString(this.guiScale));
+            }
+            if (this.windowWidth > 0 && this.windowHeight > 0) {
+                summary.setProperty("perfWindowWidth", Integer.toString(this.windowWidth));
+                summary.setProperty("perfWindowHeight", Integer.toString(this.windowHeight));
+            }
+            if (this.fov > 0) {
+                summary.setProperty("perfFov", Integer.toString(this.fov));
+            }
+            if (Double.isFinite(this.fovEffectScale)) {
+                summary.setProperty("perfFovEffectScale", format(this.fovEffectScale));
+            }
+            final List<String> drifts = new ArrayList<>();
+            if (this.guiScaleDrifted) {
+                drifts.add("guiScale:" + this.guiScale + "->" + this.driftedGuiScale);
+            }
+            if (this.windowSizeDrifted) {
+                drifts.add(
+                        "window:"
+                                + this.windowWidth
+                                + "x"
+                                + this.windowHeight
+                                + "->"
+                                + this.driftedWindowWidth
+                                + "x"
+                                + this.driftedWindowHeight);
+            }
+            if (this.fovDrifted) {
+                drifts.add("fov:" + this.fov + "->" + this.driftedFov);
+            }
+            if (this.fovEffectScaleDrifted) {
+                drifts.add(
+                        "fovEffectScale:"
+                                + format(this.fovEffectScale)
+                                + "->"
+                                + format(this.driftedFovEffectScale));
+            }
+            summary.setProperty("perfSettingsConsistent", Boolean.toString(drifts.isEmpty()));
+            if (!drifts.isEmpty()) {
+                summary.setProperty("perfSettingsDrift", String.join(", ", drifts));
+            }
         }
         return summary;
     }

@@ -3,19 +3,19 @@
 
 Splits a showcase recording into per-scenario clips (`01_<slug>.mp4`, `02_<slug>.mp4`, ...),
 compares each scenario against a per-mod approved-scenarios manifest using two layers
-(source/overlay hash + ffmpeg SSIM perceptual similarity), concatenates ONLY the CHANGED
-scenarios into `changed-only.mp4`, and records approvals via `--approve`.
+(source/overlay SHA-256 + ffmpeg SSIM perceptual similarity), concatenates ONLY the CHANGED
+scenarios into `changed-only.mp4`, and records approvals atomically via `--approve`.
 
 usage:
   # Split, classify against manifest, and assemble changed-only.mp4:
   delta_film.py VIDEO.mp4 --manifest approved-scenarios.json --out OUT_DIR
                 [--stages STAGES.json | --log CLIENT.log --meta META.json]
                 [--mod NAME] [--overlay-version 2]
-                [--source PATH ...] [--scenario-source STAGE=PATH[:METHOD] ...]
+                (--source PATH ... | --scenario-source STAGE=PATH[:METHOD] ...)
 
   # Approve a round's clips (from a previous delta-report.json or directly from VIDEO.mp4):
   delta_film.py --approve --manifest approved-scenarios.json --report OUT_DIR/delta-report.json
-                [--round LABEL] [--scenarios STAGE1,STAGE2]
+                [--mod NAME] [--round LABEL] [--scenarios STAGE1,STAGE2]
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ SSIM_ALL_RE = re.compile(r"SSIM\s+Y:[0-9.]+\s+.*?\bAll:([0-9.]+)")
 
 
 class DeltaFilmError(ValueError):
-    """Raised when inputs, manifests, or media probes are missing or invalid."""
+    """Raised when inputs, manifests, hashes, or media probes are missing or invalid."""
 
 
 def slugify(stage_id: str) -> str:
@@ -61,6 +61,10 @@ def slugify(stage_id: str) -> str:
     if not cleaned:
         raise DeltaFilmError(f"Stage id {stage_id!r} produces an empty slug")
     return cleaned
+
+
+def short_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
 
 
 def sha256_file(path: Path) -> str:
@@ -78,13 +82,21 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
     os.replace(tmp, path)
 
 
+def run_ffmpeg(command: list[str], context: str) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(command, check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as error:
+        stderr = (error.stderr or "").strip()
+        raise DeltaFilmError(f"{context} failed (exit {error.returncode}): {stderr}") from error
+
+
 def probe_clip(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise DeltaFilmError(f"Clip does not exist: {path}")
     result = subprocess.run(
         [
             "ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
-            "-show_entries", "stream=width,height,nb_read_frames,duration:format=duration",
+            "-show_entries", "stream=width,height,nb_read_frames,duration",
             "-of", "json", str(path),
         ],
         capture_output=True,
@@ -92,145 +104,218 @@ def probe_clip(path: Path) -> dict[str, Any]:
     )
     if result.returncode != 0:
         raise DeltaFilmError(f"ffprobe failed on {path}: {result.stderr.strip()}")
-    payload = json.loads(result.stdout)
+    try:
+        payload = json.loads(result.stdout)
+    except ValueError as error:
+        raise DeltaFilmError(f"ffprobe returned invalid JSON for {path}: {error}") from error
     streams = payload.get("streams") or []
     if not streams:
         raise DeltaFilmError(f"Clip has no video stream: {path}")
     stream = streams[0]
     raw_duration = stream.get("duration")
     if raw_duration in (None, "", "N/A"):
-        raw_duration = (payload.get("format") or {}).get("duration")
-    return {
-        "width": int(stream["width"]),
-        "height": int(stream["height"]),
-        "frameCount": int(stream["nb_read_frames"]),
-        "durationSeconds": round(float(raw_duration), 3),
-    }
+        raise DeltaFilmError(f"ffprobe omitted video stream duration for {path}")
+    try:
+        return {
+            "width": int(stream["width"]),
+            "height": int(stream["height"]),
+            "frameCount": int(stream["nb_read_frames"]),
+            "durationSeconds": round(float(raw_duration), 3),
+        }
+    except (KeyError, TypeError, ValueError) as error:
+        raise DeltaFilmError(f"ffprobe returned malformed stream metadata for {path}: {error}") from error
+
+
+def mask_java_comments_and_strings(source_text: str) -> str:
+    """Returns a same-length string with Java comments blanked out so regex headers ignore commented code."""
+    out = list(source_text)
+    length = len(source_text)
+    index = 0
+    in_string = False
+    in_text_block = False
+    in_char = False
+    in_line_comment = False
+    in_block_comment = False
+    escaped = False
+    while index < length:
+        ch = source_text[index]
+        nxt = source_text[index + 1] if index + 1 < length else ""
+        tri = source_text[index:index + 3]
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+            else:
+                out[index] = " "
+        elif in_block_comment:
+            if ch == "*" and nxt == "/":
+                out[index] = " "
+                out[index + 1] = " "
+                in_block_comment = False
+                index += 1
+            elif ch != "\n":
+                out[index] = " "
+        elif in_text_block:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif tri == '"""':
+                in_text_block = False
+                index += 2
+        elif in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif in_char:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == "'":
+                in_char = False
+        else:
+            if ch == "/" and nxt == "/":
+                out[index] = " "
+                out[index + 1] = " "
+                in_line_comment = True
+                index += 1
+            elif ch == "/" and nxt == "*":
+                out[index] = " "
+                out[index + 1] = " "
+                in_block_comment = True
+                index += 1
+            elif tri == '"""':
+                in_text_block = True
+                index += 2
+            elif ch == '"':
+                in_string = True
+            elif ch == "'":
+                in_char = True
+        index += 1
+    return "".join(out)
+
+
+def scan_balanced(source_text: str, start_index: int, open_ch: str, close_ch: str, initial_depth: int) -> int:
+    """Returns the index immediately after the matching close_ch, respecting Java comments, strings, and text blocks."""
+    length = len(source_text)
+    index = start_index
+    depth = initial_depth
+    in_string = False
+    in_text_block = False
+    in_char = False
+    in_line_comment = False
+    in_block_comment = False
+    escaped = False
+    while index < length and depth > 0:
+        ch = source_text[index]
+        nxt = source_text[index + 1] if index + 1 < length else ""
+        tri = source_text[index:index + 3]
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+        elif in_block_comment:
+            if ch == "*" and nxt == "/":
+                in_block_comment = False
+                index += 1
+        elif in_text_block:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif tri == '"""':
+                in_text_block = False
+                index += 2
+        elif in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif in_char:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == "'":
+                in_char = False
+        else:
+            if ch == "/" and nxt == "/":
+                in_line_comment = True
+                index += 1
+            elif ch == "/" and nxt == "*":
+                in_block_comment = True
+                index += 1
+            elif tri == '"""':
+                in_text_block = True
+                index += 2
+            elif ch == '"':
+                in_string = True
+            elif ch == "'":
+                in_char = True
+            elif ch == open_ch:
+                depth += 1
+            elif ch == close_ch:
+                depth -= 1
+        index += 1
+    return index if depth == 0 else -1
 
 
 def extract_java_method(source_text: str, method_name: str, source_path: Path) -> str:
-    """Extracts a brace-balanced Java method declaration by name for per-scenario source hashing."""
+    """Extracts all brace-balanced Java method declarations matching method_name, ignoring commented-out code."""
+    masked = mask_java_comments_and_strings(source_text)
     header_pattern = re.compile(
         rf"(?m)^[ \t]*(?:@\w+(?:\([^)]*\))?[ \t\n]*)*"
         rf"(?:(?:public|private|protected|static|final|synchronized|abstract|default|strictfp)\s+)*"
         rf"(?:<[^;{{}}]+>\s+)?[\w$.<>\[\], ?]+\s+{re.escape(method_name)}\s*\("
     )
-    length = len(source_text)
-    for match in header_pattern.finditer(source_text):
+    bodies: list[str] = []
+    for match in header_pattern.finditer(masked):
         start = match.start()
-        paren_depth = 1
-        index = match.end()
-        in_string = False
-        in_char = False
-        in_line_comment = False
-        in_block_comment = False
-        escaped = False
-        while index < length and paren_depth > 0:
-            ch = source_text[index]
-            nxt = source_text[index + 1] if index + 1 < length else ""
-            if in_line_comment:
-                if ch == "\n":
-                    in_line_comment = False
-            elif in_block_comment:
-                if ch == "*" and nxt == "/":
-                    in_block_comment = False
-                    index += 1
-            elif in_string:
-                if escaped:
-                    escaped = False
-                elif ch == "\\":
-                    escaped = True
-                elif ch == '"':
-                    in_string = False
-            elif in_char:
-                if escaped:
-                    escaped = False
-                elif ch == "\\":
-                    escaped = True
-                elif ch == "'":
-                    in_char = False
-            else:
-                if ch == "/" and nxt == "/":
-                    in_line_comment = True
-                    index += 1
-                elif ch == "/" and nxt == "*":
-                    in_block_comment = True
-                    index += 1
-                elif ch == '"':
-                    in_string = True
-                elif ch == "'":
-                    in_char = True
-                elif ch == "(":
-                    paren_depth += 1
-                elif ch == ")":
-                    paren_depth -= 1
-            index += 1
-        if paren_depth != 0:
+        after_params = scan_balanced(source_text, match.end(), "(", ")", 1)
+        if after_params < 0:
             continue
-        tail_match = re.match(r"\s*(?:throws\s+[^{};]+)?\{", source_text[index:])
+        tail_match = re.match(r"\s*(?:throws\s+[^{};]+)?\{", masked[after_params:])
         if not tail_match:
             continue
-        brace_start = index + tail_match.end() - 1
-        depth = 0
-        in_string = False
-        in_char = False
-        in_line_comment = False
-        in_block_comment = False
-        escaped = False
-        pos = brace_start
-        while pos < length:
-            ch = source_text[pos]
-            nxt = source_text[pos + 1] if pos + 1 < length else ""
-            if in_line_comment:
-                if ch == "\n":
-                    in_line_comment = False
-            elif in_block_comment:
-                if ch == "*" and nxt == "/":
-                    in_block_comment = False
-                    pos += 1
-            elif in_string:
-                if escaped:
-                    escaped = False
-                elif ch == "\\":
-                    escaped = True
-                elif ch == '"':
-                    in_string = False
-            elif in_char:
-                if escaped:
-                    escaped = False
-                elif ch == "\\":
-                    escaped = True
-                elif ch == "'":
-                    in_char = False
-            else:
-                if ch == "/" and nxt == "/":
-                    in_line_comment = True
-                    pos += 1
-                elif ch == "/" and nxt == "*":
-                    in_block_comment = True
-                    pos += 1
-                elif ch == '"':
-                    in_string = True
-                elif ch == "'":
-                    in_char = True
-                elif ch == "{":
-                    depth += 1
-                elif ch == "}":
-                    depth -= 1
-                    if depth == 0:
-                        return source_text[start:pos + 1]
-            pos += 1
-        raise DeltaFilmError(f"Unbalanced braces while reading method {method_name!r} in {source_path}")
-    raise DeltaFilmError(f"Method {method_name!r} not found in {source_path}")
+        brace_start = after_params + tail_match.end() - 1
+        after_body = scan_balanced(source_text, brace_start + 1, "{", "}", 1)
+        if after_body < 0:
+            raise DeltaFilmError(f"Unbalanced braces while reading method {method_name!r} in {source_path}")
+        bodies.append(source_text[start:after_body])
+    if not bodies:
+        raise DeltaFilmError(f"Method {method_name!r} not found in {source_path}")
+    return "\n\n".join(bodies)
 
 
-def collect_files(paths: list[Path]) -> list[tuple[str, Path]]:
+def checkout_independent_label(raw_path: Path, source_root: Path | None) -> str:
+    if source_root is not None:
+        try:
+            return raw_path.resolve().relative_to(source_root.resolve()).as_posix()
+        except ValueError as error:
+            raise DeltaFilmError(f"Source path {raw_path} is outside --source-root {source_root}") from error
+    return raw_path.resolve().name
+
+
+def collect_files(paths: list[Path], source_root: Path | None = None) -> list[tuple[str, Path]]:
     collected: list[tuple[str, Path]] = []
+    seen_labels: dict[str, Path] = {}
     for raw_path in paths:
         if not raw_path.exists():
             raise DeltaFilmError(f"Source path does not exist: {raw_path}")
+        base_label = checkout_independent_label(raw_path, source_root)
         if raw_path.is_file():
-            collected.append((raw_path.as_posix(), raw_path))
+            resolved = raw_path.resolve()
+            prev = seen_labels.get(base_label)
+            if prev is not None and prev != resolved:
+                raise DeltaFilmError(
+                    f"Duplicate source file label {base_label!r} for {prev} and {resolved}; pass --source-root"
+                )
+            seen_labels[base_label] = resolved
+            collected.append((base_label, resolved))
         else:
             base = raw_path.resolve()
             for dirpath, dirnames, filenames in os.walk(base):
@@ -238,8 +323,15 @@ def collect_files(paths: list[Path]) -> list[tuple[str, Path]]:
                 for filename in sorted(filenames):
                     file_path = Path(dirpath) / filename
                     rel = file_path.relative_to(base).as_posix()
-                    collected.append((f"{raw_path.as_posix()}/{rel}", file_path))
-    collected.sort(key=lambda item: (item[0], str(item[1])))
+                    label = f"{base_label}/{rel}"
+                    prev = seen_labels.get(label)
+                    if prev is not None and prev != file_path:
+                        raise DeltaFilmError(
+                            f"Duplicate source file label {label!r} for {prev} and {file_path}; pass --source-root"
+                        )
+                    seen_labels[label] = file_path
+                    collected.append((label, file_path))
+    collected.sort(key=lambda item: item[0])
     return collected
 
 
@@ -248,12 +340,17 @@ def compute_source_hash(
     overlay_version: str,
     shared_sources: list[Path],
     scenario_spec: str | None = None,
+    source_root: Path | None = None,
 ) -> str:
+    if not shared_sources and not scenario_spec:
+        raise DeltaFilmError(
+            f"Scenario {stage_id!r} has no source coverage; pass --source and/or --scenario-source"
+        )
     digest = hashlib.sha256()
     digest.update(f"overlay_version={overlay_version}\n".encode("utf-8"))
     digest.update(f"stage_id={stage_id}\n".encode("utf-8"))
 
-    for label, file_path in collect_files(shared_sources):
+    for label, file_path in collect_files(shared_sources, source_root):
         digest.update(f"shared:{label}\n".encode("utf-8"))
         digest.update(file_path.read_bytes())
         digest.update(b"\n")
@@ -265,11 +362,12 @@ def compute_source_hash(
             if not source_path.is_file():
                 raise DeltaFilmError(f"Scenario source file does not exist: {source_path}")
             body = extract_java_method(source_path.read_text(encoding="utf-8"), method_name, source_path)
-            digest.update(f"scenario_method:{source_path.name}:{method_name}\n".encode("utf-8"))
+            label = checkout_independent_label(source_path, source_root)
+            digest.update(f"scenario_method:{label}:{method_name}\n".encode("utf-8"))
             digest.update(body.encode("utf-8"))
             digest.update(b"\n")
         else:
-            for label, file_path in collect_files([Path(scenario_spec)]):
+            for label, file_path in collect_files([Path(scenario_spec)], source_root):
                 digest.update(f"scenario:{label}\n".encode("utf-8"))
                 digest.update(file_path.read_bytes())
                 digest.update(b"\n")
@@ -303,6 +401,15 @@ def load_manifest(manifest_path: Path) -> dict[str, Any]:
     return data
 
 
+def require_matching_mod(manifest: dict[str, Any], requested_mod: str, manifest_path: Path) -> None:
+    existing = str(manifest.get("mod") or "").strip()
+    incoming = requested_mod.strip()
+    if existing and incoming and existing != incoming:
+        raise DeltaFilmError(
+            f"Mod mismatch for manifest {manifest_path}: manifest belongs to {existing!r}, got {incoming!r}"
+        )
+
+
 def compute_ssim(new_clip: Path, ref_clip: Path) -> float:
     command = [
         "ffmpeg", "-v", "info",
@@ -329,12 +436,15 @@ def cut_scenario_clip(
     audio_info: tuple[str, str] | None,
     audio_spans: list[tuple[float, float]],
     min_audio_overlap_s: float,
-) -> None:
-    """Cuts one self-contained scenario clip with synchronized audio (or video-only if source has no audio)."""
+) -> list[float]:
+    """Cuts one self-contained scenario clip with synchronized audio and returns source-copyts frame times."""
     out_clip.parent.mkdir(parents=True, exist_ok=True)
     temp_video = out_clip.with_name(f".{out_clip.stem}-v.mp4")
     try:
-        trim_stages.cut_clip(source_video, v_start_s, v_end_s, temp_video)
+        try:
+            trim_stages.cut_clip(source_video, v_start_s, v_end_s, temp_video)
+        except subprocess.CalledProcessError as error:
+            raise DeltaFilmError(f"ffmpeg cut failed for {out_clip.name}: {error}") from error
         part_times = trim_stages.frame_times(temp_video)
         part_end = trim_stages.video_end_seconds(temp_video)
         if not part_times:
@@ -370,19 +480,31 @@ def cut_scenario_clip(
                 *trim_stages.VIDEO_CODEC_ARGS, *trim_stages.AUDIO_CODEC_ARGS,
                 "-movflags", "+faststart", str(out_clip),
             ]
-            subprocess.run(command, check=True)
+            run_ffmpeg(command, f"mux clip {out_clip.name}")
         else:
-            subprocess.run(
+            run_ffmpeg(
                 [
                     "ffmpeg", "-v", "error", "-y", "-i", str(temp_video),
                     "-vf", "setpts=PTS-STARTPTS",
                     "-an", *trim_stages.VIDEO_CODEC_ARGS,
                     "-movflags", "+faststart", str(out_clip),
                 ],
-                check=True,
+                f"normalize clip {out_clip.name}",
             )
+        return part_times
     finally:
         temp_video.unlink(missing_ok=True)
+
+
+def require_unique_stage_ids(stage_ids: list[str]) -> None:
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for stage_id in stage_ids:
+        if stage_id in seen and stage_id not in duplicates:
+            duplicates.append(stage_id)
+        seen.add(stage_id)
+    if duplicates:
+        raise DeltaFilmError("Duplicate stage IDs are not supported in delta review: " + ", ".join(duplicates))
 
 
 def scenario_windows_from_stages_json(video_path: Path, stages_json_path: Path) -> list[tuple[str, float, float]]:
@@ -404,6 +526,8 @@ def scenario_windows_from_stages_json(video_path: Path, stages_json_path: Path) 
 
     windows: list[tuple[str, float, float]] = []
     for entry in stages:
+        if not isinstance(entry, dict) or not {"stage", "startFrame", "endFrameExclusive"} <= set(entry):
+            raise DeltaFilmError(f"Malformed stage entry in {stages_json_path}: {entry!r}")
         stage_id = str(entry["stage"])
         start_frame = int(entry["startFrame"])
         end_exclusive = int(entry["endFrameExclusive"])
@@ -415,21 +539,26 @@ def scenario_windows_from_stages_json(video_path: Path, stages_json_path: Path) 
         last_frame = end_exclusive - 1
         end_s = min(video_end + margin, pts[last_frame] + margin)
         windows.append((stage_id, begin_s, end_s))
+    require_unique_stage_ids([w[0] for w in windows])
     return windows
 
 
-def scenario_windows_from_raw(
+def raw_stage_plan(
     video_path: Path,
     log_path: Path,
     meta_path: Path,
-) -> list[tuple[str, float, float]]:
+) -> dict[str, Any]:
     if not log_path.is_file():
         raise DeltaFilmError(f"Client log does not exist: {log_path}")
     if not meta_path.is_file():
         raise DeltaFilmError(f"Recording metadata does not exist: {meta_path}")
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    video_start_ms = float(meta["boundaries"]["selectedStartEpochSeconds"]) * trim_stages.MILLIS_PER_SECOND
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        video_start_ms = float(meta["boundaries"]["selectedStartEpochSeconds"]) * trim_stages.MILLIS_PER_SECOND
+    except (ValueError, KeyError, TypeError) as error:
+        raise DeltaFilmError(f"Malformed recording metadata {meta_path}: {error}") from error
     spans = trim_stages.stage_spans(log_path.read_text(errors="replace"))
+    require_unique_stage_ids([stage for _, _, stage in spans])
     events = trim_stages.read_event_log(trim_stages.events_path_for(meta, meta_path))
     trim_stages.check_coverage(events, spans)
     pushes = trim_stages.caption_pushes(events)
@@ -444,13 +573,30 @@ def scenario_windows_from_raw(
     margin = trim_stages.CUT_MARGIN_FRAMES * interval
     lives = [trim_stages.live_caption(events, start_ms, stage) for start_ms, _, stage in spans]
     windows, failures = trim_stages.windows_from(spans, lives, pushes, record, frame_ms, video_start_ms)
-    if failures:
-        raise DeltaFilmError("Stage windowing failed: " + "; ".join(failures))
-    result: list[tuple[str, float, float]] = []
-    for begin, finish, stage, _, last, *_ in windows:
+    source_end = trim_stages.video_end_seconds(video_path)
+    # Fail before cutting if any stage's end marker + TRAIL exceeds the source recording (R2).
+    tail_failures = [
+        f"R2 FAIL stage {stage}: the recording ends at {source_end:.2f} s, before its end marker plus "
+        f"the {trim_stages.TRAIL:.2f} s tail ({finish:.2f} s)"
+        for _, finish, stage, *_ in sorted(windows, key=lambda window: window[:5])
+        if finish > source_end
+    ]
+    all_failures = failures + tail_failures
+    if all_failures:
+        raise DeltaFilmError("Raw stage validation failed: " + "; ".join(all_failures))
+
+    cut_windows: list[tuple[str, float, float, list[Any]]] = []
+    for window in windows:
+        begin, finish, stage, _, last = window[:5]
         end = pts[last] + margin if 0 <= last < len(pts) else finish
-        result.append((stage, begin, end))
-    return result
+        cut_windows.append((stage, begin, end, window))
+    return {
+        "cut_windows": cut_windows,
+        "pts": pts,
+        "pushes": pushes,
+        "record": record,
+        "frame_ms": frame_ms,
+    }
 
 
 def split_scenarios(
@@ -461,14 +607,23 @@ def split_scenarios(
     log_path: Path | None = None,
     meta_path: Path | None = None,
 ) -> list[dict[str, Any]]:
+    if not video_path.is_file():
+        raise DeltaFilmError(f"Video file does not exist: {video_path}")
+    if (log_path is None) != (meta_path is None):
+        raise DeltaFilmError("Raw mode requires both --log and --meta together.")
+    if stages_json_path is not None and (log_path is not None or meta_path is not None):
+        raise DeltaFilmError("Provide either --stages or (--log and --meta), not both.")
+
+    raw_plan: dict[str, Any] | None = None
     if stages_json_path is not None:
-        windows = scenario_windows_from_stages_json(video_path, stages_json_path)
+        windows = [(s, b, e, None) for s, b, e in scenario_windows_from_stages_json(video_path, stages_json_path)]
     elif log_path is not None and meta_path is not None:
-        windows = scenario_windows_from_raw(video_path, log_path, meta_path)
+        raw_plan = raw_stage_plan(video_path, log_path, meta_path)
+        windows = raw_plan["cut_windows"]
     else:
         default_stages = video_path.with_suffix(".stages.json")
         if default_stages.is_file():
-            windows = scenario_windows_from_stages_json(video_path, default_stages)
+            windows = [(s, b, e, None) for s, b, e in scenario_windows_from_stages_json(video_path, default_stages)]
         else:
             raise DeltaFilmError(
                 "Provide --stages STAGES.json (or place <video>.stages.json beside the video), "
@@ -486,10 +641,22 @@ def split_scenarios(
 
     clips_dir.mkdir(parents=True, exist_ok=True)
     clips: list[dict[str, Any]] = []
-    for index, (stage_id, begin_s, end_s) in enumerate(windows, start=1):
+    endpoint_errors: list[str] = []
+    for index, (stage_id, begin_s, end_s, raw_window) in enumerate(windows, start=1):
         slug = slugify(stage_id)
         clip_path = clips_dir / f"{index:02d}_{slug}.mp4"
-        cut_scenario_clip(video_path, begin_s, end_s, clip_path, audio_info, audio_spans, min_overlap)
+        part_times = cut_scenario_clip(video_path, begin_s, end_s, clip_path, audio_info, audio_spans, min_overlap)
+        if raw_plan is not None and raw_window is not None:
+            endpoint_errors.extend(
+                trim_stages.endpoint_failures(
+                    raw_window,
+                    part_times,
+                    raw_plan["pts"],
+                    raw_plan["pushes"],
+                    raw_plan["record"],
+                    raw_plan["frame_ms"],
+                )
+            )
         info = probe_clip(clip_path)
         clips.append({
             "index": index,
@@ -499,6 +666,8 @@ def split_scenarios(
             "clipSha256": sha256_file(clip_path),
             **info,
         })
+    if endpoint_errors:
+        raise DeltaFilmError("Raw clip endpoint validation failed: " + "; ".join(endpoint_errors))
     return clips
 
 
@@ -539,15 +708,18 @@ def classify_scenario(
     base["sourceChanged"] = source_changed
 
     ref_raw = approved_entry.get("clipPath")
+    expected_ref_sha = str(approved_entry.get("clipSha256") or "")
     ref_path: Path | None = None
     if ref_raw:
         candidate = Path(str(ref_raw))
         ref_path = candidate if candidate.is_absolute() else (manifest_dir / candidate)
 
-    ssim_score: float | None = None
+    ssim_raw: float | None = None
     visual_reason: str | None = None
     if ref_path is None or not ref_path.is_file():
         visual_reason = "reference clip missing"
+    elif not expected_ref_sha or sha256_file(ref_path) != expected_ref_sha:
+        visual_reason = "reference clip hash mismatch"
     else:
         ref_info = probe_clip(ref_path)
         if ref_info["width"] != clip_entry["width"] or ref_info["height"] != clip_entry["height"]:
@@ -562,13 +734,13 @@ def classify_scenario(
             if abs(new_frames - ref_frames) > allowed_drift:
                 visual_reason = f"frame count changed: {ref_frames} -> {new_frames}"
             else:
-                ssim_score = round(compute_ssim(Path(clip_entry["clipPath"]), ref_path), 4)
-                base["ssim"] = ssim_score
-                if ssim_score < SSIM_CHANGED_THRESHOLD:
-                    visual_reason = f"visual SSIM {ssim_score:.4f} < {SSIM_CHANGED_THRESHOLD:.2f}"
-                elif ssim_score < SSIM_UNCHANGED_THRESHOLD:
+                ssim_raw = compute_ssim(Path(clip_entry["clipPath"]), ref_path)
+                base["ssim"] = round(ssim_raw, 4)
+                if ssim_raw < SSIM_CHANGED_THRESHOLD:
+                    visual_reason = f"visual SSIM {ssim_raw:.5f} < {SSIM_CHANGED_THRESHOLD:.2f}"
+                elif ssim_raw < SSIM_UNCHANGED_THRESHOLD:
                     visual_reason = (
-                        f"visual SSIM {ssim_score:.4f} below {SSIM_UNCHANGED_THRESHOLD:.2f} unchanged threshold"
+                        f"visual SSIM {ssim_raw:.5f} below {SSIM_UNCHANGED_THRESHOLD:.2f} unchanged threshold"
                     )
 
     reasons: list[str] = []
@@ -590,7 +762,7 @@ def classify_scenario(
         **base,
         "status": STATUS_UNCHANGED,
         "action": "skipped",
-        "reason": f"source unchanged, SSIM {ssim_score:.4f} >= {SSIM_UNCHANGED_THRESHOLD:.2f}",
+        "reason": f"source unchanged, SSIM {ssim_raw:.5f} >= {SSIM_UNCHANGED_THRESHOLD:.2f}",
     }
 
 
@@ -638,7 +810,7 @@ def concatenate_clips(clip_paths: list[Path], out_path: Path) -> None:
             *trim_stages.VIDEO_CODEC_ARGS,
             "-movflags", "+faststart", str(out_path),
         ]
-    subprocess.run(command, check=True)
+    run_ffmpeg(command, f"concatenate {len(clip_paths)} clips into {out_path.name}")
 
 
 def run_delta(
@@ -653,8 +825,14 @@ def run_delta(
     overlay_version: str = OVERLAY_STANDARD_VERSION,
     shared_sources: list[Path] | None = None,
     scenario_sources: dict[str, str] | None = None,
+    source_root: Path | None = None,
 ) -> dict[str, Any]:
     manifest = load_manifest(manifest_path)
+    require_matching_mod(manifest, mod_name, manifest_path)
+
+    shared = shared_sources or []
+    per_scenario = scenario_sources or {}
+
     out_dir.mkdir(parents=True, exist_ok=True)
     clips_dir = out_dir / "clips"
     clips = split_scenarios(
@@ -665,8 +843,20 @@ def run_delta(
         meta_path=meta_path,
     )
 
-    shared = shared_sources or []
-    per_scenario = scenario_sources or {}
+    stage_ids = [clip["stageId"] for clip in clips]
+    unknown_mappings = sorted(set(per_scenario) - set(stage_ids))
+    if unknown_mappings:
+        raise DeltaFilmError(
+            "Unknown stage(s) in --scenario-source: " + ", ".join(unknown_mappings)
+        )
+    if not shared:
+        uncovered = [sid for sid in stage_ids if sid not in per_scenario]
+        if uncovered:
+            raise DeltaFilmError(
+                "Missing source coverage for scenario(s): " + ", ".join(uncovered)
+                + ". Pass --source PATH and/or --scenario-source STAGE=PATH[:METHOD]."
+            )
+
     approved_map = manifest.get("scenarios", {})
     manifest_dir = manifest_path.resolve().parent
 
@@ -678,6 +868,7 @@ def run_delta(
             overlay_version,
             shared,
             per_scenario.get(stage_id),
+            source_root=source_root,
         )
         results.append(
             classify_scenario(
@@ -718,11 +909,17 @@ def approve_scenarios(
 ) -> dict[str, Any]:
     if not report_path.is_file():
         raise DeltaFilmError(f"Delta report does not exist: {report_path}")
-    report = json.loads(report_path.read_text(encoding="utf-8"))
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise DeltaFilmError(f"Delta report {report_path} is not valid JSON: {error}") from error
+    if not isinstance(report, dict):
+        raise DeltaFilmError(f"Delta report {report_path} must be a JSON object")
     scenarios = report.get("scenarios")
     if not isinstance(scenarios, list) or not scenarios:
         raise DeltaFilmError(f"Delta report {report_path} contains no scenarios")
 
+    require_unique_stage_ids([str(item["stageId"]) for item in scenarios])
     known_ids = {item["stageId"] for item in scenarios}
     if selected_stages is not None:
         unknown = sorted(selected_stages - known_ids)
@@ -730,48 +927,82 @@ def approve_scenarios(
             raise DeltaFilmError(f"Unknown scenario(s) in --scenarios: {', '.join(unknown)}")
 
     manifest = load_manifest(manifest_path)
+    effective_mod = mod_name.strip() or str(report.get("mod") or "").strip()
+    require_matching_mod(manifest, effective_mod, manifest_path)
+
+    # Phase 1: Validate every selected scenario & verify clip SHA-256 against the reviewed report
+    # BEFORE writing a single file to approved-clips/ or touching the manifest.
+    to_approve: list[tuple[dict[str, Any], Path, str]] = []
+    for item in scenarios:
+        stage_id = str(item["stageId"])
+        if selected_stages is not None and stage_id not in selected_stages:
+            continue
+        src_clip = Path(str(item["clipPath"]))
+        if not src_clip.is_file():
+            raise DeltaFilmError(f"Cannot approve {stage_id!r}: clip file missing at {src_clip}")
+        expected_sha = str(item.get("clipSha256") or "")
+        if not expected_sha:
+            raise DeltaFilmError(f"Cannot approve {stage_id!r}: report is missing clipSha256")
+        actual_sha = sha256_file(src_clip)
+        if actual_sha != expected_sha:
+            raise DeltaFilmError(
+                f"Cannot approve {stage_id!r}: clip at {src_clip} changed after report generation "
+                f"(expected {expected_sha[:12]}, got {actual_sha[:12]})"
+            )
+        to_approve.append((item, src_clip, actual_sha))
+
+    # Phase 2: Stage immutable, collision-resistant content-addressed reference clips, then
+    # atomically commit the manifest. Existing approved clips are never overwritten in place.
     manifest_dir = manifest_path.resolve().parent
     ref_dir = manifest_dir / "approved-clips"
     ref_dir.mkdir(parents=True, exist_ok=True)
-
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    approved_count = 0
-    for item in scenarios:
-        stage_id = item["stageId"]
-        if selected_stages is not None and stage_id not in selected_stages:
-            continue
-        src_clip = Path(item["clipPath"])
-        if not src_clip.is_file():
-            raise DeltaFilmError(f"Cannot approve {stage_id!r}: clip file missing at {src_clip}")
-        dest_name = f"{item['slug']}.mp4"
-        dest_clip = ref_dir / dest_name
-        shutil.copy2(src_clip, dest_clip)
-        manifest["scenarios"][stage_id] = {
-            "stageId": stage_id,
-            "slug": item["slug"],
-            "sourceHash": item["sourceHash"],
-            "overlayVersion": item["overlayVersion"],
-            "clipPath": f"approved-clips/{dest_name}",
-            "clipSha256": sha256_file(dest_clip),
-            "width": item["width"],
-            "height": item["height"],
-            "frameCount": item["frameCount"],
-            "durationSeconds": item["durationSeconds"],
-            "approvedAt": now_iso,
-            "round": round_label,
-        }
-        approved_count += 1
+    created_files: list[Path] = []
+    updated_scenarios = dict(manifest["scenarios"])
+    try:
+        for item, src_clip, actual_sha in to_approve:
+            stage_id = str(item["stageId"])
+            slug = str(item["slug"])
+            dest_name = f"{slug}-{short_hash(stage_id)}-{actual_sha[:8]}.mp4"
+            dest_clip = ref_dir / dest_name
+            if not dest_clip.exists():
+                tmp_clip = ref_dir / f".{dest_name}.tmp.{os.getpid()}"
+                try:
+                    shutil.copy2(src_clip, tmp_clip)
+                    os.replace(tmp_clip, dest_clip)
+                    created_files.append(dest_clip)
+                finally:
+                    tmp_clip.unlink(missing_ok=True)
+            updated_scenarios[stage_id] = {
+                "stageId": stage_id,
+                "slug": slug,
+                "sourceHash": item["sourceHash"],
+                "overlayVersion": item["overlayVersion"],
+                "clipPath": f"approved-clips/{dest_name}",
+                "clipSha256": actual_sha,
+                "width": item["width"],
+                "height": item["height"],
+                "frameCount": item["frameCount"],
+                "durationSeconds": item["durationSeconds"],
+                "approvedAt": now_iso,
+                "round": round_label,
+            }
 
-    if mod_name:
-        manifest["mod"] = mod_name
-    elif report.get("mod"):
-        manifest["mod"] = report["mod"]
-    manifest["overlayStandardVersion"] = report.get("overlayStandardVersion", OVERLAY_STANDARD_VERSION)
-    atomic_write_json(manifest_path, manifest)
+        new_manifest = dict(manifest)
+        new_manifest["scenarios"] = updated_scenarios
+        if effective_mod:
+            new_manifest["mod"] = effective_mod
+        new_manifest["overlayStandardVersion"] = report.get("overlayStandardVersion", OVERLAY_STANDARD_VERSION)
+        atomic_write_json(manifest_path, new_manifest)
+    except Exception:
+        for created in created_files:
+            created.unlink(missing_ok=True)
+        raise
+
     return {
         "manifest": str(manifest_path),
-        "approvedCount": approved_count,
-        "totalApprovedScenarios": len(manifest["scenarios"]),
+        "approvedCount": len(to_approve),
+        "totalApprovedScenarios": len(updated_scenarios),
         "round": round_label,
     }
 
@@ -829,6 +1060,7 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"MMC overlay standard version (default {OVERLAY_STANDARD_VERSION}).",
     )
     parser.add_argument("--source", action="append", default=[], type=Path, help="Shared mod source file or directory to hash (repeatable).")
+    parser.add_argument("--source-root", type=Path, default=None, help="Optional root directory for portable relative source labels.")
     parser.add_argument(
         "--scenario-source",
         action="append",
@@ -872,6 +1104,7 @@ def main(argv: list[str] | None = None) -> int:
                     overlay_version=args.overlay_version,
                     shared_sources=args.source,
                     scenario_sources=parse_scenario_sources(args.scenario_source),
+                    source_root=args.source_root,
                 )
                 report_path = args.out / "delta-report.json"
             selected = (
@@ -909,6 +1142,7 @@ def main(argv: list[str] | None = None) -> int:
             overlay_version=args.overlay_version,
             shared_sources=args.source,
             scenario_sources=parse_scenario_sources(args.scenario_source),
+            source_root=args.source_root,
         )
         if args.json:
             print(json.dumps(report, indent=2))

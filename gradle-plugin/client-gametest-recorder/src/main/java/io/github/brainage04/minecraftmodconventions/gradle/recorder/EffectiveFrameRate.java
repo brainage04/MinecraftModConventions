@@ -29,8 +29,10 @@ final class EffectiveFrameRate {
     record Measurement(
             long totalFrames,
             long uniqueFrames,
+            double rawDurationSeconds,
             double durationSeconds,
             double nominalFps,
+            double rawEffectiveUniqueFps,
             double effectiveUniqueFps,
             double uniqueFrameRatio
     ) {}
@@ -56,13 +58,6 @@ final class EffectiveFrameRate {
         return List.of(
                 "ffprobe", "-v", "error", "-select_streams", "v:0",
                 "-show_entries", "stream=duration", "-of", "csv=p=0", videoPath
-        );
-    }
-
-    static List<String> formatDurationCommand(String videoPath) {
-        return List.of(
-                "ffprobe", "-v", "error",
-                "-show_entries", "format=duration", "-of", "csv=p=0", videoPath
         );
     }
 
@@ -92,14 +87,17 @@ final class EffectiveFrameRate {
         if (!Double.isFinite(durationSeconds) || durationSeconds <= 0.0) {
             throw new IllegalArgumentException("durationSeconds must be positive: " + durationSeconds);
         }
+        double rawUniqueFps = uniqueFrames / durationSeconds;
         double nominalFps = round2(totalFrames / durationSeconds);
-        double effectiveUniqueFps = round2(uniqueFrames / durationSeconds);
+        double effectiveUniqueFps = round2(rawUniqueFps);
         double uniqueRatio = round4(uniqueFrames / (double) totalFrames);
         return new Measurement(
                 totalFrames,
                 uniqueFrames,
+                durationSeconds,
                 round3(durationSeconds),
                 nominalFps,
+                rawUniqueFps,
                 effectiveUniqueFps,
                 uniqueRatio
         );
@@ -132,22 +130,23 @@ final class EffectiveFrameRate {
         return value == 0.0 ? null : value;
     }
 
-    static String uniqueFpsFailure(Measurement measurement, Double minUniqueFps) {
+    static String uniqueFpsFailure(Measurement measurement, Double minUniqueFps, String probeError) {
         if (minUniqueFps == null) {
             return null;
         }
         if (measurement == null) {
+            String reason = probeError == null || probeError.isBlank() ? "" : ": " + probeError;
             return "Effective unique FPS could not be measured (gate requires >= "
-                    + String.format(Locale.ROOT, "%.1f", minUniqueFps) + " fps).";
+                    + String.format(Locale.ROOT, "%.1f", minUniqueFps) + " fps)" + reason + ".";
         }
-        if (measurement.effectiveUniqueFps() < minUniqueFps) {
+        if (measurement.rawEffectiveUniqueFps() < minUniqueFps) {
             return String.format(
                     Locale.ROOT,
-                    "Effective unique FPS %.2f (%d/%d unique frames over %.2fs) is below the %.1f fps minimum.",
-                    measurement.effectiveUniqueFps(),
+                    "Effective unique FPS %.3f (%d/%d unique frames over %.3fs) is below the %.1f fps minimum.",
+                    measurement.rawEffectiveUniqueFps(),
                     measurement.uniqueFrames(),
                     measurement.totalFrames(),
-                    measurement.durationSeconds(),
+                    measurement.rawDurationSeconds(),
                     minUniqueFps
             );
         }

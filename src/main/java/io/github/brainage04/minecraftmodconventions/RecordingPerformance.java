@@ -63,10 +63,11 @@ public final class RecordingPerformance {
         if (info == null) {
             return;
         }
-        final String name = info.name() == null ? "" : info.name().strip();
+        final String rawName = info.name() == null ? "" : info.name().strip();
         final boolean software =
                 info.type() == DeviceType.CPU
-                        || RecordingPerformanceStats.isSoftwareRenderer(name);
+                        || RecordingPerformanceStats.isSoftwareRenderer(rawName);
+        final String name = rawName.isEmpty() && software ? "CPU" : rawName;
         cachedRendererName = name;
         cachedSoftwareRenderer = software;
         cachedRendererLine = RecordingPerformanceStats.formatRendererLine(name, software);
