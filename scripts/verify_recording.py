@@ -300,14 +300,13 @@ def verify_recording(
             or (str(raw_perf_renderer).strip() if raw_perf_renderer is not None else "")
         )
         software_flag = str(boundaries.get("perfSoftwareRenderer", "")).strip().lower() == "true"
-        software = software_flag or is_software_renderer(renderer or None)
-        if not renderer and not software_flag:
+        if not renderer:
             record("renderer", False, "missing from metadata/boundaries")
         else:
+            software = software_flag or is_software_renderer(renderer)
             renderer_ok = allow_software_renderer or not software
-            label = renderer if renderer else "software rasterizer"
             note = " (allowed by flag)" if (software and allow_software_renderer) else ""
-            record("renderer", renderer_ok, f"{label}{note}")
+            record("renderer", renderer_ok, f"{renderer}{note}")
 
         if meta.get("profile") is None or str(meta["profile"]).strip() == "":
             record("profile", False, "missing from metadata")

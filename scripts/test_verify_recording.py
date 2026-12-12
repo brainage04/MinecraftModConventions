@@ -134,45 +134,52 @@ class VerifyRecordingTest(unittest.TestCase):
     def test_software_renderer_fails_unless_explicitly_allowed(self) -> None:
         video = self.root / "llvmpipe.mp4"
         make_test_video(video, 320, 180, source_fps=30, container_fps=30, duration_s=1)
-        meta_data = self.valid_meta(width=320, height=180, glRenderer="Mesa Offscreen")
-        meta_data["boundaries"]["perfRenderer"] = "Mesa Offscreen"
-        # Exercise SOFTWARE_RENDERER_RE directly rather than short-circuiting on perfSoftwareRenderer.
-        meta_data["boundaries"]["perfSoftwareRenderer"] = "false"
-        meta = self.write_meta("llvmpipe.json", meta_data)
+        cases = [
+            # Exercise SOFTWARE_RENDERER_RE directly rather than short-circuiting on perfSoftwareRenderer.
+            ("Mesa Offscreen", "false"),
+            ("NVIDIA GeForce RTX 3080", "true"),
+        ]
+        for renderer_name, sw_flag in cases:
+            with self.subTest(renderer_name=renderer_name, sw_flag=sw_flag):
+                meta_data = self.valid_meta(width=320, height=180, glRenderer=renderer_name)
+                meta_data["boundaries"]["perfRenderer"] = renderer_name
+                meta_data["boundaries"]["perfSoftwareRenderer"] = sw_flag
+                meta = self.write_meta("llvmpipe.json", meta_data)
 
-        rejected = verify_recording.verify_recording(
-            video, meta, expected_width=320, expected_height=180
-        )
-        self.assertFalse(rejected["passed"])
-        self.assertIn("renderer", {c["check"] for c in rejected["checks"] if c["status"] == "FAIL"})
+                rejected = verify_recording.verify_recording(
+                    video, meta, expected_width=320, expected_height=180
+                )
+                self.assertFalse(rejected["passed"], rejected)
+                self.assertIn("renderer", {c["check"] for c in rejected["checks"] if c["status"] == "FAIL"})
 
-        allowed = verify_recording.verify_recording(
-            video, meta, expected_width=320, expected_height=180, allow_software_renderer=True
-        )
-        self.assertTrue(allowed["passed"], allowed)
+                allowed = verify_recording.verify_recording(
+                    video, meta, expected_width=320, expected_height=180, allow_software_renderer=True
+                )
+                self.assertTrue(allowed["passed"], allowed)
 
     def test_missing_or_whitespace_renderer_fails_even_with_allow_software_flag(self) -> None:
         video = self.root / "blank_renderer.mp4"
         make_test_video(video, 320, 180, source_fps=30, container_fps=30, duration_s=1)
         for gl_value, perf_value in [(None, None), ("   ", "  "), ("", None)]:
-            with self.subTest(gl_value=gl_value, perf_value=perf_value):
-                meta_data = self.valid_meta(width=320, height=180, glRenderer=gl_value)
-                meta_data["boundaries"]["perfRenderer"] = perf_value
-                meta_data["boundaries"]["perfSoftwareRenderer"] = "false"
-                meta = self.write_meta("blank_renderer.json", meta_data)
-                for allow_sw in (False, True):
-                    report = verify_recording.verify_recording(
-                        video,
-                        meta,
-                        expected_width=320,
-                        expected_height=180,
-                        allow_software_renderer=allow_sw,
-                    )
-                    self.assertFalse(report["passed"], (gl_value, allow_sw, report))
-                    self.assertIn(
-                        "renderer",
-                        {c["check"] for c in report["checks"] if c["status"] == "FAIL"},
-                    )
+            for sw_flag in ("false", "true"):
+                with self.subTest(gl_value=gl_value, perf_value=perf_value, sw_flag=sw_flag):
+                    meta_data = self.valid_meta(width=320, height=180, glRenderer=gl_value)
+                    meta_data["boundaries"]["perfRenderer"] = perf_value
+                    meta_data["boundaries"]["perfSoftwareRenderer"] = sw_flag
+                    meta = self.write_meta("blank_renderer.json", meta_data)
+                    for allow_sw in (False, True):
+                        report = verify_recording.verify_recording(
+                            video,
+                            meta,
+                            expected_width=320,
+                            expected_height=180,
+                            allow_software_renderer=allow_sw,
+                        )
+                        self.assertFalse(report["passed"], (gl_value, sw_flag, allow_sw, report))
+                        self.assertIn(
+                            "renderer",
+                            {c["check"] for c in report["checks"] if c["status"] == "FAIL"},
+                        )
 
     def test_unrounded_unique_fps_boundary_rejects_11_996_against_12_0(self) -> None:
         video = self.root / "boundary.mp4"

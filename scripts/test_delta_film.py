@@ -8,6 +8,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -443,7 +444,6 @@ class DeltaFilmTest(unittest.TestCase):
         self.assertEqual(by_id["magic.carpet"]["status"], delta_film.STATUS_CHANGED)
         self.assertIn("reference clip hash mismatch", by_id["magic.carpet"]["reason"])
 
-        # Re-approving repairs the corrupted reference clip on disk and restores UNCHANGED classification.
         delta_film.approve_scenarios(
             self.manifest, out_tamper / "delta-report.json", mod_name="MagicCarpet", round_label="r3"
         )
@@ -458,7 +458,6 @@ class DeltaFilmTest(unittest.TestCase):
         )
         self.assertEqual(repaired_report["changedCount"], 0, repaired_report)
 
-        # Three-way mod mismatch: --mod matches manifest but report belongs to a different mod.
         foreign_report_path = self.root / "foreign-report.json"
         foreign_report = json.loads((out1 / "delta-report.json").read_text(encoding="utf-8"))
         foreign_report["mod"] = "IceSkates"
@@ -468,7 +467,6 @@ class DeltaFilmTest(unittest.TestCase):
         with self.assertRaisesRegex(delta_film.DeltaFilmError, "Mod mismatch"):
             delta_film.approve_scenarios(self.manifest, foreign_report_path)
 
-        # TOCTOU source replacement between validation and staging fails and leaves manifest untouched.
         fresh_video = self.root / "round3_toctou.mp4"
         fresh_stages = make_multi_stage_video(
             fresh_video, [("magic.carpet", "color=c=purple", 1.0)], with_audio=False
@@ -513,7 +511,6 @@ class DeltaFilmTest(unittest.TestCase):
         )
         delta_film.approve_scenarios(self.manifest, out1 / "delta-report.json", round_label="r1")
 
-        # Remove reference clip -> classified CHANGED (reference clip missing).
         ref_rel = delta_film.load_manifest(self.manifest)["scenarios"]["s.one"]["clipPath"]
         ref_clip = self.manifest.parent / ref_rel
         self.assertTrue(ref_clip.is_file())
@@ -529,7 +526,6 @@ class DeltaFilmTest(unittest.TestCase):
         self.assertEqual(report_missing["changedCount"], 1)
         self.assertIn("reference clip missing", report_missing["scenarios"][0]["reason"])
 
-        # Re-approve baseline, then re-record at 640x360 -> resolution mismatch triggers CHANGED.
         delta_film.approve_scenarios(self.manifest, out1 / "delta-report.json", round_label="r1")
         video_hd = self.root / "hd.mp4"
         stages_hd = make_multi_stage_video(
@@ -567,6 +563,15 @@ class DeltaFilmTest(unittest.TestCase):
         )
         report_path = out / "delta-report.json"
         errors: list[BaseException] = []
+        first_entered = threading.Event()
+        real_load_manifest = delta_film.load_manifest
+
+        def delayed_first_load(path: Path):
+            data = real_load_manifest(path)
+            if not first_entered.is_set():
+                first_entered.set()
+                time.sleep(0.08)
+            return data
 
         def worker(stage_id: str) -> None:
             try:
@@ -576,12 +581,14 @@ class DeltaFilmTest(unittest.TestCase):
             except BaseException as error:
                 errors.append(error)
 
-        t1 = threading.Thread(target=worker, args=("s.alpha",))
-        t2 = threading.Thread(target=worker, args=("s.beta",))
-        t1.start()
-        t2.start()
-        t1.join()
-        t2.join()
+        with mock.patch.object(delta_film, "load_manifest", side_effect=delayed_first_load):
+            t1 = threading.Thread(target=worker, args=("s.alpha",))
+            t2 = threading.Thread(target=worker, args=("s.beta",))
+            t1.start()
+            self.assertTrue(first_entered.wait(timeout=2.0))
+            t2.start()
+            t1.join()
+            t2.join()
         self.assertEqual(errors, [])
 
         final_manifest = delta_film.load_manifest(self.manifest)
@@ -590,7 +597,64 @@ class DeltaFilmTest(unittest.TestCase):
             clip = self.manifest.parent / entry["clipPath"]
             self.assertEqual(delta_film.sha256_file(clip), entry["clipSha256"])
 
-        # Empty source directory and directory containing only skipped build/ files must fail loudly.
+        sibling_dir = self.root / "siblings"
+        sibling_dir.mkdir()
+        manifest_a = sibling_dir / "mod-a.json"
+        manifest_b = sibling_dir / "mod-b.json"
+        report_a_path = sibling_dir / "report-a.json"
+        report_b_path = sibling_dir / "report-b.json"
+        base_report = json.loads(report_path.read_text(encoding="utf-8"))
+        for target_path, mod_label in [(report_a_path, "ModA"), (report_b_path, "ModB")]:
+            cloned = dict(base_report)
+            cloned["mod"] = mod_label
+            target_path.write_text(json.dumps(cloned, indent=2) + "\n", encoding="utf-8")
+
+        a_at_commit = threading.Event()
+        real_atomic_write = delta_film.atomic_write_json
+        a_errors: list[BaseException] = []
+        b_errors: list[BaseException] = []
+
+        def failing_commit_for_a(path: Path, payload: dict):
+            if path == manifest_a:
+                a_at_commit.set()
+                time.sleep(0.08)
+                raise OSError("simulated disk full")
+            return real_atomic_write(path, payload)
+
+        def run_a() -> None:
+            try:
+                delta_film.approve_scenarios(
+                    manifest_a, report_a_path, mod_name="ModA", selected_stages={"s.alpha"}
+                )
+            except BaseException as error:
+                a_errors.append(error)
+
+        def run_b() -> None:
+            try:
+                delta_film.approve_scenarios(
+                    manifest_b, report_b_path, mod_name="ModB", selected_stages={"s.alpha"}
+                )
+            except BaseException as error:
+                b_errors.append(error)
+
+        with mock.patch.object(delta_film, "atomic_write_json", side_effect=failing_commit_for_a):
+            ta = threading.Thread(target=run_a)
+            tb = threading.Thread(target=run_b)
+            ta.start()
+            self.assertTrue(a_at_commit.wait(timeout=2.0))
+            tb.start()
+            ta.join()
+            tb.join()
+
+        self.assertEqual(len(a_errors), 1)
+        self.assertIsInstance(a_errors[0], delta_film.DeltaFilmError)
+        self.assertEqual(b_errors, [])
+        loaded_b = delta_film.load_manifest(manifest_b)
+        entry_b = loaded_b["scenarios"]["s.alpha"]
+        clip_b = sibling_dir / entry_b["clipPath"]
+        self.assertTrue(clip_b.is_file())
+        self.assertEqual(delta_film.sha256_file(clip_b), entry_b["clipSha256"])
+
         empty_dir = self.root / "empty_src"
         empty_dir.mkdir()
         with self.assertRaisesRegex(delta_film.DeltaFilmError, "no hashable files"):
@@ -601,6 +665,104 @@ class DeltaFilmTest(unittest.TestCase):
         (ignored_only_dir / "build" / "Generated.java").write_text("class Generated {}", encoding="utf-8")
         with self.assertRaisesRegex(delta_film.DeltaFilmError, "no hashable files"):
             delta_film.compute_source_hash("s.alpha", "2", [ignored_only_dir])
+
+    def test_malformed_report_scenario_values_are_rejected_without_touching_state(self) -> None:
+        video = self.root / "schema.mp4"
+        stages = make_multi_stage_video(video, [("s.one", "color=c=red", 0.5)], with_audio=False)
+        out = self.root / "schema_out"
+        delta_film.run_delta(
+            video,
+            self.manifest,
+            out,
+            stages_json_path=stages,
+            mod_name="SchemaMod",
+            shared_sources=[self.mod_logic],
+        )
+        valid_report = json.loads((out / "delta-report.json").read_text(encoding="utf-8"))
+        mutations: list[tuple[str, dict]] = [
+            ("missing_field", {"__delete__": "sourceHash"}),
+            ("blank_stage_id", {"stageId": "   "}),
+            ("wrong_slug", {"slug": "../escape"}),
+            ("blank_clip_path", {"clipPath": ""}),
+            ("bad_clip_sha", {"clipSha256": "not-a-sha"}),
+            ("bad_source_hash", {"sourceHash": None}),
+            ("bad_overlay", {"overlayVersion": []}),
+            ("bad_width", {"width": "invalid"}),
+            ("negative_height", {"height": -1}),
+            ("bool_frame_count", {"frameCount": False}),
+            ("zero_duration", {"durationSeconds": 0}),
+            ("null_duration", {"durationSeconds": None}),
+        ]
+        for label, patch in mutations:
+            with self.subTest(case=label):
+                mutated = json.loads(json.dumps(valid_report))
+                scenario = mutated["scenarios"][0]
+                if "__delete__" in patch:
+                    del scenario[patch["__delete__"]]
+                else:
+                    scenario.update(patch)
+                bad_report_path = self.root / f"bad-report-{label}.json"
+                bad_report_path.write_text(json.dumps(mutated, indent=2) + "\n", encoding="utf-8")
+                with self.assertRaises(delta_film.DeltaFilmError):
+                    delta_film.approve_scenarios(self.manifest, bad_report_path, mod_name="SchemaMod")
+                self.assertFalse(self.manifest.exists())
+                self.assertFalse((self.manifest.parent / "approved-clips").exists())
+
+    def test_trim_stages_system_exit_and_non_object_raw_events_become_delta_errors(self) -> None:
+        video = self.root / "raw_err.mp4"
+        make_multi_stage_video(video, [("a", "color=c=red", 1.0)], with_audio=False)
+        count = trim_stages.frame_count(video)
+        start_ms = 1_000_000
+
+        empty_log = self.root / "empty.log"
+        empty_log.write_text("no stage markers here\n", encoding="utf-8")
+        events = self.root / "raw_err.events.jsonl"
+        captions = self.root / "raw_err.captions.bin"
+        meta = self.root / "raw_err.json"
+        captions.write_bytes(b"MMCFCAP1" + struct.pack("<I", count) + struct.pack(f"<{count}I", *([1] * count)))
+        meta.write_text(json.dumps({
+            "events": str(events),
+            "frameCaptions": str(captions),
+            "boundaries": {"selectedStartEpochSeconds": start_ms / 1000.0},
+        }), encoding="utf-8")
+        events.write_text(
+            json.dumps({"event": "manifest", "time_millis": start_ms, "streams": ["ticks", "caption"]}) + "\n"
+            + json.dumps({"event": "tick", "time_millis": start_ms}) + "\n",
+            encoding="utf-8",
+        )
+        with self.assertRaises(delta_film.DeltaFilmError):
+            delta_film.run_delta(
+                video,
+                self.manifest,
+                self.root / "no_stage_out",
+                log_path=empty_log,
+                meta_path=meta,
+                shared_sources=[self.mod_logic],
+            )
+
+        valid_log = self.root / "valid.log"
+        valid_log.write_text(f"STAGE_START {start_ms + 100} a\nSTAGE_END {start_ms + 500} a\n", encoding="utf-8")
+        for bad_line in ("null", "[]"):
+            with self.subTest(bad_line=bad_line):
+                events.write_text(
+                    json.dumps({"event": "manifest", "time_millis": start_ms, "streams": ["ticks", "caption"]}) + "\n"
+                    + f"{bad_line}\n"
+                    + json.dumps({"event": "tick", "time_millis": start_ms}) + "\n",
+                    encoding="utf-8",
+                )
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr):
+                    code = delta_film.main([
+                        str(video),
+                        "--manifest", str(self.manifest),
+                        "--out", str(self.root / f"non_obj_{bad_line}"),
+                        "--log", str(valid_log),
+                        "--meta", str(meta),
+                        "--source", str(self.mod_logic),
+                    ])
+                self.assertEqual(code, delta_film.EXIT_INPUT_ERROR)
+                self.assertIn(str(events), stderr.getvalue())
+                self.assertIn("line 2", stderr.getvalue())
 
     def test_corrupt_video_malformed_stages_and_missing_ffmpeg_return_input_error(self) -> None:
         corrupt_mp4 = self.root / "corrupt.mp4"

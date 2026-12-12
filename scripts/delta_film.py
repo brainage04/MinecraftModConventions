@@ -24,6 +24,7 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -52,6 +53,7 @@ STATUS_UNCHANGED = "UNCHANGED"
 
 SKIPPED_DIRS = frozenset({".git", ".gradle", "build", "__pycache__", ".idea", ".vscode"})
 SLUG_UNSAFE_RE = re.compile(r"[^a-z0-9]+")
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
 SSIM_ALL_RE = re.compile(r"SSIM\s+Y:[0-9.]+\s+.*?\bAll:([0-9.]+)")
 
 
@@ -93,8 +95,9 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
 
 @contextlib.contextmanager
 def manifest_lock(manifest_path: Path):
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    lock_path = manifest_path.parent / f".{manifest_path.name}.lock"
+    manifest_dir = manifest_path.resolve().parent
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = manifest_dir / ".approved-clips.lock"
     with lock_path.open("a+", encoding="utf-8") as lock_file:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
         try:
@@ -108,6 +111,10 @@ def call_media(fn: Any, *args: Any, context: str, **kwargs: Any) -> Any:
         return fn(*args, **kwargs)
     except DeltaFilmError:
         raise
+    except SystemExit as error:
+        if error.code == 0:
+            raise
+        raise DeltaFilmError(f"{context} failed: {error}") from error
     except subprocess.CalledProcessError as error:
         stderr = (error.stderr or "").strip()
         detail = f": {stderr}" if stderr else ""
@@ -428,13 +435,11 @@ def compute_source_hash(
     digest = hashlib.sha256()
     digest.update(f"overlay_version={overlay_version}\n".encode("utf-8"))
     digest.update(f"stage_id={stage_id}\n".encode("utf-8"))
-    hashed_units = 0
 
     for label, file_path in collect_files(shared_sources, source_root):
         digest.update(f"shared:{label}\n".encode("utf-8"))
         digest.update(file_path.read_bytes())
         digest.update(b"\n")
-        hashed_units += 1
 
     if scenario_spec:
         if ":" in scenario_spec and not Path(scenario_spec).exists():
@@ -447,18 +452,12 @@ def compute_source_hash(
             digest.update(f"scenario_method:{label}:{method_name}\n".encode("utf-8"))
             digest.update(body.encode("utf-8"))
             digest.update(b"\n")
-            hashed_units += 1
         else:
             for label, file_path in collect_files([Path(scenario_spec)], source_root):
                 digest.update(f"scenario:{label}\n".encode("utf-8"))
                 digest.update(file_path.read_bytes())
                 digest.update(b"\n")
-                hashed_units += 1
 
-    if hashed_units == 0:
-        raise DeltaFilmError(
-            f"Scenario {stage_id!r} hashed zero source files; pass non-empty --source and/or --scenario-source"
-        )
     return digest.hexdigest()
 
 
@@ -1013,6 +1012,49 @@ REQUIRED_REPORT_SCENARIO_FIELDS = frozenset({
 })
 
 
+def validate_report_scenario(entry: Any, report_path: Path) -> None:
+    if not isinstance(entry, dict):
+        raise DeltaFilmError(f"Malformed scenario entry in {report_path}: {entry!r}")
+    missing = sorted(REQUIRED_REPORT_SCENARIO_FIELDS - set(entry))
+    if missing:
+        raise DeltaFilmError(
+            f"Malformed scenario entry in {report_path}: missing {', '.join(missing)}"
+        )
+    stage_id = entry["stageId"]
+    if not isinstance(stage_id, str) or not stage_id.strip():
+        raise DeltaFilmError(f"Malformed stageId in {report_path}: {stage_id!r}")
+    expected_slug = slugify(stage_id)
+    if not isinstance(entry["slug"], str) or entry["slug"] != expected_slug:
+        raise DeltaFilmError(
+            f"Malformed slug for {stage_id!r} in {report_path}: expected {expected_slug!r}, got {entry['slug']!r}"
+        )
+    if not isinstance(entry["clipPath"], str) or not entry["clipPath"].strip():
+        raise DeltaFilmError(f"Malformed clipPath for {stage_id!r} in {report_path}: {entry['clipPath']!r}")
+    for hash_field in ("clipSha256", "sourceHash"):
+        value = entry[hash_field]
+        if not isinstance(value, str) or not SHA256_HEX_RE.fullmatch(value):
+            raise DeltaFilmError(f"Malformed {hash_field} for {stage_id!r} in {report_path}: {value!r}")
+    overlay = entry["overlayVersion"]
+    if not isinstance(overlay, str) or not overlay.strip():
+        raise DeltaFilmError(f"Malformed overlayVersion for {stage_id!r} in {report_path}: {overlay!r}")
+    for int_field in ("width", "height", "frameCount"):
+        value = parse_strict_int(entry[int_field], int_field, f"Scenario {stage_id!r} in {report_path}")
+        if value <= 0:
+            raise DeltaFilmError(
+                f"Scenario {stage_id!r} in {report_path}: field {int_field!r} must be positive, got {value!r}"
+            )
+    duration = entry["durationSeconds"]
+    if (
+        isinstance(duration, bool)
+        or not isinstance(duration, (int, float))
+        or not math.isfinite(duration)
+        or duration <= 0
+    ):
+        raise DeltaFilmError(
+            f"Scenario {stage_id!r} in {report_path}: field 'durationSeconds' must be finite and positive, got {duration!r}"
+        )
+
+
 def approve_scenarios(
     manifest_path: Path,
     report_path: Path,
@@ -1033,17 +1075,7 @@ def approve_scenarios(
     if not isinstance(scenarios, list) or not scenarios:
         raise DeltaFilmError(f"Delta report {report_path} contains no scenarios")
     for entry in scenarios:
-        if not isinstance(entry, dict):
-            raise DeltaFilmError(f"Malformed scenario entry in {report_path}: {entry!r}")
-        missing = sorted(REQUIRED_REPORT_SCENARIO_FIELDS - set(entry))
-        if missing:
-            raise DeltaFilmError(
-                f"Malformed scenario entry in {report_path}: missing {', '.join(missing)}"
-            )
-        if not isinstance(entry["stageId"], str) or not entry["stageId"].strip():
-            raise DeltaFilmError(f"Malformed stageId in {report_path}: {entry['stageId']!r}")
-        if not isinstance(entry["slug"], str) or not entry["slug"].strip():
-            raise DeltaFilmError(f"Malformed slug in {report_path}: {entry['slug']!r}")
+        validate_report_scenario(entry, report_path)
 
     require_unique_stage_ids([item["stageId"] for item in scenarios])
     known_ids = {item["stageId"] for item in scenarios}
@@ -1136,6 +1168,10 @@ def approve_scenarios(
                 new_manifest["mod"] = effective_mod
             new_manifest["overlayStandardVersion"] = report.get("overlayStandardVersion", OVERLAY_STANDARD_VERSION)
             atomic_write_json(manifest_path, new_manifest)
+        except OSError as error:
+            for created in created_files:
+                created.unlink(missing_ok=True)
+            raise DeltaFilmError(f"Failed to write approval for {manifest_path}: {error}") from error
         except Exception:
             for created in created_files:
                 created.unlink(missing_ok=True)

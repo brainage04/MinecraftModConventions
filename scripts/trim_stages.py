@@ -117,6 +117,8 @@ def read_event_log(path: Path) -> list:
             event = json.loads(line)
         except ValueError as failure:
             raise SystemExit(f"R5 not evaluated: {path} line {number} is not a JSON event ({failure})")
+        if not isinstance(event, dict):
+            raise SystemExit(f"R5 not evaluated: {path} line {number} is not a JSON object")
         kind = event.get("event")
         if kind in ("tick", "caption") and not isinstance(event.get("time_millis"), (int, float)):
             raise SystemExit(f"R5 not evaluated: {path} line {number} is a {kind} with no time_millis")
