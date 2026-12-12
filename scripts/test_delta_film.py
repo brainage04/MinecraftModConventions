@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import io
 import json
 import shutil
@@ -8,7 +9,6 @@ import struct
 import subprocess
 import tempfile
 import threading
-import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -563,17 +563,39 @@ class DeltaFilmTest(unittest.TestCase):
         )
         report_path = out / "delta-report.json"
         errors: list[BaseException] = []
-        first_entered = threading.Event()
+        first_in_critical = threading.Event()
+        second_probed = threading.Event()
+        release_first = threading.Event()
+        second_observed_contention = False
         real_load_manifest = delta_film.load_manifest
+        real_flock = fcntl.flock
+        first_tid: list[int] = []
 
-        def delayed_first_load(path: Path):
+        def tracked_load(path: Path):
             data = real_load_manifest(path)
-            if not first_entered.is_set():
-                first_entered.set()
-                time.sleep(0.08)
+            if first_tid and threading.get_ident() == first_tid[0]:
+                first_in_critical.set()
+                release_first.wait(timeout=5.0)
             return data
 
-        def worker(stage_id: str) -> None:
+        def probing_flock(fd: int, op: int) -> None:
+            nonlocal second_observed_contention
+            if op == fcntl.LOCK_EX and first_tid and threading.get_ident() != first_tid[0]:
+                try:
+                    real_flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    second_observed_contention = True
+                    second_probed.set()
+                    real_flock(fd, fcntl.LOCK_EX)
+                    return
+                second_observed_contention = False
+                second_probed.set()
+                return
+            real_flock(fd, op)
+
+        def worker(stage_id: str, is_first: bool) -> None:
+            if is_first:
+                first_tid.append(threading.get_ident())
             try:
                 delta_film.approve_scenarios(
                     self.manifest, report_path, mod_name="ConcMod", selected_stages={stage_id}
@@ -581,14 +603,26 @@ class DeltaFilmTest(unittest.TestCase):
             except BaseException as error:
                 errors.append(error)
 
-        with mock.patch.object(delta_film, "load_manifest", side_effect=delayed_first_load):
-            t1 = threading.Thread(target=worker, args=("s.alpha",))
-            t2 = threading.Thread(target=worker, args=("s.beta",))
-            t1.start()
-            self.assertTrue(first_entered.wait(timeout=2.0))
-            t2.start()
-            t1.join()
-            t2.join()
+        with (
+            mock.patch.object(delta_film, "load_manifest", side_effect=tracked_load),
+            mock.patch.object(delta_film.fcntl, "flock", side_effect=probing_flock),
+        ):
+            t1 = threading.Thread(target=worker, args=("s.alpha", True))
+            t2 = threading.Thread(target=worker, args=("s.beta", False))
+            try:
+                t1.start()
+                self.assertTrue(first_in_critical.wait(timeout=5.0))
+                t2.start()
+                self.assertTrue(second_probed.wait(timeout=5.0))
+            finally:
+                release_first.set()
+                if t1.is_alive():
+                    t1.join(timeout=5.0)
+                if t2.is_alive():
+                    t2.join(timeout=5.0)
+            self.assertFalse(t1.is_alive())
+            self.assertFalse(t2.is_alive())
+            self.assertTrue(second_observed_contention)
         self.assertEqual(errors, [])
 
         final_manifest = delta_film.load_manifest(self.manifest)
@@ -610,18 +644,38 @@ class DeltaFilmTest(unittest.TestCase):
             target_path.write_text(json.dumps(cloned, indent=2) + "\n", encoding="utf-8")
 
         a_at_commit = threading.Event()
+        b_probed = threading.Event()
+        release_a = threading.Event()
+        b_observed_contention = False
         real_atomic_write = delta_film.atomic_write_json
         a_errors: list[BaseException] = []
         b_errors: list[BaseException] = []
+        a_tid: list[int] = []
 
         def failing_commit_for_a(path: Path, payload: dict):
             if path == manifest_a:
                 a_at_commit.set()
-                time.sleep(0.08)
+                release_a.wait(timeout=5.0)
                 raise OSError("simulated disk full")
             return real_atomic_write(path, payload)
 
+        def probing_sibling_flock(fd: int, op: int) -> None:
+            nonlocal b_observed_contention
+            if op == fcntl.LOCK_EX and a_tid and threading.get_ident() != a_tid[0]:
+                try:
+                    real_flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    b_observed_contention = True
+                    b_probed.set()
+                    real_flock(fd, fcntl.LOCK_EX)
+                    return
+                b_observed_contention = False
+                b_probed.set()
+                return
+            real_flock(fd, op)
+
         def run_a() -> None:
+            a_tid.append(threading.get_ident())
             try:
                 delta_film.approve_scenarios(
                     manifest_a, report_a_path, mod_name="ModA", selected_stages={"s.alpha"}
@@ -637,14 +691,26 @@ class DeltaFilmTest(unittest.TestCase):
             except BaseException as error:
                 b_errors.append(error)
 
-        with mock.patch.object(delta_film, "atomic_write_json", side_effect=failing_commit_for_a):
+        with (
+            mock.patch.object(delta_film, "atomic_write_json", side_effect=failing_commit_for_a),
+            mock.patch.object(delta_film.fcntl, "flock", side_effect=probing_sibling_flock),
+        ):
             ta = threading.Thread(target=run_a)
             tb = threading.Thread(target=run_b)
-            ta.start()
-            self.assertTrue(a_at_commit.wait(timeout=2.0))
-            tb.start()
-            ta.join()
-            tb.join()
+            try:
+                ta.start()
+                self.assertTrue(a_at_commit.wait(timeout=5.0))
+                tb.start()
+                self.assertTrue(b_probed.wait(timeout=5.0))
+            finally:
+                release_a.set()
+                if ta.is_alive():
+                    ta.join(timeout=5.0)
+                if tb.is_alive():
+                    tb.join(timeout=5.0)
+            self.assertFalse(ta.is_alive())
+            self.assertFalse(tb.is_alive())
+            self.assertTrue(b_observed_contention)
 
         self.assertEqual(len(a_errors), 1)
         self.assertIsInstance(a_errors[0], delta_film.DeltaFilmError)
@@ -692,6 +758,7 @@ class DeltaFilmTest(unittest.TestCase):
             ("bool_frame_count", {"frameCount": False}),
             ("zero_duration", {"durationSeconds": 0}),
             ("null_duration", {"durationSeconds": None}),
+            ("overflow_duration", {"durationSeconds": 10**400}),
         ]
         for label, patch in mutations:
             with self.subTest(case=label):
@@ -707,6 +774,26 @@ class DeltaFilmTest(unittest.TestCase):
                     delta_film.approve_scenarios(self.manifest, bad_report_path, mod_name="SchemaMod")
                 self.assertFalse(self.manifest.exists())
                 self.assertFalse((self.manifest.parent / "approved-clips").exists())
+
+        blocked_dir = self.root / "blocked_staging"
+        blocked_dir.mkdir()
+        blocked_manifest = blocked_dir / "approved-scenarios.json"
+        (blocked_dir / "approved-clips").write_text("not a directory", encoding="utf-8")
+        with self.assertRaises(delta_film.DeltaFilmError):
+            delta_film.approve_scenarios(blocked_manifest, out / "delta-report.json", mod_name="SchemaMod")
+        self.assertFalse(blocked_manifest.exists())
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = delta_film.main([
+                "--approve",
+                "--manifest", str(blocked_manifest),
+                "--report", str(out / "delta-report.json"),
+                "--mod", "SchemaMod",
+            ])
+        self.assertEqual(code, delta_film.EXIT_INPUT_ERROR)
+        self.assertIn("error:", stderr.getvalue())
+        self.assertFalse(blocked_manifest.exists())
 
     def test_trim_stages_system_exit_and_non_object_raw_events_become_delta_errors(self) -> None:
         video = self.root / "raw_err.mp4"

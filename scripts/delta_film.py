@@ -96,14 +96,23 @@ def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
 @contextlib.contextmanager
 def manifest_lock(manifest_path: Path):
     manifest_dir = manifest_path.resolve().parent
-    manifest_dir.mkdir(parents=True, exist_ok=True)
     lock_path = manifest_dir / ".approved-clips.lock"
-    with lock_path.open("a+", encoding="utf-8") as lock_file:
-        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+    try:
+        manifest_dir.mkdir(parents=True, exist_ok=True)
+        lock_file = lock_path.open("a+", encoding="utf-8")
+    except OSError as error:
+        raise DeltaFilmError(f"Failed to open approval lock {lock_path}: {error}") from error
+    try:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        except OSError as error:
+            raise DeltaFilmError(f"Failed to acquire approval lock {lock_path}: {error}") from error
         try:
             yield
         finally:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    finally:
+        lock_file.close()
 
 
 def call_media(fn: Any, *args: Any, context: str, **kwargs: Any) -> Any:
@@ -1044,12 +1053,17 @@ def validate_report_scenario(entry: Any, report_path: Path) -> None:
                 f"Scenario {stage_id!r} in {report_path}: field {int_field!r} must be positive, got {value!r}"
             )
     duration = entry["durationSeconds"]
-    if (
-        isinstance(duration, bool)
-        or not isinstance(duration, (int, float))
-        or not math.isfinite(duration)
-        or duration <= 0
-    ):
+    if isinstance(duration, bool) or not isinstance(duration, (int, float)):
+        raise DeltaFilmError(
+            f"Scenario {stage_id!r} in {report_path}: field 'durationSeconds' must be finite and positive, got {duration!r}"
+        )
+    try:
+        duration_float = float(duration)
+    except OverflowError as error:
+        raise DeltaFilmError(
+            f"Scenario {stage_id!r} in {report_path}: field 'durationSeconds' must be finite and positive, got {duration!r}"
+        ) from error
+    if not math.isfinite(duration_float) or duration_float <= 0:
         raise DeltaFilmError(
             f"Scenario {stage_id!r} in {report_path}: field 'durationSeconds' must be finite and positive, got {duration!r}"
         )
@@ -1105,9 +1119,7 @@ def approve_scenarios(
             src_clip = Path(str(item["clipPath"]))
             if not src_clip.is_file():
                 raise DeltaFilmError(f"Cannot approve {stage_id!r}: clip file missing at {src_clip}")
-            expected_sha = str(item.get("clipSha256") or "")
-            if not expected_sha:
-                raise DeltaFilmError(f"Cannot approve {stage_id!r}: report is missing clipSha256")
+            expected_sha = item["clipSha256"]
             actual_sha = sha256_file(src_clip)
             if actual_sha != expected_sha:
                 raise DeltaFilmError(
@@ -1118,11 +1130,11 @@ def approve_scenarios(
 
         manifest_dir = manifest_path.resolve().parent
         ref_dir = manifest_dir / "approved-clips"
-        ref_dir.mkdir(parents=True, exist_ok=True)
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         created_files: list[Path] = []
         updated_scenarios = dict(manifest["scenarios"])
         try:
+            ref_dir.mkdir(parents=True, exist_ok=True)
             for item, src_clip, actual_sha in to_approve:
                 stage_id = item["stageId"]
                 slug = item["slug"]
@@ -1168,13 +1180,18 @@ def approve_scenarios(
                 new_manifest["mod"] = effective_mod
             new_manifest["overlayStandardVersion"] = report.get("overlayStandardVersion", OVERLAY_STANDARD_VERSION)
             atomic_write_json(manifest_path, new_manifest)
-        except OSError as error:
+        except Exception as error:
+            rollback_errors: list[str] = []
             for created in created_files:
-                created.unlink(missing_ok=True)
-            raise DeltaFilmError(f"Failed to write approval for {manifest_path}: {error}") from error
-        except Exception:
-            for created in created_files:
-                created.unlink(missing_ok=True)
+                try:
+                    created.unlink(missing_ok=True)
+                except OSError as unlink_error:
+                    rollback_errors.append(f"{created}: {unlink_error}")
+            if isinstance(error, DeltaFilmError):
+                raise
+            if isinstance(error, OSError):
+                suffix = f" (rollback errors: {'; '.join(rollback_errors)})" if rollback_errors else ""
+                raise DeltaFilmError(f"Failed to write approval for {manifest_path}: {error}{suffix}") from error
             raise
 
     return {
