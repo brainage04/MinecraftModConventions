@@ -50,7 +50,6 @@ class RecordingPerformanceStatsTest {
         RecordingPerformanceStats stats = new RecordingPerformanceStats();
         stats.recordEnvironment("NVIDIA GeForce RTX 3080", false, 3, 1920, 1080, 70, 0.0);
         stats.add(60, 16.0, STEADY, MB, MB, 0);
-        // Temporary drift to guiScale 2 mid-recording, then restored to 3 before finishing.
         stats.recordEnvironment("NVIDIA GeForce RTX 3080", false, 2, 1920, 1080, 90, 0.0);
         stats.add(60, 16.0, STEADY, MB, MB, 1);
         stats.recordEnvironment("NVIDIA GeForce RTX 3080", false, 3, 1920, 1080, 70, 0.0);

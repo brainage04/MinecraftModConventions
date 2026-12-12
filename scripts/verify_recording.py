@@ -251,7 +251,6 @@ def verify_recording(
     def record(name: str, passed: bool, detail: str) -> None:
         checks.append({"check": name, "status": "PASS" if passed else "FAIL", "detail": detail})
 
-    # 1. Resolution
     res_ok = video_info["width"] == expected_width and video_info["height"] == expected_height
     record(
         "resolution",
@@ -259,7 +258,6 @@ def verify_recording(
         f"{video_info['width']}x{video_info['height']} (expected {expected_width}x{expected_height})",
     )
 
-    # 2. Nominal container FPS (unrounded comparison)
     fps_ok = abs(video_info["rawNominalFps"] - expected_fps) <= SHOWCASE_FPS_TOLERANCE
     record(
         "nominal_fps",
@@ -267,7 +265,6 @@ def verify_recording(
         f"{video_info['rawNominalFps']:.3f} fps (expected {expected_fps} +/- {SHOWCASE_FPS_TOLERANCE:.1f})",
     )
 
-    # 3. Effective unique FPS via mpdecimate (unrounded comparison)
     unique_ok = fps_info["rawEffectiveUniqueFps"] >= min_unique_fps
     record(
         "effective_unique_fps",
@@ -296,30 +293,28 @@ def verify_recording(
     else:
         boundaries = meta.get("boundaries") or {}
 
-        # 4. Renderer / GPU check (fail closed if missing)
-        renderer = meta.get("glRenderer") or boundaries.get("perfRenderer")
+        raw_gl_renderer = meta.get("glRenderer")
+        raw_perf_renderer = boundaries.get("perfRenderer")
+        renderer = (
+            (str(raw_gl_renderer).strip() if raw_gl_renderer is not None else "")
+            or (str(raw_perf_renderer).strip() if raw_perf_renderer is not None else "")
+        )
         software_flag = str(boundaries.get("perfSoftwareRenderer", "")).strip().lower() == "true"
-        software = software_flag or is_software_renderer(str(renderer) if renderer else None)
+        software = software_flag or is_software_renderer(renderer or None)
         if not renderer and not software_flag:
-            record(
-                "renderer",
-                allow_software_renderer,
-                "missing from metadata/boundaries" + (" (allowed by flag)" if allow_software_renderer else ""),
-            )
+            record("renderer", False, "missing from metadata/boundaries")
         else:
             renderer_ok = allow_software_renderer or not software
-            label = str(renderer) if renderer else "software rasterizer"
+            label = renderer if renderer else "software rasterizer"
             note = " (allowed by flag)" if (software and allow_software_renderer) else ""
             record("renderer", renderer_ok, f"{label}{note}")
 
-        # 5. Profile check (fail closed if missing)
         if meta.get("profile") is None or str(meta["profile"]).strip() == "":
             record("profile", False, "missing from metadata")
         else:
             profile = str(meta["profile"]).strip()
             record("profile", profile == SHOWCASE_PROFILE, f"{profile!r} (expected {SHOWCASE_PROFILE!r})")
 
-        # 6. guiScale consistency check across metadata, boundaries, and options.txt
         observed_scales: dict[str, int] = {}
         if meta.get("guiScale") is not None:
             observed_scales["metadata.guiScale"] = parse_int_value(meta["guiScale"], "metadata.guiScale")
@@ -339,7 +334,6 @@ def verify_recording(
             summary = ", ".join(f"{source}={value}" for source, value in observed_scales.items())
             record("gui_scale", not mismatches, f"{summary} (expected {expected_gui_scale})")
 
-        # 7. Original client window dimensions
         raw_win_w = boundaries.get("perfWindowWidth")
         raw_win_h = boundaries.get("perfWindowHeight")
         if raw_win_w is None or raw_win_h is None:
@@ -357,7 +351,6 @@ def verify_recording(
                 f"{win_w}x{win_h} (expected {expected_width}x{expected_height})",
             )
 
-        # 8. FOV & fovEffectScale consistency
         if boundaries.get("perfFov") is None:
             record("fov", False, f"missing perfFov in boundaries (expected {expected_fov})")
         else:
@@ -378,7 +371,6 @@ def verify_recording(
                 f"{fov_scale:.2f} (expected {SHOWCASE_FOV_EFFECT_SCALE:.2f})",
             )
 
-        # 9. Recording-wide mid-take settings consistency
         raw_consistent = boundaries.get("perfSettingsConsistent")
         if raw_consistent is None:
             record("settings_consistency", False, "missing perfSettingsConsistent in boundaries")
@@ -388,7 +380,6 @@ def verify_recording(
             detail = "consistent across all sampled frames" if consistent else f"drifted during capture ({drift or 'unspecified'})"
             record("settings_consistency", consistent, detail)
 
-        # 10. Overlay standard version
         overlay_version = meta.get("overlayStandardVersion") or boundaries.get("perfOverlayStandardVersion")
         if overlay_version is None or str(overlay_version).strip() == "":
             record(
