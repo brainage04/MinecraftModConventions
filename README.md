@@ -4,6 +4,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
+**3.8.5 unifies the showcase and delta films and trims the production source.** Showcase recordings share one standard (HUD scale, performance overlay, GPU diagnostics and a unique-FPS gate), and `scripts/delta_film.py` reviews delta films with content-addressed approvals, a shared approval lock and OSError guards around lock setup and rollback. Production comments and duplicated quality source checks (the Fleet Bloat cleanup) are cut.
+
 **3.8.4 preserves repository-specific workflows and licenses.** `DebugHudBackport` keeps its Minecraft 1.16.1 Java 8 build and release workflows and its Mojang assets exclusion clause. `TwitchPlaysMinecraft` keeps its license's joint copyright notice.
 
 **3.8.3 repoints the conventions check at the template's `main` build trigger.** `scripts/conventions-template-ref` names the `ModernMinecraftModTemplate` commit that pins the shared workflows at 3.8.3 and keeps `branches: [main]` in its `build.yml`, so the check no longer fails mods whose build runs on `main`. The `HudRendererLib` exception for `.github/workflows/release.yml` now says it publishes to Maven Central in its own job besides the shared release.
