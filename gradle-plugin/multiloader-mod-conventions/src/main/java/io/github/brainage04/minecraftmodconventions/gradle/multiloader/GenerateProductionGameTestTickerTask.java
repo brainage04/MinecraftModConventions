@@ -12,12 +12,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * Generates the NeoForge {@code gametest} source set's GameTest ticker. A production NeoForge server never ticks
- * GameTests (NeoForge's {@code GameTestHooks.isGametestEnabled()} is false in production), so a production GameTest
- * server would start its tests and wait for them forever. The generated subscriber ticks them on the GameTest
- * server whenever NeoForge does not; in development NeoForge ticks them itself and the subscriber does nothing.
- */
 @DisableCachingByDefault(because = "Writes one small source file; caching costs more than regenerating it")
 public abstract class GenerateProductionGameTestTickerTask extends DefaultTask {
     static final String PACKAGE = "io.github.brainage04.minecraftmodconventions.neoforge.gametest";

@@ -27,7 +27,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Produces deterministic Modrinth project create/update payloads from Fabric metadata. */
 @DisableCachingByDefault(because = "README links are resolved against files that are not declared inputs")
 public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -55,7 +54,6 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
     @Optional
     public abstract RegularFileProperty getIconFile();
 
-    /** Repo root: the base of root-relative README links and the bound every README link must stay inside. */
     @Internal
     public abstract DirectoryProperty getRepositoryRoot();
 
@@ -171,7 +169,6 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
         }
         return value.getAsJsonObject();
     }
-
 
     private static JsonObject object(JsonObject source, String name) {
         return source.has(name) && source.get(name).isJsonObject()

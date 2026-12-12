@@ -10,13 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 
-/**
- * What the recorder's child build is started with. The child is a separate {@code ./gradlew} run
- * that reads only gradle.properties, so everything the outer build was started with that changes
- * what it resolves or compiles has to be repeated here, or the child silently runs something else:
- * the {@code -P} properties, the system properties, {@code --offline}, {@code --refresh-dependencies},
- * the init scripts, the Gradle user home and {@code --include-build}.
- */
 final class ChildBuildArguments {
     private static final Pattern SECRET_NAME = Pattern.compile("(?i).*(password|passwd|secret|token|key|credential).*");
     private static final String REDACTED = "<redacted>";
@@ -24,11 +17,6 @@ final class ChildBuildArguments {
     private ChildBuildArguments() {
     }
 
-    /**
-     * The arguments for {@code project}'s outer build. {@code excludedProperty} is a property the
-     * caller sets itself, and {@code helperVersion} is the runtime helper version this build resolved
-     * (null when none), which wins over whatever the start parameters hold for it.
-     */
     static List<String> from(Project project, String excludedProperty, String helperVersion) {
         StartParameter start = project.getGradle().getStartParameter();
         List<String> arguments = new ArrayList<>();
@@ -64,7 +52,6 @@ final class ChildBuildArguments {
         return arguments;
     }
 
-    /** The same arguments with the value of every secret-looking property or system property hidden. */
     static List<String> redacted(List<String> arguments) {
         List<String> shown = new ArrayList<>();
         for (String argument : arguments) {

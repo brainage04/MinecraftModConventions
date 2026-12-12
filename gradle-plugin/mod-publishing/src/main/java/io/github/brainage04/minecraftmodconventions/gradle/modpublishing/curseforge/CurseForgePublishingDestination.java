@@ -4,7 +4,6 @@ import io.github.brainage04.minecraftmodconventions.gradle.modpublishing.Publish
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 
-/** CurseForge file destination settings. */
 public abstract class CurseForgePublishingDestination extends PublishingDestination {
 
     public abstract Property<String> getProjectId();

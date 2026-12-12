@@ -17,13 +17,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Notes the sounds a traced recording plays, and keeps a recorded game on its loopback device. The
- * engine reopens its device when the system's device list changes and the current device is not in
- * it ({@code SoundEngine.shouldChangeDevice}, {@code SoundEngine.java:181-213} in the 26.3
- * sources), and a loopback device is not an enumerated output device, so any change (the recorder's
- * own sink appearing, for one) would restart the sound in the middle of a recording.
- */
 @Mixin(SoundEngine.class)
 public abstract class RecordingSoundEngineMixin {
     @Shadow @Final private SoundEngineExecutor executor;
@@ -70,6 +63,7 @@ public abstract class RecordingSoundEngineMixin {
         ClientGameTestRecordingSession.notePlayedSound(instance.getIdentifier().toString());
     }
 
+    // Loopback devices are not enumerated, so shouldChangeDevice (SoundEngine.java:181-214) would reopen mid-take.
     @Inject(method = "shouldChangeDevice", at = @At("HEAD"), cancellable = true)
     private void recordingKeepLoopback(final CallbackInfoReturnable<Boolean> cir) {
         if (GameCaptureAudio.isEnabled()) {

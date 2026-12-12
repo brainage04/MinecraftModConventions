@@ -10,13 +10,6 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * The display environment of every automated client launch (GameTests and recordings). Since 26.3 the client opens
- * its window through SDL3, which prefers Wayland whenever {@code WAYLAND_DISPLAY} is set: launched from a desktop
- * session, a client meant for Xvfb (or the recorder's display) would open on the desktop instead. On Linux such a
- * launch therefore uses SDL's X11 driver on {@code DISPLAY}, which Xvfb, the recorder and XWayland all provide. Other
- * systems have no X11 driver and are left alone.
- */
 public final class ClientLaunchEnvironment {
     private static final String XVFB_RUN = "xvfb-run";
 
@@ -33,11 +26,6 @@ public final class ClientLaunchEnvironment {
         useX11(environment, System.getProperty("os.name", ""));
     }
 
-    /**
-     * A production client runs on a private X server that {@code xvfb-run -a} starts for it, whatever {@code DISPLAY}
-     * the build inherited, so a missing {@code xvfb-run} fails the task with the way out instead of a launch error.
-     * Other systems have no X server to start and are left alone.
-     */
     public static void requireXvfbRun() {
         requireXvfbRun(System.getProperty("os.name", ""), System.getenv("PATH"));
     }

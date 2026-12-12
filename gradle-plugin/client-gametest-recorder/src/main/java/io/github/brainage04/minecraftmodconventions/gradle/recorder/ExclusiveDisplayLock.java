@@ -9,15 +9,6 @@ import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
-/**
- * An exclusive claim on a recording X display, held for the whole client run.
- *
- * <p>Two recordings that share a display both draw on it, and x11grab would capture a mix of the two
- * clients without saying so. A recorder therefore takes the display's lock, and the second one falls
- * back to its own virtual display instead of waiting: a waiting job would hold a heavy slot until the
- * first recording ended, while the fallback still produces a usable take and names the reason in the
- * recording's metadata.
- */
 final class ExclusiveDisplayLock implements AutoCloseable {
     private static final String LOCK_PREFIX = ".gtr-recording-display-";
 
@@ -29,7 +20,6 @@ final class ExclusiveDisplayLock implements AutoCloseable {
         this.lock = lock;
     }
 
-    /** The lock file of a display: {@code /tmp/.gtr-recording-display-1.lock} for {@code :1}. */
     static File lockFile(String display) {
         String name = display == null ? "" : display.strip();
         if (name.startsWith(":")) {
@@ -42,11 +32,6 @@ final class ExclusiveDisplayLock implements AutoCloseable {
         return new File(System.getProperty("java.io.tmpdir", "/tmp"), LOCK_PREFIX + name + ".lock");
     }
 
-    /**
-     * Takes the display's lock without waiting, or returns null when another recording holds it. A
-     * lock file that cannot be opened throws, because that is an environment problem and the caller
-     * must not record on the display without holding it.
-     */
     static ExclusiveDisplayLock tryAcquire(String display) {
         Path path = lockFile(display).toPath();
         FileChannel channel = null;
@@ -72,7 +57,6 @@ final class ExclusiveDisplayLock implements AutoCloseable {
         try {
             lock.release();
         } catch (IOException exception) {
-            // Closing the channel releases the lock as well.
         }
         closeQuietly(channel);
     }
@@ -84,7 +68,6 @@ final class ExclusiveDisplayLock implements AutoCloseable {
         try {
             channel.close();
         } catch (IOException exception) {
-            // Nothing else holds this channel.
         }
     }
 }

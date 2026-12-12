@@ -2,17 +2,6 @@ package io.github.brainage04.minecraftmodconventions;
 
 import java.util.Arrays;
 
-/**
- * The decision behind R6, with no game state: it is fed the value of every {@link FilmProfile} setting each client
- * tick ({@link #check}) and says which to put back, and it keeps what a stage and a take have to answer for.
- *
- * <p>A setting that differs from its held value is put back at once. It is also a violation, reported once per stage
- * with the value first seen, unless the film opted out of it for the stage ({@link #allow} with {@code forTake}
- * false) or for the whole take. A stage's opt-out ends with the stage and the value is then put back without a
- * violation. Drift while no stage is open is kept for {@link #outsideFailure}.
- *
- * <p>{@link #check} writes into arrays sized once and allocates nothing.
- */
 final class FilmProfileGuard {
     private final long[] held = new long[FilmProfile.COUNT];
     private final boolean[] allowedInStage = new boolean[FilmProfile.COUNT];
@@ -24,7 +13,6 @@ final class FilmProfileGuard {
     private final Violations inStage = new Violations();
     private final Violations outside = new Violations();
 
-    /** The settings that drifted in one scope, each once, in the order they drifted. */
     private static final class Violations {
         private final boolean[] reported = new boolean[FilmProfile.COUNT];
         private final long[] seen = new long[FilmProfile.COUNT];
@@ -45,12 +33,6 @@ final class FilmProfileGuard {
         }
     }
 
-    /**
-     * Starts holding the profile: a setting held from launch takes its value from {@code launch}, a fixed one keeps
-     * the profile's. Returns the mask, one bit per {@link FilmProfile#ordinal()}, of the settings whose value in
-     * {@code launch} differs from what is now held, which the caller writes. Forgets every earlier violation and
-     * opt-out.
-     */
     long begin(long[] launch) {
         long mask = 0;
         for (FilmProfile setting : FilmProfile.ALL) {
@@ -69,27 +51,19 @@ final class FilmProfileGuard {
         return mask;
     }
 
-    /** The value {@code setting} is held at. */
     long held(int setting) {
         return held[setting];
     }
 
-    /** Lets the film change {@code setting} until the open stage ends, or until the take ends when {@code forTake}. */
     void allow(FilmProfile setting, boolean forTake) {
         (forTake ? allowedForTake : allowedInStage)[setting.ordinal()] = true;
     }
 
-    /** A stage starts: no opt-out of an earlier stage and none of its violations carry over. */
     void openStage() {
         Arrays.fill(allowedInStage, false);
         inStage.clear();
     }
 
-    /**
-     * The stage ends. Returns its R6 failure, one line for each setting that drifted, or null. A setting the stage
-     * opted out of and left at a value {@link #check} saw is put back without a violation at the first comparison
-     * after, even when the next stage has opened by then; any other value is a new change and is reported.
-     */
     String closeStage(String stageId) {
         String failure = null;
         if (inStage.count > 0) {
@@ -108,10 +82,6 @@ final class FilmProfileGuard {
         return failure;
     }
 
-    /**
-     * One client tick's comparison: {@code current} holds every setting's value by {@link FilmProfile#ordinal()}.
-     * Returns the mask of the settings the caller puts back to {@link #held}. Does nothing before {@link #begin}.
-     */
     long check(long[] current, boolean stageOpen) {
         if (!begun) {
             return 0;
@@ -149,7 +119,6 @@ final class FilmProfileGuard {
         return mask;
     }
 
-    /** The R6 failure of the settings that drifted while no stage was open, or null. Called at the take's end. */
     String outsideFailure() {
         if (outside.count == 0) {
             return null;

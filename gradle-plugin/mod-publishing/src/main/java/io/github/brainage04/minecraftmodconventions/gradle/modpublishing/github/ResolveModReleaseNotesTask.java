@@ -22,7 +22,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Resolves explicit, annotated-tag, or GitHub-generated release notes in that precedence order. */
 @DisableCachingByDefault(because = "Git tag and generated GitHub release notes are external state")
 public abstract class ResolveModReleaseNotesTask extends DefaultTask {
     @Input

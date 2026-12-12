@@ -22,7 +22,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** Configures recording support for Fabric client GameTests. */
 public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
     public static final String PLUGIN_ID = "io.github.brainage04.client-gametest-recorder";
     private static final String PRODUCTION_GAMETESTS_PLUGIN_ID = "io.github.brainage04.production-gametests";
@@ -73,8 +72,6 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             task.getOutputs().upToDateWhen(_ -> false);
         });
 
-        // Loom's development runClientGameTest only exists when the production-gametests plugin keeps the
-        // development client run (the multi-loader conventions drop it and record the production client run).
         project.afterEvaluate(_ -> project.getTasks()
                 .matching(task -> task.getName().equals("runClientGameTest"))
                 .configureEach(task -> configureRunClientGameTest(project, extension, prepareTask, task)));
@@ -135,11 +132,6 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                 .orElse("");
     }
 
-    /**
-     * The recording display in force: the {@code recordingDisplay} Gradle property, else
-     * {@code GTR_RECORDING_DISPLAY}, else the display the host declares in
-     * {@code /etc/gametest-recording-display}. An explicit blank value forces the virtual display.
-     */
     private static Provider<String> recordingDisplay(Project project) {
         Provider<String> property = project.getProviders().gradleProperty(ClientGpuCapture.DISPLAY_PROPERTY);
         Provider<String> environment = project.getProviders().environmentVariable(ClientGpuCapture.DISPLAY_ENV);
@@ -148,7 +140,6 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                 .map(String::strip);
     }
 
-    /** The host file's declaration, read once per query; the file is absent on most hosts. */
     private static Provider<ClientGpuCapture.HostDisplay> hostDisplay(Project project) {
         File hostFile = new File(project.getProviders()
                 .environmentVariable(ClientGpuCapture.DISPLAY_FILE_ENV)
@@ -156,17 +147,10 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
         return project.getProviders().provider(() -> ClientGpuCapture.readHostFile(hostFile));
     }
 
-    /** The renderer a recording on this host's display must name, or an empty string. */
     private static Provider<String> expectedRenderer(Project project) {
         return hostDisplay(project).map(ClientGpuCapture.HostDisplay::expectedRenderer);
     }
 
-    /**
-     * Whether the client this build launches renders on the card. Only the recorder's own child build
-     * is given a display: the recorder writes {@code GTR_RECORDING_DISPLAY} for it, blank when it fell
-     * back to its virtual display. A plain run therefore keeps the capture's own frame cap, and a
-     * recorded one follows the display the recorder really used, not the property or the host's file.
-     */
     private static Provider<Boolean> gpuRendering(Project project) {
         return project.getProviders()
                 .environmentVariable(ClientGpuCapture.DISPLAY_ENV)
@@ -257,10 +241,6 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
         }
     }
 
-    /**
-     * What the recorder's child build is started with: see {@link ChildBuildArguments}. The runtime
-     * helper version is the one {@code addRuntimeHelperDependencies} resolved, read once.
-     */
     static Provider<List<String>> forwardedGradleArguments(Project project, ClientGameTestRecorderExtension extension) {
         return project.getProviders().provider(() -> ChildBuildArguments.from(
                 project, extension.getRecordingAudioDeviceProperty().get(), extension.getRuntimeHelperVersion().getOrNull()));

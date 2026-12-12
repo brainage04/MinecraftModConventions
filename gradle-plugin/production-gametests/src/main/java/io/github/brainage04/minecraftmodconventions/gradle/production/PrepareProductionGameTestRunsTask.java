@@ -14,10 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * Writes the production client's options from a {@link ClientGameTestOptions} profile and the EULA files required by
- * production server and embedded client GameTest servers.
- */
 @CacheableTask
 public abstract class PrepareProductionGameTestRunsTask extends DefaultTask {
     @OutputFile
@@ -29,29 +25,21 @@ public abstract class PrepareProductionGameTestRunsTask extends DefaultTask {
     @OutputFile
     public abstract RegularFileProperty getServerEulaFile();
 
-    /** {@code test} or {@code showcase}; see {@link ClientGameTestOptions.Profile}. */
     @Input
     public abstract Property<String> getClientOptionsProfile();
 
-    /** The OpenAL device of the {@code showcase} profile. */
     @Input
     public abstract Property<String> getClientSoundDevice();
 
-    /** The recorder's screen, which a {@code showcase} window covers; see {@link ClientGameTestOptions#recorderScreen}. */
     @Input
     public abstract Property<String> getClientRecorderScreen();
 
     @Input
     public abstract Property<Boolean> getDisableSocialInteractionsToast();
 
-    /** A recording that renders on the machine's graphics card; see {@link ClientGameTestOptions#options}. */
     @Input
     public abstract Property<Boolean> getGpuRendering();
 
-    /**
-     * The recorder's capture rate as set, read only for a client on the card; see
-     * {@link ClientGameTestOptions#captureFrameRate(boolean, String)}.
-     */
     @Input
     public abstract Property<String> getCaptureFrameRate();
 

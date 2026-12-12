@@ -15,7 +15,6 @@ import org.lwjgl.openal.ALC10;
 import org.lwjgl.openal.SOFTLoopback;
 import org.lwjgl.system.MemoryUtil;
 
-/** Records one fixed sample interval for each captured picture on Minecraft's sound executor. */
 public final class GameCaptureAudio {
     public static final int SAMPLE_RATE = 48_000;
     private static final int CHANNELS = 2;
@@ -24,31 +23,17 @@ public final class GameCaptureAudio {
     private static final long WRITER_POLL_MS = 5L;
     private static final long NANOS_PER_SECOND = TimeUnit.SECONDS.toNanos(1);
 
-    /** Ten milliseconds of stereo PCM per pooled writer chunk. */
     static final int CHUNK_FRAMES = 480;
 
     static final int QUEUED_CHUNKS = 600;
 
-    /**
-     * Extra pooled chunks beyond the queue: one being filled by the renderer, one being written by
-     * the writer.
-     */
     private static final int POOL_EXTRA_CHUNKS = 2;
 
     private static final int LONG_RENDER_BATCH_FLOOR_MS = 40;
 
-    /**
-     * Render batches strictly longer than this limit (40 ms at 48 kHz) are logged in boundary
-     * evidence with their first recording sample index so the recorder can check only batches
-     * overlapping the kept interval.
-     */
     static final int LONG_RENDER_BATCH_FLOOR_FRAMES =
             SAMPLE_RATE * LONG_RENDER_BATCH_FLOOR_MS / 1000;
 
-    /**
-     * Maximum number of long render batches listed in boundary evidence; any further ones are
-     * counted.
-     */
     static final int LONG_RENDER_BATCH_LOG_LIMIT = 64;
 
     private static final Path AUDIO = path("CAPTURE_AUDIO");
@@ -59,9 +44,6 @@ public final class GameCaptureAudio {
     private static final LongRenderBatches RENDER_BATCHES =
             new LongRenderBatches(LONG_RENDER_BATCH_FLOOR_FRAMES, LONG_RENDER_BATCH_LOG_LIMIT);
     private static final PipeState PIPE_STATE = new PipeState();
-    // Each batch clears renderFailure, runs, and throws what it recorded. They run on the sound
-    // executor's thread, which hands a task's exception to its caller, so a captured frame
-    // allocates nothing.
     private static final Runnable RENDER_FRAME =
             () -> {
                 renderFailure = null;
@@ -95,16 +77,10 @@ public final class GameCaptureAudio {
 
     private GameCaptureAudio() {}
 
-    /** True when the sound engine should open a loopback device for the recording. */
     public static boolean isEnabled() {
         return GameCapture.isEnabled() && AUDIO != null;
     }
 
-    /**
-     * The context attributes a loopback device needs: its sample format and rate, then {@code
-     * attributes} (a zero-terminated list), in a buffer that lives as long as {@code memory}'s
-     * frame.
-     */
     public static IntBuffer loopbackAttributes(final IntBuffer attributes, final IntBuffer memory) {
         memory.put(SOFTLoopback.ALC_FORMAT_CHANNELS_SOFT).put(SOFTLoopback.ALC_STEREO_SOFT);
         memory.put(SOFTLoopback.ALC_FORMAT_TYPE_SOFT).put(SOFTLoopback.ALC_SHORT_SOFT);
@@ -117,12 +93,10 @@ public final class GameCaptureAudio {
         return memory.put(0).flip();
     }
 
-    /** The number of ints {@link #loopbackAttributes} may write for {@code attributes}. */
     public static int loopbackAttributeCapacity(final IntBuffer attributes) {
         return attributes.remaining() + 7;
     }
 
-    /** Opens a loopback device that renders 48 kHz 16-bit stereo; 0 when OpenAL Soft cannot. */
     public static long openDevice() {
         final long device = SOFTLoopback.alcLoopbackOpenDeviceSOFT((CharSequence) null);
         if (device != 0
@@ -137,12 +111,6 @@ public final class GameCaptureAudio {
         return device;
     }
 
-    /**
-     * The failure a game take ends with when this libopenal has no {@code ALC_SOFT_loopback}: a
-     * recording that cannot render the mix has no sound to fall back on, so the message names the
-     * missing extension and the recording route that does not need it. Printed on the recorder's
-     * failure line, which fails the take at once.
-     */
     public static IllegalStateException loopbackUnavailable() {
         final String message =
                 "Failed to open OpenAL device: the recording renders the game's own mix through an OpenAL"
@@ -167,8 +135,6 @@ public final class GameCaptureAudio {
         if (!isEnabled() || startUs != Long.MIN_VALUE || device == 0) {
             return;
         }
-        // Channel tasks cannot acquire LOCK while the render thread holds it waiting for this
-        // executor.
         if (((SoundEngineExecutor) executor).isSameThread()) {
             renderFailure = null;
             advanceUncapturedOnSoundThread();
@@ -297,7 +263,6 @@ public final class GameCaptureAudio {
         }
     }
 
-    /** Runs {@code batch} on the sound executor and rethrows what it threw. */
     static void renderBatch(final Runnable batch) {
         try {
             runOnExecutor(batch);
@@ -315,7 +280,6 @@ public final class GameCaptureAudio {
         }
     }
 
-    /** Carries the failure a batch recorded out of the sound executor's task. */
     private static final class RenderFailed extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
@@ -343,7 +307,6 @@ public final class GameCaptureAudio {
         return index * SAMPLE_RATE / rate;
     }
 
-    /** Adds the sound capture's counts to the recording's boundary evidence. */
     static void describe(final Properties evidence) {
         if (startUs == Long.MIN_VALUE) {
             return;
@@ -387,12 +350,6 @@ public final class GameCaptureAudio {
         }
     }
 
-    /**
-     * Records render batches whose samples land in the recording ({@code firstIndex + count > 0}):
-     * the overall peak batch length and every batch strictly longer than {@code logFloorFrames},
-     * capped at {@code logLimit} entries with a count of any further ones. Pre-allocated arrays
-     * keep the render thread allocation-free.
-     */
     static final class LongRenderBatches {
         private final int logFloorFrames;
         private final long[] firstIndices;
@@ -466,14 +423,7 @@ public final class GameCaptureAudio {
         OutputStream open() throws IOException;
     }
 
-    /**
-     * Mutable state shared across sound device reloads so a reload keeps the same pipe and counts.
-     */
     static final class PipeState {
-        /**
-         * The sound pipe, shared by every device the sound engine opens, so a reload does not end
-         * the stream.
-         */
         OutputStream out;
 
         volatile long writtenFrames;
@@ -492,12 +442,7 @@ public final class GameCaptureAudio {
         }
     }
 
-    /**
-     * Bounded FIFO ring of pooled {@link Chunk} entries guarded by its own monitor. Using intrinsic
-     * synchronization with {@code Object.wait}/{@code notifyAll} avoids AQS lock and waiter node
-     * allocations on the sound render and writer threads. Producer operations do not wait for queue
-     * space.
-     */
+    // synchronized + wait/notifyAll avoids AQS node allocations on audio-chunk handoff.
     private static final class ChunkRing {
         private final Chunk[] items;
         private int head;
@@ -574,11 +519,6 @@ public final class GameCaptureAudio {
         }
     }
 
-    /**
-     * Decouples OpenAL loopback rendering from blocking FIFO writes with a pool of fixed buffers.
-     * The render thread never blocks on I/O: when the queue fills, incoming frames are dropped and
-     * counted rather than stalling {@code alcRenderSamplesSOFT}.
-     */
     static final class SoundPipe {
         private final ChunkRing spare;
         private final ChunkRing queued;
@@ -613,10 +553,6 @@ public final class GameCaptureAudio {
             }
         }
 
-        /**
-         * Queues {@code count} rendered frames starting at recording index {@code firstIndex}
-         * without blocking.
-         */
         int enqueue(final ByteBuffer buffer, final int count, final long firstIndex) {
             int offsetFrames = 0;
             while (offsetFrames < count) {
@@ -695,21 +631,13 @@ public final class GameCaptureAudio {
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
             } catch (IOException exception) {
-                // Set pipeClosed before logging so a concurrent enqueue does not count drops on a
-                // closed pipe.
                 this.state.pipeClosed = true;
-                // The recorder stops ffmpeg once it has the sound it needs, which closes the pipe.
                 System.out.println(
                         "[CLIENT_GAMETEST_RECORDING] The sound pipe closed: "
                                 + exception.getMessage());
             }
         }
 
-        /**
-         * Writes rendered frames whose recording index is {@code chunk.firstIndex} onwards: frames
-         * before the capture's start are dropped, and a gap before the first rendered frame is
-         * filled with silence, so the recording's sample {@code n} stays at {@code t0 + n / rate}.
-         */
         private void writeChunk(final Chunk chunk) throws IOException {
             if (this.state.out == null) {
                 this.state.out = this.opener.open();

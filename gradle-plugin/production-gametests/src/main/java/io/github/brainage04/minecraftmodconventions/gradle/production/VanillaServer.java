@@ -30,10 +30,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-/**
- * A plain vanilla dedicated server for client GameTests: Mojang's server jar for a Minecraft version, started offline,
- * on a flat creative world and a free local port, with its console in {@code console.log} of its directory.
- */
 public final class VanillaServer implements AutoCloseable {
     public static final String DEFAULT_VERSION_MANIFEST =
             "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -53,10 +49,6 @@ public final class VanillaServer implements AutoCloseable {
         this.port = port;
     }
 
-    /**
-     * The server jar of {@code version}, downloaded once into {@code cacheDirectory/<version>/server.jar} and checked
-     * against the SHA-1 Mojang publishes. A cached jar whose recorded SHA-1 still matches is used without going online.
-     */
     public static Path serverJar(Path cacheDirectory, String version, URI versionManifest) {
         Path versionDirectory = cacheDirectory.resolve(version);
         Path jar = versionDirectory.resolve("server.jar");
@@ -113,7 +105,6 @@ public final class VanillaServer implements AutoCloseable {
         }
     }
 
-    /** What the server runs with: offline (any client name joins), no whitelist, a flat creative world on {@code port}. */
     public static Properties serverProperties(int port) {
         Properties properties = new Properties();
         properties.setProperty("online-mode", "false");
@@ -132,10 +123,6 @@ public final class VanillaServer implements AutoCloseable {
         return properties;
     }
 
-    /**
-     * Starts {@code jar} with {@code java} in a fresh {@code directory} (its previous contents are deleted) and waits
-     * until the server is ready for clients.
-     */
     public static VanillaServer start(Path java, Path jar, Path directory, String maxHeap, Duration startupTimeout) {
         try {
             deleteRecursively(directory);
@@ -180,7 +167,6 @@ public final class VanillaServer implements AutoCloseable {
         throw new GradleException("The vanilla server was not ready within " + timeout.toSeconds() + " s; see " + console());
     }
 
-    /** {@code 127.0.0.1:<port>}, what a client connects to. */
     public String address() {
         return "127.0.0.1:" + port;
     }
@@ -193,7 +179,6 @@ public final class VanillaServer implements AutoCloseable {
         return directory.resolve("console.log");
     }
 
-    /** The names of the players that joined, in order. */
     public List<String> joinedPlayers() {
         return joinedPlayers(consoleText());
     }
@@ -202,7 +187,6 @@ public final class VanillaServer implements AutoCloseable {
         return JOINED.matcher(console).results().map(result -> result.group(1)).toList();
     }
 
-    /** The console lines about players joining, leaving or being dropped. */
     public List<String> connectionEvents() {
         return connectionEvents(consoleText());
     }
@@ -219,14 +203,12 @@ public final class VanillaServer implements AutoCloseable {
         }
     }
 
-    /** Asks the server to stop and save, and ends the process if it has not stopped within a minute. */
     @Override
     public void close() {
         if (process.isAlive()) {
             try (OutputStream input = process.getOutputStream()) {
                 input.write("stop\n".getBytes(StandardCharsets.UTF_8));
             } catch (IOException ignored) {
-                // The process may have closed its input while stopping on its own.
             }
         }
         try {

@@ -13,10 +13,6 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * While the recorder captures the game, its sound plays into a loopback device the recording
- * renders.
- */
 @Mixin(Library.class)
 public abstract class RecordingSoundLibraryMixin {
     @Shadow private long currentDevice;
@@ -42,11 +38,6 @@ public abstract class RecordingSoundLibraryMixin {
         if (GameCaptureAudio.isEnabled()) {
             final long device = GameCaptureAudio.openDevice();
             if (device == 0) {
-                // No silent fallback to the output device: a take recorded that way has no sound,
-                // and the
-                // recorder would only find out after the whole take. GameCaptureAudio prints the
-                // reason on the
-                // recorder's failure line, which fails the take at once.
                 throw GameCaptureAudio.loopbackUnavailable();
             }
             this.recordingLoopback = true;
@@ -67,7 +58,7 @@ public abstract class RecordingSoundLibraryMixin {
         if (!this.recordingLoopback) {
             return attributes;
         }
-        // The buffer lives in init's own stack frame, which is still open around this call.
+        // Allocates in Library.init()'s open MemoryStack frame (Library.java:75-78), popped after alcCreateContext.
         return GameCaptureAudio.loopbackAttributes(
                 attributes,
                 MemoryStack.stackGet()

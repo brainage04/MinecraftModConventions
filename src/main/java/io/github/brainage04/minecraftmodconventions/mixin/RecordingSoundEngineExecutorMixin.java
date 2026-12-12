@@ -12,13 +12,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Adds a single reusable synchronous request slot to {@link SoundEngineExecutor}. Requests are
- * serviced inside {@code waitForTasks} (called by {@code BlockableEventLoop.managedBlock}, {@code
- * BlockableEventLoop.java:143-147}, only after {@code pollTask()} drains queued work), avoiding
- * {@code ConcurrentLinkedQueue.Node} and AQS waiter allocations on every captured frame while
- * preserving FIFO source-before-render order and executor shutdown/restart.
- */
 @Mixin(SoundEngineExecutor.class)
 public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLoop<Runnable>
         implements IRecordingSoundExecutor {
@@ -100,9 +93,7 @@ public abstract class RecordingSoundEngineExecutorMixin extends BlockableEventLo
         if (this.recordingSyncState != SYNC_PENDING) {
             return false;
         }
-        // Volatile read of recordingSyncState pairs with the caller's write after
-        // pendingRunnables.add(...), so
-        // pollTask() sees every task submitted before this request and drains them first.
+        // Volatile read pairs with caller's write after pendingRunnables.add so pollTask() drains prior tasks first.
         if (this.pollTask()) {
             return true;
         }

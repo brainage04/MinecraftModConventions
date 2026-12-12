@@ -7,22 +7,16 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.server.level.ParticleStatus;
 
-/**
- * Reads and writes the {@link FilmProfile} settings on the client, on the client thread. {@link #read} allocates
- * nothing: an option's {@code get()} returns the boxed value the option already holds.
- */
 final class FilmProfileOptions {
     private FilmProfileOptions() {
     }
 
-    /** Fills {@code out}, indexed by {@link FilmProfile#ordinal()}, with every setting's current value. */
     static void read(Minecraft client, long[] out) {
         readOptions(client.options, out);
         out[FilmProfile.HIDE_GUI.ordinal()] = FilmProfile.encode(client.gui != null && client.gui.hud.isHidden());
         out[FilmProfile.SMART_CULL.ordinal()] = FilmProfile.encode(client.smartCull);
     }
 
-    /** The settings that live in {@link Options}, which is every one but {@code hideGui} and {@code smartCull}. */
     static void readOptions(Options options, long[] out) {
         out[FilmProfile.FOV.ordinal()] = options.fov().get();
         out[FilmProfile.FOV_EFFECT_SCALE.ordinal()] = FilmProfile.encode(options.fovEffectScale().get());
@@ -48,7 +42,6 @@ final class FilmProfileOptions {
         out[FilmProfile.ATTACK_INDICATOR.ordinal()] = options.attackIndicator().get().ordinal();
     }
 
-    /** Puts {@code setting} back to {@code value}, which allocates: it runs only when a setting drifted. */
     static void write(Minecraft client, FilmProfile setting, long value) {
         Options options = client.options;
         boolean flag = value != 0;

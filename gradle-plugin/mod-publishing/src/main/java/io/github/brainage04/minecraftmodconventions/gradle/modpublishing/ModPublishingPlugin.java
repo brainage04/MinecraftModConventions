@@ -19,7 +19,6 @@ import java.io.File;
 import java.util.List;
 import java.util.Locale;
 
-/** Configures validated, opt-in distribution publishing through the upstream Mod Publish Plugin. */
 public final class ModPublishingPlugin implements Plugin<Project> {
     public static final String PLUGIN_ID = "io.github.brainage04.mod-publishing";
     public static final String EXTENSION_NAME = "modPublishing";
@@ -203,7 +202,6 @@ public final class ModPublishingPlugin implements Plugin<Project> {
                 .map(value -> strictBoolean(value, name))
                 .orElse(false);
     }
-
 
     private static TaskProvider<ValidateModPublicationTask> registerValidation(
             Project project,
@@ -462,7 +460,6 @@ public final class ModPublishingPlugin implements Plugin<Project> {
             task.onlyIf("Destination is explicitly enabled", ignored -> enabled.get());
         });
     }
-
 
     private static boolean strictBoolean(String value, String name) {
         String normalized = value == null ? "" : value.strip().toLowerCase(Locale.ROOT);

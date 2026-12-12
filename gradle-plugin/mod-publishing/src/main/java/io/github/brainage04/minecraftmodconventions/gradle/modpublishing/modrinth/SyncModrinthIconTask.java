@@ -29,7 +29,6 @@ import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Set;
 
-/** Uploads a Modrinth project icon only when its content hash has changed. */
 @DisableCachingByDefault(because = "This task synchronizes remote Modrinth state")
 public abstract class SyncModrinthIconTask extends DefaultTask {
     private static final long MAX_ICON_BYTES = 262_144L;

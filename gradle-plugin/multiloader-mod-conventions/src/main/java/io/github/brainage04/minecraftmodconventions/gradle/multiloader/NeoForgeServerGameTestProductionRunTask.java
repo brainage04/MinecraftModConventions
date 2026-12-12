@@ -36,15 +36,6 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Runs a mod's NeoForge GameTests on a production NeoForge server installed by {@link InstallNeoForgeServerTask}.
- *
- * <p>The server starts through the installer's own launcher arguments with FML's {@code GameTestServer}
- * entrypoint in place of {@code Server}, which runs vanilla's GameTest server and exits with the number of failed
- * required tests. The release JAR and the GameTest JAR are loaded as one mod through FML's {@code fml.modFolders},
- * so the GameTest classes' {@code @EventBusSubscriber(modid = <mod_id>)} registrations reach the mod; the mods the
- * project declares in {@code productionRuntimeMods} go into {@code mods/}.
- */
 @DisableCachingByDefault(because = "Runs a production Minecraft server process.")
 public abstract class NeoForgeServerGameTestProductionRunTask extends DefaultTask {
     static final String SERVER_ENTRYPOINT = "net.neoforged.fml.startup.Server";
@@ -65,7 +56,6 @@ public abstract class NeoForgeServerGameTestProductionRunTask extends DefaultTas
     @Input
     public abstract Property<String> getModId();
 
-    /** The release JAR, as {@code collectReleaseArtifacts} ships it. */
     @InputFile
     @PathSensitive(PathSensitivity.NAME_ONLY)
     public abstract RegularFileProperty getModJar();
@@ -74,14 +64,12 @@ public abstract class NeoForgeServerGameTestProductionRunTask extends DefaultTas
     @PathSensitive(PathSensitivity.NAME_ONLY)
     public abstract RegularFileProperty getGameTestJar();
 
-    /** Other mods the server needs, copied into {@code mods/}. */
     @Classpath
     public abstract ConfigurableFileCollection getRuntimeMods();
 
     @Input
     public abstract ListProperty<String> getJvmArgs();
 
-    /** Extra arguments for vanilla's GameTest server, such as {@code --tests <selector>}. */
     @Input
     public abstract ListProperty<String> getProgramArgs();
 
@@ -91,7 +79,6 @@ public abstract class NeoForgeServerGameTestProductionRunTask extends DefaultTas
     @Internal
     public abstract DirectoryProperty getRunDir();
 
-    /** JUnit-like XML report written by vanilla's GameTest server. */
     @OutputFile
     public abstract RegularFileProperty getReportFile();
 

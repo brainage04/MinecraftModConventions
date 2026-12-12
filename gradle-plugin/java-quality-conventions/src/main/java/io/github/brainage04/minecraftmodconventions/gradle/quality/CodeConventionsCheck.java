@@ -2,50 +2,31 @@ package io.github.brainage04.minecraftmodconventions.gradle.quality;
 
 import org.gradle.api.Project;
 import org.gradle.api.provider.Provider;
-import org.gradle.api.tasks.SourceSetContainer;
-import org.gradle.api.tasks.TaskProvider;
 
-import java.util.Set;
-
-/**
- * Registers {@value #TASK_NAME} on a mod project, over its {@code main} and {@code client} sources, under
- * {@code check}. A finding of any rule but the boxed-collection hint fails the build, and
- * {@code -PstrictQuality=false} turns the task off with the rest of the strict policy.
- */
 public final class CodeConventionsCheck {
     public static final String TASK_NAME = "checkCodeConventions";
 
     private static final String MOD_ID_PROPERTY = "mod_id";
-    static final Set<String> MOD_SOURCE_SETS = Set.of("main", "client");
+    private static final String REPORT_PATH = "reports/code-conventions.txt";
 
     private CodeConventionsCheck() {
     }
 
-    /** Idempotent, so the Fabric and multi-loader conventions can both call it. */
     public static void register(Project project) {
-        project.getPluginManager().withPlugin("java", _ -> {
-            if (project.getTasks().getNames().contains(TASK_NAME)) {
-                return;
-            }
-            Provider<Boolean> strictQuality = JavaQualityConventionsPlugin.strictQuality(project);
-            TaskProvider<CheckCodeConventionsTask> check = project.getTasks().register(
-                    TASK_NAME,
-                    CheckCodeConventionsTask.class,
-                    task -> {
-                        task.setGroup("verification");
-                        task.setDescription("Checks the mixin member, callback, id and Fastutil conventions in the "
-                                + "mod's main and client sources.");
-                        task.getProjectDirectory().set(project.getProjectDir().getAbsolutePath());
-                        task.getModId().set(project.getProviders().gradleProperty(MOD_ID_PROPERTY));
-                        task.getReport().set(
-                                project.getLayout().getBuildDirectory().file("reports/code-conventions.txt"));
-                        task.onlyIf(_ -> strictQuality.get());
-                    }
-            );
-            project.getExtensions().getByType(SourceSetContainer.class)
-                    .matching(sourceSet -> MOD_SOURCE_SETS.contains(sourceSet.getName()))
-                    .all(sourceSet -> check.configure(task -> task.getSources().from(sourceSet.getJava())));
-            project.getTasks().named("check").configure(task -> task.dependsOn(check));
-        });
+        SourceCheckSupport.registerModSourceCheck(
+                project,
+                TASK_NAME,
+                CheckCodeConventionsTask.class,
+                "Checks the mixin member, callback, id and Fastutil conventions in the "
+                        + "mod's main and client sources.",
+                CheckCodeConventionsTask::getSources,
+                task -> {
+                    Provider<Boolean> strictQuality = JavaQualityConventionsPlugin.strictQuality(project);
+                    task.getProjectDirectory().set(project.getProjectDir().getAbsolutePath());
+                    task.getModId().set(project.getProviders().gradleProperty(MOD_ID_PROPERTY));
+                    task.getReport().set(project.getLayout().getBuildDirectory().file(REPORT_PATH));
+                    task.onlyIf(_ -> strictQuality.get());
+                }
+        );
     }
 }

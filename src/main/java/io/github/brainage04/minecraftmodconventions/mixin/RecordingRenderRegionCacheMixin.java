@@ -10,10 +10,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * The region of a section wholly below the clip is only read by the compile that {@link
- * RecordingRenderSectionMixin} skips, so the copy of its 27 sections is skipped too.
- */
 @Mixin(RenderRegionCache.class)
 abstract class RecordingRenderRegionCacheMixin {
     @Inject(method = "createRegion", at = @At("HEAD"), cancellable = true)

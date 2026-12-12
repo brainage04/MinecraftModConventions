@@ -14,19 +14,8 @@ import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
-import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 
-/**
- * Reports lines of mod sources that use a literal build limit of the vanilla overworld instead of the height of the
- * level the code runs in. The hits go to the report file and to a warning.
- */
 @DisableCachingByDefault(because = "It scans source lines and rewrites a small report; a cache entry saves nothing.")
 public abstract class CheckWorldHeightTask extends DefaultTask {
     static final String GUIDANCE = """
@@ -53,25 +42,19 @@ public abstract class CheckWorldHeightTask extends DefaultTask {
     @TaskAction
     public void check() throws IOException {
         WorldHeightScanner scanner = WorldHeightScanner.load();
-        Path root = Path.of(getRootDirectory().get());
-        List<File> files = getSources().getAsFileTree().getFiles().stream()
-                .filter(file -> file.getName().endsWith(".java"))
-                .sorted(Comparator.comparing(File::getPath))
-                .toList();
-        List<String> hits = new ArrayList<>();
-        for (File file : files) {
-            String path = root.relativize(file.toPath().toAbsolutePath()).toString();
-            for (WorldHeightScanner.Finding finding
-                    : scanner.scan(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8))) {
-                hits.add("  " + path + ":" + finding.line() + ": " + finding.source()
-                        + (finding.missingReason() ? "  (the world-height opt-out needs a reason)" : ""));
-            }
-        }
-        Files.writeString(getReport().get().getAsFile().toPath(),
-                hits.isEmpty() ? "" : String.join("\n", hits) + "\n");
-        if (!hits.isEmpty()) {
-            getLogger().warn("Hardcoded world height in mod sources:\n" + String.join("\n", hits)
-                    + "\n\n" + GUIDANCE);
-        }
+        SourceCheckSupport.runReportCheck(
+                getSources(),
+                getRootDirectory(),
+                getReport(),
+                getLogger(),
+                "Hardcoded world height in mod sources:",
+                GUIDANCE,
+                (path, lines, hits) -> {
+                    for (WorldHeightScanner.Finding finding : scanner.scan(lines)) {
+                        hits.add("  " + path + ":" + finding.line() + ": " + finding.source()
+                                + (finding.missingReason() ? "  (the world-height opt-out needs a reason)" : ""));
+                    }
+                }
+        );
     }
 }

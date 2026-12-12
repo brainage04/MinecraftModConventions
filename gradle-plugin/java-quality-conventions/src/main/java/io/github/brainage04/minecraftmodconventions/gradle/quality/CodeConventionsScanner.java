@@ -10,18 +10,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/**
- * Finds the mixin, naming and collection conventions that Checkstyle cannot express: members a mixin adds, the names
- * of injection callbacks, internal string identifiers and collections of boxed numbers. The conventions are the ones
- * of the fabric-26-3 skill; every rule keeps to what a token scan can decide and leaves the rest to review.
- */
 public final class CodeConventionsScanner {
     public enum Rule {
         MIXIN_MEMBER(false),
         INJECTOR_NAME(false),
         EXTENSION_MEMBER(false),
         STRING_ID(false),
-        /** Only a hint, because the code cannot tell a hot path from a cold one. */
         BOXED_COLLECTION(true);
 
         private final boolean hint;
@@ -30,35 +24,28 @@ public final class CodeConventionsScanner {
             this.hint = hint;
         }
 
-        /** A hint never fails the build; a finding of any other rule does. */
         public boolean isHint() {
             return hint;
         }
     }
 
-    /** A finding at a 1-based line; {@code missingReason} when an opt-out marker covers it without a reason. */
     public record Finding(int line, Rule rule, String message, boolean missingReason) {
     }
 
-    /** Annotations whose method is a callback that Mixin calls from the target, which a mod names. */
     static final Set<String> INJECTORS = Set.of(
             "Inject", "Redirect", "ModifyArg", "ModifyArgs", "ModifyVariable", "ModifyConstant",
             "ModifyExpressionValue", "ModifyReceiver", "ModifyReturnValue",
             "WrapOperation", "WrapWithCondition", "WrapMethod");
-    /** Members that Mixin binds to the target by name or signature, or that implement an interface. */
     static final Set<String> BOUND_TO_TARGET = Set.of("Shadow", "Accessor", "Invoker", "Overwrite", "Override");
     private static final Pattern CALLBACK_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*\\$[A-Za-z][A-Za-z0-9]*");
     private static final Set<String> TYPE_KEYWORDS = Set.of("class", "interface", "enum", "record");
 
     private static final Set<String> IDENTIFIER_TYPES = Set.of("Identifier", "ResourceLocation");
-    /** Factories whose last string argument is the path (or {@code namespace:path}) of an identifier. */
     private static final Set<String> IDENTIFIER_FACTORIES = Set.of(
             "fromNamespaceAndPath", "withDefaultNamespace", "parse", "tryParse", "tryBuild");
-    /** Instance methods of an identifier that take the new path, prefix or suffix as a string. */
     private static final Set<String> IDENTIFIER_INSTANCE_METHODS = Set.of("withPath", "withPrefix", "withSuffix");
     private static final Set<String> ID_SETTERS = Set.of("id", "setId", "withId");
     private static final Pattern ID_NAME = Pattern.compile("(?:[A-Z0-9_]*_ID|[a-z][A-Za-z0-9]*Id|id|ID)");
-    /** The mod's own id may keep a hyphen, because it is the id Fabric and NeoForge know the mod by. */
     private static final Set<String> MOD_ID_NAMES = Set.of("MOD_ID", "MODID", "modId", "modid", "NAMESPACE");
     private static final Pattern NOT_LOWERCASE_UNDERSCORE = Pattern.compile("[A-Z \\-]");
     private static final Pattern TEMPLATE_CHARACTER = Pattern.compile("[%{}$]");
@@ -72,12 +59,10 @@ public final class CodeConventionsScanner {
 
     private final String memberPrefix;
 
-    /** @param modId the {@code mod_id}; the member prefix is it with every character a Java name cannot hold as {@code _} */
     public CodeConventionsScanner(String modId) {
         this.memberPrefix = codePrefix(modId);
     }
 
-    /** {@code modid$} for the mod id {@code mod-id}: characters illegal in a Java identifier become underscores. */
     public static String codePrefix(String modId) {
         StringBuilder prefix = new StringBuilder();
         for (int index = 0; index < modId.length(); index++) {
@@ -113,8 +98,6 @@ public final class CodeConventionsScanner {
         findings.sort((a, b) -> Integer.compare(a.line(), b.line()));
         return findings;
     }
-
-    // ---- mixin and extension members -------------------------------------------------------------------------
 
     private void scanTypes(List<Token> tokens, int from, int to, List<Finding> findings) {
         int index = from;
@@ -154,17 +137,13 @@ public final class CodeConventionsScanner {
         }
     }
 
-    /** What the tokens before a body say about the declaration that owns it. */
     private static final class Declaration {
         final List<String> annotations = new ArrayList<>();
         String typeKeyword;
         String typeName;
         boolean annotationType;
-        /** The token before the first {@code (} outside an annotation, or null. */
         Token methodName;
-        /** The token before the first {@code =}, {@code ;} or {@code ,} when no {@code (} came first. */
         Token fieldName;
-        /** The index after the declaration's header: the {@code (}, {@code =}, {@code ;} or {@code {}. */
         int end;
     }
 
@@ -257,7 +236,6 @@ public final class CodeConventionsScanner {
     private record Member(Token name, boolean method, List<String> annotations) {
     }
 
-    /** The fields and methods declared directly in a type body, skipping constructors, initializers and nested types. */
     private static List<Member> members(List<Token> tokens, int from, int to, String typeName) {
         List<Member> members = new ArrayList<>();
         int index = from;
@@ -302,10 +280,6 @@ public final class CodeConventionsScanner {
         return index < to ? JavaTokens.matching(tokens, index) + 1 : to;
     }
 
-    /**
-     * The index after the {@code ;} that ends a field declaration whose first declarator ended at {@code from}, with
-     * the tokens that name its other declarators ({@code int a, b = 1;} has {@code b}) added to {@code names}.
-     */
     static int collectDeclarators(List<Token> tokens, int from, int to, List<Token> names) {
         int angle = 0;
         int index = from;
@@ -356,8 +330,6 @@ public final class CodeConventionsScanner {
         return index >= 1 && tokens.get(last).kind() == Kind.IDENT && tokens.get(index - 1).is("@");
     }
 
-    // ---- string identifiers ----------------------------------------------------------------------------------
-
     private void scanStringIds(List<Token> tokens, List<Finding> findings) {
         for (int index = 0; index < tokens.size(); index++) {
             Token token = tokens.get(index);
@@ -387,7 +359,6 @@ public final class CodeConventionsScanner {
         return factory.equals("fromNamespaceAndPath") || factory.equals("tryBuild");
     }
 
-    /** Checks the first, or the last, argument of the call whose {@code (} is at {@code open} when it is one literal. */
     private void checkCallArgument(List<Token> tokens, int open, boolean last, List<Finding> findings) {
         int close = JavaTokens.matching(tokens, open);
         List<int[]> arguments = new ArrayList<>();
@@ -414,16 +385,12 @@ public final class CodeConventionsScanner {
 
     private void checkLiteral(Token literal, List<Finding> findings) {
         String value = literal.text();
-        // The namespace is the mod id or a vanilla one and may hold a hyphen (validNamespaceChar,
-        // Identifier.java:266 in the 26.4-snapshot-2 sources), so only the path is checked.
         String path = value.substring(value.indexOf(':') + 1);
         if (!TEMPLATE_CHARACTER.matcher(value).find() && NOT_LOWERCASE_UNDERSCORE.matcher(path).find()) {
             findings.add(new Finding(literal.line(), Rule.STRING_ID,
                     "Internal id \"" + value + "\" should be lowercase with underscores between words.", false));
         }
     }
-
-    // ---- boxed number collections ----------------------------------------------------------------------------
 
     private void scanBoxedCollections(List<Token> tokens, List<Finding> findings) {
         for (int index = 0; index + 1 < tokens.size(); index++) {
@@ -450,7 +417,6 @@ public final class CodeConventionsScanner {
         return length == 1 && BOXED_NUMBERS.contains(tokens.get(from).text()) ? tokens.get(from).text() : null;
     }
 
-    /** The boxed number among the top-level type arguments of the {@code <} at {@code open}, or null. */
     private static String boxedArgument(List<Token> tokens, int open) {
         int depth = 0;
         int argumentStart = open + 1;

@@ -22,13 +22,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
-/**
- * Reports the mixin, naming and collection conventions that Checkstyle cannot express, in the mod's main and client
- * sources. Every hit goes to the report file. A rule other than a hint fails the build; a hint only warns.
- */
 @DisableCachingByDefault(because = "It scans source lines and rewrites a small report; a cache entry saves nothing.")
 public abstract class CheckCodeConventionsTask extends DefaultTask {
     static final String GUIDANCE = """
@@ -60,10 +55,7 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
     public void check() throws IOException {
         CodeConventionsScanner scanner = new CodeConventionsScanner(getModId().get());
         Path projectDir = Path.of(getProjectDirectory().get());
-        List<File> files = getSources().getAsFileTree().getFiles().stream()
-                .filter(file -> file.getName().endsWith(".java"))
-                .sorted(Comparator.comparing(File::getPath))
-                .toList();
+        List<File> files = SourceCheckSupport.sortedJavaFiles(getSources());
         List<String> failures = new ArrayList<>();
         List<String> hints = new ArrayList<>();
         for (File file : files) {

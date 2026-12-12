@@ -9,12 +9,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 
-/**
- * The recording's event log ({@link RecordingEventLog}) and the game events that feed it. There is
- * a log only between {@link ClientGameTestRecordingSession#start} and {@link
- * ClientGameTestRecordingSession#finish} of a recording; every other call returns at once, so a
- * plain client GameTest run does nothing here.
- */
 public final class RecordingEvents {
     private static volatile RecordingEventLog log;
 
@@ -53,11 +47,6 @@ public final class RecordingEvents {
         }
     }
 
-    /**
-     * One client tick, from the end of every {@code Minecraft.tick}. Vanilla ticks the level only
-     * with a world and no pause ({@code Minecraft.java:1814-1826}), so the ticks of a paused game
-     * and of a screen with no world are lines too, and input in them keeps its tick.
-     */
     public static void tick(final Minecraft client) {
         final RecordingEventLog active = log;
         if (active == null) {
@@ -80,7 +69,6 @@ public final class RecordingEvents {
         }
     }
 
-    /** A caption span that starts at {@code startMillis}, now. */
     static void spanStart(final long startMillis, final String stageId) {
         final RecordingEventLog active = log;
         if (active != null) {
@@ -88,7 +76,6 @@ public final class RecordingEvents {
         }
     }
 
-    /** A caption span that ends now, which started at {@code startMillis}. */
     static void span(final long startMillis, final String stageId) {
         final RecordingEventLog active = log;
         if (active != null) {
@@ -96,7 +83,6 @@ public final class RecordingEvents {
         }
     }
 
-    /** A stage's verdict on a rule, written at its end marker. */
     static void ruleCheck(final String stageId, final String rule, final String failure) {
         final RecordingEventLog active = log;
         if (active != null) {
@@ -104,10 +90,6 @@ public final class RecordingEvents {
         }
     }
 
-    /**
-     * A film lets a setting differ from the film profile: for the stage {@code stageId}, or the
-     * whole take when null.
-     */
     static void settingOptOut(final String stageId, final String setting, final String reason) {
         final RecordingEventLog active = log;
         if (active != null) {
@@ -133,10 +115,6 @@ public final class RecordingEvents {
         }
     }
 
-    /**
-     * A caption pushed now, with the id the frame record names it by and the marked stage it opens,
-     * or null.
-     */
     static void caption(final int captionId, final String text, final String stageId) {
         final RecordingEventLog active = log;
         if (active != null) {

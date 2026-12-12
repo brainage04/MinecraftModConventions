@@ -5,17 +5,7 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Finds calls to GameTest APIs that the game marks for removal, and the {@code @SuppressWarnings}
- * annotations that would hide them from javac.
- *
- * <p>A suppression is reported because javac cannot warn about a call it was told to ignore: a test
- * can compile clean under {@code -Werror} and still break when the API disappears. A reasoned
- * {@code // deprecated-api: <reason>} comment on the annotation's line, or the line above it, is the
- * way to keep one. Comments and string literals do not count as calls.
- */
 public final class DeprecatedGameTestApiScanner {
-    /** {@code GameTestHelper#makeMockServerPlayerInLevel()}, {@code @Deprecated(forRemoval = true)} in 26.3. */
     static final String MOCK_PLAYER_IN_LEVEL = "makeMockServerPlayerInLevel";
     static final String SUPPRESS_WARNINGS = "SuppressWarnings";
     static final String MARKER = "// deprecated-api: <reason>";
@@ -27,11 +17,9 @@ public final class DeprecatedGameTestApiScanner {
     private DeprecatedGameTestApiScanner() {
     }
 
-    /** A hit line, 1-based, and its source text. */
     public record Finding(int line, String source) {
     }
 
-    /** A suppression that hides a deprecation warning, 1-based line of its annotation. */
     public record Suppression(int line, String source, boolean missingReason) {
     }
 
@@ -78,10 +66,6 @@ public final class DeprecatedGameTestApiScanner {
         return suppressions;
     }
 
-    /**
-     * Each line's {@code //} comment as the lexer finds it, so a {@code //} inside a string or a text
-     * block is not taken for the start of one.
-     */
     private static List<String> comments(List<String> lines) {
         JavaSourceLine lexer = new JavaSourceLine();
         List<String> comments = new ArrayList<>(lines.size());

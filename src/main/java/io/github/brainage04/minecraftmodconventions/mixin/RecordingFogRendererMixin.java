@@ -14,11 +14,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Hooks {@code FogRenderer.setupFog} (FogRenderer.java:159-180 in the 26.3 sources): the loop that
- * runs the first applicable {@link FogEnvironment} and then breaks, and the render-distance fog set
- * after it.
- */
 @Mixin(FogRenderer.class)
 abstract class RecordingFogRendererMixin {
     @Inject(method = "setupFog", at = @At("HEAD"))

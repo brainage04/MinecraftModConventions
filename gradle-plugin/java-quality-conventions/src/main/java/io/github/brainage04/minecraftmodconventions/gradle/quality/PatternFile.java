@@ -7,10 +7,6 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Parses a pattern file of {@code name = regex} fragments and {@code hit = regex} lines. The same file format is read
- * by {@code scripts/mod_fleet.py}, so every regex must stay inside the syntax Java and Python share.
- */
 final class PatternFile {
     private static final Pattern DEFINITION = Pattern.compile("^([a-z]\\w*)\\s*=\\s*(.+)$");
     private static final Pattern REFERENCE = Pattern.compile("\\{([a-z]\\w*)}");
@@ -18,12 +14,6 @@ final class PatternFile {
     private PatternFile() {
     }
 
-    /**
-     * The hit patterns of the file.
-     *
-     * @param resource     the file name, for error messages
-     * @param requiredGroup a named group every hit pattern must carry, or null
-     */
     static List<Pattern> parse(String content, String resource, String requiredGroup) {
         Map<String, String> fragments = new LinkedHashMap<>();
         List<Pattern> hits = new ArrayList<>();

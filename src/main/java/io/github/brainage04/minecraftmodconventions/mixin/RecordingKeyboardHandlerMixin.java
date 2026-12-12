@@ -10,13 +10,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Feeds the recording's input overlay from the keyboard events the game receives.
- *
- * <p>Fabric's client GameTest input reaches the game through this same method
- * ({@code TestInputImpl.pressOrReleaseKey} calls {@code KeyboardHandlerAccessor.invokeKeyPress}), so a
- * test's presses and a player's presses both show.
- */
 @Mixin(KeyboardHandler.class)
 abstract class RecordingKeyboardHandlerMixin {
     @Inject(method = "keyPress", at = @At("HEAD"))
@@ -26,7 +19,6 @@ abstract class RecordingKeyboardHandlerMixin {
         }
     }
 
-    /** The same window check {@code keyPress} makes before it acts on an event ({@code KeyboardHandler.java:437}). */
     private static boolean isThisWindow(long handle) {
         return handle != 0L && handle == Minecraft.getInstance().getWindow().handle();
     }

@@ -15,11 +15,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
-/**
- * Copies one machine-wide Minecraft {@code options.txt} into the development client's run directory every time
- * {@code runClient} starts, so every mod on the machine launches with the same keybinds, video and audio settings.
- * The file is the source of truth: changes made in the development client are overwritten on the next launch.
- */
 final class DevClientOptions {
     static final String PROPERTY = "minecraftmodconventions.devClientOptions";
     private static final String RUN_CLIENT_TASK = "runClient";
@@ -42,12 +37,6 @@ final class DevClientOptions {
                 });
     }
 
-    /**
-     * Loom only points a run task's working directory at its run directory when the task executes, so read the
-     * directory from the Loom {@code client} run instead. Fabric Loom and Architectury Loom both expose it through
-     * {@code loom.runs.client.runDir}, but as different classes, hence the reflection. Without Loom, the task's own
-     * working directory is the run directory.
-     */
     private static File clientRunDirectory(Project project, JavaExec task) {
         Object loom = project.getExtensions().findByName("loom");
         if (loom == null) {

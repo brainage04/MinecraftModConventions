@@ -3,7 +3,6 @@ package io.github.brainage04.minecraftmodconventions.gradle.central;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.provider.Property;
 
-/** Configures shared Maven Central publication metadata and repository behavior. */
 public abstract class MavenCentralPublishingExtension {
     public abstract Property<String> getRepository();
 

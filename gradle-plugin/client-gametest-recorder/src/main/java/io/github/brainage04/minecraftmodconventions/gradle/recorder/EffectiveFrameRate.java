@@ -7,21 +7,9 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Measures effective unique frame rate of a recorded MP4 using {@code ffmpeg -vf mpdecimate} so
- * software-crawl captures (many duplicated frames inside a 30 fps container) are immediately visible
- * in recording metadata and can be rejected by an automated quality gate.
- */
 final class EffectiveFrameRate {
-    /**
-     * Optional environment variable setting the minimum effective unique FPS required for a
-     * recording to pass. Unset, blank, {@code 0}, {@code false}, or {@code off} records the metric
-     * without failing the Gradle task (standalone {@code scripts/verify_recording.py} enforces
-     * {@value #DEFAULT_SHOWCASE_MIN_UNIQUE_FPS} fps by default).
-     */
     static final String MIN_UNIQUE_FPS_ENV = "GTR_RECORDING_MIN_UNIQUE_FPS";
 
-    /** Default minimum effective unique FPS enforced for showcase recordings. */
     static final double DEFAULT_SHOWCASE_MIN_UNIQUE_FPS = 12.0;
 
     private static final Pattern PROGRESS_FRAME = Pattern.compile("(?m)^frame=\\s*(\\d+)\\s*$");

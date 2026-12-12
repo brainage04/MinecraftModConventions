@@ -27,16 +27,6 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Rewrites repo-relative Markdown links of a README to absolute GitHub URLs. The repo keeps relative links so they work
- * on GitHub, but the Modrinth page is served from another host where they 404.
- *
- * <p>CommonMark (read only) decides what is a link, image or link reference definition. The relative destination of each
- * is replaced in the original text, where it sits at the end of the node: {@code [text](dest)}, with a title
- * {@code [text](dest "title")}, in angle brackets {@code [text](<dest>)}, or {@code [label]: dest}. A relative
- * destination written any other way fails the build with its name, because readme-lint governs the shape of the READMEs.
- * Every other byte is left as it was. Relative links inside raw HTML are not rewritten, each one is reported as a warning.
- */
 final class ReadmeLinks {
     private static final String BASE_REF = "HEAD";
     private static final int HEX_RADIX = 16;
@@ -62,23 +52,12 @@ final class ReadmeLinks {
     record Edit(int start, int end, String text) {
     }
 
-    /** Where relative links point: the repo, the repo root, and the directory the README sits in. */
     private record Target(String repo, Path root, Path readmeDir) {
         String absolute(String url) {
             return absoluteUrl(url, repo, root, readmeDir);
         }
     }
 
-    /**
-     * @param body       README Markdown
-     * @param repo       GitHub repo as owner/name
-     * @param repoRoot   repo root, the base of root-relative links and the bound every link must stay inside
-     * @param readmeDir  directory the README sits in, the base of the other relative links
-     * @param warn       receives one message for each relative link in raw HTML, which is not rewritten
-     * @return the README with every relative Markdown link made absolute and every other byte unchanged
-     * @throws GradleException when the repo is not owner/name, a relative link leaves the repo, or a relative link is
-     *                         not written in one of the supported forms
-     */
     static String absolutize(String body, String repo, Path repoRoot, Path readmeDir, Consumer<String> warn) {
         if (!REPO.matcher(repo).matches()) {
             throw new GradleException("GitHub repo must be owner/name, got: " + repo);
@@ -95,7 +74,6 @@ final class ReadmeLinks {
         return out.toString();
     }
 
-    /** @param edits sorted by start */
     static void requireDisjoint(List<Edit> edits) {
         for (int i = 1; i < edits.size(); i++) {
             if (edits.get(i).start() < edits.get(i - 1).end()) {
@@ -123,7 +101,6 @@ final class ReadmeLinks {
         }
     }
 
-    /** A warning only: a simple pattern finds the href and src values, nothing is edited. */
     private static void warnAboutRelativeHtmlLinks(Node node, String body, Consumer<String> warn) {
         Matcher attribute = HTML_LINK_ATTRIBUTE.matcher(body.substring(spanStart(node), spanEnd(node)));
         while (attribute.find()) {
@@ -154,11 +131,6 @@ final class ReadmeLinks {
         return node.getSourceSpans();
     }
 
-    /**
-     * Finds the destination at the end of the node's own source text and queues its replacement. A link or image must
-     * end in {@code ](dest)}, a definition in {@code ]: dest}, either with the title written after one space.
-     * Reference links and shortcut references end in {@code ]} and have no destination of their own.
-     */
     private static void collectDestination(
             Node node, String destination, String title, boolean definition, String body, Target target, List<Edit> edits
     ) {
@@ -191,7 +163,6 @@ final class ReadmeLinks {
                 + " on one line, without escapes or entities in the destination");
     }
 
-    /** The ways the title can follow the destination: nothing, or one space and a quoted or parenthesised title. */
     private static List<String> titleWrittenAs(String title) {
         if (title == null) {
             return List.of("");
@@ -241,7 +212,6 @@ final class ReadmeLinks {
         return repoUrl + "/blob/" + BASE_REF + "/" + relative + suffix;
     }
 
-    /** The path the link names on disk, with %XX escapes decoded, which must also stay inside the repo. */
     private static Path decodedPath(Path from, String relativePath, String url, Path root) {
         Path onDisk;
         try {
@@ -255,7 +225,6 @@ final class ReadmeLinks {
         return onDisk;
     }
 
-    /** Decodes valid %XX escapes and leaves a stray percent sign as it is. */
     private static String percentDecode(String text) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(text.length());
         for (int i = 0; i < text.length(); ) {

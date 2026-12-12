@@ -18,7 +18,6 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
-/** Finalizes a non-empty staged deployment through the Sonatype Central Portal. */
 @DisableCachingByDefault(because = "The task mutates remote Central deployment state")
 public abstract class FinalizeMavenCentralDeploymentTask extends DefaultTask {
     private static final String CENTRAL_UPLOAD_BASE_URL =

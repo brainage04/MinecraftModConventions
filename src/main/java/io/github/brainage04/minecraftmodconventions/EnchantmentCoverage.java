@@ -22,24 +22,12 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.enchantment.Enchantment;
 
-/**
- * Checks that a weapon showcase or GameTest covers every enchantment exclusive to an item tag,
- * read from the game's own registries rather than a hard-coded list.
- *
- * <p>An enchantment is exclusive to {@code itemTag} when its resolved {@code supportedItems}
- * ({@link Enchantment#getSupportedItems()}, direct or named) are a nonempty subset of the items in
- * {@code itemTag}. Enchantments that also support items outside {@code itemTag} are excluded.
- */
 public final class EnchantmentCoverage {
     private static final Comparator<ResourceKey<Enchantment>> BY_IDENTIFIER =
             Comparator.comparing(ResourceKey::identifier);
 
     private EnchantmentCoverage() {}
 
-    /**
-     * Returns every enchantment key in {@code registries} whose resolved {@code supportedItems}
-     * are a nonempty subset of {@code itemTag}, ordered by identifier.
-     */
     public static Set<ResourceKey<Enchantment>> exclusiveTo(
             HolderLookup.Provider registries, TagKey<Item> itemTag) {
         Objects.requireNonNull(registries, "registries");
@@ -50,10 +38,6 @@ public final class EnchantmentCoverage {
                 itemTag);
     }
 
-    /**
-     * Returns every enchantment key in {@code enchantments} whose resolved {@code supportedItems}
-     * are a nonempty subset of {@code itemTag} in {@code items}, ordered by identifier.
-     */
     public static Set<ResourceKey<Enchantment>> exclusiveTo(
             HolderLookup<Enchantment> enchantments,
             HolderLookup<Item> items,
@@ -87,11 +71,7 @@ public final class EnchantmentCoverage {
 
     private static Set<Item> resolveSupportedItems(
             HolderSet<Item> supportedItems, HolderLookup<Item> items) {
-        // Enchantment.isSupportedItem checks membership in definition.supportedItems
-        // (Enchantment.java:133-134 in 26.3), which may be a HolderSet.Named or a
-        // HolderSet.Direct whose unwrapKey() is empty (HolderSet.java:95-97, 100-106).
-        // Compare resolved Item values rather than HolderSet.Named.contains because
-        // Holder.Direct.is(TagKey) always returns false (Holder.java:84-86).
+        // Compare resolved Items: Holder.Direct.is(TagKey) always returns false (Holder.java:84-86).
         Optional<TagKey<Item>> tagKey = supportedItems.unwrapKey();
         if (tagKey.isPresent()) {
             Optional<HolderSet.Named<Item>> resolved = items.get(tagKey.get());
@@ -113,10 +93,6 @@ public final class EnchantmentCoverage {
         return resolved;
     }
 
-    /**
-     * Fails with an {@link AssertionError} unless {@code shown} covers every enchantment in {@code
-     * registries} exclusive to {@code itemTag}.
-     */
     public static void requireCovered(
             String scenario,
             HolderLookup.Provider registries,
@@ -125,12 +101,6 @@ public final class EnchantmentCoverage {
         requireCovered(scenario, registries, itemTag, shown, Map.of());
     }
 
-    /**
-     * Fails with an {@link AssertionError} unless {@code shown} and {@code exemptions} together
-     * cover every enchantment in {@code registries} exclusive to {@code itemTag}. Every exemption
-     * must name an enchantment required for {@code itemTag}, must not already be in {@code shown},
-     * and must carry a non-blank reason.
-     */
     public static void requireCovered(
             String scenario,
             HolderLookup.Provider registries,
@@ -144,10 +114,6 @@ public final class EnchantmentCoverage {
         }
     }
 
-    /**
-     * Checks {@code shown} and {@code exemptions} against {@code required}, returning {@code null}
-     * when every required enchantment is covered or a diagnostic message otherwise.
-     */
     public static String coverageViolation(
             String scenario,
             TagKey<Item> itemTag,

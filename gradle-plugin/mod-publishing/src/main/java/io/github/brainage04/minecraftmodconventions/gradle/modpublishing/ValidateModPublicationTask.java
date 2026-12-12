@@ -19,7 +19,6 @@ import java.io.File;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** Validates one release and every enabled destination without contacting a network service. */
 @DisableCachingByDefault(because = "Validation tasks have no reusable output")
 public abstract class ValidateModPublicationTask extends DefaultTask {
     private static final Pattern MODRINTH_ID = Pattern.compile("[0-9A-Za-z]{8}");

@@ -24,19 +24,12 @@ public final class ClientGameTestRecordingHud {
     private static final int SCREEN_MARGIN = ShowcaseStandard.SCREEN_MARGIN;
     private static final int PANEL_PADDING = ShowcaseStandard.PANEL_PADDING;
     private static final int LINE_GAP = ShowcaseStandard.LINE_GAP;
-    /**
-     * The height of the chat screen's input box above the bottom of the GUI: {@code ChatScreen.java:275} in the 26.3
-     * sources fills it from {@code height - 14}, and vanilla exposes no constant for it.
-     */
     static final int CHAT_INPUT_HEIGHT = 14;
-    /** Minecraft's default font line height, which the panel's height is computed from. */
     static final int FONT_LINE_HEIGHT = 9;
     static final int MIN_COLUMN_GAP = 8;
     static final int NO_TABLE = 0;
     private static final int MAX_WIDTH = 360;
-    /** The most wrapped lines one block of caption text (title, subtitle or detail) takes before it is cut. */
     static final int MAX_BLOCK_LINES = 4;
-    /** The ellipsis a block cut at {@link #MAX_BLOCK_LINES} ends with. */
     private static final String ELLIPSIS = "…";
     private static final int MAX_LOG_LINES = 6;
     private static final int BACKGROUND_COLOR = 0xA0000000;
@@ -47,30 +40,22 @@ public final class ClientGameTestRecordingHud {
     private static final int STATUS_BAD_COLOR = 0xFFFF5555;
     private static final int LOG_COLOR = 0xFFFFD54F;
     private static final int DETAIL_COLOR = 0xFFFFD54F;
-    /** The id of a frame in which no caption was drawn; every caption has an id of 1 or more. */
     static final int NO_CAPTION = RecordingHooks.NO_CAPTION;
     private static final Object LOG_LOCK = new Object();
     private static final ArrayDeque<String> LOG_LINES = new ArrayDeque<>(MAX_LOG_LINES);
     private static volatile Step currentStep;
     private static volatile HudTable currentTable;
-    /** The table's column x positions, written by each frame's layout on the render thread. */
     private static int[] tableColumnX = new int[0];
-    /** The table panel's x, y, width and height as this frame drew it, or null when it drew none. */
     private static int[] tableRect;
-    /** The caption panel's x, y, width and height as this frame drew it. */
     private static int[] captionRect;
-    /** The step's title and subtitle as one line, kept so the event log reads a string it need not build every tick. */
     private static volatile String caption = "";
     private static volatile int captionTextLines;
     private static volatile int captionShownTick;
     private static volatile int captionShownGuiTick;
     private static volatile PerformanceOverlayPlacement overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
     private static final AtomicInteger CAPTION_IDS = new AtomicInteger();
-    /** The id of the caption this frame's panel drew, or {@link #NO_CAPTION}. */
     private static volatile int drawnCaptionId = NO_CAPTION;
-    /** This frame's performance panel, {@code x, y, width, height}, or null when it was not drawn. */
     private static volatile int[] performancePanelRect;
-    /** The first overlap of the caption panel and the table panel since the last {@link #takeOverlap()}, or null. */
     private static final AtomicReference<String> overlap = new AtomicReference<>();
     private static boolean registered;
 
@@ -98,11 +83,6 @@ public final class ClientGameTestRecordingHud {
         showStep(id, title, subtitle, "");
     }
 
-    /**
-     * Shows a step with a third block of text under the subtitle, for numbers that change while the step runs. Each
-     * block wraps onto as many lines as it needs, and the panel stays in the right half of the screen
-     * ({@link #maxTextWidth}).
-     */
     public static void showStep(String id, String title, String subtitle, String detail) {
         CaptionWording.requireDescribesTheMod(title);
         CaptionWording.requireDescribesTheMod(subtitle);
@@ -144,10 +124,6 @@ public final class ClientGameTestRecordingHud {
         }
     }
 
-    /**
-     * Shows a table panel in the top-left corner, replacing any earlier table. Safe to call from
-     * the server thread without touching Minecraft client classes.
-     */
     public static void showTable(
             String header,
             List<String> columns,
@@ -164,12 +140,10 @@ public final class ClientGameTestRecordingHud {
         currentTable = new HudTable(clean(header), cleanColumns, cleanRows, clean(status), statusGood);
     }
 
-    /** Removes the top-left table panel. Safe to call from the server thread. */
     public static void clearTable() {
         currentTable = null;
     }
 
-    /** Puts the performance overlay at {@code placement} until the next call or the next recording. */
     public static void placePerformanceOverlay(PerformanceOverlayPlacement placement) {
         overlayPlacement = Objects.requireNonNull(placement, "placement");
     }
@@ -182,21 +156,12 @@ public final class ClientGameTestRecordingHud {
         performancePanelRect = rect;
     }
 
-    /**
-     * This frame's performance panel, or null when this frame did not draw it, and forgets it. The input
-     * overlay calls this once a frame, after the HUD, so a frame that skipped the HUD (a hidden HUD, no
-     * player) leaves nothing behind for the next one.
-     */
     static int[] consumePerformancePanelRect() {
         int[] rect = performancePanelRect;
         performancePanelRect = null;
         return rect;
     }
 
-    /**
-     * The message for two HUD panels, each given as x, y, width and height in GUI pixels, that share any pixel, or null
-     * when they do not (panels that only touch do not overlap).
-     */
     static String overlapOf(String firstName, int[] first, String secondName, int[] second) {
         if (first == null || second == null) {
             return null;
@@ -214,23 +179,16 @@ public final class ClientGameTestRecordingHud {
                 secondName, second[0], second[0] + second[2], second[1], second[1] + second[3]);
     }
 
-    /**
-     * Keeps the first overlap of a frame for R7, but only where the panels have the showcase geometry: an unrecorded
-     * rehearsal draws the test profile's 427 px GUI with a narrower caption and more lines, and its overlaps say
-     * nothing about the recording.
-     */
     static void noteOverlap(boolean showcase, String message) {
         if (showcase && message != null) {
             overlap.compareAndSet(null, message);
         }
     }
 
-    /** The first overlap drawn since the last call, and forgets it: R7's verdict for the stage that ends. */
     static String takeOverlap() {
         return overlap.getAndSet(null);
     }
 
-    /** The next caption's id: 1 for the first caption of a recording, then one more each time. */
     static int nextCaptionId() {
         return CAPTION_IDS.incrementAndGet();
     }
@@ -239,11 +197,6 @@ public final class ClientGameTestRecordingHud {
         drawnCaptionId = captionId;
     }
 
-    /**
-     * The id of the caption this frame's panel drew, or {@link #NO_CAPTION} when it drew none, and forgets it. The
-     * capture calls this once a frame, right before the present, so a frame that skipped the HUD (a hidden HUD, no
-     * player) does not repeat the caption of the frame before it.
-     */
     static int consumeDrawnCaptionId() {
         int captionId = drawnCaptionId;
         drawnCaptionId = NO_CAPTION;
@@ -269,17 +222,10 @@ public final class ClientGameTestRecordingHud {
         }
     }
 
-    /**
-     * The blocks of text the current caption shows a viewer: its title, its subtitle and its detail when each is not
-     * blank. The panel wraps each block onto as many lines as it needs, and its header, scenario id and log lines are
-     * the recorder's own and not counted. Counted from the step even when the panel is not drawn, so a rehearsal
-     * paces as the recording does.
-     */
     static int captionTextLines() {
         return captionTextLines;
     }
 
-    /** The client ticks since the current caption was shown, from the run's client tick count. */
     static int captionAgeTicks() {
         return Math.max(0, RuntimeChecks.clientTicks() - captionShownTick);
     }
@@ -288,7 +234,6 @@ public final class ClientGameTestRecordingHud {
         return captionShownGuiTick;
     }
 
-    /** The caption on screen, the title and subtitle of the current step joined by {@code " | "}, or empty. */
     static String caption() {
         return caption;
     }
@@ -344,8 +289,6 @@ public final class ClientGameTestRecordingHud {
             tableRect = null;
             return NO_TABLE;
         }
-        // Measured every frame, as the caption is: a resource reload or a font option changes the widths
-        // inside the same Font object (FontManager.java:201-233).
         List<String> columns = table.columns();
         if (tableColumnX.length < columns.size()) {
             tableColumnX = new int[columns.size()];
@@ -400,13 +343,6 @@ public final class ClientGameTestRecordingHud {
                 + (table.status().isBlank() ? 0 : 1);
     }
 
-    /**
-     * Writes each column's left x into {@code columnX} and returns the table's inner width: the widest of the header,
-     * the status line and the table's natural width (each column's widest cell including its heading, plus
-     * {@link #MIN_COLUMN_GAP} between columns). Every column is left-aligned. With two or more columns the spare width
-     * spreads evenly across the gaps, with any remainder added to the first gaps, so the last column's widest cell
-     * ends at the inner right edge. A single column stays at the left edge.
-     */
     static int tableLayout(
             String header,
             List<String> columns,
@@ -422,7 +358,6 @@ public final class ClientGameTestRecordingHud {
         }
 
         int columnCount = columns.size();
-        // columnX holds each column's width until the positions are known.
         for (int col = 0; col < columnCount; col++) {
             columnX[col] = widthOf(columns.get(col), textWidth);
         }
@@ -485,11 +420,6 @@ public final class ClientGameTestRecordingHud {
         return List.copyOf(copy);
     }
 
-    /**
-     * The most lines the caption panel holds: a title card has a header, a title and a subtitle, and a diagnostic
-     * panel adds the scenario id and its log lines. The overlay sits under that height, so it does not move when a
-     * caption has fewer lines.
-     */
     static int captionLinesAtMost(boolean showcase) {
         return showcase ? 3 : 4 + MAX_LOG_LINES;
     }
@@ -526,13 +456,6 @@ public final class ClientGameTestRecordingHud {
         }
     }
 
-    /**
-     * The performance overlay's top-left corner, or null when it is not drawn: outside a recording, or hidden.
-     * {@link PerformanceOverlayPlacement#TOP_RIGHT} sits right under the caption panel at its tallest, whose bottom
-     * edge is {@code captionBottom}. {@link PerformanceOverlayPlacement#TOP_LEFT} sits right under the table panel
-     * when one is showing ({@code tableBottom > 0}), or at the top-left margin otherwise. A bottom placement rises
-     * above the chat screen's input box while chat is open.
-     */
     static int[] performancePanel(boolean recording, PerformanceOverlayPlacement placement, int guiWidth,
             int guiHeight, int captionBottom, int tableBottom, int panelWidth, int panelHeight, boolean chatOpen) {
         if (!recording) {
@@ -585,12 +508,6 @@ public final class ClientGameTestRecordingHud {
         return lines;
     }
 
-    /**
-     * Whether the caption panel fits a GUI of this size. The overlay standard is 1920x1080 at GUI scale 3,
-     * a 640x360 GUI; a test run uses 854x480 at scale 2, a 427x240 GUI. The widest text the panel draws is
-     * {@link #MAX_WIDTH} pixels and a diagnostic step fills {@link #MAX_LOG_LINES} log lines, so this is
-     * the worst case the panel has to fit.
-     */
     static boolean fits(int guiWidth, int guiHeight, int textWidth, int lineCount) {
         return panelWidth(textWidth) + SCREEN_MARGIN <= guiWidth
                 && panelHeight(lineCount) + SCREEN_MARGIN <= guiHeight;
@@ -605,19 +522,10 @@ public final class ClientGameTestRecordingHud {
         return lineCount * lineHeight + PANEL_PADDING * 2 - LINE_GAP;
     }
 
-    /**
-     * The widest text a caption line may be in a GUI {@code guiWidth} pixels wide: the panel keeps to the right half
-     * of the screen, so its left edge ({@code guiWidth - panelWidth - SCREEN_MARGIN}) is never left of the middle, and
-     * it is never wider than {@link #MAX_WIDTH}.
-     */
     static int maxTextWidth(int guiWidth) {
         return Math.min(MAX_WIDTH, guiWidth / 2 - SCREEN_MARGIN - 2 * PANEL_PADDING);
     }
 
-    /**
-     * Every line of {@code lines} wrapped at {@code maxWidth}, each wrapped line in its block's colour. A block that
-     * needs more than {@link #MAX_BLOCK_LINES} lines is cut there and ends with an ellipsis.
-     */
     static List<HudLine> wrapped(List<HudLine> lines, int maxWidth, ToIntFunction<String> textWidth) {
         ArrayList<HudLine> out = new ArrayList<>(lines.size());
         for (HudLine line : lines) {
@@ -628,11 +536,6 @@ public final class ClientGameTestRecordingHud {
         return out;
     }
 
-    /**
-     * {@code text} broken at spaces into lines no wider than {@code maxWidth}, at most {@code maxLines} of them. A
-     * word wider than a line is split inside the word, and a text that needs more than {@code maxLines} lines ends the
-     * last one with an ellipsis.
-     */
     static List<String> wrap(String text, int maxWidth, int maxLines, ToIntFunction<String> textWidth) {
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(textWidth, "textWidth");
@@ -668,12 +571,10 @@ public final class ClientGameTestRecordingHud {
         return out;
     }
 
-    /** The caption's line, the title and subtitle as {@code showStep} cleans them, joined by {@code " | "}. */
     static String captionOf(String title, String subtitle) {
         return captionOf(title, subtitle, "");
     }
 
-    /** The caption's line, the title, subtitle and detail as {@code showStep} cleans them, joined by {@code " | "}. */
     static String captionOf(String title, String subtitle, String detail) {
         StringBuilder text = new StringBuilder(clean(title));
         for (String block : new String[] {clean(subtitle), clean(detail)}) {

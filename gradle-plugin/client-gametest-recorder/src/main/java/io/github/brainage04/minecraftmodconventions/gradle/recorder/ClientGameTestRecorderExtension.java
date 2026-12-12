@@ -10,9 +10,7 @@ import org.gradle.api.provider.ProviderFactory;
 import javax.inject.Inject;
 
 public abstract class ClientGameTestRecorderExtension {
-    /** The Gradle property that turns the recording's input overlay off for one run. */
     public static final String INPUT_OVERLAY_PROPERTY = "inputOverlay";
-    /** The Gradle property that declares one run a film, so its runtime checks apply without a recording. */
     public static final String FILM_PROPERTY = "film";
 
     private final Property<String> runtimeHelperVersion;
@@ -59,7 +57,6 @@ public abstract class ClientGameTestRecorderExtension {
                 .orElse(film);
     }
 
-
     public Property<String> getRecordingAudioDeviceProperty() {
         return recordingAudioDeviceProperty;
     }
@@ -76,10 +73,6 @@ public abstract class ClientGameTestRecorderExtension {
         return runDir;
     }
 
-    /**
-     * How long an automated client launch may take to finish loading before it is stopped and its task fails;
-     * defaults to the Gradle property {@value ClientStartupDeadline#TIMEOUT_PROPERTY}, else 300 seconds.
-     */
     public Property<Integer> getClientStartupTimeoutSeconds() {
         return clientStartupTimeoutSeconds;
     }
@@ -104,38 +97,22 @@ public abstract class ClientGameTestRecorderExtension {
         return disableAdvancementChatMessages;
     }
 
-    /**
-     * Whether a recording draws the input overlay: the keystrokes caps and a clicks-per-second row, and a cursor wherever a
-     * screen has the mouse free. On by default.
-     */
     public Property<Boolean> getInputOverlay() {
         return inputOverlay;
     }
 
-    /**
-     * {@link #getInputOverlay} unless {@code -PinputOverlay} is given, which wins for one run. A Gradle convention only
-     * applies while no value is set, so reading the property through one would lose to {@code inputOverlay = true} in a
-     * build script.
-     */
     Provider<Boolean> effectiveInputOverlay() {
         return effectiveInputOverlay;
     }
 
-    /**
-     * Whether this project is a film: its client GameTest is judged by the runtime rules (R1, R2, R4) in a plain run as
-     * well as in a recording. Off by default, so a client GameTest that only uses the helpers is not judged; a recording
-     * is always a film.
-     */
     public Property<Boolean> getFilm() {
         return film;
     }
 
-    /** {@link #getFilm} unless {@code -Pfilm} is given, which wins for one run, as {@link #effectiveInputOverlay} does. */
     Provider<Boolean> effectiveFilm() {
         return effectiveFilm;
     }
 
-    /** The runtime helper version the build resolved, set when the production GameTests plugin applies. */
     public Property<String> getRuntimeHelperVersion() {
         return runtimeHelperVersion;
     }

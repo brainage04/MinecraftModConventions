@@ -21,12 +21,6 @@ public final class ClientGameTestRecorder {
         ClientGameTestRecordingSession.start(context::waitTick, windowRect(context));
     }
 
-    /**
-     * Clears the previous run's HUD and overlay state, and begins the runtime checks when this run is a film
-     * ({@link GameTestRecorderEnvironment#isFilm}): every client test that uses {@code ClientGameTestServers} gets here,
-     * and only a film is judged. {@link #startRecording} then applies the film profile
-     * ({@link RuntimeChecks#holdProfile}), which needs the client's options.
-     */
     static void prepareRecording(Minecraft client) {
         if (ClientGameTestRecordingSession.isEnabled()
                 && client.level != null && !ClientGameTestRecordingSession.isStarted()) {
@@ -39,10 +33,6 @@ public final class ClientGameTestRecorder {
         }
     }
 
-    /**
-     * The client window's position and screen size, which the recorder uses to place its capture on the
-     * window. The screen size, not the framebuffer size, is the region x11grab copies.
-     */
     private static int[] windowRect(ClientGameTestContext context) {
         return context.computeOnClient(client -> {
             Window window = client.getWindow();
@@ -85,10 +75,6 @@ public final class ClientGameTestRecorder {
         showStep(context, id, title, subtitle, "");
     }
 
-    /**
-     * Shows a step with a third block of text under the subtitle, for numbers that change while the step runs. The
-     * panel wraps every block, so none is cut off, and stays in the right half of the screen.
-     */
     public static void showStep(
             ClientGameTestContext context, String id, String title, String subtitle, String detail) {
         Objects.requireNonNull(context, "context");
@@ -102,11 +88,6 @@ public final class ClientGameTestRecorder {
         context.runOnClient(_ -> ClientGameTestRecordingHud.showStep(id, title, subtitle, detail));
     }
 
-    /**
-     * Shows a step and keeps it on screen for its shot: {@link StepPacing}'s hold for the text on screen, or
-     * {@code holdTicks} when that is longer. The shot is a declared hold: R3 lets the picture stand still through it
-     * ({@link ClientGameTestStages#hold}).
-     */
     public static void showStepAndHold(
             ClientGameTestContext context, String id, String title, String subtitle, int holdTicks) {
         Objects.requireNonNull(context, "context");
@@ -122,25 +103,12 @@ public final class ClientGameTestRecorder {
         context.runOnClient(_ -> ClientGameTestRecordingHud.log(message));
     }
 
-    /**
-     * Moves the performance overlay to {@code placement}, or hides it with {@link PerformanceOverlayPlacement#HIDDEN},
-     * from the next frame until the next call. {@link #startRecording} puts it back at
-     * {@link PerformanceOverlayPlacement#TOP_RIGHT}, under the caption panel.
-     */
     public static void placePerformanceOverlay(ClientGameTestContext context, PerformanceOverlayPlacement placement) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(placement, "placement");
         context.runOnClient(_ -> ClientGameTestRecordingHud.placePerformanceOverlay(placement));
     }
 
-    /**
-     * Shows a table panel in the top-left corner of the recording HUD, replacing any earlier table.
-     * Does not take a {@link ClientGameTestContext} because callers may update it from the server
-     * thread, where no client test context is available.
-     *
-     * @throws IllegalArgumentException if {@code columns} is empty or any row does not have as many
-     *     cells as {@code columns}
-     */
     public static void showTable(
             String header,
             List<String> columns,
@@ -150,11 +118,6 @@ public final class ClientGameTestRecorder {
         ClientGameTestRecordingHud.showTable(header, columns, rows, status, statusGood);
     }
 
-    /**
-     * Removes the table panel from the top-left corner of the recording HUD. Does not take a
-     * {@link ClientGameTestContext} because callers may clear it from the server thread, where no
-     * client test context is available.
-     */
     public static void clearTable() {
         ClientGameTestRecordingHud.clearTable();
     }

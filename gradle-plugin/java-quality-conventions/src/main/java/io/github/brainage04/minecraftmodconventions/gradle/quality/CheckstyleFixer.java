@@ -12,12 +12,6 @@ import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Edits a source file where Checkstyle says a {@code final} or a {@code this.} is missing. The OpenRewrite recipes
- * of {@code fixStyle} skip some code that the checks report, such as a local assigned after its declaration, a field
- * used as the receiver of a field access, or a parameter whose name an assignment elsewhere in the class also uses.
- * Each edit is an insertion at the place Checkstyle reported, so a file that already holds is never changed.
- */
 final class CheckstyleFixer {
     static final String FINAL_PARAMETERS = "FinalParametersCheck";
     static final String FINAL_LOCAL_VARIABLE = "FinalLocalVariableCheck";
@@ -29,11 +23,9 @@ final class CheckstyleFixer {
     private static final Set<String> ASSIGNMENT_OPERATORS =
             Set.of("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=", ">>>=");
     private static final Pattern QUOTED_NAME = Pattern.compile("'([^']+)'");
-    /** The qualifier RequireThis asks for: {@code this.}, or {@code Outer.this.} for a member of an enclosing class. */
     private static final Pattern REQUIRED_QUALIFIER = Pattern.compile("needs \"([^\"]+)\"");
     private static final Pattern PARAMETER_NAME = Pattern.compile("^Parameter (\\S+) should be final");
 
-    /** A Checkstyle finding: the check class's simple name, and the 1-based line and column it reports. */
     record Violation(String check, int line, int column, String message) {
     }
 
@@ -119,11 +111,6 @@ final class CheckstyleFixer {
         return false;
     }
 
-    /**
-     * Whether the file has a class that extends or implements anything, or an anonymous class. Checkstyle finds a
-     * field in the class or an enclosing one and never in a superclass, so for a file with inheritance it cannot say
-     * that {@code Outer.this.} reaches the field that the name means.
-     */
     private static boolean inherits(List<Token> tokens) {
         for (int index = 0; index < tokens.size(); index++) {
             Token token = tokens.get(index);
@@ -144,21 +131,12 @@ final class CheckstyleFixer {
         return false;
     }
 
-    /**
-     * Whether the declaration of the local at {@code nameIndex} declares others after it ({@code int a, b = 0;}). One
-     * {@code final} would cover them all, and the others may be assigned again.
-     */
     private static boolean hasOtherDeclarators(List<Token> tokens, int nameIndex) {
         List<Token> others = new ArrayList<>();
         CodeConventionsScanner.collectDeclarators(tokens, nameIndex + 1, tokens.size(), others);
         return !others.isEmpty();
     }
 
-    /**
-     * Whether the body of the method whose parameter list holds the token at {@code from} assigns {@code name}, with
-     * {@code =}, a compound assignment, {@code ++} or {@code --}. A parameter that the body assigns cannot be
-     * {@code final}. A same-named local or lambda parameter counts too, which only leaves a {@code final} out.
-     */
     private static boolean reassignedInBody(List<Token> tokens, int from, String name) {
         int depth = 0;
         int index = from;
@@ -193,7 +171,6 @@ final class CheckstyleFixer {
         return false;
     }
 
-    /** The operator tokens that touch each other after the token at {@code index}, spaces before the first allowed. */
     private static String operatorsAfter(List<Token> tokens, int index) {
         StringBuilder operators = new StringBuilder();
         int expectedStart = -1;
@@ -224,11 +201,6 @@ final class CheckstyleFixer {
         return operators.toString();
     }
 
-    /**
-     * The index of the first token of the local variable declaration whose name is at {@code nameIndex}: its
-     * annotations, then its type. It is -1 when the declaration does not start a statement, such as one in a
-     * {@code for} header, or when it declares several variables and this one is not the first.
-     */
     private static int declarationStart(List<Token> tokens, int nameIndex) {
         int start = -1;
         int angle = 0;
@@ -298,10 +270,6 @@ final class CheckstyleFixer {
         return starts;
     }
 
-    /**
-     * The offset of Checkstyle's 1-based line and column. Checkstyle counts a tab as the distance to the next tab
-     * stop, {@value #TAB_WIDTH} columns apart, so the column is the width of the text before it plus one.
-     */
     private static int offset(String source, int[] lineStarts, int line, int column) {
         if (line < 1 || line > lineStarts.length) {
             return -1;

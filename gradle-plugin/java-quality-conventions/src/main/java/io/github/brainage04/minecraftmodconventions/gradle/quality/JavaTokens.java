@@ -7,30 +7,17 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/**
- * Splits Java source into tokens with their line numbers, dropping comments and keeping string contents. It is not a
- * parser: it only has to find names, string literals and bracket pairs, so a number or an operator is one token per
- * character or per run of letters and digits.
- */
 final class JavaTokens {
     private static final Pattern OPT_OUT = Pattern.compile("^//\\s*convention:(.*)$");
 
     enum Kind { IDENT, STRING, CHAR, NUMBER, PUNCT }
 
-    /**
-     * One token; {@code text} of a string is its content between the quotes, escapes unprocessed, and {@code offset}
-     * is where the token starts in the source text.
-     */
     record Token(Kind kind, String text, int line, int offset) {
         boolean is(String punctOrKeyword) {
             return kind != Kind.STRING && kind != Kind.CHAR && text.equals(punctOrKeyword);
         }
     }
 
-    /**
-     * The tokens of one file and its {@code // convention: <reason>} markers: line number to the trimmed reason, empty
-     * when the marker has none.
-     */
     record Lexed(List<Token> tokens, Map<Integer, String> optOuts) {
     }
 
@@ -100,7 +87,6 @@ final class JavaTokens {
         return new Lexed(List.copyOf(tokens), Map.copyOf(optOuts));
     }
 
-    /** The index just after the closing quote of the literal that opens at {@code start}, or the end of the line. */
     private static int quotedEnd(String source, int start) {
         char quote = source.charAt(start);
         int index = start + 1;
@@ -128,7 +114,6 @@ final class JavaTokens {
         return count;
     }
 
-    /** The index of the bracket that closes the one at {@code open}, or the last index when it never closes. */
     static int matching(List<Token> tokens, int open) {
         String opener = tokens.get(open).text();
         String closer = switch (opener) {

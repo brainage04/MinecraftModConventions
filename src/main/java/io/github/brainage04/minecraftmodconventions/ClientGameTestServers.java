@@ -73,14 +73,6 @@ public final class ClientGameTestServers {
         withDedicatedServer(context, flatServerProperties(), serverName, beforeJoin, test);
     }
 
-    /**
-     * Runs {@code test} on a fresh dedicated server with the client connected.
-     *
-     * <p>{@code beforeJoin} runs after the server has started and before the client connects, so the
-     * world can be prepared (blocks, entities, game rules, teams, the world spawn the client player
-     * joins at) without any of it appearing in a recording, which starts at the first rendered world
-     * frame. It may wait for server-side work with the context's tick methods.
-     */
     public static void withDedicatedServer(
             ClientGameTestContext context,
             Properties serverProperties,
@@ -112,10 +104,6 @@ public final class ClientGameTestServers {
         });
     }
 
-    /**
-     * Runs {@code film}, then {@code stop}. When the film failed, a failure of {@code stop} (a runtime rule that
-     * judges the unfinished film) is kept as suppressed and the film's own failure is thrown.
-     */
     static void runThenStop(Runnable film, Runnable stop) {
         try {
             film.run();

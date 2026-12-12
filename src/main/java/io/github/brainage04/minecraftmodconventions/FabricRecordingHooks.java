@@ -1,6 +1,5 @@
 package io.github.brainage04.minecraftmodconventions;
 
-/** The recording runtime's view of Fabric's HUD and film checks. */
 final class FabricRecordingHooks implements RecordingHooks.IRecordingSource {
     @Override
     public int consumeDrawnCaptionId() {

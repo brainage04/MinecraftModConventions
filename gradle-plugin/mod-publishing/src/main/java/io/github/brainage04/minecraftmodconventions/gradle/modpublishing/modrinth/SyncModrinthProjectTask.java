@@ -25,7 +25,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** Creates a missing Modrinth project and synchronizes its mutable project metadata. */
 @DisableCachingByDefault(because = "This task synchronizes remote Modrinth state")
 public abstract class SyncModrinthProjectTask extends DefaultTask {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();

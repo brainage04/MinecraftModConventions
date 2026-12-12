@@ -1,15 +1,5 @@
 package io.github.brainage04.minecraftmodconventions;
 
-/**
- * The client settings every film holds for the whole take (R6), with no game state so the table is unit-tested without
- * a client. A setting is either {@linkplain #heldFromLaunch() held at the value the game loaded} from the options file
- * the recorder's plugin wrote before launch ({@code ClientGameTestOptions}), which stays the one place those numbers
- * live, or held at a value the profile fixes. {@link FilmProfileOptions} reads and writes each one on the client.
- *
- * <p>A value is one {@code long}, so a comparison every client tick allocates nothing: a boolean is 0 or 1, an int
- * is itself, a double is its bits ({@link #encode(double)}) and an enum is its ordinal. {@link #format} turns it back
- * into text for a failure message.
- */
 enum FilmProfile {
     FOV("fov", ShowcaseStandard.DEFAULT_FOV,
             "every film frames the world with the same lens; 70 is the game's default"),
@@ -44,12 +34,10 @@ enum FilmProfile {
             "the attack cooldown shows on the hotbar, which draws in every camera perspective, not at the crosshair, "
                     + "which draws in first person only");
 
-    /** How a setting's value is read and printed. */
     enum Kind {
         BOOLEAN, INT, DOUBLE, ENUM
     }
 
-    /** Every setting, in table order. {@code values()} copies its array, so the per-tick path reads this one. */
     static final FilmProfile[] ALL = values();
     static final int COUNT = ALL.length;
 
@@ -103,7 +91,6 @@ enum FilmProfile {
         return labels;
     }
 
-    /** The name a film opts out by, and a failure message names. */
     String id() {
         return id;
     }
@@ -112,27 +99,22 @@ enum FilmProfile {
         return kind;
     }
 
-    /** Whether the held value is the one the game loaded at launch, not one this table fixes. */
     boolean heldFromLaunch() {
         return heldFromLaunch;
     }
 
-    /** The value the profile fixes. Meaningless for a setting {@linkplain #heldFromLaunch() held from launch}. */
     long value() {
         return value;
     }
 
-    /** Why the film holds this setting, in one line. */
     String reason() {
         return reason;
     }
 
-    /** The names of an enum setting's values, in ordinal order; empty for any other kind. */
     String[] labels() {
         return labels.clone();
     }
 
-    /** The setting called {@code id}, or an {@link IllegalArgumentException} that lists every name. */
     static FilmProfile byId(String id) {
         for (FilmProfile setting : ALL) {
             if (setting.id.equals(id)) {
@@ -142,16 +124,10 @@ enum FilmProfile {
         throw new IllegalArgumentException("Unknown film setting \"" + id + "\". The film profile holds: " + ids());
     }
 
-    /**
-     * Whether {@code mask}, one bit per {@link #ordinal()}, holds a setting the client tells the server. Of the profile's
-     * settings only the render distance and the particle status are in the client information that
-     * {@code Options.buildPlayerInformation} builds, so a put-back of either has to be broadcast to take effect there.
-     */
     static boolean sentToServer(long mask) {
         return (mask & SENT_TO_SERVER) != 0;
     }
 
-    /** The setting a film opts out of: {@code id} must be a name of the profile and {@code reason} must say why. */
     static FilmProfile forOptOut(String id, String reason) {
         FilmProfile setting = byId(id);
         if (reason == null || reason.isBlank()) {
@@ -160,7 +136,6 @@ enum FilmProfile {
         return setting;
     }
 
-    /** Every name, comma separated, in table order. */
     static String ids() {
         StringBuilder names = new StringBuilder();
         for (FilmProfile setting : ALL) {
@@ -177,7 +152,6 @@ enum FilmProfile {
         return Double.doubleToLongBits(value);
     }
 
-    /** {@code value} as the text a failure message shows. */
     String format(long value) {
         return switch (kind) {
             case BOOLEAN -> value == 0 ? "false" : "true";

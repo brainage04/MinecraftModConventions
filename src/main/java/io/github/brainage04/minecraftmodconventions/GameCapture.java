@@ -15,46 +15,21 @@ import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-/**
- * Records the game's own picture: each frame is copied out of the main render target before it is
- * presented, the way vanilla's screenshot and Tracy frame capture read it ({@code
- * Screenshot.java:76-130}, {@code TracyFrameCapture.java:65-110} in the 26.3 sources), and written
- * as raw RGBA to the recorder's ffmpeg. The copy is asynchronous: the GPU fills a mappable buffer,
- * and a fenced task marks it ready a frame or two later.
- *
- * <p>Each presented picture owns one output slot. Audio and the client timer advance by the same
- * fixed frame interval, so a slow render delays capture work rather than adding repeated pictures
- * to the output.
- */
 public final class GameCapture {
     private static final String PREFIX = "CLIENT_GAMETEST_RECORDING_";
     private static final Path CLOCK = path("CAPTURE_CLOCK");
     private static final Path VIDEO = path("CAPTURE_VIDEO");
 
-    /**
-     * Where the writer records, for each video slot, the id of the caption drawn into the picture
-     * that fills it.
-     */
     private static final Path CAPTIONS = path("CAPTURE_CAPTIONS");
 
-    /** Copies in flight: the GPU finishes a copy a frame or two after it is issued. */
     private static final int BUFFERS = 4;
 
-    /** Frames waiting for the writer before capture waits for FIFO backpressure. */
     static final int QUEUED_FRAMES = 3;
 
-    /**
-     * Extra pooled frames beyond the queue: one being filled by readback, one being written by the
-     * writer.
-     */
     static final int POOL_EXTRA_FRAMES = 2;
 
     private static final long WRITER_WAIT_SECONDS = 10L;
 
-    /**
-     * The main target's format: four bytes a pixel, which is what the copy buffers and ffmpeg's
-     * rgba read.
-     */
     private static final int BYTES_PER_PIXEL = 4;
 
     private static final long CLOCK_POLL_NANOS = 50_000_000L;
@@ -64,7 +39,6 @@ public final class GameCapture {
 
     private static volatile GameCapture active;
 
-    /** Why this run cannot capture the game at all; reported once, then never retried. */
     private static volatile String startFailure;
 
     private final Clock clock;
@@ -86,10 +60,6 @@ public final class GameCapture {
     private volatile long slotsWritten;
     private volatile String failure;
 
-    /**
-     * Set when the writer sees the pipe close: the recording has ended and no more frames are
-     * wanted.
-     */
     private volatile boolean stopped;
 
     private GameCapture(final Clock clock) {
@@ -111,18 +81,10 @@ public final class GameCapture {
         this.writer.start();
     }
 
-    /**
-     * True when the recorder captures the game's own picture and sound instead of grabbing the
-     * screen.
-     */
     public static boolean isEnabled() {
         return CLOCK != null && VIDEO != null;
     }
 
-    /**
-     * Captures one picture and its audio interval immediately before presentation, on the render
-     * thread.
-     */
     public static void beforePresent(final RenderTarget target) {
         final int captionId = RecordingHooks.consumeDrawnCaptionId();
         final GameCapture capture = capture();
@@ -163,10 +125,6 @@ public final class GameCapture {
         capture.presentationIndex++;
     }
 
-    /**
-     * Adds the capture's counts to the recording's boundary evidence; nothing when the game is not
-     * captured.
-     */
     public static void describe(final Properties evidence) {
         final GameCapture capture;
         synchronized (LOCK) {
@@ -232,12 +190,6 @@ public final class GameCapture {
         }
     }
 
-    /**
-     * The capture clock in {@code file}, or null when it is not there whole yet. The recorder
-     * replaces the file in one move, but a poll may still catch it missing, empty or part-read, and
-     * the next poll must retry: an exception here would be thrown out of {@code
-     * Minecraft.renderFrame} on the render thread and crash the client.
-     */
     static Clock readClock(final Path file) {
         final String text;
         try {
@@ -270,12 +222,6 @@ public final class GameCapture {
                                 / capture.clock.framesPerSecond();
     }
 
-    /**
-     * The game's clock for a recording. The client's render thread (RecordingMinecraftMixin) and the
-     * GameTest thread ({@code ClientGameTestWaits.holdFor}) both call it. Only the render thread
-     * may start the capture, because that creates GPU buffers; the GameTest thread reads the capture
-     * the render thread has started, and gets the real time until then.
-     */
     public static long gameTimeMillis(final long realMillis) {
         final GameCapture capture = RenderSystem.isOnRenderThread() ? capture() : active;
         if (capture == null) {
@@ -343,7 +289,6 @@ public final class GameCapture {
     }
 
     private void hand(final int index) {
-        // The pool covers the bounded queue, its writer and this serialized producer.
         final Frame frame = this.spare.poll();
         final long start = System.nanoTime();
         try (GpuBufferSlice.MappedView view = this.buffers[index].map(true, false)) {
@@ -379,9 +324,6 @@ public final class GameCapture {
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
         } catch (IOException exception) {
-            // The recorder stops ffmpeg once it has the video it needs, which closes the pipe under
-            // the writer;
-            // a capture that ends early fails in the recorder, which sees the video stop.
             System.out.println(
                     "[CLIENT_GAMETEST_RECORDING] The capture pipe closed: "
                             + exception.getMessage());
@@ -418,12 +360,6 @@ public final class GameCapture {
         }
     }
 
-    /**
-     * Why a frame whose format has {@code blockSize} bytes a pixel cannot be captured, or null. The
-     * copy buffers hold four bytes a pixel and ffmpeg is told {@code rgba}, the main target's
-     * format ({@code MainTarget.java:18} in the 26.3 sources) and the size vanilla's screenshot
-     * asks the format for ({@code Screenshot.java:85}).
-     */
     static String captureFormatProblem(final int blockSize) {
         if (blockSize == BYTES_PER_PIXEL) {
             return null;
@@ -435,14 +371,6 @@ public final class GameCapture {
                 + " (RGBA8): this graphics format is not one the capture can record.";
     }
 
-    /**
-     * Why the capture cannot run on the graphics backend the client uses, or null on the one it was
-     * verified on. The copy reads the main target's rows and the video flips them ({@code vflip}),
-     * which is GL's bottom-up order and what vanilla's screenshot does ({@code Screenshot.java:102}
-     * in the 26.3 sources). No Vulkan run has checked what {@code
-     * VulkanCommandEncoder.copyTextureToBuffer} hands back, so a game take refuses a backend it has
-     * not been tried on instead of shipping a picture that may be upside down.
-     */
     static String backendProblem(final String backendName) {
         if ("OpenGL".equals(backendName)) {
             return null;
@@ -459,7 +387,6 @@ public final class GameCapture {
         recordFailure(message);
     }
 
-    /** Prints the reason on the recorder's failure line, which fails the take with it. */
     static void recordFailure(final String message) {
         if (!FIRST_FAILURE.compareAndSet(null, message)) {
             return;
@@ -470,8 +397,6 @@ public final class GameCapture {
         } else {
             capture.failure = message;
         }
-        // The recorder reads this line from the client's output; see
-        // RecordClientGameTestTask.CAPTURE_FAILURE_LINE.
         System.err.println("[CLIENT_GAMETEST_RECORDING] CAPTURE_FAILURE: " + message);
     }
 
@@ -484,12 +409,7 @@ public final class GameCapture {
         }
     }
 
-    /**
-     * Bounded FIFO ring of pooled {@link Frame} entries guarded by its own monitor. Using {@code
-     * synchronized} with {@code Object.wait}/{@code notifyAll} avoids AQS {@code
-     * ConditionNode}/{@code ExclusiveNode} allocations on per-frame blocking while preserving
-     * finite backpressure and non-spinning timeouts.
-     */
+    // synchronized + wait/notifyAll avoids AQS node allocations on per-frame blocking.
     static final class FrameRing {
         private final Frame[] items;
         private int head;
@@ -587,10 +507,6 @@ public final class GameCapture {
         }
     }
 
-    /**
-     * The capture's start, rate and frame size, as the recorder writes them: {@code t0Us fps width
-     * height}.
-     */
     record Clock(long startUs, int framesPerSecond, int width, int height) {
         static Clock parse(final String text) {
             final String[] fields = text.strip().split("\\s+");
@@ -606,10 +522,6 @@ public final class GameCapture {
         }
     }
 
-    /**
-     * Says when a check that runs every frame should look again, at most once per {@code
-     * intervalNanos}.
-     */
     static final class Poll {
         private final long intervalNanos;
         private long nextNanos = Long.MIN_VALUE;

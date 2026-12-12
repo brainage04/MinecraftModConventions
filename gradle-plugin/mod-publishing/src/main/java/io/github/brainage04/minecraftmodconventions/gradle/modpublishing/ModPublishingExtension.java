@@ -12,7 +12,6 @@ import org.gradle.api.provider.Property;
 
 import javax.inject.Inject;
 
-/** Shared release metadata and explicit destination opt-ins for mod distribution. */
 public abstract class ModPublishingExtension {
     private final GitHubPublishingDestination github;
     private final ModrinthPublishingDestination modrinth;

@@ -6,10 +6,6 @@ import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import org.objectweb.asm.tree.ClassNode;
 
-/**
- * Applies the recording view's mixins only while {@link RecordingView#active()}, so a player's
- * client never runs their per-block and per-frame hooks.
- */
 public final class RecordingViewMixinPlugin implements IMixinConfigPlugin {
     @Override
     public void onLoad(final String mixinPackage) {}

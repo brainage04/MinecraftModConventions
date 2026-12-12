@@ -3,7 +3,6 @@ package io.github.brainage04.minecraftmodconventions.gradle.fabric;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 
-/** Supported Fabric mod environment layouts. */
 public enum ModSide {
     BOTH,
     CLIENT,

@@ -16,30 +16,15 @@ import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * Runs commands as the client player and reads what the mod told them, for the client GameTests of
- * mods with commands.
- *
- * <p>A command is sent the way the client sends a typed one, so the server applies its permissions
- * and the reply arrives as a chat message; {@link #awaitChat} then waits for that reply. The chat
- * lines come from the chat component's own message list, which has no accessor.
- */
 public final class ClientGameTestCommands {
-    /** Ticks {@link #awaitChat} waits for a server reply by default. */
     public static final int DEFAULT_CHAT_TIMEOUT_TICKS = 200;
     private static final String ALL_MESSAGES_FIELD = "allMessages";
     private static final String TRIMMED_MESSAGES_FIELD = "trimmedMessages";
-    /**
-     * Client ticks after a chat message arrives that its lines stop being drawn while the chat screen is closed:
-     * the fade's {@code tickDelta / 200.0} reaches zero there ({@code ChatComponent.java:494}, 26.3 sources),
-     * and vanilla exposes no constant for it.
-     */
     static final int CHAT_LINE_VISIBLE_TICKS = 200;
 
     private ClientGameTestCommands() {
     }
 
-    /** Fails unless the connected client's command tree has every one of these root commands. */
     public static void assertCommandTree(ClientGameTestContext context, String... commands) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(commands, "commands");
@@ -61,7 +46,6 @@ public final class ClientGameTestCommands {
         });
     }
 
-    /** Sends a command as the client player; the caller waits for its effect. */
     public static void runCommand(ClientGameTestContext context, String command) {
         Objects.requireNonNull(context, "context");
         String line = commandWithoutSlash(command);
@@ -73,11 +57,6 @@ public final class ClientGameTestCommands {
         });
     }
 
-    /**
-     * Opens the chat screen, types a command whole and submits it, the way a player does. A command
-     * is typed whole rather than character by character, because the partial command shows a parse
-     * error above it and that error would be filmed.
-     */
     public static void typeCommand(ClientGameTestContext context, String command, int visibleTicks) {
         Objects.requireNonNull(context, "context");
         if (visibleTicks < 0) {
@@ -90,13 +69,11 @@ public final class ClientGameTestCommands {
         context.getInput().pressKey(InputConstants.KEY_RETURN);
     }
 
-    /** Clears the chat panel, so the next stage's messages are the only ones on screen. */
     public static void clearChat(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
         context.runOnClient(client -> client.gui.hud.getChat().clearMessages(false));
     }
 
-    /** The text of every message the chat panel currently holds, oldest first. */
     public static List<String> chatLines(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
         return context.computeOnClient(client -> {
@@ -112,17 +89,10 @@ public final class ClientGameTestCommands {
         });
     }
 
-    /**
-     * The step's chat lines the panel draws now and how long ago the newest arrived: each wrapped line counts once.
-     * Only lines added at or after the last caption's GUI tick belong to the step. A message's lines fade out
-     * {@link #CHAT_LINE_VISIBLE_TICKS} client ticks after it arrived, unless the chat screen is open. The scroll
-     * position is not read: a film never scrolls the chat.
-     */
     static VisibleChat visibleChat(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
         return context.computeOnClient(client -> {
             if (client == null) {
-                // a context without a client, such as the unit tests' RecordingTestContext, draws no chat
                 return new VisibleChat(0, StepPacing.NO_TEXT);
             }
             ChatComponent chat = client.gui.hud.getChat();
@@ -140,14 +110,9 @@ public final class ClientGameTestCommands {
         });
     }
 
-    /** The chat lines the panel draws and how long ago the newest of them arrived. */
     record VisibleChat(int lines, int newestAgeTicks) {
     }
 
-    /**
-     * {@link #visibleChat(ClientGameTestContext)} from the lines' arrival ticks, newest line first. The age is that of
-     * the newest line drawn, or {@link StepPacing#NO_TEXT} when none is.
-     */
     static VisibleChat visibleChat(
             int[] addedTimes, int linesPerPage, int guiTicks, boolean focused, int stepStartGuiTick) {
         int drawn = Math.min(addedTimes.length, linesPerPage);
@@ -163,18 +128,15 @@ public final class ClientGameTestCommands {
         return new VisibleChat(visible, newestAge);
     }
 
-    /** How many chat lines the panel draws, from the lines' arrival ticks, newest line first. */
     static int visibleChatLines(
             int[] addedTimes, int linesPerPage, int guiTicks, boolean focused, int stepStartGuiTick) {
         return visibleChat(addedTimes, linesPerPage, guiTicks, focused, stepStartGuiTick).lines();
     }
 
-    /** Waits until each of these texts appears in some chat message, then fails naming what is there. */
     public static void awaitChat(ClientGameTestContext context, String... expected) {
         awaitChat(context, DEFAULT_CHAT_TIMEOUT_TICKS, expected);
     }
 
-    /** Waits up to {@code timeoutTicks} for each of these texts to appear in some chat message. */
     public static void awaitChat(ClientGameTestContext context, int timeoutTicks, String... expected) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(expected, "expected");
@@ -192,12 +154,6 @@ public final class ClientGameTestCommands {
         throw new AssertionError("Missing chat " + wanted + "; received " + chatLines(context));
     }
 
-    /**
-     * Clicks a chat line's run-command link, such as the {@code [ACCEPT]} of a teleport request.
-     * The click is a real mouse click at the link's centre, so the chat screen must be open: with no
-     * screen open the click lands on the world instead of the link. {@code settleTicks} is how long the
-     * cursor rests over the link before the click, which a film uses to show the hover.
-     */
     public static void clickChatCommand(ClientGameTestContext context, String command, int settleTicks) {
         Objects.requireNonNull(context, "context");
         if (settleTicks < 0) {
@@ -222,7 +178,6 @@ public final class ClientGameTestCommands {
         context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
     }
 
-    /** The window position, in pixels, of the centre of the chat text that runs this command. */
     public static double[] chatCommandScreenPoint(ClientGameTestContext context, String command) {
         Objects.requireNonNull(context, "context");
         String line = commandWithoutSlash(command);
@@ -287,7 +242,6 @@ public final class ClientGameTestCommands {
         return line;
     }
 
-    /** A command without its slash and surrounding space, which may be empty in a chat link. */
     static String trimmedCommand(String command) {
         Objects.requireNonNull(command, "command");
         String line = command.strip();

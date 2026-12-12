@@ -12,35 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * Writes {@code <film>.events.jsonl}, the text a reviewer reads instead of sampling the video: one
- * {@code tick} line per client tick with the keys and buttons down, the presses and releases since
- * the last tick, the camera angles and the caption on screen, plus {@code chat}, {@code
- * stage_start} and {@code stage_end} lines, and an {@code input_end} line for input that arrives
- * after the last tick.
- *
- * <p>The shape is TwitchPlaysMinecraft's {@code events.jsonl} and the take checker's event file
- * ({@code tools/take-checks/take_checks.py}): every line has {@code tick}, {@code time_millis}
- * (epoch milliseconds, the clock of the {@code STAGE_START} lines) and {@code event}, the first
- * line is the {@code manifest}, and {@code stage_id} and {@code text} are the checker's field
- * names.
- *
- * <p>{@code tick} is the number of world ticks so far, the number {@link
- * ClientGameTestRecordingSession} counts as {@code worldTickCount}. {@code client_tick} counts the
- * lines of the {@code tick} event, one per client tick, so a tick that does not tick the level (a
- * paused game, a screen with no world) is a line of its own with the same {@code tick}. A line that
- * is not a {@code tick} line carries the {@code client_tick} of the next one.
- *
- * <p>Lines are written to the stream in batches of whole lines, never a part of one. A batch is
- * written when the next line would not fit the buffer, at the manifest, a stage line and the
- * closing record, and by the first line made at least {@value #FLUSH_INTERVAL_MILLIS} ms after the
- * last write; a client that stalls between two lines writes nothing in the meantime, and a write
- * that is interrupted can end in a part of a line. The class holds no game state, so the format is
- * unit-tested without a client. A line allocates nothing once the buffers have grown to the longest
- * line and the most keys seen at once, except that a batch over {@value #BUFFER_BYTES} bytes, which
- * only a line over a third of that size makes, is copied to native memory by {@code
- * FileOutputStream} each time it is written.
- */
 final class RecordingEventLog {
     static final String SCHEMA = "mmc-events-1";
 
@@ -72,20 +43,11 @@ final class RecordingEventLog {
     static final String EVENT_HOLD_START = "hold_start";
     static final String EVENT_HOLD_END = "hold_end";
 
-    /**
-     * The {@code server_tick} of a client tick that has no server to pair with: the field is left
-     * out.
-     */
     static final int NO_SERVER_TICK = -1;
 
-    /** The {@code ticks} of a hold whose length its film does not know: the field is left out. */
     static final int NO_TICKS = -1;
 
-    /**
-     * The buffer's size. {@code FileOutputStream.writeBytes} copies up to 8192 bytes on the stack
-     * and mallocs a buffer for a write of more ({@code io_util.c:58,166-167} in jdk-25.0.1-ga), so
-     * a batch of this size or less allocates nothing.
-     */
+    // <=8192 bytes stays on stack in FileOutputStream.writeBytes without malloc (io_util.c:58,166-167, jdk-25.0.1-ga).
     static final int BUFFER_BYTES = 8192;
 
     static final long FLUSH_INTERVAL_MILLIS = 1000L;
@@ -138,11 +100,6 @@ final class RecordingEventLog {
         this.end(nowMillis, true);
     }
 
-    /**
-     * A key or button the game received going down ({@code press}) or up. A press of a key that is
-     * already down is kept as a press and marked {@code press_while_down}; a release of a key that
-     * is not down is dropped, as {@link InputOverlayState#keyUp} drops it.
-     */
     synchronized void key(final String id, final boolean press) {
         if (this.closed) {
             return;
@@ -159,17 +116,10 @@ final class RecordingEventLog {
         }
     }
 
-    /** The server tick the next {@link #tick} line was paired with, or {@link #NO_SERVER_TICK}. */
     synchronized void serverTick(final int serverTick) {
         this.serverTick = serverTick;
     }
 
-    /**
-     * One client tick. {@code worldTicks} is the number of world ticks so far. The presses and
-     * releases since the last tick are written into this line and forgotten. {@code yaw} and {@code
-     * pitch} are NaN when the client has no camera, which writes {@code null}; an empty {@code
-     * caption} writes none.
-     */
     synchronized void tick(
             final long worldTicks,
             final long timeMillis,
@@ -207,11 +157,6 @@ final class RecordingEventLog {
         this.end(timeMillis, false);
     }
 
-    /**
-     * A stage marker. {@code liveCaption} says that a start's stage declared a running caption,
-     * which the trim reads to keep the stage's trailing counter values; it is written on a start
-     * line only.
-     */
     synchronized void stage(
             final boolean start,
             final long timeMillis,
@@ -229,12 +174,6 @@ final class RecordingEventLog {
         this.end(timeMillis, true);
     }
 
-    /**
-     * A caption pushed to the screen. {@code captionId} is the number the recorder's per-frame
-     * record uses for it; {@code stageId} is the marked stage this caption opens (it came within
-     * the stage's first client ticks), or null. Flushed at once, so a take that fails keeps the
-     * caption it showed.
-     */
     synchronized void caption(
             final long timeMillis, final int captionId, final String text, final String stageId) {
         if (this.closed) {
@@ -250,12 +189,6 @@ final class RecordingEventLog {
         this.end(timeMillis, true);
     }
 
-    /**
-     * A caption span of a film with no stage markers, written when it starts: {@code timeMillis}
-     * and {@code start_millis} are when its caption came. The matching {@link #span} line follows
-     * when it ends, so a log with a {@code span_start} that no {@code span} line closes ended in
-     * the middle of a caption. Flushed at once.
-     */
     synchronized void spanStart(final long timeMillis, final String stageId) {
         if (this.closed) {
             return;
@@ -267,11 +200,6 @@ final class RecordingEventLog {
         this.end(timeMillis, true);
     }
 
-    /**
-     * A caption span of a film with no stage markers, written once when it ends: {@code
-     * startMillis} is when its caption came, {@code timeMillis} when the next one replaced it or
-     * the recording stopped. Flushed at once.
-     */
     synchronized void span(final long startMillis, final long timeMillis, final String stageId) {
         if (this.closed) {
             return;
@@ -283,10 +211,6 @@ final class RecordingEventLog {
         this.end(timeMillis, true);
     }
 
-    /**
-     * A stage's verdict on one rule: {@code failure} is the rule's message, or null when the rule
-     * held. Flushed at once, so a take that fails on it keeps the verdict.
-     */
     synchronized void ruleCheck(
             final long timeMillis, final String rule, final String stageId, final String failure) {
         if (this.closed) {
@@ -305,11 +229,6 @@ final class RecordingEventLog {
         this.end(timeMillis, true);
     }
 
-    /**
-     * A film lets {@code setting} differ from the film profile, for the stage {@code stageId}, or
-     * for the whole take when {@code stageId} is null, which leaves {@code stage_id} out and writes
-     * {@code "scope":"take"}. Flushed at once.
-     */
     synchronized void settingOptOut(
             final long timeMillis,
             final String stageId,
@@ -334,11 +253,6 @@ final class RecordingEventLog {
         this.end(timeMillis, true);
     }
 
-    /**
-     * The start or end of a hold the film declared: the picture may stand still. {@code ticks} is
-     * the length in client ticks, or {@link #NO_TICKS} for a start whose length the film does not
-     * know, which leaves the field out.
-     */
     synchronized void hold(final long timeMillis, final boolean start, final int ticks) {
         if (this.closed) {
             return;
@@ -350,12 +264,6 @@ final class RecordingEventLog {
         this.end(timeMillis, true);
     }
 
-    /**
-     * Writes the input that arrived after the last tick, if any, as an {@code input_end} line with
-     * the world-tick count so far and the {@code client_tick} of the next tick line, then closes
-     * the stream. It adds no tick. The stream is closed when a write fails; the close failure is
-     * then kept beside the write failure.
-     */
     synchronized void close(final long timeMillis) {
         if (this.closed) {
             return;

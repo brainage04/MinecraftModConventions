@@ -18,19 +18,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Tells the runtime rules when the server handles the packets a press makes it receive: the player's input
- * (movement, jump, sneak, sprint), the selected slot, the attack's punch, the drop, swap and stab actions, and the
- * three use requests (item, block and entity) and the two pick-item requests (block and entity). A use request
- * counts when the server receives it, whether or not the game then uses anything: spawn protection and a vanished or out-of-range target skip the game's use call, and
- * Fabric's callbacks with it ({@code ServerGamePacketListenerImpl.java:1427-1431}, {@code :1904-1906}).
- *
- * <p>Each handler starts with {@code PacketUtils.ensureRunningOnSameThread}, which throws on the network thread and
- * returns on the server's main thread ({@code ServerGamePacketListenerImpl.java:431}, {@code :1333}, {@code :1404},
- * {@code :709}, {@code :743}, {@code :1473}, {@code :1545}, {@code :1765} and {@code :1898} in 26.3), so injecting after it counts each packet
- * once, when the server acts on it. Every hook names the packet's player: only the filming player's packets count. A
- * client with no film runs the rules' hooks as no-ops.
- */
 @Mixin(ServerGamePacketListenerImpl.class)
 abstract class ServerGamePacketListenerImplMixin {
     @Shadow

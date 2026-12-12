@@ -14,20 +14,8 @@ import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
-import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 
-/**
- * Reports lines of mod sources that compare with one vanilla block, item or biome identity where a vanilla tag also
- * lists it. The hits go to the report file and to a warning; a comparison that names a particular thing on purpose
- * keeps it.
- */
 @DisableCachingByDefault(because = "It scans source lines and rewrites a small report; a cache entry saves nothing.")
 public abstract class CheckVanillaTagIdentitiesTask extends DefaultTask {
     static final String GUIDANCE = """
@@ -46,7 +34,6 @@ public abstract class CheckVanillaTagIdentitiesTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getSources();
 
-    /** The Minecraft jars of the project, whose vanilla tag data names what a tag lists. */
     @InputFiles
     @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getMinecraftJars();
@@ -66,26 +53,20 @@ public abstract class CheckVanillaTagIdentitiesTask extends DefaultTask {
                     + "identity check has nothing to match against.", getMinecraftJars().getFiles());
         }
         VanillaTagIdentityScanner scanner = VanillaTagIdentityScanner.load(tags);
-        Path root = Path.of(getRootDirectory().get());
-        List<File> files = getSources().getAsFileTree().getFiles().stream()
-                .filter(file -> file.getName().endsWith(".java"))
-                .sorted(Comparator.comparing(File::getPath))
-                .toList();
-        List<String> hits = new ArrayList<>();
-        for (File file : files) {
-            String path = root.relativize(file.toPath().toAbsolutePath()).toString();
-            for (VanillaTagIdentityScanner.Finding finding
-                    : scanner.scan(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8))) {
-                hits.add("  " + path + ":" + finding.line() + ": " + finding.source()
-                        + "  (" + String.join(", ", finding.tags()) + ")"
-                        + (finding.missingReason() ? "  (the vanilla-tag opt-out needs a reason)" : ""));
-            }
-        }
-        Files.writeString(getReport().get().getAsFile().toPath(),
-                hits.isEmpty() ? "" : String.join("\n", hits) + "\n");
-        if (!hits.isEmpty()) {
-            getLogger().warn("Vanilla tag identity in mod sources (check: place or property?):\n"
-                    + String.join("\n", hits) + "\n\n" + GUIDANCE);
-        }
+        SourceCheckSupport.runReportCheck(
+                getSources(),
+                getRootDirectory(),
+                getReport(),
+                getLogger(),
+                "Vanilla tag identity in mod sources (check: place or property?):",
+                GUIDANCE,
+                (path, lines, hits) -> {
+                    for (VanillaTagIdentityScanner.Finding finding : scanner.scan(lines)) {
+                        hits.add("  " + path + ":" + finding.line() + ": " + finding.source()
+                                + "  (" + String.join(", ", finding.tags()) + ")"
+                                + (finding.missingReason() ? "  (the vanilla-tag opt-out needs a reason)" : ""));
+                    }
+                }
+        );
     }
 }

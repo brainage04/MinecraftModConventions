@@ -17,11 +17,6 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
-/**
- * Checks out one pinned commit of a multi-loader mod repository and builds its release JARs with the repository's
- * own Gradle wrapper ({@code ./gradlew collectReleaseArtifacts}), so both loaders' JARs end up in the checkout's
- * {@code build/libs}. The checkout is kept between builds; the task is up to date while those JARs are.
- */
 @DisableCachingByDefault(because = "Builds another repository with its own Gradle wrapper.")
 public abstract class BuildGitModTask extends DefaultTask {
     static final String BUILD_TASK = "collectReleaseArtifacts";
@@ -35,7 +30,6 @@ public abstract class BuildGitModTask extends DefaultTask {
     @Internal
     public abstract DirectoryProperty getCheckoutDirectory();
 
-    /** The checkout's {@code build/libs}: the Fabric and NeoForge release JARs. */
     @OutputDirectory
     public abstract DirectoryProperty getReleaseJarsDirectory();
 
@@ -62,7 +56,6 @@ public abstract class BuildGitModTask extends DefaultTask {
             spec.setWorkingDir(checkout);
             spec.setExecutable(new File(checkout, "gradlew").getAbsolutePath());
             spec.setArgs(List.of("--no-daemon", "--console=plain", BUILD_TASK));
-            // The wrapper runs on the JVM running this build rather than whichever JAVA_HOME the shell has.
             spec.environment("JAVA_HOME", System.getProperty("java.home"));
         });
     }

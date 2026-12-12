@@ -19,18 +19,8 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
-/**
- * Bounds how long an automated client launch may take to finish loading. The launched client gets the system
- * property {@value #READY_FILE_PROPERTY}; the runtime helper writes that file once the client has finished loading
- * and its GameTests can start. If the file does not appear in time, every process the launch started (the client,
- * and {@code xvfb-run} with its {@code Xvfb}) is stopped and the task fails with a message saying so. A launch that
- * ends without the file fails too: a client that cannot open its window (no display, or no working graphics driver)
- * exits without running any GameTest, and its exit code alone does not show that.
- */
 public final class ClientStartupDeadline {
-    /** System property naming the file the runtime helper writes once the client has finished loading. */
     public static final String READY_FILE_PROPERTY = "minecraftmodconventions.clientReadyFile";
-    /** Gradle property overriding the deadline, in seconds. */
     public static final String TIMEOUT_PROPERTY = "minecraftmodconventions.clientStartupTimeoutSeconds";
     public static final int DEFAULT_TIMEOUT_SECONDS = 300;
     private static final long POLL_MILLIS = 200L;
@@ -56,10 +46,6 @@ public final class ClientStartupDeadline {
         this.thread.setDaemon(true);
     }
 
-    /**
-     * Makes {@code task}, which launches one client, pass {@code readyFile} to it through {@code addJvmArg} and fail
-     * once the client misses its deadline. Every action the task has at this point runs inside the deadline.
-     */
     public static void install(Task task, Path readyFile, Provider<Integer> timeoutSeconds, Action<String> addJvmArg) {
         addJvmArg.execute(jvmArgument(readyFile));
         List<Action<? super Task>> launch = new ArrayList<>(task.getActions());
@@ -114,7 +100,6 @@ public final class ClientStartupDeadline {
         return Files.exists(readyFile);
     }
 
-    /** The failure of a launch that ended before the client loaded; {@code cause} is the launch's own failure. */
     GradleException neverLoaded(Throwable cause) {
         return new GradleException(taskPath + ": the client exited before it finished loading, so none of its "
                 + "GameTests ran. It most likely could not open its window (check DISPLAY or Xvfb and the graphics "
@@ -164,7 +149,6 @@ public final class ClientStartupDeadline {
                 Thread.sleep(POLL_MILLIS);
             }
         } catch (InterruptedException exception) {
-            // The launch ended first.
         }
     }
 
@@ -200,10 +184,6 @@ public final class ClientStartupDeadline {
         }
     }
 
-    /**
-     * Whether the process still exists and has not exited. {@link ProcessHandle#isAlive()} briefly reports a
-     * process that is tearing itself down as gone, so on Linux the kernel's view decides: a zombie has exited.
-     */
     static boolean running(ProcessHandle process) {
         Path stat = Path.of("/proc", Long.toString(process.pid()), "stat");
         if (!Files.isDirectory(stat.getParent())) {

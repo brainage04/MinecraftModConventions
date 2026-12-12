@@ -9,7 +9,6 @@ import org.gradle.api.provider.Property;
 import javax.inject.Inject;
 import java.util.List;
 
-/** Typed switches and resource inputs for the shared Fabric mod conventions. */
 public abstract class FabricModConventionsExtension {
     private final Property<Boolean> repositoriesEnabled;
     private final Property<Boolean> javaEnabled;

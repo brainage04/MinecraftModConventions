@@ -9,18 +9,9 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import net.minecraft.world.phys.Vec3;
 
-/**
- * Checks that a set of horizontal scene positions lies on an evenly spaced rectangular grid within
- * a tolerance, with every column evenly spaced along X and every row evenly spaced along Z.
- */
 public final class SceneGridCheck {
-    /**
-     * Adjacent grid lines must be more than twice the tolerance apart so sorting by Z and then X
-     * assigns each point unambiguously to one row and one column for any given grid shape.
-     */
     private static final double MIN_SPACING_TOLERANCE_MULTIPLIER = 2.0D;
 
-    /** Summary of a passing grid check: its dimensions, fitted spacings and worst deviations. */
     public record GridMetrics(
             int rows,
             int columns,
@@ -35,11 +26,6 @@ public final class SceneGridCheck {
 
     private SceneGridCheck() {}
 
-    /**
-     * Infers the grid dimensions by checking every rectangular factorization of {@code positions}
-     * and fails with an {@link AssertionError} unless exactly one shape forms an evenly spaced grid
-     * within {@code tolerance}.
-     */
     public static GridMetrics requireRegularGrid(
             String scene, Collection<Vec3> positions, double tolerance) {
         Evaluation result = evaluateInferred(scene, positions, tolerance);
@@ -49,10 +35,6 @@ public final class SceneGridCheck {
         return result.metrics();
     }
 
-    /**
-     * Fails with an {@link AssertionError} unless {@code positions} forms an evenly spaced {@code
-     * expectedRows} by {@code expectedColumns} grid within {@code tolerance} on the XZ plane.
-     */
     public static GridMetrics requireRegularGrid(
             String scene,
             Collection<Vec3> positions,
@@ -67,19 +49,10 @@ public final class SceneGridCheck {
         return result.metrics();
     }
 
-    /**
-     * Returns {@code null} when {@code positions} forms an evenly spaced grid with a unique
-     * rectangular shape within {@code tolerance}, or a diagnostic message explaining why it does
-     * not.
-     */
     public static String gridViolation(String scene, Collection<Vec3> positions, double tolerance) {
         return evaluateInferred(scene, positions, tolerance).violation();
     }
 
-    /**
-     * Returns {@code null} when {@code positions} forms an evenly spaced {@code expectedRows} by
-     * {@code expectedColumns} grid within {@code tolerance}, or a diagnostic message otherwise.
-     */
     public static String gridViolation(
             String scene,
             Collection<Vec3> positions,
@@ -94,9 +67,6 @@ public final class SceneGridCheck {
             String scene, Collection<Vec3> positions, double tolerance) {
         List<Vec3> points = validateInputs(scene, positions, tolerance);
         int pointCount = points.size();
-        // Greedy Z clustering merges adjacent rows when row spacing is between 2 * tolerance and
-        // 4 * tolerance. Test every rectangular divisor directly against the exact minimax fit
-        // instead, and reject if more than one shape fits.
         List<Evaluation> matches = new ArrayList<>();
         for (int rows = 1; rows <= pointCount; rows++) {
             if (pointCount % rows != 0) {
@@ -369,12 +339,6 @@ public final class SceneGridCheck {
         if (count <= 1) {
             return new AxisFit(0.0D, (lo[0] + hi[0]) / 2.0D);
         }
-        // Acceptance uses max error (L-infinity), whereas least squares minimizes L2 error and can
-        // reject valid jittered layouts. For fixed spacing s, min_o max_i |v_i - (o + i * s)| is
-        // E(s) = (max_i(hi[i] - i * s) - min_i(lo[i] - i * s)) / 2, a convex piecewise-linear
-        // function whose unconstrained minimum occurs at a pairwise breakpoint of the upper or lower
-        // envelope. Intersecting the exact feasibility bounds for E(s) <= tolerance also catches
-        // valid spacings above minSpacing when the unconstrained minimum lies at or below it.
         double toleranceBand = MIN_SPACING_TOLERANCE_MULTIPLIER * tolerance;
         boolean intraWithinTolerance = true;
         for (int index = 0; index < count; index++) {

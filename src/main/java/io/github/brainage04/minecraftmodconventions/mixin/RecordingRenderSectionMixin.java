@@ -14,14 +14,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * A section wholly below {@link RecordingView#clipBelow} is not compiled: it takes the empty mesh,
- * which tells the occlusion graph the section is compiled and see-through, so the graph walks on
- * through it. Both entry points of {@code LevelRenderer.compileSections} are covered
- * (SectionRenderDispatcher.java:300-311 in the 26.3 sources). {@code reset()} first cancels a task
- * in flight and releases the old mesh's GPU allocations under the dispatcher's lock
- * (SectionRenderDispatcher.java:240-252), as a normal compile does.
- */
 @Mixin(SectionRenderDispatcher.RenderSection.class)
 abstract class RecordingRenderSectionMixin {
     @Shadow

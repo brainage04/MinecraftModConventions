@@ -8,11 +8,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/**
- * Tells the Gradle task that launched the client when the client has finished loading, the point at which its
- * GameTests start: on the first client tick after the game has finished loading, the file named by
- * {@value #READY_FILE_PROPERTY} is written. The task stops a client that has not got there by its startup deadline.
- */
 public final class ClientStartupSignal {
     public static final String READY_FILE_PROPERTY = "minecraftmodconventions.clientReadyFile";
     private static boolean signalled;

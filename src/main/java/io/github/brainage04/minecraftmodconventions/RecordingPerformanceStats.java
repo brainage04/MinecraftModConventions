@@ -6,26 +6,16 @@ import java.util.Locale;
 import java.util.Properties;
 import java.util.regex.Pattern;
 
-/**
- * The performance overlay's lines and the summary a recording's metadata keeps: the client's frame
- * rate and the time it spends rendering a frame, the server's ticks per second and milliseconds per
- * tick (see {@link ServerTickWindow}), the client's Java heap, and the active graphics renderer and
- * showcase client settings observed across the whole recording.
- */
 final class RecordingPerformanceStats {
     private static final double MEBIBYTE = 1024.0 * 1024.0;
 
-    /** Frame times up to this many milliseconds are counted per millisecond for the percentiles. */
     private static final int FRAME_TIME_BUCKETS = 250;
 
-    /** Longest GPU renderer line drawn inside the performance HUD panel before truncating. */
     static final int MAX_RENDERER_LABEL_CHARS = 36;
 
     private static final String RENDERER_PREFIX = "GPU ";
     private static final String SOFTWARE_SUFFIX = " (SOFTWARE)";
     private static final String ELLIPSIS = "\u2026";
-    // Extends MC 26.3 GlHeuristics.java:20 ("mesa offscreen", "llvmpipe") with other software
-    // rasterizers that may not set DeviceType.CPU on every driver.
     private static final Pattern SOFTWARE_RENDERER =
             Pattern.compile(
                     "(?i)llvmpipe|mesa offscreen|softpipe|swrast|software rasterizer|microsoft basic render");
@@ -40,10 +30,6 @@ final class RecordingPerformanceStats {
     private double msptMax;
     private double tpsMin = Double.MAX_VALUE;
 
-    /**
-     * Per second of the recording: the lowest ticks per second and the most milliseconds a tick
-     * took.
-     */
     private final List<double[]> seconds = new ArrayList<>();
 
     private double memoryMaxMb;
@@ -66,10 +52,6 @@ final class RecordingPerformanceStats {
     private boolean fovEffectScaleDrifted;
     private double driftedFovEffectScale = Double.NaN;
 
-    /**
-     * One rendered frame's numbers, {@code second} whole seconds after the first world tick; {@code
-     * server} is null when no server is in reach or it is paused.
-     */
     synchronized void add(
             final int fps,
             final double frameTimeMs,
@@ -105,10 +87,6 @@ final class RecordingPerformanceStats {
         this.memoryLimitMb = maxBytes / MEBIBYTE;
     }
 
-    /**
-     * Records the active GPU renderer and showcase client settings observed on a frame. Keeps the
-     * initial values and flags any mid-recording drift even if a later frame restores them.
-     */
     synchronized void recordEnvironment(
             final String rendererName,
             final boolean software,
@@ -162,11 +140,6 @@ final class RecordingPerformanceStats {
         return rendererName != null && SOFTWARE_RENDERER.matcher(rendererName).find();
     }
 
-    /**
-     * Compact GPU renderer line for the performance overlay, or null when no renderer name is
-     * available and not flagged as software. Software rasterizers are explicitly tagged
-     * {@code (SOFTWARE)} so a software-crawl take stands out immediately on screen.
-     */
     static String formatRendererLine(final String rendererName, final boolean software) {
         String cleaned = rendererName == null ? "" : rendererName.strip();
         if (cleaned.isEmpty()) {
@@ -236,7 +209,6 @@ final class RecordingPerformanceStats {
         return List.of(fpsLine, serverLine, heapLine);
     }
 
-    /** The summary, as {@code perf*} properties, or none when no frame was sampled. */
     synchronized Properties summary() {
         final Properties summary = new Properties();
         if (this.frames == 0) {
@@ -316,9 +288,6 @@ final class RecordingPerformanceStats {
         return summary;
     }
 
-    /**
-     * The lowest whole millisecond that at least {@code share} of the frames took no longer than.
-     */
     private int percentile(final double share) {
         final long wanted = (long) Math.ceil(share * this.frames);
         long seen = 0;

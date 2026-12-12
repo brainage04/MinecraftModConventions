@@ -4,7 +4,6 @@ import io.github.brainage04.minecraftmodconventions.gradle.modpublishing.Publish
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
 
-/** Modrinth project and version destination settings. */
 public abstract class ModrinthPublishingDestination extends PublishingDestination {
 
     public abstract Property<String> getProjectId();

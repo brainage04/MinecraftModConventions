@@ -20,13 +20,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Inserts the {@code final} and {@code this.} that Checkstyle reports as missing, in the XML reports it reads. It
- * runs after the OpenRewrite recipes of {@code fixStyle}, and what it leaves is what a person has to change.
- */
 @DisableCachingByDefault(because = "It rewrites the sources the reports name; there is no output to cache.")
 public abstract class FixCheckstyleViolationsTask extends DefaultTask {
-    /** Checkstyle XML reports; one that does not exist, because its source set has no sources, is skipped. */
     @InputFiles
     @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getReports();

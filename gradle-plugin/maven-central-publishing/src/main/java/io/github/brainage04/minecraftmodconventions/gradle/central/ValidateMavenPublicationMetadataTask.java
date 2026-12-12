@@ -7,7 +7,6 @@ import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
 
-/** Validates the reusable metadata required by every Maven publication. */
 @DisableCachingByDefault(because = "Validation tasks have no reusable output")
 public abstract class ValidateMavenPublicationMetadataTask extends DefaultTask {
     @Input

@@ -17,10 +17,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 
-/**
- * Writes the GameTest resources the conventions share with every mod into a generated resource directory of the
- * {@code gametest} source set: the 8x8x8 empty structure {@code minecraftmodconventions:empty}.
- */
 @DisableCachingByDefault(because = "Copies one small bundled file; caching costs more than regenerating it")
 public abstract class GenerateSharedGameTestResourcesTask extends DefaultTask {
     private static final String EMPTY_STRUCTURE_PATH = "data/minecraftmodconventions/structure/empty.nbt";
@@ -33,7 +29,6 @@ public abstract class GenerateSharedGameTestResourcesTask extends DefaultTask {
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
 
-    /** Content hash of the bundled structure, so a plugin upgrade that changes it regenerates the output. */
     @Input
     public String getEmptyStructureHash() {
         try {

@@ -17,27 +17,15 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Configures opt-in Fabric Loom production GameTest tasks. */
 public final class ProductionGameTestsPlugin implements Plugin<Project> {
     public static final String PLUGIN_ID = "io.github.brainage04.production-gametests";
-    /** The production client GameTests against a plain vanilla server; see {@link VanillaServerClientGameTestRunTask}. */
     public static final String VANILLA_SERVER_CLIENT_GAMETEST_TASK = "runVanillaServerClientGameTest";
-    /** The source set of the real tests. */
     public static final String GAMETEST_SOURCE_SET = "gametest";
-    /** The source set of film-only code: scene staging, cameras, captions and film-only mixins. */
     public static final String RECORDING_SOURCE_SET = "recording";
     private static final String RUNTIME_LIBRARIES_CONFIGURATION = "productionGameTestRuntimeLibraries";
     private static final String CLIENT_GAMETEST_ENABLED_PROPERTY = "minecraftmodconventions.clientGameTest";
-    /**
-     * Set to {@code false} (as an extra property, before applying this plugin) to skip Loom's development
-     * {@code clientGameTest} run and its {@code runClientGameTest} task while keeping the production client run.
-     */
     public static final String DEVELOPMENT_CLIENT_GAMETEST_RUN_PROPERTY =
             "minecraftmodconventions.developmentClientGameTestRun";
-    /**
-     * Set to {@code false} (as an extra property, before applying this plugin) to skip the
-     * {@code runAllProductionGameTests} aggregate, for builds that aggregate the production runs elsewhere.
-     */
     public static final String AGGREGATE_TASK_PROPERTY = "minecraftmodconventions.productionGameTestsAggregate";
 
     @Override
@@ -162,10 +150,6 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
         task.getProgramArgs().addAll(productionExtension.getClientProgramArgs());
     }
 
-    /**
-     * The production client GameTests against a plain vanilla server. Not part of {@code runAllProductionGameTests}:
-     * a mod opts in by calling {@code VanillaServerClientGameTests} from a client GameTest and running this task.
-     */
     private static void registerVanillaServerClientGameTest(
             Project project,
             ProductionGameTestExtension productionExtension,
@@ -215,7 +199,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     task.setGroup("verification");
                     task.setDescription("Runs Fabric server GameTests in Loom's production server environment.");
                     task.getRunDir().convention(extension.getServerRunDir());
-                    // Register after construction so this precedes Loom's inherited @TaskAction methods.
+                    // Registered after construction so doFirst runs before Loom's inherited @TaskAction.
                     task.doFirst("resetGameTestWorld", _ -> task.resetWorld());
                     task.dependsOn(gameTestJar);
                     task.dependsOn(prepareRuns);
@@ -252,23 +236,6 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
         });
     }
 
-    /**
-     * Registers the film-only {@code recording} source set beside the GameTest one: scene staging,
-     * cameras, captions and film-only mixins live in {@code src/recording}, so the GameTest source set
-     * counts and runs only real tests.
-     *
-     * <p>The film compiles against everything a GameTest compiles against, the mod's own classes
-     * included. {@code gameTest.getCompileClasspath()} carries them because Loom builds it as the
-     * GameTest compile configuration plus the mod's main output, and the client split's output when the
-     * mod splits its environment sources ({@code FabricApiAbstractSourceSet#dependsOn}); the
-     * configuration is added on its own as well, for a GameTest source set that Loom did not build. A
-     * GameTest compiles against the film through the GameTest compiler's own classpath, which keeps the
-     * film's classpath free of the GameTest output and the two source sets from waiting on each other.
-     * The film's output is packaged into the production GameTest JAR, so a recorded run loads it, and
-     * its runtime classpath is the GameTest one for the same reason. Loom's mixin annotation processor
-     * is not applied here: the existing film mixins carry no refmap, and a source set that needs one
-     * adds it in the mod's build file.
-     */
     private static void registerRecordingSourceSet(Project project, SourceSet gameTest) {
         if (sourceSets(project).findByName(RECORDING_SOURCE_SET) != null) {
             return;

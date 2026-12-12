@@ -13,11 +13,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * The section compiler reads every block, fluid and block entity of a section and its neighbours
- * through this region, so a block below {@link RecordingView#clipBelow} reads as air there: it
- * gets no mesh, no block entity, and the faces next to it are drawn as faces next to air.
- */
 @Mixin(RenderSectionRegion.class)
 abstract class RecordingRenderSectionRegionMixin {
     @Inject(method = "getBlockState", at = @At("HEAD"), cancellable = true)
