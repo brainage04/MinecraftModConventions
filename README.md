@@ -4,7 +4,7 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
-**3.8.5 unifies the showcase and delta films and trims the production source.** Showcase recordings share one standard (HUD scale, performance overlay, GPU diagnostics and a unique-FPS gate), and `scripts/delta_film.py` reviews delta films with content-addressed approvals, a shared approval lock and OSError guards around lock setup and rollback. Production comments and duplicated quality source checks (the Fleet Bloat cleanup) are cut.
+**3.8.5 unifies the showcase and delta films and trims the production source.** Showcase recordings share one standard (HUD scale, performance overlay, GPU diagnostics and an opt-in unique-FPS gate through `GTR_RECORDING_MIN_UNIQUE_FPS`), and `scripts/delta_film.py` reviews delta films with content-addressed approvals, a shared approval lock and OSError guards around lock setup and rollback. Production comments and duplicated quality source checks (the Fleet Bloat cleanup) are cut.
 
 **3.8.4 preserves repository-specific workflows and licenses.** `DebugHudBackport` keeps its Minecraft 1.16.1 Java 8 build and release workflows and its Mojang assets exclusion clause. `TwitchPlaysMinecraft` keeps its license's joint copyright notice.
 
