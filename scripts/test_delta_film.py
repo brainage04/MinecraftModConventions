@@ -16,6 +16,8 @@ from unittest import mock
 import delta_film
 import trim_stages
 
+LOCK_WAIT_TIMEOUT_S = 5.0
+
 
 def make_multi_stage_video(
     path: Path,
@@ -575,7 +577,7 @@ class DeltaFilmTest(unittest.TestCase):
             data = real_load_manifest(path)
             if first_tid and threading.get_ident() == first_tid[0]:
                 first_in_critical.set()
-                release_first.wait(timeout=5.0)
+                release_first.wait(timeout=LOCK_WAIT_TIMEOUT_S)
             return data
 
         def probing_flock(fd: int, op: int) -> None:
@@ -611,15 +613,15 @@ class DeltaFilmTest(unittest.TestCase):
             t2 = threading.Thread(target=worker, args=("s.beta", False))
             try:
                 t1.start()
-                self.assertTrue(first_in_critical.wait(timeout=5.0))
+                self.assertTrue(first_in_critical.wait(timeout=LOCK_WAIT_TIMEOUT_S))
                 t2.start()
-                self.assertTrue(second_probed.wait(timeout=5.0))
+                self.assertTrue(second_probed.wait(timeout=LOCK_WAIT_TIMEOUT_S))
             finally:
                 release_first.set()
                 if t1.is_alive():
-                    t1.join(timeout=5.0)
+                    t1.join(timeout=LOCK_WAIT_TIMEOUT_S)
                 if t2.is_alive():
-                    t2.join(timeout=5.0)
+                    t2.join(timeout=LOCK_WAIT_TIMEOUT_S)
             self.assertFalse(t1.is_alive())
             self.assertFalse(t2.is_alive())
             self.assertTrue(second_observed_contention)
@@ -655,7 +657,7 @@ class DeltaFilmTest(unittest.TestCase):
         def failing_commit_for_a(path: Path, payload: dict):
             if path == manifest_a:
                 a_at_commit.set()
-                release_a.wait(timeout=5.0)
+                release_a.wait(timeout=LOCK_WAIT_TIMEOUT_S)
                 raise OSError("simulated disk full")
             return real_atomic_write(path, payload)
 
@@ -699,15 +701,15 @@ class DeltaFilmTest(unittest.TestCase):
             tb = threading.Thread(target=run_b)
             try:
                 ta.start()
-                self.assertTrue(a_at_commit.wait(timeout=5.0))
+                self.assertTrue(a_at_commit.wait(timeout=LOCK_WAIT_TIMEOUT_S))
                 tb.start()
-                self.assertTrue(b_probed.wait(timeout=5.0))
+                self.assertTrue(b_probed.wait(timeout=LOCK_WAIT_TIMEOUT_S))
             finally:
                 release_a.set()
                 if ta.is_alive():
-                    ta.join(timeout=5.0)
+                    ta.join(timeout=LOCK_WAIT_TIMEOUT_S)
                 if tb.is_alive():
-                    tb.join(timeout=5.0)
+                    tb.join(timeout=LOCK_WAIT_TIMEOUT_S)
             self.assertFalse(ta.is_alive())
             self.assertFalse(tb.is_alive())
             self.assertTrue(b_observed_contention)
@@ -794,6 +796,41 @@ class DeltaFilmTest(unittest.TestCase):
         self.assertEqual(code, delta_film.EXIT_INPUT_ERROR)
         self.assertIn("error:", stderr.getvalue())
         self.assertFalse(blocked_manifest.exists())
+
+        file_as_parent = self.root / "regular_parent_file"
+        file_as_parent.write_text("not a directory", encoding="utf-8")
+        uncreatable_manifest = file_as_parent / "approved-scenarios.json"
+        with self.assertRaisesRegex(delta_film.DeltaFilmError, "Failed to open approval lock"):
+            delta_film.approve_scenarios(uncreatable_manifest, out / "delta-report.json", mod_name="SchemaMod")
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code = delta_film.main([
+                "--approve",
+                "--manifest", str(uncreatable_manifest),
+                "--report", str(out / "delta-report.json"),
+                "--mod", "SchemaMod",
+            ])
+        self.assertEqual(code, delta_film.EXIT_INPUT_ERROR)
+        self.assertIn("Failed to open approval lock", stderr.getvalue())
+
+        rollback_dir = self.root / "rollback_err"
+        rollback_dir.mkdir()
+        rollback_manifest = rollback_dir / "approved-scenarios.json"
+        real_unlink = Path.unlink
+
+        def fail_clip_unlink(path_self: Path, *args, **kwargs):
+            if path_self.parent == rollback_dir / "approved-clips" and not path_self.name.startswith("."):
+                raise OSError("cannot unlink reference clip")
+            return real_unlink(path_self, *args, **kwargs)
+
+        with (
+            mock.patch.object(delta_film, "atomic_write_json", side_effect=OSError("simulated disk full")),
+            mock.patch.object(Path, "unlink", autospec=True, side_effect=fail_clip_unlink),
+        ):
+            with self.assertRaisesRegex(delta_film.DeltaFilmError, r"simulated disk full.*rollback errors"):
+                delta_film.approve_scenarios(rollback_manifest, out / "delta-report.json", mod_name="SchemaMod")
+        self.assertFalse(rollback_manifest.exists())
 
     def test_trim_stages_system_exit_and_non_object_raw_events_become_delta_errors(self) -> None:
         video = self.root / "raw_err.mp4"

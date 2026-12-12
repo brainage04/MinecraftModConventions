@@ -1053,20 +1053,17 @@ def validate_report_scenario(entry: Any, report_path: Path) -> None:
                 f"Scenario {stage_id!r} in {report_path}: field {int_field!r} must be positive, got {value!r}"
             )
     duration = entry["durationSeconds"]
+    bad_duration_msg = (
+        f"Scenario {stage_id!r} in {report_path}: field 'durationSeconds' must be finite and positive, got {duration!r}"
+    )
     if isinstance(duration, bool) or not isinstance(duration, (int, float)):
-        raise DeltaFilmError(
-            f"Scenario {stage_id!r} in {report_path}: field 'durationSeconds' must be finite and positive, got {duration!r}"
-        )
+        raise DeltaFilmError(bad_duration_msg)
     try:
         duration_float = float(duration)
     except OverflowError as error:
-        raise DeltaFilmError(
-            f"Scenario {stage_id!r} in {report_path}: field 'durationSeconds' must be finite and positive, got {duration!r}"
-        ) from error
+        raise DeltaFilmError(bad_duration_msg) from error
     if not math.isfinite(duration_float) or duration_float <= 0:
-        raise DeltaFilmError(
-            f"Scenario {stage_id!r} in {report_path}: field 'durationSeconds' must be finite and positive, got {duration!r}"
-        )
+        raise DeltaFilmError(bad_duration_msg)
 
 
 def approve_scenarios(
@@ -1187,10 +1184,12 @@ def approve_scenarios(
                     created.unlink(missing_ok=True)
                 except OSError as unlink_error:
                     rollback_errors.append(f"{created}: {unlink_error}")
+            suffix = f" (rollback errors: {'; '.join(rollback_errors)})" if rollback_errors else ""
             if isinstance(error, DeltaFilmError):
+                if suffix:
+                    raise DeltaFilmError(f"{error}{suffix}") from error
                 raise
             if isinstance(error, OSError):
-                suffix = f" (rollback errors: {'; '.join(rollback_errors)})" if rollback_errors else ""
                 raise DeltaFilmError(f"Failed to write approval for {manifest_path}: {error}{suffix}") from error
             raise
 
