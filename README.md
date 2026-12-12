@@ -679,6 +679,33 @@ A test can also turn it off for part of a run with `InputOverlay.setEnabled(fals
 
 Scene staging, cameras, captions and film-only mixins go in `src/recording/java` and `src/recording/resources`, so the `gametest` source set holds only real tests and a test count is a count of tests. The plugin compiles that source set against everything a GameTest compiles against, the mod's own main and client classes included, except the GameTests themselves; a GameTest calls the film, and the film's classes and resources are on the GameTest run's classpath and in the production GameTest JAR. A film-only mixin config goes beside the other resources in `src/recording/resources`. The source set carries no mixin annotation processor, so a mixin that needs a refmap adds that processor in the mod's build file.
 
+## Gallery capture standards
+
+Every mod's screenshot gallery follows these rules so Modrinth, CurseForge and README pictures look like real survival gameplay. Gallery staging classes live in `src/recording/java` alongside film code.
+
+- **Natural worlds and distinct environments.** Capture every scenario in a naturally generated normal world, never a superflat world. Give each separate scenario a distinct biome or clearly different surroundings. Keep the same locked camera and scene across matched before-and-after pairs.
+- **Clean frames.** Hide HUD debug overlays, including top-right FPS, coordinate and performance panels, unless the mod itself is a HUD mod. Call `ClientGameTestRecorder.placePerformanceOverlay(context, PerformanceOverlayPlacement.HIDDEN)` to hide the recorder's performance overlay, and `ClientGameTestCommands.clearChat(context)` to clear chat before capture. Disable the spectator locator bar through `server.getGameRules().set(GameRules.LOCATOR_BAR, false, server)` (`GameRules.java:49` in the 26.3 sources, default `true`).
+- **Realistic player gear.** Equip at least full iron armour, up to full diamond, or a mix of iron and diamond. Never use gold, chainmail or leather armour. Give players a shield in about half of scenarios, and omit shields in archery or melee scenarios that specify no shields. Arrange every hotbar using the [standard nine-slot hotbar](#standard-nine-slot-hotbar).
+- **Varied playthrough state.** Vary armour tiers, item counts, XP levels, XP progress bar fill, health, hunger and occasional golden-apple absorption across scenarios. Each shot should look like a separate playthrough.
+- **Real player accounts and skins.** Stage players with real Mojang accounts and signed skins, never default Steve or Alex skins. Set `ClientInformation.modelCustomisation` to the bitwise OR of every `PlayerModelPart.getMask()` (`PlayerModelPart.java:7-15` in the 26.3 sources) so every outer skin layer renders. `ClientInformation.createDefault()` (`ClientInformation.java:47-49`) sets that mask to `0` and hides all outer layers.
+- **Visual review before approval.** Inspect every rendered PNG for layout, overlaps, lighting, camera framing, Z-fighting and block seams before presenting a gallery for approval. Open review sets in Dolphin rather than Tern image panes.
+
+### Standard nine-slot hotbar
+
+Arrange every player's hotbar left to right from slot 1 to slot 9. Keep arrows in the inventory rather than on the hotbar.
+
+| Slot | Item | Alternative |
+| --- | --- | --- |
+| `1` | Sword | |
+| `2` | Axe | Fishing rod (move the axe to the inventory) |
+| `3` | Shovel | Bow (move the shovel to the inventory) |
+| `4` | Pickaxe | Ender pearls |
+| `5` | Regular food (bread, steak or golden carrots) | |
+| `6` | Healing food (golden apples) | |
+| `7` | Lava bucket | |
+| `8` | Blocks | |
+| `9` | Water bucket | |
+
 ## Client GameTest recording
 
 ```shell
