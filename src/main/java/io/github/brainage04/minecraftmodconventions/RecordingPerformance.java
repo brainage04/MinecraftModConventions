@@ -1,5 +1,9 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.device.DeviceInfo;
+import com.mojang.renderpearl.api.device.DeviceType;
+import com.mojang.renderpearl.api.device.GpuDevice;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
@@ -17,6 +21,11 @@ public final class RecordingPerformance {
      * The tick window of the server sampled last, or null once the client left that server's world.
      */
     private static volatile TrackedWindow tracked;
+
+    private static volatile String cachedRendererName = "";
+    private static volatile String cachedRendererLine;
+    private static volatile boolean cachedSoftwareRenderer;
+    private static volatile boolean deviceResolved;
 
     private RecordingPerformance() {}
 
@@ -38,11 +47,38 @@ public final class RecordingPerformance {
         tracked = null;
     }
 
+    static boolean isSoftwareRenderer() {
+        return cachedSoftwareRenderer;
+    }
+
+    private static void resolveDeviceIfNeeded() {
+        if (deviceResolved) {
+            return;
+        }
+        final GpuDevice device = RenderSystem.tryGetDevice();
+        if (device == null) {
+            return;
+        }
+        final DeviceInfo info = device.getDeviceInfo();
+        if (info == null) {
+            return;
+        }
+        final String name = info.name() == null ? "" : info.name().strip();
+        final boolean software =
+                info.type() == DeviceType.CPU
+                        || RecordingPerformanceStats.isSoftwareRenderer(name);
+        cachedRendererName = name;
+        cachedSoftwareRenderer = software;
+        cachedRendererLine = RecordingPerformanceStats.formatRendererLine(name, software);
+        deviceResolved = true;
+    }
+
     /**
      * Samples the current frame for the metadata and returns the overlay's lines. Call on the
      * client thread.
      */
     static List<String> sample(final Minecraft client) {
+        resolveDeviceIfNeeded();
         final IntegratedServer singleplayer = client.getSingleplayerServer();
         final MinecraftServer server = singleplayer != null ? singleplayer : dedicatedServer;
         final long now = System.nanoTime();
@@ -67,8 +103,22 @@ public final class RecordingPerformance {
         final long used = runtime.totalMemory() - runtime.freeMemory();
         ClientGameTestRecordingSession.recordPerformance(
                 client.getFps(), frameTimeMs, ticks, used, runtime.maxMemory());
+        ClientGameTestRecordingSession.recordEnvironment(
+                cachedRendererName,
+                cachedSoftwareRenderer,
+                client.options.guiScale().get(),
+                client.getWindow().getScreenWidth(),
+                client.getWindow().getScreenHeight(),
+                client.options.fov().get(),
+                client.options.fovEffectScale().get());
         return RecordingPerformanceStats.overlayLines(
-                client.getFps(), frameTimeMs, ticks, paused, used, runtime.maxMemory());
+                client.getFps(),
+                frameTimeMs,
+                ticks,
+                paused,
+                used,
+                runtime.maxMemory(),
+                cachedRendererLine);
     }
 
     /**

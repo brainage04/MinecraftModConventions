@@ -188,6 +188,29 @@ public final class ClientGameTestRecordingSession {
         PERFORMANCE.add(fps, frameTimeMs, server, usedBytes, maxBytes, second);
     }
 
+    static void recordEnvironment(
+            final String rendererName,
+            final boolean softwareRenderer,
+            final int guiScale,
+            final int windowWidth,
+            final int windowHeight,
+            final int fov,
+            final double fovEffectScale) {
+        synchronized (ClientGameTestRecordingSession.class) {
+            if (!ENABLED || !ready || finished) {
+                return;
+            }
+        }
+        PERFORMANCE.recordEnvironment(
+                rendererName,
+                softwareRenderer,
+                guiScale,
+                windowWidth,
+                windowHeight,
+                fov,
+                fovEffectScale);
+    }
+
     public static synchronized void worldCleared() {
         if (ENABLED && ready && !finished && firstTickUs != 0) {
             worldExitUs = epochMicros();

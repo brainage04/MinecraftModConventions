@@ -73,8 +73,8 @@ public final class InputOverlay {
     /** The hotbar's top edge is 22 pixels above the bottom of the GUI ({@code Hud.java:575}). */
     static final int HOTBAR_HEIGHT = 22;
 
-    static final int SCREEN_MARGIN = 5;
-    private static final int LINE_GAP = 2;
+    static final int SCREEN_MARGIN = ShowcaseStandard.SCREEN_MARGIN;
+    private static final int LINE_GAP = ShowcaseStandard.LINE_GAP;
 
     /** A cap's backdrop: black at 100/255, as BrainageHUD's keystrokes HUD draws it. */
     static final int BACKDROP_OPACITY = 100;

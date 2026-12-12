@@ -21,9 +21,9 @@ public final class ClientGameTestRecordingHud {
     private static final Identifier HUD_ID = Identifier.fromNamespaceAndPath(MinecraftModConventions.MOD_ID, "gametest_recording_feedback");
     private static final boolean SHOWCASE_PROFILE =
             "showcase".equals(System.getenv(GameTestRecorderEnvironment.RECORDING_PROFILE_ENV));
-    private static final int SCREEN_MARGIN = 5;
-    private static final int PANEL_PADDING = 4;
-    private static final int LINE_GAP = 2;
+    private static final int SCREEN_MARGIN = ShowcaseStandard.SCREEN_MARGIN;
+    private static final int PANEL_PADDING = ShowcaseStandard.PANEL_PADDING;
+    private static final int LINE_GAP = ShowcaseStandard.LINE_GAP;
     /**
      * The height of the chat screen's input box above the bottom of the GUI: {@code ChatScreen.java:275} in the 26.3
      * sources fills it from {@code height - 14}, and vanilla exposes no constant for it.
@@ -518,8 +518,10 @@ public final class ClientGameTestRecordingHud {
         int panelY = position[1];
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
         int textY = panelY + PANEL_PADDING;
+        boolean softwareRenderer = RecordingPerformance.isSoftwareRenderer();
         for (String line : lines) {
-            graphics.text(font, line, panelX + PANEL_PADDING, textY, LABEL_COLOR, true);
+            int color = softwareRenderer && line.startsWith("GPU ") ? STATUS_BAD_COLOR : LABEL_COLOR;
+            graphics.text(font, line, panelX + PANEL_PADDING, textY, color, true);
             textY += FONT_LINE_HEIGHT + LINE_GAP;
         }
     }

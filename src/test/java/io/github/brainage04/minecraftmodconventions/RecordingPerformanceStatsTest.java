@@ -7,6 +7,7 @@ import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RecordingPerformanceStatsTest {
@@ -14,17 +15,47 @@ class RecordingPerformanceStatsTest {
     private static final ServerTickWindow.Reading STEADY = new ServerTickWindow.Reading(20.0, 10.0, 12.0);
 
     @Test
-    void theOverlayShowsFramesTicksAndHeapInThreeShortLines() {
+    void theOverlayShowsFramesTicksAndHeapInThreeShortLinesWhenRendererIsAbsent() {
         assertEquals(List.of("98 fps, frame 10.2 ms", "TPS 20.0, mspt 12.5, max 31.0", "heap 1400/4096 MB"),
                 RecordingPerformanceStats.overlayLines(98, 10.24, new ServerTickWindow.Reading(20.0, 12.5, 31.0), false,
-                        1400 * MB, 4096 * MB));
-        assertEquals("TPS -", RecordingPerformanceStats.overlayLines(60, 5, null, false, MB, MB).get(1));
-        assertEquals("TPS - (paused)", RecordingPerformanceStats.overlayLines(60, 5, null, true, MB, MB).get(1));
+                        1400 * MB, 4096 * MB, null));
+        assertEquals("TPS -", RecordingPerformanceStats.overlayLines(60, 5, null, false, MB, MB, null).get(1));
+        assertEquals("TPS - (paused)", RecordingPerformanceStats.overlayLines(60, 5, null, true, MB, MB, null).get(1));
     }
 
     @Test
-    void theSummaryKeepsMeansPercentilesAndPeaks() {
+    void theOverlayAddsAGpuRendererLineAndTagsSoftwareRasterizers() {
+        String nvidiaLine = RecordingPerformanceStats.formatRendererLine("NVIDIA GeForce RTX 3080 / PCIe / SSE2", false);
+        assertEquals("GPU NVIDIA GeForce RTX 3080", nvidiaLine);
+
+        String llvmpipeLine = RecordingPerformanceStats.formatRendererLine("llvmpipe (LLVM 21.1.8, 256 bits)", true);
+        assertEquals("GPU llvmpipe (SOFTWARE)", llvmpipeLine);
+
+        List<String> lines = RecordingPerformanceStats.overlayLines(
+                30, 33.3, STEADY, false, 1400 * MB, 4096 * MB, llvmpipeLine);
+        assertEquals(4, lines.size());
+        assertEquals("GPU llvmpipe (SOFTWARE)", lines.get(3));
+
+        assertTrue(RecordingPerformanceStats.isSoftwareRenderer("llvmpipe (LLVM 21.1.8, 256 bits)"));
+        assertTrue(RecordingPerformanceStats.isSoftwareRenderer("softpipe"));
+        assertTrue(RecordingPerformanceStats.isSoftwareRenderer("Microsoft Basic Render Driver"));
+        assertFalse(RecordingPerformanceStats.isSoftwareRenderer("NVIDIA GeForce RTX 3080"));
+        assertNull(RecordingPerformanceStats.formatRendererLine("   ", false));
+    }
+
+    @Test
+    void theRendererLineTruncatesLongNamesWithinItsCharacterLimit() {
+        String longGpu = RecordingPerformanceStats.formatRendererLine(
+                "AMD Radeon RX 7900 XTX Super Ultra Edition Extra Long Adapter Name", false);
+        assertTrue(longGpu.startsWith("GPU "), longGpu);
+        assertTrue(longGpu.length() <= RecordingPerformanceStats.MAX_RENDERER_LABEL_CHARS, longGpu);
+        assertTrue(longGpu.endsWith("\u2026"), longGpu);
+    }
+
+    @Test
+    void theSummaryKeepsMeansPercentilesPeaksAndEnvironmentDiagnostics() {
         RecordingPerformanceStats stats = new RecordingPerformanceStats();
+        stats.recordEnvironment("NVIDIA GeForce RTX 3080", false, 3, 1920, 1080, 70, 0.0);
         for (int frame = 0; frame < 95; frame++) {
             stats.add(100, 8.4, STEADY, 1000 * MB, 4096 * MB, 0);
         }
@@ -43,6 +74,14 @@ class RecordingPerformanceStatsTest {
         assertEquals("16.70", summary.getProperty("perfTpsMin"));
         assertEquals("1500.00", summary.getProperty("perfMemoryMaxMb"));
         assertEquals("4096.00", summary.getProperty("perfMemoryLimitMb"));
+        assertEquals("NVIDIA GeForce RTX 3080", summary.getProperty("perfRenderer"));
+        assertEquals("false", summary.getProperty("perfSoftwareRenderer"));
+        assertEquals("3", summary.getProperty("perfGuiScale"));
+        assertEquals("1920", summary.getProperty("perfWindowWidth"));
+        assertEquals("1080", summary.getProperty("perfWindowHeight"));
+        assertEquals("70", summary.getProperty("perfFov"));
+        assertEquals("0.00", summary.getProperty("perfFovEffectScale"));
+        assertEquals(ShowcaseStandard.OVERLAY_STANDARD_VERSION, summary.getProperty("perfOverlayStandardVersion"));
     }
 
     @Test

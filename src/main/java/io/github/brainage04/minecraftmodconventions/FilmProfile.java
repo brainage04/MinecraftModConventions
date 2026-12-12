@@ -11,7 +11,8 @@ package io.github.brainage04.minecraftmodconventions;
  * into text for a failure message.
  */
 enum FilmProfile {
-    FOV("fov", 70, "every film frames the world with the same lens; 70 is the game's default"),
+    FOV("fov", ShowcaseStandard.DEFAULT_FOV,
+            "every film frames the world with the same lens; 70 is the game's default"),
     FOV_EFFECT_SCALE("fovEffectScale", 0.0,
             "the framing never widens for sprinting, flying, a speed effect or a drawn bow"),
     BOB_VIEW("bobView", false, "the camera does not sway while the player walks"),

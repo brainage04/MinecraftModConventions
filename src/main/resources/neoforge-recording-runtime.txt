@@ -13,6 +13,7 @@ io/github/brainage04/minecraftmodconventions/RecordingHooks.java
 io/github/brainage04/minecraftmodconventions/RecordingPerformance.java
 io/github/brainage04/minecraftmodconventions/RecordingPerformanceStats.java
 io/github/brainage04/minecraftmodconventions/ServerTickWindow.java
+io/github/brainage04/minecraftmodconventions/ShowcaseStandard.java
 io/github/brainage04/minecraftmodconventions/mixin/RecordingFogRendererMixin.java
 io/github/brainage04/minecraftmodconventions/mixin/RecordingRenderRegionCacheMixin.java
 io/github/brainage04/minecraftmodconventions/mixin/RecordingRenderSectionMixin.java

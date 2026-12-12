@@ -4,17 +4,29 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.regex.Pattern;
 
 /**
  * The performance overlay's lines and the summary a recording's metadata keeps: the client's frame
  * rate and the time it spends rendering a frame, the server's ticks per second and milliseconds per
- * tick (see {@link ServerTickWindow}), and the client's Java heap.
+ * tick (see {@link ServerTickWindow}), the client's Java heap, and the active graphics renderer and
+ * showcase client settings so software rasterizers and settings drift are immediately visible.
  */
 final class RecordingPerformanceStats {
     private static final double MEBIBYTE = 1024.0 * 1024.0;
 
     /** Frame times up to this many milliseconds are counted per millisecond for the percentiles. */
     private static final int FRAME_TIME_BUCKETS = 250;
+
+    /** Longest GPU renderer line drawn inside the performance HUD panel before truncating. */
+    static final int MAX_RENDERER_LABEL_CHARS = 36;
+
+    private static final String RENDERER_PREFIX = "GPU ";
+    private static final String SOFTWARE_SUFFIX = " (SOFTWARE)";
+    private static final String ELLIPSIS = "\u2026";
+    private static final Pattern SOFTWARE_RENDERER =
+            Pattern.compile(
+                    "(?i)llvmpipe|softpipe|swrast|software rasterizer|microsoft basic render");
 
     private final long[] frameTimeBuckets = new long[FRAME_TIME_BUCKETS + 1];
     private long frames;
@@ -34,6 +46,13 @@ final class RecordingPerformanceStats {
 
     private double memoryMaxMb;
     private double memoryLimitMb;
+    private String renderer = "";
+    private boolean softwareRenderer;
+    private int guiScale = -1;
+    private int windowWidth = -1;
+    private int windowHeight = -1;
+    private int fov = -1;
+    private double fovEffectScale = Double.NaN;
 
     /**
      * One rendered frame's numbers, {@code second} whole seconds after the first world tick; {@code
@@ -74,13 +93,81 @@ final class RecordingPerformanceStats {
         this.memoryLimitMb = maxBytes / MEBIBYTE;
     }
 
+    /** Records the active GPU renderer and showcase client settings observed during capture. */
+    synchronized void recordEnvironment(
+            final String rendererName,
+            final boolean software,
+            final int observedGuiScale,
+            final int observedWindowWidth,
+            final int observedWindowHeight,
+            final int observedFov,
+            final double observedFovEffectScale) {
+        if (rendererName != null && !rendererName.isBlank() && !rendererName.equals(this.renderer)) {
+            this.renderer = rendererName.strip();
+            this.softwareRenderer = software;
+        }
+        this.guiScale = observedGuiScale;
+        this.windowWidth = observedWindowWidth;
+        this.windowHeight = observedWindowHeight;
+        this.fov = observedFov;
+        this.fovEffectScale = observedFovEffectScale;
+    }
+
+    static boolean isSoftwareRenderer(final String rendererName) {
+        return rendererName != null && SOFTWARE_RENDERER.matcher(rendererName).find();
+    }
+
+    /**
+     * Compact GPU renderer line for the performance overlay, or null when no renderer name is
+     * available. Software rasterizers are explicitly tagged {@code (SOFTWARE)} so a software-crawl
+     * take stands out immediately on screen.
+     */
+    static String formatRendererLine(final String rendererName, final boolean software) {
+        if (rendererName == null || rendererName.isBlank()) {
+            return null;
+        }
+        String cleaned = rendererName.strip();
+        final int slash = cleaned.indexOf(" / ");
+        if (slash > 0) {
+            cleaned = cleaned.substring(0, slash).strip();
+        }
+        if (software) {
+            final int paren = cleaned.indexOf(" (");
+            if (paren > 0) {
+                cleaned = cleaned.substring(0, paren).strip();
+            }
+            final String suffix =
+                    cleaned.toUpperCase(Locale.ROOT).endsWith(SOFTWARE_SUFFIX)
+                            ? ""
+                            : SOFTWARE_SUFFIX;
+            final int maxName =
+                    Math.max(
+                            1,
+                            MAX_RENDERER_LABEL_CHARS - RENDERER_PREFIX.length() - suffix.length());
+            return RENDERER_PREFIX + truncate(cleaned, maxName) + suffix;
+        }
+        final int maxName = Math.max(1, MAX_RENDERER_LABEL_CHARS - RENDERER_PREFIX.length());
+        return RENDERER_PREFIX + truncate(cleaned, maxName);
+    }
+
+    private static String truncate(final String value, final int maxChars) {
+        if (value.length() <= maxChars) {
+            return value;
+        }
+        if (maxChars <= ELLIPSIS.length()) {
+            return value.substring(0, maxChars);
+        }
+        return value.substring(0, maxChars - ELLIPSIS.length()).stripTrailing() + ELLIPSIS;
+    }
+
     static List<String> overlayLines(
             final int fps,
             final double frameTimeMs,
             final ServerTickWindow.Reading server,
             final boolean serverPaused,
             final long usedBytes,
-            final long maxBytes) {
+            final long maxBytes,
+            final String rendererLine) {
         final String serverLine;
         if (server != null) {
             serverLine =
@@ -93,14 +180,17 @@ final class RecordingPerformanceStats {
         } else {
             serverLine = serverPaused ? "TPS - (paused)" : "TPS -";
         }
-        return List.of(
-                String.format(Locale.ROOT, "%d fps, frame %.1f ms", fps, frameTimeMs),
-                serverLine,
+        final String fpsLine = String.format(Locale.ROOT, "%d fps, frame %.1f ms", fps, frameTimeMs);
+        final String heapLine =
                 String.format(
                         Locale.ROOT,
                         "heap %.0f/%.0f MB",
                         usedBytes / MEBIBYTE,
-                        maxBytes / MEBIBYTE));
+                        maxBytes / MEBIBYTE);
+        if (rendererLine != null && !rendererLine.isBlank()) {
+            return List.of(fpsLine, serverLine, heapLine, rendererLine);
+        }
+        return List.of(fpsLine, serverLine, heapLine);
     }
 
     /** The summary, as {@code perf*} properties, or none when no frame was sampled. */
@@ -130,6 +220,25 @@ final class RecordingPerformanceStats {
         }
         summary.setProperty("perfMemoryMaxMb", format(this.memoryMaxMb));
         summary.setProperty("perfMemoryLimitMb", format(this.memoryLimitMb));
+        summary.setProperty(
+                "perfOverlayStandardVersion", ShowcaseStandard.OVERLAY_STANDARD_VERSION);
+        if (!this.renderer.isEmpty()) {
+            summary.setProperty("perfRenderer", this.renderer);
+            summary.setProperty("perfSoftwareRenderer", Boolean.toString(this.softwareRenderer));
+        }
+        if (this.guiScale >= 0) {
+            summary.setProperty("perfGuiScale", Integer.toString(this.guiScale));
+        }
+        if (this.windowWidth > 0 && this.windowHeight > 0) {
+            summary.setProperty("perfWindowWidth", Integer.toString(this.windowWidth));
+            summary.setProperty("perfWindowHeight", Integer.toString(this.windowHeight));
+        }
+        if (this.fov > 0) {
+            summary.setProperty("perfFov", Integer.toString(this.fov));
+        }
+        if (Double.isFinite(this.fovEffectScale)) {
+            summary.setProperty("perfFovEffectScale", format(this.fovEffectScale));
+        }
         return summary;
     }
 

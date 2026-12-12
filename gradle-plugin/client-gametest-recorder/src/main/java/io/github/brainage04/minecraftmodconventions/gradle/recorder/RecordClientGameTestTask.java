@@ -153,6 +153,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         String videoEncoderName = env(VIDEO_ENCODER_ENV, "libx264");
         List<String> videoEncoder = videoEncoder(videoEncoderName);
         boolean failOnTornFrames = failsOnTornFrames(env(TEAR_CHECK_ENV, "fail"));
+        Double minUniqueFps = EffectiveFrameRate.parseMinUniqueFps(env(EffectiveFrameRate.MIN_UNIQUE_FPS_ENV, ""));
         CommandResult encoderProbe = runCommand(encoderProbeCommand(videoEncoder), Map.of(), true);
         String encoderProblem = encoderProbeFailure(videoEncoderName, encoderProbe.status(), encoderProbe.output());
         if (encoderProblem != null) {
@@ -514,6 +515,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             videoSaved = true;
             getLogger().lifecycle("Recording saved: {}", output.getAbsolutePath());
         }
+        EffectiveFrameRate.Measurement effectiveFrameRate = null;
         if (videoSaved) {
             CommandResult audioProbe = runCommand(List.of("ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_type", "-of", "csv=p=0", output.getAbsolutePath()), Map.of(), true);
             audioSaved = audioProbe.status() == 0 && !audioProbe.output().trim().isBlank();
@@ -528,6 +530,16 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 Files.writeString(audioAnalysis.toPath(), analysis.output(), StandardCharsets.UTF_8);
             } catch (IOException exception) {
                 throw new UncheckedIOException(exception);
+            }
+            effectiveFrameRate = measureEffectiveFrameRate(output);
+            if (effectiveFrameRate != null) {
+                getLogger().lifecycle(
+                        "Effective unique FPS: {} ({}/{} unique frames over {}s, nominal {} fps)",
+                        effectiveFrameRate.effectiveUniqueFps(),
+                        effectiveFrameRate.uniqueFrames(),
+                        effectiveFrameRate.totalFrames(),
+                        effectiveFrameRate.durationSeconds(),
+                        effectiveFrameRate.nominalFps());
             }
         }
 
@@ -578,6 +590,10 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 && Math.abs(Long.parseLong(boundaryEvidence.get("clockDriftUs").toString())) > 10_000L) {
             recordingFailures.add("Wall clock drift exceeded 10ms during capture; boundary timing requires review.");
         }
+        String uniqueFpsFailure = EffectiveFrameRate.uniqueFpsFailure(effectiveFrameRate, minUniqueFps);
+        if (uniqueFpsFailure != null) {
+            recordingFailures.add(uniqueFpsFailure);
+        }
         recordingFailures.forEach(getLogger()::error);
 
         Map<String, Object> metadataModel = new LinkedHashMap<>();
@@ -592,6 +608,12 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         metadataModel.put("glRenderer", glRenderer.isEmpty() ? null : glRenderer);
         metadataModel.put("sdlVideoDriver", sdlVideoDriver.isEmpty() ? null : sdlVideoDriver);
         metadataModel.put("presentedFps", ClientGpuCapture.presentedFps(boundaryEvidence));
+        metadataModel.put("effectiveUniqueFps", effectiveFrameRate == null ? null : effectiveFrameRate.effectiveUniqueFps());
+        metadataModel.put("uniqueFrameCount", effectiveFrameRate == null ? null : effectiveFrameRate.uniqueFrames());
+        metadataModel.put("totalFrameCount", effectiveFrameRate == null ? null : effectiveFrameRate.totalFrames());
+        metadataModel.put("uniqueFrameRatio", effectiveFrameRate == null ? null : effectiveFrameRate.uniqueFrameRatio());
+        metadataModel.put("guiScale", parseOptionalInt(boundaryEvidence.get("perfGuiScale")));
+        metadataModel.put("overlayStandardVersion", boundaryEvidence.get("perfOverlayStandardVersion"));
         metadataModel.put("host", hostName());
         Map<String, Object> gpuModel = new LinkedHashMap<>();
         gpuModel.put("requestedDisplay", gpuDisplayRequest.isEmpty() ? null : gpuDisplayRequest);
@@ -1133,6 +1155,47 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             return Files.readString(Path.of("/etc/hostname"), StandardCharsets.UTF_8).strip();
         } catch (IOException exception) {
             return env("HOSTNAME", "");
+        }
+    }
+
+    private EffectiveFrameRate.Measurement measureEffectiveFrameRate(File video) {
+        CommandResult framesResult = runCommand(EffectiveFrameRate.frameCountCommand(video.getAbsolutePath()), Map.of(), true);
+        if (framesResult.status() != 0) {
+            return null;
+        }
+        CommandResult durationResult = runCommand(EffectiveFrameRate.durationCommand(video.getAbsolutePath()), Map.of(), true);
+        String durationText = durationResult.status() == 0 ? durationResult.output().strip() : "";
+        if (durationText.isEmpty() || "N/A".equalsIgnoreCase(durationText)) {
+            durationResult = runCommand(EffectiveFrameRate.formatDurationCommand(video.getAbsolutePath()), Map.of(), true);
+            durationText = durationResult.status() == 0 ? durationResult.output().strip() : "";
+        }
+        CommandResult mpdecimateResult = runCommand(EffectiveFrameRate.mpdecimateCommand(video.getAbsolutePath()), Map.of(), true);
+        if (mpdecimateResult.status() != 0) {
+            return null;
+        }
+        try {
+            long totalFrames = Long.parseLong(framesResult.output().strip());
+            double durationSeconds = Double.parseDouble(durationText);
+            long uniqueFrames = EffectiveFrameRate.parseProgressFrames(mpdecimateResult.output());
+            return EffectiveFrameRate.compute(totalFrames, uniqueFrames, durationSeconds);
+        } catch (RuntimeException exception) {
+            getLogger().warn("Could not compute effective unique FPS for {}: {}", video.getName(), exception.getMessage());
+            return null;
+        }
+    }
+
+    private static Integer parseOptionalInt(Object value) {
+        if (value == null) {
+            return null;
+        }
+        String text = value.toString().strip();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException exception) {
+            return null;
         }
     }
 

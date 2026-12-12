@@ -43,6 +43,13 @@ public final class ClientGameTestStages {
     static final int STAGE_TAIL_MILLIS = 200;
 
     /**
+     * The standard 1.0-second (20-tick) end-of-scenario filler beat every showcase holds before
+     * cutting to the next scenario.
+     */
+    public static final int END_OF_SCENARIO_FILLER_TICKS =
+            ShowcaseStandard.END_OF_SCENARIO_FILLER_TICKS;
+
+    /**
      * The ticks a stage's scene stays as it is after its end marker, {@link #STAGE_TAIL_MILLIS}
      * rounded up.
      */
@@ -177,6 +184,27 @@ public final class ClientGameTestStages {
         holdStep(context, stepHoldTicks(context, 0));
         endStage(id);
         context.waitTicks(holdAfterTicks);
+    }
+
+    /**
+     * Holds the standard 1.0-second ({@value #END_OF_SCENARIO_FILLER_TICKS}-tick) end-of-scenario
+     * filler beat as a declared hold, so R3 permits the still picture and every showcase ends each
+     * scenario with consistent pacing.
+     */
+    public static void holdEndOfScenario(final ClientGameTestContext context) {
+        hold(context, END_OF_SCENARIO_FILLER_TICKS);
+    }
+
+    /**
+     * Ends a showcase scenario with at least {@link #END_OF_SCENARIO_FILLER_TICKS} (1.0 s) of
+     * declared hold (or longer when {@link StepPacing} needs more reading time), then writes the
+     * stage end marker and holds {@link #TRAIL_TICKS} after it.
+     */
+    public static void endScenario(final ClientGameTestContext context, final String id) {
+        Objects.requireNonNull(context, "context");
+        holdStep(context, stepHoldTicks(context, END_OF_SCENARIO_FILLER_TICKS));
+        endStage(id);
+        context.waitTicks(TRAIL_TICKS);
     }
 
     /**

@@ -242,6 +242,39 @@ class ClientGameTestStagesTest {
     }
 
     @Test
+    void holdEndOfScenarioWaitsTheStandardOneSecondFillerBeat() {
+        RecordingTestContext context = new RecordingTestContext();
+
+        ClientGameTestStages.holdEndOfScenario(context);
+
+        assertEquals(ShowcaseStandard.END_OF_SCENARIO_FILLER_TICKS, context.waitedTicks());
+        assertEquals(SharedConstants.TICKS_PER_SECOND, ClientGameTestStages.END_OF_SCENARIO_FILLER_TICKS);
+    }
+
+    @Test
+    void endScenarioHoldsAtLeastOneSecondBeforeEndingAndKeepsTheTrail() {
+        RecordingTestContext context = new RecordingTestContext();
+        ClientGameTestRecordingHud.showStep("magic_carpet.tiers", "Three carpet tiers", "");
+        ticks(100);
+
+        ClientGameTestStages.endScenario(context, "magic_carpet.tiers");
+
+        assertEquals(
+                List.of(ShowcaseStandard.END_OF_SCENARIO_FILLER_TICKS, ClientGameTestStages.TRAIL_TICKS),
+                context.waits());
+    }
+
+    @Test
+    void endScenarioKeepsLongerStepPacingHoldWhenCaptionJustAppeared() {
+        RecordingTestContext context = new RecordingTestContext();
+        ClientGameTestRecordingHud.showStep("magic_carpet.tiers", "Three carpet tiers", "Side by side");
+
+        ClientGameTestStages.endScenario(context, "magic_carpet.tiers");
+
+        assertEquals(List.of(StepPacing.holdTicks(2), ClientGameTestStages.TRAIL_TICKS), context.waits());
+    }
+
+    @Test
     void aStageEndedByTheMarkerBeforeItsDeclaredLengthFailsTheTakeNamingR2() {
         RuntimeChecks.reset();
         RuntimeChecks.beginFilm();
