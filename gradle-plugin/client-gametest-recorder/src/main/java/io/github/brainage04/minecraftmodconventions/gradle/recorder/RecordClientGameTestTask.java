@@ -492,6 +492,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
         File resolvedRunDir = runDir.exists() ? canonicalFile(runDir) : null;
         if (resolvedRunDir != null) {
+            ClientGameTestOptions.requireFullChatWidth(resolvedRunDir.toPath().resolve("options.txt"));
             copyDirectory(resolvedRunDir, keptRunDir);
             getLogger().lifecycle("Client GameTest run directory saved: {}", keptRunDir.getAbsolutePath());
         }

@@ -150,4 +150,17 @@ class ClientGameTestOptionsTest {
             assertEquals(List.of("854", "480"), List.of(test.get("overrideWidth"), test.get("overrideHeight")), screen);
         }
     }
+
+    @Test
+    void aNarrowedChatWidthIsRejectedAndFullOrUnsetPasses() {
+        assertThrows(GradleException.class,
+                () -> ClientGameTestOptions.requireFullChatWidth(List.of("ao:true", "chatWidth:0.64"), "options.txt"));
+        ClientGameTestOptions.requireFullChatWidth(List.of("ao:true", "chatWidth:1.0"), "options.txt");
+        ClientGameTestOptions.requireFullChatWidth(List.of("ao:true"), "options.txt");
+        ClientGameTestOptions.requireFullChatWidth(
+                ClientGameTestOptions.options(ClientGameTestOptions.Profile.SHOWCASE, "sink", true, "1920x1080", false,
+                        ClientGameTestOptions.DEFAULT_CAPTURE_FPS).entrySet().stream()
+                        .map(entry -> entry.getKey() + ":" + entry.getValue()).toList(),
+                "generated");
+    }
 }

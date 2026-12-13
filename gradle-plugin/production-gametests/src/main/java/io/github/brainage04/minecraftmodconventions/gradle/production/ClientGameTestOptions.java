@@ -33,6 +33,8 @@ public final class ClientGameTestOptions {
     public static final String CAPTURE_FPS_ENV = "GTR_RECORDING_FPS";
     /** The capture rate when {@value #CAPTURE_FPS_ENV} is not set. */
     public static final int DEFAULT_CAPTURE_FPS = 30;
+    public static final double FULL_CHAT_WIDTH = 1.0;
+    private static final String CHAT_WIDTH_PREFIX = "chatWidth:";
     /**
      * The highest {@code maxFps} a client accepts, which vanilla treats as no limit
      * ({@code Options.UNLIMITED_FRAMERATE_CUTOFF}, {@code Options.java:119} in the 26.3 sources).
@@ -230,6 +232,40 @@ public final class ClientGameTestOptions {
         options.put("toggleSprint", "false");
         options.put("toggleCrouch", "false");
         return options;
+    }
+
+    /**
+     * Rejects an {@code options.txt} that narrows the chat below its default full width ({@value #FULL_CHAT_WIDTH}):
+     * every screenshot, video and gallery shows the chat at full width. An unset {@code chatWidth} is the default.
+     */
+    public static void requireFullChatWidth(Path optionsFile) {
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(optionsFile, StandardCharsets.UTF_8);
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Failed to read client options: " + optionsFile, exception);
+        }
+        requireFullChatWidth(lines, optionsFile.toString());
+    }
+
+    static void requireFullChatWidth(List<String> optionLines, String source) {
+        for (String line : optionLines) {
+            if (!line.startsWith(CHAT_WIDTH_PREFIX)) {
+                continue;
+            }
+            String value = line.substring(CHAT_WIDTH_PREFIX.length()).trim();
+            double width;
+            try {
+                width = Double.parseDouble(value);
+            } catch (NumberFormatException exception) {
+                throw new GradleException("Unreadable chatWidth '" + value + "' in " + source + "; expected "
+                        + FULL_CHAT_WIDTH + ".", exception);
+            }
+            if (width < FULL_CHAT_WIDTH) {
+                throw new GradleException("chatWidth " + value + " in " + source + " narrows the chat; leave it unset or "
+                        + FULL_CHAT_WIDTH + " so every screenshot and video shows the full chat width.");
+            }
+        }
     }
 
     public static void write(
