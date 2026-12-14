@@ -301,6 +301,16 @@ The message names each `file:line` and says to move the class into client code (
 
 The check belongs to the strict policy: `-PstrictQuality=false` skips it, `-PstrictUnchecked=false` does not. Every mod that applies either plugin gets it by default, whatever its `mod_side`, except `mod_side=client` mods, where the whole mod is client code and the task is skipped. `mod_side=server` mods get it too, so a client mixin in `common` fails there until it moves to a `client` package or a client config.
 
+## Film setting check
+
+`fabric-mod-conventions` and `multiloader-mod-conventions` (in `common`, `fabric` and `neoforge`) register `checkFilmSettings` under `check`. It **fails** the build on a write to a locked film setting in the `recording`, `gallery` and `gametest` source sets: every file under `src/recording` or `src/gallery`, and any file that names `ClientGameTestContext` or `FabricClientGameTest`, so server GameTests are not scanned. A write after the run has started changes the picture between two scenarios of one video, and a write before the first scenario repeats a value the shared film options (the `SHOWCASE` profile) already hold.
+
+The locked settings are the film profile ids (`fov`, `fovEffectScale`, `bobView`, `damageTiltStrength`, `screenEffectScale`, `darknessEffectScale`, `notificationDisplayTime`, `autoSuggestions`, `gamma`, `guiScale`, `renderDistance`, `simulationDistance`, `particles`, `chunkSectionFadeInTime`, `entityDistanceScaling`, `cloudStatus`, `biomeBlendRadius`, `ambientOcclusion`, `entityShadows`, `weatherRadius`, `attackIndicator`, `cameraType`, `hideGui`, `smartCull`) and the settings the profile does not hold: `mipmapLevels`, the chat options, time of day, weather, fog, shaders and resource packs. `film-setting-patterns.txt` lists the exact calls. A statement split over lines is joined first, so `client.options` / `.entityDistanceScaling()` / `.set(...)` is one hit, reported on the line of `.set(`. A helper that wraps a call hides its call sites, so the helper names used in the mods' recording code (`setTimeOfDay`, `setWorldTime`, `setDayTime`, `moveToTimeMarker`, `prepareDayClear`, `setHudHidden`) are patterns of their own; a helper with another name is reported once, at the command or option call inside it.
+
+A hit is declared with `// film-setting: <reason>` on its line, the line above it or the line above the first line of a split statement, or with `ClientGameTestStages.allowSetting(context, "<id>", "<reason>")` or `allowSettingForTake` anywhere in the same file, where `<id>` and `<reason>` are string literals and the reason is not blank. Only the runtime form is checked at run time (R6), and only for film profile ids; the comment is the declaration for galleries, time, weather, fog, shaders and resource packs. A marker without a reason still fails. Delete a write instead when the shared film options already set the value.
+
+The check belongs to the strict policy: `-PstrictQuality=false` skips it.
+
 ## Style checks and fixStyle
 
 `java-quality-conventions` adds these Checkstyle modules to the strict policy. Each fails the build for every finding, as do `MethodName` and the older modules (`AvoidStarImport`, `UnusedImports` and the others).
@@ -731,6 +741,12 @@ Arrange every player's hotbar left to right from slot 1 to slot 9. Keep arrows i
 | `7` | Lava bucket | |
 | `8` | Blocks | |
 | `9` | Water bucket | |
+
+### Showcase worlds
+
+`tools/showcase-seeds` pre-generates 64 chunks (129 x 129) around a chosen centre with the real 26.3 server and writes them to a shared cache, `~/agent-work/MinecraftShowcaseWorlds/<archetype>-<seed>-r64/`, so no mod generates chunks for a gallery. A cache holds `manifest.json` (seed, Minecraft version, the centre of each dimension's area), `census.json` (what the chunks contain), `SHA256SUMS`, `COMPLETE` and `world/dimensions/<dimension>/{region,entities,poi}`. It is read-only after `COMPLETE` is written; a run never writes into it.
+
+`ShowcaseWorld.open(root, archetype, seed, 64, "26.3")` reads the manifest and fails when `COMPLETE` is missing, the seed, radius or Minecraft version differ, or the directory name and manifest disagree. `verifyChecksums()` hashes every listed file. `mountInto(worldDirectory, worldSeed)` copies `dimensions/` into the run's world directory, makes the copy writable, and keeps the run's own `level.dat`; it fails when the world was created with another seed or already has `dimensions/`. A run mounts into a world created with the cache's seed (`WorldCreationUiState.setSeed`), normal world type and structures on, as the galleries already create theirs.
 
 ## Client GameTest recording
 
