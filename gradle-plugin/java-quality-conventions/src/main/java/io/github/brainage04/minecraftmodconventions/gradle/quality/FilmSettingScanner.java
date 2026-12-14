@@ -43,7 +43,6 @@ public final class FilmSettingScanner {
                 SourceCheckSupport.loadPatterns(FilmSettingScanner.class, PATTERNS_RESOURCE, SETTING_GROUP));
     }
 
-    /** True for the recording and gallery source sets and for any client GameTest, which a recording run films. */
     public static boolean isFilmSource(String relativePath, List<String> lines) {
         if (FILM_DIRECTORY.matcher(relativePath.replace('\\', '/')).find()) {
             return true;
@@ -60,12 +59,13 @@ public final class FilmSettingScanner {
         Lexer lexer = new Lexer();
         List<String> codeLines = new ArrayList<>(lines.size());
         List<String> comments = new ArrayList<>(lines.size());
+        StringBuilder source = new StringBuilder();
         for (String line : lines) {
-            lexer.split(line);
+            lexer.split(line, source);
             codeLines.add(lexer.code);
             comments.add(lexer.comment);
         }
-        Set<String> declared = runtimeDeclarations(lines);
+        Set<String> declared = runtimeDeclarations(source);
 
         List<Finding> findings = new ArrayList<>();
         Boolean previousOptOut = null;
@@ -76,9 +76,9 @@ public final class FilmSettingScanner {
             String code = codeLines.get(index).strip();
             Boolean optOut = parseOptOut(comments.get(index));
             String prefix;
-            if (code.startsWith(".") && !chain.isEmpty()) {
+            if (code.startsWith(".") || chain.endsWith("(") || chain.endsWith(",") || chain.endsWith(".")) {
                 prefix = chain;
-                chain = chain + code;
+                chain += code;
             } else {
                 prefix = "";
                 chain = code;
@@ -113,14 +113,8 @@ public final class FilmSettingScanner {
         return marker.matches() ? !marker.group(1).isBlank() : null;
     }
 
-    private static Set<String> runtimeDeclarations(List<String> lines) {
+    private static Set<String> runtimeDeclarations(CharSequence code) {
         Set<String> settings = new HashSet<>();
-        Lexer lexer = new Lexer();
-        StringBuilder code = new StringBuilder();
-        for (String line : lines) {
-            lexer.split(line);
-            code.append(lexer.code).append('\n');
-        }
         Matcher declaration = RUNTIME_DECLARATION.matcher(code);
         while (declaration.find()) {
             if (!declaration.group("reason").isBlank() && PROFILE_IDS.contains(declaration.group(SETTING_GROUP))) {
@@ -134,11 +128,15 @@ public final class FilmSettingScanner {
         String lower = raw.toLowerCase(Locale.ROOT);
         if (lower.startsWith("time ") || lower.contains("advance_time") || lower.contains("daylight")
                 || lower.equals("settimeofday") || lower.equals("setworldtime") || lower.equals("setdaytime")
-                || lower.equals("movetotimemarker") || lower.equals("settotalticks") || lower.equals("preparedayclear")) {
+                || lower.equals("movetotimemarker") || lower.equals("settotalticks") || lower.equals("preparedayclear")
+                || lower.equals("addticks") || lower.equals("setpaused") || lower.equals("setrate")) {
             return "timeOfDay";
         }
         if (lower.startsWith("weather ") || lower.contains("weather_cycle") || lower.contains("advance_weather") || lower.equals("setweatherparameters")) {
             return "weather";
+        }
+        if (raw.equals("getResourcePackRepository()") || raw.equals("resourcePackRepository")) {
+            return "resourcePacks";
         }
         if (lower.equals("toggle") || lower.equals("sethudhidden")) {
             return "hideGui";
@@ -155,14 +153,17 @@ public final class FilmSettingScanner {
         return raw;
     }
 
-    /** Removes comments from a line and keeps string literals, which hold the commands this check looks for. */
     private static final class Lexer {
+        private static final Pattern DESCRIPTION = Pattern.compile(
+                "\\b(?:allowSetting(?:ForTake)?|\\w*[Cc]aption)\\s*$");
+        private int descriptionDepth;
         private boolean inBlockComment;
         private String code = "";
         private String comment = "";
 
-        void split(String line) {
+        void split(String line, StringBuilder source) {
             StringBuilder out = new StringBuilder();
+            int copied = 0;
             comment = "";
             int index = 0;
             while (index < line.length()) {
@@ -182,7 +183,13 @@ public final class FilmSettingScanner {
                         index += line.charAt(index) == '\\' ? 2 : 1;
                     }
                     index++;
-                    out.append(line, start, Math.min(index, line.length()));
+                    if (descriptionDepth > 0) {
+                        source.append(out, copied, out.length()).append(line, start, Math.min(index, line.length()));
+                        out.append(quote).append(quote);
+                        copied = out.length();
+                    } else {
+                        out.append(line, start, Math.min(index, line.length()));
+                    }
                 } else if (line.startsWith("//", index)) {
                     comment = line.substring(index).strip();
                     break;
@@ -190,10 +197,16 @@ public final class FilmSettingScanner {
                     inBlockComment = true;
                     index += 2;
                 } else {
-                    out.append(line.charAt(index));
-                    index++;
+                    char c = line.charAt(index++);
+                    if (c == '(' && (descriptionDepth > 0 || DESCRIPTION.matcher(out).find())) {
+                        descriptionDepth++;
+                    } else if (c == ')' && descriptionDepth > 0) {
+                        descriptionDepth--;
+                    }
+                    out.append(c);
                 }
             }
+            source.append(out, copied, out.length()).append('\n');
             code = out.toString();
         }
     }
