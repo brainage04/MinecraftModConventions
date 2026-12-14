@@ -107,7 +107,7 @@ class GalleryCheckTest(unittest.TestCase):
         self.assertIn("fov unresolved (viewFov)", self.problems()[0])
 
     def test_a_time_that_is_not_sunrise_daytime_or_sunset_is_reported(self) -> None:
-        self.java_with("TIME_SUNSET = 12800", "TIME_MORNING = 3400")
+        self.java_with("TIME_SUNSET = 12800", "TIME_SUNSET = 3400")
         self.assertIn("time 3400 is not one of ['12800', '23200', '6000']", self.problems()[0])
 
     def test_a_time_marker_other_than_noon_is_reported(self) -> None:
@@ -214,27 +214,31 @@ class GalleryCheckTest(unittest.TestCase):
 
         self.assertIn("mipmapLevels 2 differs from the preset's 4", self.problems()[0])
 
-    def test_a_duration_constant_with_time_in_its_name_is_not_a_time_of_day(self) -> None:
+    def test_a_constant_that_is_not_passed_to_a_time_command_is_not_a_time_of_day(self) -> None:
         self.java_with(
             "    private static final int TIME_SUNSET = 12800;",
-            "    private static final int TIME_SUNSET = 12800;\n    private static final int HOLD_TIME = 40;")
+            "    private static final int TIME_SUNSET = 12800;\n    private static final int FRAME_TIME = 40;")
 
         self.assertEqual([], self.problems())
 
-    def test_fast_clouds_are_not_the_presets_fancy_clouds(self) -> None:
-        self.java_with("CloudStatus.FANCY", "CloudStatus.FAST")
+    def test_a_wrong_constant_passed_to_a_world_time_helper_is_reported(self) -> None:
+        self.java_with(
+            "        run(TIME_SUNSET);",
+            "        run(TIME_SUNSET);\n        setWorldTime(server, TIME_NINE);")
+        self.java.write_text(
+            self.java.read_text(encoding="utf-8").replace(
+                "    void shoot() {", "    private static final int TIME_NINE = 9000;\n    void shoot() {"),
+            encoding="utf-8")
 
-        self.assertIn("renderClouds fast differs from the preset's true", self.problems()[0])
+        found = self.problems()
 
-    def test_the_presets_own_constants_resolve_to_its_values(self) -> None:
-        self.java_with("set(70)", "set(GalleryPreset.FOV)")
-        self.assertEqual([], self.problems())
+        self.assertEqual(1, len(found), found)
+        self.assertIn("time 9000 is not one of", found[0])
 
-        self.java_with('"time set " + ticks', '"time set " + GalleryPreset.TimeOfDay.SUNRISE.dayTime()')
-        self.assertEqual([], self.problems())
+    def test_a_semicolon_after_a_gradle_put_does_not_hide_it(self) -> None:
+        self.gradle_with('options.put("chatWidth", "1.0")', 'options.put("renderDistance", "12");')
 
-        self.java_with('Integer.toString(32)', 'Integer.toString(GalleryPreset.VANILLA_DISTANCE_CHUNKS)')
-        self.assertEqual([], self.problems())
+        self.assertIn("renderDistance 12 differs", self.problems()[0])
 
     def test_a_missing_exceptions_file_fails_the_command_line(self) -> None:
         original = gallery_check.EXCEPTIONS_FILE

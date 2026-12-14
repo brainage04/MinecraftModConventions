@@ -77,10 +77,9 @@ PRESET_CONSTANTS = {
     "GalleryPreset.TimeOfDay.DAYTIME.dayTime()": str(DAYTIME_TICK),
     "GalleryPreset.TimeOfDay.SUNSET.dayTime()": str(SUNSET_TICK),
 }
-TIME_CONSTANT = re.compile(r"(?:^|_)(?:TIME|MORNING|NOON|SUNRISE|SUNSET|DAWN|DUSK)(?:_|$)")
-DURATION_CONSTANT = re.compile(
-    r"(?:^|_)(?:TICKS|TIMEOUT|WAIT|HOLD|DELAY|DURATION|SETTLE|INTERVAL|COOLDOWN|SECONDS|MILLIS)(?:_|$)")
-GRADLE_PUT = re.compile(rf"options\.put\(\s*[\"']({GRADLE_OPTIONS})[\"']\s*,\s*(.*)\)\s*(?://.*)?$")
+JAVA_DECLARATION_PREFIX = re.compile(r"\b(?:void|int|long)\s+$")
+JAVA_TIME_CALL = re.compile(r"(?<![\w.])(?:setWorldTime|setTimeOfDay)\(")
+GRADLE_PUT = re.compile(rf"options\.put\(\s*[\"']({GRADLE_OPTIONS})[\"']\s*,\s*(.*)\)\s*;?\s*(?://.*)?$")
 GRADLE_LINE = re.compile(rf"'({GRADLE_OPTIONS}):([^']*)'")
 GRADLE_LINE_DOUBLE = re.compile(rf"\"({GRADLE_OPTIONS}):((?:[^\"\\]|\\.)*)\"")
 QUOTES = "\"'"
@@ -196,10 +195,6 @@ def scan_java(path: Path) -> list[Entry]:
     text = path.read_text(encoding="utf-8")
     constants = {name: value for name, value in JAVA_CONSTANT.findall(text)}
     found: list[Entry] = []
-    for match in JAVA_CONSTANT.finditer(text):
-        name = match.group(1)
-        if TIME_CONSTANT.search(name) and not DURATION_CONSTANT.search(name):
-            found.append((line_of(text, match.start()), "time", match.group(2), name))
     for match in JAVA_OPTION_SET.finditer(text):
         argument = arguments(text, match.end() - 1)[0]
         found.append((line_of(text, match.start()), match.group(1), resolve(argument, constants) or f"?{argument}", argument))
@@ -224,6 +219,11 @@ def scan_java(path: Path) -> list[Entry]:
         else:
             for value_line, value, expression in time_values(text, match.start(), named, constants):
                 found.append((value_line, "time", value, expression))
+    for match in JAVA_TIME_CALL.finditer(text):
+        if JAVA_DECLARATION_PREFIX.search(text, max(0, match.start() - 16), match.start()):
+            continue
+        for value_line, value, expression in time_values(text, match.start(), arguments(text, match.end() - 1)[-1], constants):
+            found.append((value_line, "time", value, expression))
     for match in JAVA_TIME_MARKER.finditer(text):
         marker = arguments(text, match.end() - 1)[-1].rsplit(".", 1)[-1]
         found.append((line_of(text, match.start()), "time", str(TIME_MARKERS.get(marker, f"?{marker}")), marker))
@@ -297,7 +297,7 @@ def check(repo: Path, name: str, exceptions: dict[str, dict[str, dict]]) -> list
         problem = difference(setting, value)
         if problem and not allowed(exceptions, name, setting, value, expression):
             problems.append(f"{name}: {file}:{line} {setting} {problem}")
-    return problems
+    return list(dict.fromkeys(problems))
 
 
 def table(repo: Path, name: str) -> list[str]:
