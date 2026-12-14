@@ -18,6 +18,11 @@ public final class FilmSettingScanner {
     public static final String PATTERNS_RESOURCE = "film-setting-patterns.txt";
     public static final String SETTING_GROUP = "setting";
 
+    private static final Set<String> PROFILE_IDS = Set.of("fov", "fovEffectScale", "bobView", "damageTiltStrength",
+            "screenEffectScale", "darknessEffectScale", "cameraType", "notificationDisplayTime", "hideGui", "smartCull",
+            "autoSuggestions", "gamma", "guiScale", "renderDistance", "simulationDistance", "particles",
+            "chunkSectionFadeInTime", "entityDistanceScaling", "cloudStatus", "biomeBlendRadius", "ambientOcclusion",
+            "entityShadows", "weatherRadius", "attackIndicator");
     private static final Pattern OPT_OUT = Pattern.compile("^//\\s*film-setting:(.*)$");
     private static final Pattern RUNTIME_DECLARATION = Pattern.compile(
             "allowSetting(?:ForTake)?\\s*\\(\\s*[^,()]+,\\s*\"(?<setting>\\w+)\"\\s*,\\s*\"(?<reason>[^\"]*)\"");
@@ -98,7 +103,7 @@ public final class FilmSettingScanner {
                     }
                 }
             }
-            previousOptOut = optOut;
+            previousOptOut = code.isEmpty() ? optOut : null;
         }
         return findings;
     }
@@ -118,7 +123,7 @@ public final class FilmSettingScanner {
         }
         Matcher declaration = RUNTIME_DECLARATION.matcher(code);
         while (declaration.find()) {
-            if (!declaration.group("reason").isBlank()) {
+            if (!declaration.group("reason").isBlank() && PROFILE_IDS.contains(declaration.group(SETTING_GROUP))) {
                 settings.add(declaration.group(SETTING_GROUP));
             }
         }
@@ -129,10 +134,10 @@ public final class FilmSettingScanner {
         String lower = raw.toLowerCase(Locale.ROOT);
         if (lower.startsWith("time ") || lower.contains("advance_time") || lower.contains("daylight")
                 || lower.equals("settimeofday") || lower.equals("setworldtime") || lower.equals("setdaytime")
-                || lower.equals("movetotimemarker") || lower.equals("preparedayclear")) {
+                || lower.equals("movetotimemarker") || lower.equals("settotalticks") || lower.equals("preparedayclear")) {
             return "timeOfDay";
         }
-        if (lower.startsWith("weather ") || lower.contains("advance_weather") || lower.equals("setweatherparameters")) {
+        if (lower.startsWith("weather ") || lower.contains("weather_cycle") || lower.contains("advance_weather") || lower.equals("setweatherparameters")) {
             return "weather";
         }
         if (lower.equals("toggle") || lower.equals("sethudhidden")) {
