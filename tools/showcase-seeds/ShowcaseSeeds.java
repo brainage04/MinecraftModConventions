@@ -36,6 +36,7 @@ public final class ShowcaseSeeds {
                 int[] result = BiomeCheck.run(Long.parseLong(args[1]), Path.of(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]), Integer.parseInt(args[5]));
                 print(result[1] + " of " + result[0] + " sampled surface columns have the predicted biome");
             }
+            case "biomemix" -> biomeMix(Long.parseLong(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]));
             case "icerank" -> iceRank(Path.of(args[1]), Path.of(args[2]));
             case "biome" -> biome(Long.parseLong(args[1]), Integer.parseInt(args[2]), Integer.parseInt(args[3]), Integer.parseInt(args[4]));
             default -> throw new IllegalArgumentException(usage());
@@ -51,6 +52,7 @@ public final class ShowcaseSeeds {
                 probe <seed> <centerX> <centerZ> <radiusChunks>   (generate a small overworld area in a temporary server and print its census)
                 points <seed> <centerX> <centerZ> <count>   (prints "x y z biome" for random surface columns within 64 chunks of the centre)
                 checkbiomes <seed> <overworldDimensionDir> <centerX> <centerZ> <count>   (needs a writable copy of the dimension)
+                biomemix <seed> <centerX> <centerZ>   (surface biome shares within 64 chunks of the centre, 32-block grid)
                 icerank <in.jsonl> <out.jsonl>   (frozen candidates only: share of the sea surface that freezes)
                 biome <seed> <x> <y> <z>""";
     }
@@ -154,6 +156,23 @@ public final class ShowcaseSeeds {
             int y = sampler.surface(x, z) - 1;
             print(x + " " + y + " " + z + " minecraft:" + SeedSampler.name(sampler.biome(x, y, z)));
         }
+    }
+
+    private static void biomeMix(long seed, int centerX, int centerZ) {
+        SeedSampler sampler = new SeedSampler(seed);
+        Map<String, Integer> counts = new java.util.TreeMap<>();
+        int total = 0;
+        for (int dz = -Scanner.RADIUS_BLOCKS; dz <= Scanner.RADIUS_BLOCKS; dz += Scanner.STEP) {
+            for (int dx = -Scanner.RADIUS_BLOCKS; dx <= Scanner.RADIUS_BLOCKS; dx += Scanner.STEP) {
+                counts.merge(SeedSampler.name(sampler.surfaceBiome(centerX + dx, centerZ + dz)), 1, Integer::sum);
+                total++;
+            }
+        }
+        StringBuilder text = new StringBuilder();
+        final int columns = total;
+        counts.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                .forEach(entry -> text.append(String.format(java.util.Locale.ROOT, "%s %.1f%%, ", entry.getKey(), 100.0 * entry.getValue() / columns)));
+        print(text.toString());
     }
 
     /** Minecraft's bootstrap redirects System.out into its log, so results go to the real standard output. */
