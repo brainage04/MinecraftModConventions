@@ -12,16 +12,6 @@
     }
   },
   "MagicCarpet": {
-    "entityDistanceScaling": {
-      "values": [
-        "3.0"
-      ],
-      "reason": "carpets staggered about 100 blocks ahead of the camera stay tracked and drawn (MagicCarpetNaturalGallery.java:742-745)",
-      "expressions": [
-        "GALLERY_ENTITY_DISTANCE_SCALING",
-        "3.0"
-      ]
-    },
     "fov": {
       "values": [
         "42"

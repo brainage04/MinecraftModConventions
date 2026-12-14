@@ -708,7 +708,7 @@ A gallery that adopts the preset shows the same view. `GalleryPreset` holds the 
 
 The game refuses more than 32 chunks: `renderDistance` in `options.txt` outside 2 to 32 leaves the default of 12, `OptionInstance.set` resets it to the default, and the server clamps `view-distance` to 32. `GalleryPreset.apply(options)` and `applyServerProperties(properties)` therefore ask for 32. `GalleryFrustum.chunks(...)` lists the chunks of the 64-chunk disc whose footprint touches the camera's view wedge (measured from the exact camera position and widened by a margin), plus a near disc behind it, so only those need generating.
 
-`scripts/gallery_check.py REPO` fails when a mod's gallery code or gallery Gradle task sets one of these to another value, leaves a value it cannot resolve, or sets the server's `view-distance` without `simulation-distance`. `scripts/gallery-exceptions.json` lists a setting with the values it may have and a reason. `--table` prints every setting it finds. Approved exceptions today: BrainageHUD GUI scale 2, MagicCarpet entity distance scaling 3.0 and FOV 42. `GalleryPreset.apply` needs a running client and no unit test calls it.
+`scripts/gallery_check.py REPO` fails when a mod's gallery code or gallery Gradle task sets one of these to another value, leaves a value it cannot resolve, or sets the server's `view-distance` without `simulation-distance`. `scripts/gallery-exceptions.json` lists a setting with the values it may have and a reason. `--table` prints every setting it finds. Approved exceptions today: BrainageHUD GUI scale 2 and MagicCarpet FOV 42. `GalleryPreset.apply` needs a running client and no unit test calls it.
 
 ### Standard nine-slot hotbar
 
