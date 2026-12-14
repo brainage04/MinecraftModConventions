@@ -235,6 +235,26 @@ class GalleryCheckTest(unittest.TestCase):
         self.assertEqual(1, len(found), found)
         self.assertIn("time 9000 is not one of", found[0])
 
+    def test_fast_clouds_are_not_the_presets_fancy_clouds(self) -> None:
+        self.java_with("CloudStatus.FANCY", "CloudStatus.FAST")
+
+        self.assertIn("renderClouds fast differs from the preset's true", self.problems()[0])
+
+    def test_the_presets_own_constants_resolve_to_its_values(self) -> None:
+        self.java_with("set(70)", "set(GalleryPreset.FOV)")
+        self.assertEqual([], self.problems())
+
+        self.java_with('"time set " + ticks', '"time set " + GalleryPreset.TimeOfDay.SUNRISE.dayTime()')
+        self.assertEqual([], self.problems())
+
+        self.java_with("Integer.toString(32)", "Integer.toString(GalleryPreset.VANILLA_DISTANCE_CHUNKS)")
+        self.assertEqual([], self.problems())
+
+    def test_a_qualified_world_time_call_is_checked(self) -> None:
+        self.java_with("        run(TIME_SUNSET);", "        run(TIME_SUNSET);\n        this.setWorldTime(server, 9000);")
+
+        self.assertIn("time 9000 is not one of", self.problems()[0])
+
     def test_a_semicolon_after_a_gradle_put_does_not_hide_it(self) -> None:
         self.gradle_with('options.put("chatWidth", "1.0")', 'options.put("renderDistance", "12");')
 

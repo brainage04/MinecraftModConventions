@@ -10,6 +10,7 @@ Chunky task and the chunks and duration Chunky reports; exits 1 when the task do
 server log shows C2ME loaded in the vanilla arm or missing in the c2me arm, and 2 when the c2me arm has no c2me*.jar.
 """
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -22,6 +23,7 @@ POLL_S = 0.5
 BASE_PORT = 25600
 COMMAND_GAP_S = 0.3
 C2ME_JAR_PREFIX = "c2me"
+LOADED_C2ME = re.compile(r"^\s*- c2me \S+")
 
 
 def is_c2me_jar(name: str) -> bool:
@@ -62,7 +64,7 @@ def main() -> int:
             for line in proc.stdout:
                 log.write(line)
                 log.flush()
-                if C2ME_JAR_PREFIX in line.lower():
+                if LOADED_C2ME.match(line):
                     state["c2me_loaded"] = True
                 if "Done (" in line:
                     state["ready"] = True

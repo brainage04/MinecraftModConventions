@@ -13,6 +13,8 @@ FAKE_JAVA = """#!/usr/bin/env python3
 import sys
 if %s:
     print("[main/INFO] Loading 2 mods:\\n\\t- c2me 0.3", flush=True)
+else:
+    print("[main/WARN] Found unexpected jar c2me-neoforge.jar in mods", flush=True)
 print("Done (0.1s)!", flush=True)
 for line in sys.stdin:
     if line.strip() == "chunky start":
