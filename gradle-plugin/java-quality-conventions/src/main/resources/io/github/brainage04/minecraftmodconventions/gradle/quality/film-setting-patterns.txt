@@ -14,7 +14,7 @@
 
 option = fov|fovEffectScale|bobView|damageTiltStrength|screenEffectScale|darknessEffectScale|notificationDisplayTime|autoSuggestions|gamma|guiScale|renderDistance|simulationDistance|particles|chunkSectionFadeInTime|entityDistanceScaling|cloudStatus|biomeBlendRadius|ambientOcclusion|entityShadows|weatherRadius|attackIndicator|mipmapLevels|chatWidth|chatScale|chatVisibility|chatDelay|chatColors|chatOpacity|textBackgroundOpacity|chatHeightFocused|chatHeightUnfocused|chatLineSpacing|menuBackgroundBlurriness|graphicsMode|cutoutLeaves|improvedTransparency
 timeHelper = setTimeOfDay|setWorldTime|setDayTime|moveToTimeMarker|prepareDayClear|setTotalTicks
-command = time +(?:of +[\w:./-]+ +)?(?:set|add|pause|resume|rate(?= +[.\d]))|weather (?:clear|rain|thunder)|gamerule (?:minecraft:)?(?:advance_time|advance_weather|do_daylight_cycle|do_weather_cycle) (?:true|false)
+command = time +(?:of +[\w:./-]+ +)?(?:set|add|pause|resume|rate(?= ))|weather (?:clear|rain|thunder)|gamerule (?:minecraft:)?(?:advance_time|advance_weather|do_daylight_cycle|do_weather_cycle) (?:true|false)
 
 hit = \.(?<setting>{option})\(\)\s*\.set\(
 hit = \.(?<setting>setCameraType)\(
