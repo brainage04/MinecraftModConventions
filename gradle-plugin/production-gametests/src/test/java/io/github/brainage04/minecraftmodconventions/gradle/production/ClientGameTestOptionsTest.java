@@ -165,4 +165,37 @@ class ClientGameTestOptionsTest {
             assertEquals(List.of("854", "480"), List.of(test.get("overrideWidth"), test.get("overrideHeight")), screen);
         }
     }
+    @Test
+    void theGalleryIsTheShowcaseWithOneDistanceOneSkyAndOneChatWidth() {
+        Map<String, String> showcase = ClientGameTestOptions.options(
+                ClientGameTestOptions.Profile.SHOWCASE, "", true, "1920x1080", false,
+                ClientGameTestOptions.DEFAULT_CAPTURE_FPS);
+        Map<String, String> gallery = ClientGameTestOptions.galleryOptions(
+                "1920x1080", false, ClientGameTestOptions.DEFAULT_CAPTURE_FPS);
+
+        Map<String, String> changed = new TreeMap<>();
+        gallery.forEach((key, value) -> {
+            if (!value.equals(showcase.get(key))) {
+                changed.put(key, value);
+            }
+        });
+        assertEquals(new TreeMap<>(Map.of(
+                "renderDistance", "32",
+                "simulationDistance", "8",
+                "renderClouds", "\"true\"",
+                "biomeBlendRadius", "2",
+                "entityDistanceScaling", "1.0",
+                "mipmapLevels", "4",
+                "chatWidth", "1.0")), changed);
+    }
+
+    @Test
+    void theGalleryAsksVanillaForNoMoreThanItsOwnMaximumAndLeavesTheRestToLods() {
+        int vanilla = Integer.parseInt(ClientGameTestOptions.galleryOptions(
+                "1920x1080", false, ClientGameTestOptions.DEFAULT_CAPTURE_FPS).get("renderDistance"));
+
+        assertTrue(vanilla <= 32, "Options.renderDistance rejects more than 32");
+        assertEquals(64, ClientGameTestOptions.GALLERY_VISIBLE_DISTANCE_CHUNKS);
+        assertTrue(ClientGameTestOptions.GALLERY_VISIBLE_DISTANCE_CHUNKS > vanilla);
+    }
 }

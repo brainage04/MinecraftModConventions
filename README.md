@@ -692,6 +692,23 @@ Every mod's screenshot gallery follows these rules so Modrinth, CurseForge and R
 - **Real player accounts and skins.** Stage players with real Mojang accounts and signed skins, never default Steve or Alex skins. Set `ClientInformation.modelCustomisation` to the bitwise OR of every `PlayerModelPart.getMask()` (`PlayerModelPart.java:7-15` in the 26.3 sources) so every outer skin layer renders. `ClientInformation.createDefault()` (`ClientInformation.java:47-49`) sets that mask to `0` and hides all outer layers.
 - **Visual review before approval.** Inspect every rendered PNG for layout, overlaps, lighting, camera framing, Z-fighting and block seams before presenting a gallery for approval. Open review sets in Dolphin rather than Tern image panes.
 
+### Gallery preset
+
+Every gallery shows the same view. `GalleryPreset` holds the values and `ClientGameTestOptions.galleryOptions(recorderScreen, gpuRendering, captureFrameRate)` writes the matching `options.txt` for a Gradle gallery task, so a mod no longer lists them itself.
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| Visible distance | 64 chunks | 32 vanilla chunks (`renderDistance`, `view-distance`), then a LOD renderer out to 64. |
+| Simulation distance | 8 chunks | The distance every gallery already used or defaulted to. |
+| GUI scale, FOV | 3, 70 | `ShowcaseStandard`. |
+| Chat width | 1.0 | Full width, the game's default. |
+| Biome blend, mipmaps, entity distance scaling, clouds | 2, 4, 1.0, on | The gallery options every mod repeated. |
+| Time of day | sunrise 23200, daytime 6000, sunset 12800 | `GalleryPreset.TimeOfDay`; sunrise and sunset sit in the sunrise and sunset glow of the overworld timeline. |
+
+The game refuses more than 32 chunks: `renderDistance` in `options.txt` outside 2 to 32 leaves the default of 12, `OptionInstance.set` resets it to the default, and the server clamps `view-distance` to 32. `GalleryPreset.apply(options)` and `applyServerProperties(properties)` therefore ask for 32. `GalleryFrustum.chunks(...)` lists the chunks of the 64-chunk disc that a camera looking one way can see, plus a near disc behind it, so only those need generating.
+
+`scripts/gallery_check.py REPO` fails when a mod's gallery code or gallery Gradle task sets one of these to another value, unless `scripts/gallery-exceptions.json` lists the setting with a reason. `--table` prints every setting it finds.
+
 ### Standard nine-slot hotbar
 
 Arrange every player's hotbar left to right from slot 1 to slot 9. Keep arrows in the inventory rather than on the hotbar.
