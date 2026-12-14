@@ -14,6 +14,7 @@ java -Xmx4G -cp "$CP" ShowcaseSeeds.java probe <seed> <centerX> <centerZ> <radiu
 java -Xmx3G -cp "$CP" ShowcaseSeeds.java census <writableDimensionDir> <centerX> <centerZ>
 java -Xmx3G -cp "$CP" ShowcaseSeeds.java checkbiomes <seed> <writableOverworldDir> <centerX> <centerZ> <count>
 java -Xmx2G -cp "$CP" ShowcaseSeeds.java biome <seed> <x> <y> <z>
+java -Xmx2G -cp "$CP" ShowcaseSeeds.java biomemix <seed> <centerX> <centerZ>
 ```
 
 `CP` is `META-INF/versions/26.3/server-26.3.jar` plus every jar under `META-INF/libraries/` of the bundled `server.jar` that Mojang publishes for 26.3 (unzip it; the bundler's `META-INF/classpath-joined` lists the jars). Java 25 runs the `.java` files directly, so nothing is compiled or installed. `pregen` starts a child `java ... net.minecraft.server.Main nogui` with the same classpath.
@@ -24,7 +25,7 @@ java -Xmx2G -cp "$CP" ShowcaseSeeds.java biome <seed> <x> <y> <z>
 - `refine` asks the noise-based chunk generator for true surface heights (`NoiseBasedChunkGenerator.getBaseHeight`) and takes the biome at the surface block. It sets `passed` from the thresholds in `Scanner.refine*`.
 - `pregen` forceloads the 129 x 129 chunks around each area in batches of 16 x 16 chunks through the server console, saves, stops the server, moves the world, runs the census and writes the cache.
 - `census` reads the region files back (it needs no server, but Minecraft's `RegionFile` opens files for writing, so run it on a writable copy) and counts blocks, structure starts, and the largest squares of whole chunks that are tree-free, flat or open sea.
-- `icerank` scores frozen candidates by the share of the sea surface that freezes, from `Biome#coldEnoughToSnow`. `probe` generates a small area in a temporary server and prints its census. `checkbiomes` compares the scanner's predicted biome with the biome stored in the generated chunks at random surface columns.
+- `icerank` scores frozen candidates by the share of the sea surface that freezes, from `Biome#coldEnoughToSnow`. `probe` generates a small area in a temporary server and prints its census. `checkbiomes` compares the scanner's predicted biome with the biome stored in the generated chunks at random surface columns. `biomemix` prints the surface biome shares within 64 chunks of a centre.
 
 ## Cache layout
 
