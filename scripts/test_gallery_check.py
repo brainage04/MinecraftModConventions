@@ -9,15 +9,18 @@ import gallery_check
 CONFORMING_JAVA = """
 class DemoGallery {
     private static final int GALLERY_GUI_SCALE = 3;
-    private static final int GALLERY_SIMULATION_DISTANCE = 8;
     private static final int TIME_SUNSET = 12800;
     void run(int ticks) {
         client.options.guiScale().set(GALLERY_GUI_SCALE);
-        client.options.renderDistance().set(32);
+        context.runOnClient(client -> client.options.renderDistance().set(32));
         client.options.fov().set(70);
+        client.options.cloudStatus().set(CloudStatus.FANCY);
         properties.setProperty("view-distance", Integer.toString(32));
+        properties.setProperty(
+                "simulation-distance", Integer.toString(8));
         command("time set " + ticks);
         command("time set noon");
+        clockManager.moveToTimeMarker(clock, ClockTimeMarkers.NOON);
     }
 }
 """
@@ -27,7 +30,9 @@ tasks.register('prepareGalleryRun') {
 	doLast {
 		options.put("renderDistance", "${galleryDistance}")
 		options.put("chatWidth", "1.0")
-		options.put("mipmapLevels", "4")
+		options.put("renderClouds", "\\"true\\"")
+		options.put("fov", "0.0")
+		'mipmapLevels:4',
 	}
 }
 tasks.register('somethingElse') {
@@ -43,26 +48,47 @@ class GalleryCheckTest(unittest.TestCase):
         self.repo = Path(self.tmp.name)
         self.java = self.repo / "fabric/src/recording/java/DemoGallery.java"
         self.java.parent.mkdir(parents=True)
-        (self.repo / "fabric/build.gradle").write_text(CONFORMING_GRADLE, encoding="utf-8")
+        self.gradle = self.repo / "fabric/build.gradle"
+        self.gradle.write_text(CONFORMING_GRADLE, encoding="utf-8")
         self.java.write_text(CONFORMING_JAVA, encoding="utf-8")
 
     def problems(self, exceptions: dict | None = None) -> list[str]:
         return gallery_check.check(self.repo, "Demo", exceptions or {})
 
+    def java_with(self, old: str, new: str) -> None:
+        self.assertIn(old, CONFORMING_JAVA)
+        self.java.write_text(CONFORMING_JAVA.replace(old, new), encoding="utf-8")
+
+    def gradle_with(self, old: str, new: str) -> None:
+        self.assertIn(old, CONFORMING_GRADLE)
+        self.gradle.write_text(CONFORMING_GRADLE.replace(old, new), encoding="utf-8")
+
     def test_a_mod_on_the_preset_passes_and_a_build_task_outside_the_gallery_is_ignored(self) -> None:
         self.assertEqual([], self.problems())
 
-    def test_a_different_distance_is_reported_with_its_line_and_the_preset_value(self) -> None:
-        self.java.write_text(CONFORMING_JAVA.replace("set(32)", "set(16)"), encoding="utf-8")
+    def test_a_different_distance_inside_a_lambda_is_reported_with_its_line(self) -> None:
+        self.java_with("set(32));", "set(16));")
 
         self.assertEqual(
-            ["Demo: fabric/src/recording/java/DemoGallery.java:8 renderDistance 16 differs from the preset's 32"],
+            ["Demo: fabric/src/recording/java/DemoGallery.java:7 renderDistance 16 differs from the preset's 32"],
             self.problems())
 
-    def test_a_constant_is_followed_to_its_value_and_a_gradle_variable_too(self) -> None:
-        self.java.write_text(CONFORMING_JAVA.replace("GALLERY_GUI_SCALE = 3", "GALLERY_GUI_SCALE = 2"), encoding="utf-8")
-        gradle = self.repo / "fabric/build.gradle"
-        gradle.write_text(CONFORMING_GRADLE.replace("galleryDistance = 32", "galleryDistance = 10"), encoding="utf-8")
+    def test_a_server_property_split_over_two_lines_is_read(self) -> None:
+        self.java_with('"simulation-distance", Integer.toString(8)', '"simulation-distance", Integer.toString(5)')
+
+        self.assertEqual(
+            ["Demo: fabric/src/recording/java/DemoGallery.java:11 simulation-distance 5 differs from the preset's 8"],
+            self.problems())
+
+    def test_a_server_that_sets_a_view_distance_and_no_simulation_distance_is_reported(self) -> None:
+        self.java_with('        properties.setProperty(\n                "simulation-distance", Integer.toString(8));\n', "")
+
+        self.assertEqual(1, len(self.problems()))
+        self.assertIn("simulation-distance is not set", self.problems()[0])
+
+    def test_a_constant_and_a_gradle_variable_are_followed_to_their_values(self) -> None:
+        self.java_with("GALLERY_GUI_SCALE = 3", "GALLERY_GUI_SCALE = 2")
+        self.gradle_with("galleryDistance = 32", "galleryDistance = 10")
 
         found = self.problems()
 
@@ -70,35 +96,54 @@ class GalleryCheckTest(unittest.TestCase):
         self.assertIn("guiScale 2 differs", found[0])
         self.assertIn("fabric/build.gradle:5 renderDistance 10 differs", found[1])
 
-    def test_a_time_that_is_not_sunrise_daytime_or_sunset_is_reported_and_noon_is_daytime(self) -> None:
-        self.java.write_text(CONFORMING_JAVA.replace("TIME_SUNSET = 12800", "TIME_MORNING = 3400"), encoding="utf-8")
+    def test_a_local_variable_is_unresolved_rather_than_dropped(self) -> None:
+        self.java_with("set(70)", "set(viewFov)")
+
+        self.assertIn("fov unresolved (viewFov)", self.problems()[0])
+
+    def test_a_time_that_is_not_sunrise_daytime_or_sunset_is_reported(self) -> None:
+        self.java_with("TIME_SUNSET = 12800", "TIME_MORNING = 3400")
+        self.assertIn("time 3400 is not one of ['12800', '23200', '6000']", self.problems()[0])
+
+    def test_a_time_marker_other_than_noon_is_reported(self) -> None:
+        self.java_with("ClockTimeMarkers.NOON", "ClockTimeMarkers.DAY")
+
+        self.assertIn("time 1000 is not one of", self.problems()[0])
+
+    def test_a_serialized_fov_is_decoded_like_the_game_does(self) -> None:
+        self.gradle_with('"fov", "0.0"', '"fov", "0.5"')
+
+        self.assertIn("fov 90 differs from the preset's 70", self.problems()[0])
+
+    def test_a_narrower_chat_and_clouds_off_are_reported_in_both_gradle_formats(self) -> None:
+        changed = CONFORMING_GRADLE.replace('"1.0")', '"0.64")').replace(
+                '\t\t\'mipmapLevels:4\',', '\t\t\'mipmapLevels:4\',\n\t\t\'renderClouds:"false"\',')
+        self.gradle.write_text(changed, encoding="utf-8")
 
         found = self.problems()
 
-        self.assertEqual(1, len(found), found)
-        self.assertIn("time 3400 is not one of ['12800', '23200', '6000']", found[0])
+        self.assertEqual(2, len(found), found)
+        self.assertIn("chatWidth 0.64 differs from the preset's 1.0", found[0])
+        self.assertIn("renderClouds false differs from the preset's true", found[1])
 
-    def test_a_chat_narrower_than_the_game_default_is_reported(self) -> None:
-        gradle = self.repo / "fabric/build.gradle"
-        gradle.write_text(CONFORMING_GRADLE.replace('"1.0"', '"0.64"'), encoding="utf-8")
+    def test_clouds_turned_off_in_java_are_reported(self) -> None:
+        self.java_with("CloudStatus.FANCY", "CloudStatus.OFF")
 
-        self.assertIn("chatWidth 0.64 differs from the preset's 1.0", self.problems()[0])
+        self.assertIn("renderClouds false differs from the preset's true", self.problems()[0])
 
-    def test_an_unknown_constant_is_unresolved_rather_than_passing(self) -> None:
-        self.java.write_text(CONFORMING_JAVA.replace("set(32)", "set(MISSING_DISTANCE)"), encoding="utf-8")
+    def test_an_exception_covers_only_its_listed_values_for_that_mod(self) -> None:
+        exceptions = {"Demo": {"fov": {"values": ["42"], "reason": "close-up shot"}}}
+        self.java_with("set(70)", "set(42)")
 
-        self.assertIn("renderDistance unresolved", self.problems()[0])
-
-    def test_a_listed_setting_is_skipped_for_that_mod_only(self) -> None:
-        self.java.write_text(CONFORMING_JAVA.replace("set(70)", "set(42)"), encoding="utf-8")
-
-        self.assertEqual([], self.problems({"Demo": {"fov": "close-up shot"}}))
-        self.assertEqual(1, len(self.problems({"Other": {"fov": "close-up shot"}})))
+        self.assertEqual([], self.problems(exceptions))
+        self.java_with("set(70)", "set(50)")
+        self.assertEqual(1, len(self.problems(exceptions)))
+        self.assertEqual(1, len(self.problems({"Other": exceptions["Demo"]})))
 
     def test_the_table_lists_every_setting_with_its_value(self) -> None:
         rows = gallery_check.table(self.repo, "Demo")
 
-        self.assertIn("Demo\tfabric/src/recording/java/DemoGallery.java:8\trenderDistance\t32", rows)
+        self.assertIn("Demo\tfabric/src/recording/java/DemoGallery.java:7\trenderDistance\t32", rows)
         self.assertIn("Demo\tfabric/build.gradle:6\tchatWidth\t1.0", rows)
 
 

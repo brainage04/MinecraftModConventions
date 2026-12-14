@@ -5,12 +5,17 @@ usage: gallery_check.py REPO [--name NAME] [--table]
 
 Reads every *Gallery*.java under a recording source set and the gallery tasks of every build.gradle (a task whose
 register line names "allery", up to the next closing brace in column 0). A setting the preset owns must have the
-preset's value there: the distance (32 vanilla chunks, 64 with LODs), GUI scale, FOV, chat width, biome blend,
-mipmaps, entity distance scaling and the three times of day. A constant is resolved through a `static final int` in the same file
-or a `def` in the build script; an argument that cannot be resolved is reported as unresolved.
+preset's value there: the distance (32 vanilla chunks, 64 with LODs), simulation distance, GUI scale, FOV, chat width,
+biome blend, mipmaps, entity distance scaling, clouds and the three times of day.
 
-A repository that needs another value lists the setting with its reason in gallery-exceptions.json (next to this
-script) under NAME. --table prints every setting found as a tab-separated table instead of failing.
+A constant is resolved through a `static final` number in the same file or a `def` in the build script. A value that
+cannot be resolved, such as a local variable, is reported as unresolved. A gallery that sets `view-distance` on the
+server without `simulation-distance` is reported, because the server then keeps its own default. Serialized FOV in
+options.txt is decoded the way the game does (value * 40 + 70).
+
+A repository that needs another value lists the setting, the values it may have and the reason in
+gallery-exceptions.json (next to this script) under NAME. --table prints every setting found as a tab-separated
+table instead of failing.
 
 Exits 1 when any setting differs and is not an exception; any bad argument exits 2.
 """
@@ -26,7 +31,10 @@ EXCEPTIONS_FILE = Path(__file__).with_name("gallery-exceptions.json")
 SUNRISE_TICK = 23200
 DAYTIME_TICK = 6000
 SUNSET_TICK = 12800
-NAMED_TIMES = {"noon": DAYTIME_TICK}
+SERIALIZED_FOV_SCALE = 40
+SERIALIZED_FOV_BASE = 70
+TIME_MARKERS = {"NOON": DAYTIME_TICK, "DAY": 1000, "NIGHT": 13000, "MIDNIGHT": 18000}
+NAMED_TIMES = {"noon": DAYTIME_TICK, "day": 1000, "night": 13000, "midnight": 18000}
 
 PRESET: dict[str, str] = {
     "renderDistance": "32",
@@ -39,86 +47,153 @@ PRESET: dict[str, str] = {
     "biomeBlendRadius": "2",
     "mipmapLevels": "4",
     "entityDistanceScaling": "1.0",
+    "renderClouds": "true",
 }
 TIMES = {str(SUNRISE_TICK), str(DAYTIME_TICK), str(SUNSET_TICK)}
+JAVA_OPTIONS = (
+    "renderDistance|simulationDistance|guiScale|fov|chatWidth|biomeBlendRadius|mipmapLevels|entityDistanceScaling")
+GRADLE_OPTIONS = f"{JAVA_OPTIONS}|renderClouds"
 
-OPTION_SET = re.compile(
-    r"options(?:\(\))?\.(renderDistance|simulationDistance|guiScale|fov|biomeBlendRadius|entityDistanceScaling)\(\)\.set\(([^)]+)\)")
-PROPERTY_SET = re.compile(r"setProperty\(\"(view-distance|simulation-distance)\",\s*(.+?)\);")
-OPTION_PUT = re.compile(
-    r"options\.put\(\"(renderDistance|simulationDistance|chatWidth|biomeBlendRadius|mipmapLevels|entityDistanceScaling)\",\s*\"([^\"]*)\"\)")
-OPTION_LINE = re.compile(
-    r"'(renderDistance|simulationDistance|guiScale|biomeBlendRadius|mipmapLevels|entityDistanceScaling):([^']*)'")
-TIME_SET = re.compile(r"\"time set \"\s*\+\s*(\w+)|\"time set ([a-z0-9]+)\"|time set (\d+)")
-JAVA_CONSTANT = re.compile(r"static final (?:int|long|double) (\w+)\s*=\s*([0-9_.]+)[DdLlFf]?;")
+JAVA_OPTION_SET = re.compile(rf"\boptions(?:\(\))?\.({JAVA_OPTIONS})\(\)\.set\(")
+JAVA_CLOUD_SET = re.compile(r"\bcloudStatus\(\)\.set\(")
+JAVA_PROPERTY = re.compile(r"\bsetProperty\(")
+JAVA_TIME = re.compile(r"\"time set \"\s*\+\s*(\w+)|\"time set ([a-z0-9]+)\"")
+JAVA_TIME_MARKER = re.compile(r"moveToTimeMarker\(")
+JAVA_CONSTANT = re.compile(r"static final (?:int|long|double|float) (\w+)\s*=\s*([0-9_.]+)[DdLlFf]?;")
 TIME_CONSTANT = re.compile(r"(?:^|_)(?:TIME|MORNING|NOON|SUNRISE|SUNSET|DAWN|DUSK)(?:_|$)")
+GRADLE_PUT = re.compile(rf"options\.put\(\"({GRADLE_OPTIONS})\",\s*\"((?:[^\"\\]|\\.)*)\"\)")
+GRADLE_LINE = re.compile(rf"'({GRADLE_OPTIONS}):([^']*)'")
 GRADLE_CONSTANT = re.compile(r"^\s*def (\w+)\s*=\s*([0-9.]+)\s*$")
 GRADLE_REFERENCE = re.compile(r"^\$\{(\w+)\}$")
-PARAMETER = ""
 GALLERY_TASK = re.compile(r"register\(.*allery")
+IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
+
+Entry = tuple[int, str, str | None]
+
+
+def number(value: str) -> str:
+    value = value.strip().strip('"').replace("_", "")
+    if re.fullmatch(r"-?[0-9]+(\.[0-9]*)?[DdFfLl]?", value):
+        value = value.rstrip("DdFfLl")
+        return str(float(value)) if "." in value else value
+    return value
 
 
 def normalise(setting: str, value: str) -> str:
-    value = value.strip().strip('"').replace("_", "")
-    if setting in ("chatWidth", "entityDistanceScaling", "fov") and re.fullmatch(r"[0-9.]+[DdFf]?", value):
-        number = float(value.rstrip("DdFf"))
-        return str(int(number)) if setting == "fov" and number == int(number) else str(number)
-    return value[:-1] if re.fullmatch(r"[0-9]+[LlDdFf]", value) else value
+    value = value.strip().strip('"')
+    if setting == "renderClouds":
+        return {"fancy": "true", "fast": "true", "off": "false"}.get(value.lower(), value.lower())
+    if setting in ("chatWidth", "entityDistanceScaling"):
+        return str(float(number(value))) if re.fullmatch(r"[0-9.]+[DdFf]?", value) else value
+    return number(value)
+
+
+def line_of(text: str, offset: int) -> int:
+    return text.count("\n", 0, offset) + 1
+
+
+def arguments(text: str, open_paren: int) -> list[str]:
+    """The top-level arguments of the call whose opening parenthesis is at open_paren."""
+    depth = 0
+    start = open_paren + 1
+    found = []
+    quoted = False
+    for index in range(open_paren, len(text)):
+        char = text[index]
+        if char == '"' and text[index - 1] != "\\":
+            quoted = not quoted
+        if quoted:
+            continue
+        if char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+            if depth == 0:
+                found.append(text[start:index].strip())
+                return found
+        elif char == "," and depth == 1:
+            found.append(text[start:index].strip())
+            start = index + 1
+    return found
 
 
 def resolve(argument: str, constants: dict[str, str]) -> str | None:
-    """The value, None when a constant is unknown, or PARAMETER when the argument is a method parameter or local."""
+    """The value, or None when the argument is not a literal or a known constant."""
     argument = argument.strip()
     reference = GRADLE_REFERENCE.match(argument)
     if reference:
         argument = reference.group(1)
-    if re.fullmatch(r"[A-Za-z_]\w*", argument):
-        if argument in constants:
-            return constants[argument]
-        return None if argument.isupper() else PARAMETER
-    return argument
+    wrapped = re.fullmatch(r"(?:Integer|String)\.(?:toString|valueOf)\((.*)\)", argument, re.DOTALL)
+    if wrapped:
+        return resolve(wrapped.group(1), constants)
+    if IDENTIFIER.fullmatch(argument):
+        return constants.get(argument)
+    return argument if re.fullmatch(r'-?[0-9_.]+[DdFfLl]?|"[^"]*"', argument) else None
 
 
-def scan_java(path: Path) -> list[tuple[int, str, str | None]]:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    constants = {name: value for line in lines for name, value in JAVA_CONSTANT.findall(line)}
-    found = []
-    for number, line in enumerate(lines, 1):
-        for name, value in JAVA_CONSTANT.findall(line):
-            if TIME_CONSTANT.search(name):
-                found.append((number, "time", value))
-            elif name.endswith("SIMULATION_DISTANCE"):
-                found.append((number, "simulationDistance", value))
-        for setting, argument in OPTION_SET.findall(line):
-            found.append((number, setting, resolve(argument, constants)))
-        for setting, argument in PROPERTY_SET.findall(line):
-            argument = re.sub(r"^Integer\.toString\((.*)\)$", r"\1", argument.strip())
-            found.append((number, setting, resolve(argument, constants)))
-        for named, constant, literal in TIME_SET.findall(line):
-            if not named:
-                text = constant or literal
-                found.append((number, "time", str(NAMED_TIMES.get(text, text))))
+def scan_java(path: Path) -> list[Entry]:
+    text = path.read_text(encoding="utf-8")
+    constants = {name: value for name, value in JAVA_CONSTANT.findall(text)}
+    found: list[Entry] = []
+    for match in JAVA_CONSTANT.finditer(text):
+        name = match.group(1)
+        if TIME_CONSTANT.search(name):
+            found.append((line_of(text, match.start()), "time", match.group(2)))
+    for match in JAVA_OPTION_SET.finditer(text):
+        argument = arguments(text, match.end() - 1)[0]
+        found.append((line_of(text, match.start()), match.group(1), resolve(argument, constants) or f"?{argument}"))
+    for match in JAVA_CLOUD_SET.finditer(text):
+        argument = arguments(text, match.end() - 1)[0].rsplit(".", 1)[-1]
+        found.append((line_of(text, match.start()), "renderClouds", argument))
+    server_properties = set()
+    for match in JAVA_PROPERTY.finditer(text):
+        key, value = (arguments(text, match.end() - 1) + ["", ""])[:2]
+        if key in ('"view-distance"', '"simulation-distance"'):
+            server_properties.add(key.strip('"'))
+            found.append((line_of(text, match.start()), key.strip('"'), resolve(value, constants) or f"?{value}"))
+    if "view-distance" in server_properties and "simulation-distance" not in server_properties:
+        found.append((1, "simulation-distance", "unset"))
+    for match in JAVA_TIME.finditer(text):
+        named, literal = match.groups()
+        line = line_of(text, match.start())
+        if literal:
+            found.append((line, "time", str(NAMED_TIMES.get(literal, literal))))
+        elif named in constants:
+            found.append((line, "time", constants[named]))
+        elif named.isupper():
+            found.append((line, "time", f"?{named}"))
+    for match in JAVA_TIME_MARKER.finditer(text):
+        marker = arguments(text, match.end() - 1)[-1].rsplit(".", 1)[-1]
+        found.append((line_of(text, match.start()), "time", str(TIME_MARKERS.get(marker, f"?{marker}"))))
     return found
 
 
-def scan_gradle(path: Path) -> list[tuple[int, str, str | None]]:
+def serialized_fov(value: str) -> str:
+    return str(round(float(value) * SERIALIZED_FOV_SCALE + SERIALIZED_FOV_BASE))
+
+
+def scan_gradle(path: Path) -> list[Entry]:
     lines = path.read_text(encoding="utf-8").splitlines()
     constants = {name: value for line in lines for name, value in [m.groups() for m in [GRADLE_CONSTANT.match(line)] if m]}
-    found = []
+    found: list[Entry] = []
     inside = False
-    for number, line in enumerate(lines, 1):
+    for index, line in enumerate(lines, 1):
         if GALLERY_TASK.search(line):
             inside = True
         elif inside and line.startswith("}"):
             inside = False
         if not inside:
             continue
-        for setting, argument in OPTION_PUT.findall(line) + OPTION_LINE.findall(line):
-            found.append((number, setting, resolve(argument, constants)))
+        for setting, argument in GRADLE_PUT.findall(line) + GRADLE_LINE.findall(line):
+            value = resolve(argument.replace('\\"', '"').strip(), constants)
+            value = f"?{argument}" if value is None else value
+            if setting == "fov" and not value.startswith("?"):
+                value = serialized_fov(value)
+            found.append((index, setting, value))
     return found
 
 
-def settings(repo: Path) -> list[tuple[str, int, str, str | None]]:
+def settings(repo: Path) -> list[tuple[str, int, str, str]]:
     found = []
     for path in sorted(repo.rglob("*Gallery*.java")):
         if "recording" in path.parts and ".git" not in path.parts:
@@ -126,12 +201,14 @@ def settings(repo: Path) -> list[tuple[str, int, str, str | None]]:
     for path in sorted(repo.rglob("build.gradle")):
         if ".git" not in path.parts and "build" not in path.relative_to(repo).parts[:-1]:
             found += [(str(path.relative_to(repo)), *entry) for entry in scan_gradle(path)]
-    return [entry for entry in found if entry[3] != PARAMETER]
+    return found
 
 
-def difference(setting: str, value: str | None) -> str | None:
-    if value is None:
-        return "unresolved"
+def difference(setting: str, value: str) -> str | None:
+    if value.startswith("?"):
+        return f"unresolved ({value[1:]})"
+    if value == "unset":
+        return f"is not set, so the server keeps its default instead of the preset's {PRESET[setting]}"
     value = normalise(setting, value)
     if setting == "time":
         return None if value in TIMES else f"time {value} is not one of {sorted(TIMES)}"
@@ -139,22 +216,26 @@ def difference(setting: str, value: str | None) -> str | None:
     return None if value == expected else f"{value} differs from the preset's {expected}"
 
 
-def check(repo: Path, name: str, exceptions: dict[str, dict[str, str]]) -> list[str]:
-    allowed = exceptions.get(name, {})
+def allowed(exceptions: dict[str, dict[str, dict]], name: str, setting: str, value: str) -> bool:
+    entry = exceptions.get(name, {}).get(setting)
+    return entry is not None and normalise(setting, value) in entry["values"]
+
+
+def check(repo: Path, name: str, exceptions: dict[str, dict[str, dict]]) -> list[str]:
     problems = []
     for file, line, setting, value in settings(repo):
         problem = difference(setting, value)
-        if problem and setting not in allowed:
+        if problem and not allowed(exceptions, name, setting, value):
             problems.append(f"{name}: {file}:{line} {setting} {problem}")
     return problems
 
 
 def table(repo: Path, name: str) -> list[str]:
-    return [f"{name}\t{file}:{line}\t{setting}\t{'?' if value is None else normalise(setting, value)}"
+    return [f"{name}\t{file}:{line}\t{setting}\t{value if value.startswith('?') or value == 'unset' else normalise(setting, value)}"
             for file, line, setting, value in settings(repo)]
 
 
-def arguments(argv: list[str]) -> argparse.Namespace:
+def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Checks a mod's gallery capture against the shared preset.")
     parser.add_argument("repo", type=Path)
     parser.add_argument("--name")
@@ -166,7 +247,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
 
 
 def main(argv: list[str]) -> int:
-    parsed = arguments(argv)
+    parsed = parse_arguments(argv)
     name = parsed.name or parsed.repo.resolve().name
     if parsed.table:
         print("\n".join(table(parsed.repo, name)))

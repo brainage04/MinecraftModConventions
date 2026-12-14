@@ -18,7 +18,7 @@ public final class GalleryPreset {
     public static final double ENTITY_DISTANCE_SCALING = 1.0;
 
     public enum TimeOfDay {
-        // The sunrise and sunset glow (SUNRISE_SUNSET_COLOR) is at full alpha between ticks 23159 and 23272 and between
+        // The sunrise and sunset glow (SUNRISE_SUNSET_COLOR) peaks (alpha 254) between ticks 23159 and 23272 and between
         // 12732 and 12841 (Timelines.java:106-107, 120-121 in the 26.3 sources). The data-driven timeline is not read
         // here because a GameTest sets one tick with `time set`. DAYTIME is the vanilla noon marker (Timelines.java:48).
         SUNRISE(23_200),

@@ -167,19 +167,10 @@ class ClientGameTestOptionsTest {
     }
     @Test
     void theGalleryIsTheShowcaseWithOneDistanceOneSkyAndOneChatWidth() {
-        Map<String, String> showcase = ClientGameTestOptions.options(
+        Map<String, String> expected = new TreeMap<>(ClientGameTestOptions.options(
                 ClientGameTestOptions.Profile.SHOWCASE, "", true, "1920x1080", false,
-                ClientGameTestOptions.DEFAULT_CAPTURE_FPS);
-        Map<String, String> gallery = ClientGameTestOptions.galleryOptions(
-                "1920x1080", false, ClientGameTestOptions.DEFAULT_CAPTURE_FPS);
-
-        Map<String, String> changed = new TreeMap<>();
-        gallery.forEach((key, value) -> {
-            if (!value.equals(showcase.get(key))) {
-                changed.put(key, value);
-            }
-        });
-        assertEquals(new TreeMap<>(Map.of(
+                ClientGameTestOptions.DEFAULT_CAPTURE_FPS));
+        expected.putAll(Map.of(
                 "renderDistance", "32",
                 "simulationDistance", "8",
                 "renderClouds", "\"true\"",
@@ -187,7 +178,20 @@ class ClientGameTestOptionsTest {
                 "entityDistanceScaling", "1.0",
                 "mipmapLevels", "4",
                 "chatWidth", "1.0",
-                "preferredGraphicsBackend", "\"opengl\"")), changed);
+                "preferredGraphicsBackend", "\"opengl\""));
+
+        assertEquals(expected, new TreeMap<>(ClientGameTestOptions.galleryOptions(
+                "1920x1080", false, ClientGameTestOptions.DEFAULT_CAPTURE_FPS)));
+    }
+
+    @Test
+    void theGalleryKeepsTheOverlayStandardWindowScaleAndFrameCap() {
+        Map<String, String> gallery = ClientGameTestOptions.galleryOptions("1920x1080", true, 60);
+
+        assertEquals("3", gallery.get("guiScale"));
+        assertEquals("1920", gallery.get("overrideWidth"));
+        assertEquals("1080", gallery.get("overrideHeight"));
+        assertEquals("60", gallery.get("maxFps"));
     }
 
     @Test

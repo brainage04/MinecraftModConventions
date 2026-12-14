@@ -1,9 +1,12 @@
 {
   "MagicCarpet": {
-    "entityDistanceScaling": "carpets staggered about 100 blocks ahead of the camera stay tracked and drawn (MagicCarpetNaturalGallery.java:742-745)",
-    "fov": "two close-up shots frame the carpet at FOV 42 (MagicCarpetNaturalGallery.java:1759, 1809)"
-  },
-  "BrainageHUD": {
-    "guiScale": "docs/DEVELOPMENT.md:9 records GUI scale 2 for recordings without a reason; the owner confirms or drops it"
+    "entityDistanceScaling": {
+      "values": ["3.0"],
+      "reason": "carpets staggered about 100 blocks ahead of the camera stay tracked and drawn (MagicCarpetNaturalGallery.java:742-745)"
+    },
+    "fov": {
+      "values": ["42"],
+      "reason": "two close-up shots frame the carpet at FOV 42 (MagicCarpetNaturalGallery.java:1759, 1809)"
+    }
   }
 }
