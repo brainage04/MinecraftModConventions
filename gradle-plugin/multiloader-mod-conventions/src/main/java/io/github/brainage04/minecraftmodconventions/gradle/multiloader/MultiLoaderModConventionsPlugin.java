@@ -9,6 +9,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.production.Production
 import io.github.brainage04.minecraftmodconventions.gradle.production.ProductionGameTestsPlugin;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.CodeConventionsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.DeprecatedGameTestApiCheck;
+import io.github.brainage04.minecraftmodconventions.gradle.quality.FilmSettingsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.SideImportsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaIdentityCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaTagIdentitiesCheck;
@@ -113,6 +114,8 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         boolean clientOnlyMod = property(root, "mod_side", "both").equalsIgnoreCase("client");
         SideImportsCheck.register(common, clientOnlyMod);
         SideImportsCheck.register(fabric, clientOnlyMod);
+        FilmSettingsCheck.register(common);
+        FilmSettingsCheck.register(fabric);
         if (neoForge != null) {
             configureNeoForge(root, common, fabric, neoForge, extension);
             VanillaIdentityCheck.register(neoForge);
@@ -122,6 +125,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             CodeConventionsCheck.register(neoForge);
             DeprecatedGameTestApiCheck.register(neoForge);
             SideImportsCheck.register(neoForge, clientOnlyMod);
+            FilmSettingsCheck.register(neoForge);
         }
         configureRootTasks(root, fabric, neoForge, extension);
     }

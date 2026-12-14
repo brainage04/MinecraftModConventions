@@ -1,0 +1,30 @@
+# Patterns of the film setting check, read by FilmSettingScanner.
+#
+# `name = regex` defines a fragment that later lines use as {name}.
+# `hit = regex` is searched in each statement of Java code after comments are removed. String
+# literals are kept, because a command such as "time set noon" is a string. Every hit pattern
+# names the setting in its `setting` group; FilmSettingScanner maps that text to a setting id.
+#
+# The ids are the film profile ids of MinecraftModConventions (FilmProfile) plus the settings the
+# film profile does not hold: time of day, weather, fog, shaders, resource packs and the chat options.
+#
+# A statement split over lines (`client.options` / `.entityDistanceScaling()` / `.set(...)`) is
+# joined before the search. A helper that a mod writes around these calls hides its call sites, so
+# the helper names seen in the mods' recording code are listed in {timeHelper}.
+
+option = fov|fovEffectScale|bobView|damageTiltStrength|screenEffectScale|darknessEffectScale|notificationDisplayTime|autoSuggestions|gamma|guiScale|renderDistance|simulationDistance|particles|chunkSectionFadeInTime|entityDistanceScaling|cloudStatus|biomeBlendRadius|ambientOcclusion|entityShadows|weatherRadius|attackIndicator|mipmapLevels|chatWidth|chatScale|chatOpacity|textBackgroundOpacity|chatHeightFocused|chatHeightUnfocused|chatLineSpacing|menuBackgroundBlurriness|graphicsMode|cutoutLeaves|improvedTransparency
+timeHelper = setTimeOfDay|setWorldTime|setDayTime|moveToTimeMarker|prepareDayClear
+command = time (?:set|add)|weather (?:clear|rain|thunder)|gamerule (?:advance_time|advance_weather|do_daylight_cycle|do_weather_cycle)
+
+hit = \.(?<setting>{option})\(\)\s*\.set\(
+hit = \.(?<setting>setCameraType)\(
+hit = \.(?<setting>smartCull)\s*=(?!=)
+hit = \.hud\s*\.(?<setting>toggle)\(\)
+hit = (?<![\w.])(?<setting>setHudHidden)\s*\(
+hit = "(?<setting>{command})\b
+hit = \.(?<setting>setWeatherParameters)\s*\(
+hit = \bGameRules\.(?<setting>ADVANCE_TIME|ADVANCE_WEATHER)\b
+hit = (?<!void\s)(?<![\w.])(?<setting>{timeHelper})\s*\(
+hit = \b(?<setting>RecordingFog)\.\w+\(
+hit = \b(?<setting>[Ss]haderPack\w*)
+hit = \.(?<setting>resourcePacks|incompatibleResourcePacks)\b
