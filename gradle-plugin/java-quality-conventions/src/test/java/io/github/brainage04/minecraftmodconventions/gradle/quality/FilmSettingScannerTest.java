@@ -110,12 +110,13 @@ class FilmSettingScannerTest {
 
     @Test
     void flagsQualifiedClockWritesAndResourcePackUpdates() {
-        assertEquals(List.of("1:timeOfDay", "4:timeOfDay", "5:updateResourcePacks"), hits("""
+        assertEquals(List.of("1:timeOfDay", "4:timeOfDay", "5:updateResourcePacks", "6:hideGui"), hits("""
                 server.clockManager().setTotalTicks(clock, 6000);
                 private static void setHudHidden(final Minecraft client, final boolean hidden) {
                 server.clockManager()
                         .moveToTimeMarker(clock, ClockTimeMarkers.NOON);
                 client.options.updateResourcePacks(repository);
+                setHudHidden(context, true);
                 """));
     }
 
