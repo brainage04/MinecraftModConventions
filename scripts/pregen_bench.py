@@ -6,7 +6,8 @@ usage: pregen_bench.py LABEL vanilla|c2me RADIUS_CHUNKS
 Expects fabric-server.jar and mods/ (Chunky, Fabric API, and optionally C2ME and Lithium) next to the script.
 Both arms get every jar in mods/ except C2ME in the vanilla arm. The server listens on 127.0.0.1 only, in a new
 run-LABEL directory (an existing one is an error). Prints one RESULT line with the wall time from the start of the
-Chunky task and the chunks and duration Chunky reports; exits 1 when the task does not finish.
+Chunky task and the chunks and duration Chunky reports; exits 1 when the task does not finish or when the
+server log shows C2ME loaded in the vanilla arm or missing in the c2me arm, and 2 when the c2me arm has no c2me*.jar.
 """
 import os
 import subprocess
@@ -23,6 +24,10 @@ COMMAND_GAP_S = 0.3
 C2ME_JAR_PREFIX = "c2me"
 
 
+def is_c2me_jar(name: str) -> bool:
+    return name.startswith(C2ME_JAR_PREFIX) and name.endswith(".jar")
+
+
 def main() -> int:
     if len(sys.argv) != 4 or sys.argv[2] not in ("vanilla", "c2me"):
         print(__doc__, file=sys.stderr)
@@ -31,7 +36,7 @@ def main() -> int:
     base = os.path.dirname(os.path.abspath(__file__))
     run = os.path.join(base, "run-" + label)
     jars = os.listdir(base + "/mods")
-    if flavour == "c2me" and not any(jar.startswith(C2ME_JAR_PREFIX) for jar in jars):
+    if flavour == "c2me" and not any(is_c2me_jar(jar) for jar in jars):
         print("the c2me arm needs a %s* jar in %s/mods" % (C2ME_JAR_PREFIX, base), file=sys.stderr)
         return 2
     os.mkdir(run)
@@ -50,13 +55,15 @@ def main() -> int:
     proc = subprocess.Popen(
         ["java", "-Xmx6G", "-Xms2G", "-jar", base + "/fabric-server.jar", "nogui"], cwd=run,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
-    state = {"ready": False, "finished": None, "rejected": None}
+    state = {"ready": False, "finished": None, "rejected": None, "c2me_loaded": False}
 
     def read() -> None:
         with open(run + "/bench.log", "w") as log:
             for line in proc.stdout:
                 log.write(line)
                 log.flush()
+                if C2ME_JAR_PREFIX in line.lower():
+                    state["c2me_loaded"] = True
                 if "Done (" in line:
                     state["ready"] = True
                 if "[Chunky] Task finished" in line:
@@ -77,6 +84,10 @@ def main() -> int:
                 print("server did not start; see " + run + "/bench.log", file=sys.stderr)
                 return 1
             time.sleep(POLL_S)
+        if state["c2me_loaded"] != (flavour == "c2me"):
+            print("the %s arm started with C2ME %s; see %s/bench.log"
+                  % (flavour, "loaded" if state["c2me_loaded"] else "missing", run), file=sys.stderr)
+            return 1
         start = time.time()
         for command in ["chunky world minecraft:overworld", "chunky center 0 0", "chunky shape circle",
                         "chunky radius %dc" % radius, "chunky start"]:
