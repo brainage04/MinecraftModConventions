@@ -489,6 +489,9 @@ class MultiLoaderModConventionsTest {
         assertTrue(failed.getOutput().contains(gallery + ":5: timeOfDay: command(server, \"time set 6400\");"),
                 failed.getOutput());
 
+        BuildResult optedOut = runGradle(":fabric:checkFilmSettings", "-PstrictQuality=false");
+        assertEquals(TaskOutcome.SKIPPED, optedOut.task(":fabric:checkFilmSettings").getOutcome(), optedOut.getOutput());
+
         write(gallery, """
                 package io.github.brainage04.fixture;
                 public final class Gallery {

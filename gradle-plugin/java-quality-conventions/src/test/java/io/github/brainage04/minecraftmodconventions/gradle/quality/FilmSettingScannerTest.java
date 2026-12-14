@@ -131,6 +131,81 @@ class FilmSettingScannerTest {
     }
 
     @Test
+    void clockCommandsAndMutatorsExcludeQueries() {
+        assertEquals(List.of("1:timeOfDay", "2:timeOfDay", "3:timeOfDay", "4:timeOfDay", "5:timeOfDay",
+                "6:timeOfDay", "7:timeOfDay", "8:timeOfDay"), hits("""
+                command(server, "time pause");
+                command(server, "/time resume");
+                command(server, "time rate 0.5");
+                command(server, "time of minecraft:overworld set noon");
+                command(server, "time of overworld rate 2");
+                server.clockManager().addTicks(clock, ticks);
+                server.clockManager().setPaused(clock, true);
+                server.clockManager().setRate(clock, rate);
+                command(server, "time query gametime");
+                command(server, "time of minecraft:overworld rate");
+                command(server, "time rate");
+                player.setPaused(true);
+                """));
+    }
+
+    @Test
+    void packSelectionAndAssignmentExcludeReads() {
+        assertEquals(List.of("1:resourcePacks", "2:resourcePacks", "3:resourcePacks", "4:resourcePacks",
+                "5:incompatibleResourcePacks"), hits("""
+                client.getResourcePackRepository().setSelected(packs);
+                client.getResourcePackRepository().addPack(pack);
+                client.getResourcePackRepository().removePack(pack);
+                client.options.resourcePacks = packs;
+                client.options.incompatibleResourcePacks = incompatible;
+                client.getResourcePackRepository().getSelectedPacks();
+                boolean same = client.options.resourcePacks == packs;
+                widget.setSelected(entry);
+                """));
+    }
+
+    @Test
+    void wrappedRulesKeepTheReasonOnTheCallAndReportTheArgumentLine() {
+        assertEquals(List.of("6:timeOfDay"), hits("""
+                // film-setting: hold the weather
+                rules.set(
+                        GameRules.ADVANCE_WEATHER, false, server);
+                rules
+                        .set(
+                                GameRules.ADVANCE_TIME, false, server);
+                rules.get(
+                        GameRules.ADVANCE_TIME);
+                """));
+    }
+
+    @Test
+    void ignoresCommandTextInReasonsAndCaptionsOnly() {
+        assertEquals(List.of("5:timeOfDay", "6:weather"), hits("""
+                ClientGameTestStages.allowSetting(context, "fov", "time set noon gives consistent light");
+                allowSettingForTake(context, "gamma",
+                        "weather clear keeps this shot bright");
+                caption(context, "time pause stops daylight");
+                command(server, "time pause");
+                caption(context, "time set noon"); command(server, "weather clear");
+                """));
+    }
+
+    @Test
+    void chatAndHudWritesExcludeGettersAndDeclarations() {
+        assertEquals(List.of("1:hideGui", "2:hideGui", "3:chatVisibility", "4:chatDelay", "5:chatColors"), hits("""
+                GalleryCamera.setHudHidden(context, true);
+                setHudHidden(context, true);
+                options.chatVisibility().set(visibility);
+                options.chatDelay().set(delay);
+                options.chatColors().set(false);
+                options.chatVisibility().get();
+                options.chatDelay().get();
+                options.chatColors().get();
+                private static void setHudHidden(Client client, boolean hidden) {
+                """));
+    }
+
+    @Test
     void aReasonOnAWriteDoesNotExcuseTheNextLine() {
         assertEquals(List.of("2:guiScale"), hits("""
                 client.options.fov().set(42); // film-setting: close-up
