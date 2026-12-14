@@ -137,8 +137,8 @@ class GalleryCheckTest(unittest.TestCase):
         self.assertIn("renderClouds false differs from the preset's true", self.problems()[0])
 
     def test_an_exception_covers_only_its_listed_values_for_that_mod(self) -> None:
-        exceptions = {"Demo": {"fov": {"values": ["42"], "reason": "close-up shot"}}}
-        self.java_with("set(70)", "set(42)")
+        exceptions = {"Demo": {"fov": {"values": ["60"], "reason": "Thomas chose FOV 60 for close-ups on 14 Dec 2026 (A-5531)"}}}
+        self.java_with("set(70)", "set(60)")
 
         self.assertEqual([], self.problems(exceptions))
         self.java_with("set(70)", "set(50)")
@@ -178,8 +178,8 @@ class GalleryCheckTest(unittest.TestCase):
         self.assertIn("preferredGraphicsBackend vulkan differs", self.problems()[0])
 
     def test_an_exception_for_one_constant_does_not_cover_another_that_has_the_same_value(self) -> None:
-        exceptions = {"Demo": {"fov": {"values": ["42"], "expressions": ["CLOSEUP_FOV"], "reason": "close-up shot"}}}
-        constants = "    private static final int GALLERY_GUI_SCALE = 3;\n    private static final int CLOSEUP_FOV = 42;\n    private static final int NORMAL_FOV = 42;"
+        exceptions = {"Demo": {"fov": {"values": ["60"], "expressions": ["CLOSEUP_FOV"], "reason": "Thomas chose FOV 60 for close-ups on 14 Dec 2026 (A-5531)"}}}
+        constants = "    private static final int GALLERY_GUI_SCALE = 3;\n    private static final int CLOSEUP_FOV = 60;\n    private static final int NORMAL_FOV = 60;"
         with_constants = CONFORMING_JAVA.replace("    private static final int GALLERY_GUI_SCALE = 3;", constants)
         self.java.write_text(with_constants.replace("set(70)", "set(CLOSEUP_FOV)"), encoding="utf-8")
 

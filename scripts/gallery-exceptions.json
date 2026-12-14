@@ -14,9 +14,9 @@
   "MagicCarpet": {
     "fov": {
       "values": [
-        "42"
+        "60"
       ],
-      "reason": "two close-up shots frame the carpet at FOV 42 (MagicCarpetNaturalGallery.java:1759, 1809)",
+      "reason": "Thomas chose FOV 60 for the two close-up shots on 14 Dec 2026 (A-5531, from the 30, 45 and 60 comparison A-5523); MagicCarpetNaturalGallery.java:136, 1741, 1791",
       "expressions": [
         "CLOSEUP_FOV"
       ]
