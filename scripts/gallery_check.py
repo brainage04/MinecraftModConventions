@@ -78,7 +78,7 @@ PRESET_CONSTANTS = {
     "GalleryPreset.TimeOfDay.SUNSET.dayTime()": str(SUNSET_TICK),
 }
 JAVA_DECLARATION_PREFIX = re.compile(r"\b(?:void|int|long)\s+$")
-JAVA_TIME_CALL = re.compile(r"(?<![\w.])(?:setWorldTime|setTimeOfDay)\(")
+JAVA_TIME_CALL = re.compile(r"(?<!\w)(?:setWorldTime|setTimeOfDay)\(")
 GRADLE_PUT = re.compile(rf"options\.put\(\s*[\"']({GRADLE_OPTIONS})[\"']\s*,\s*(.*)\)\s*;?\s*(?://.*)?$")
 GRADLE_LINE = re.compile(rf"'({GRADLE_OPTIONS}):([^']*)'")
 GRADLE_LINE_DOUBLE = re.compile(rf"\"({GRADLE_OPTIONS}):((?:[^\"\\]|\\.)*)\"")
