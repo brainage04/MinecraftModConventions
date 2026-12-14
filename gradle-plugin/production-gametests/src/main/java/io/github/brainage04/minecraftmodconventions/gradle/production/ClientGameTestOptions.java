@@ -135,6 +135,8 @@ public final class ClientGameTestOptions {
         options.put("entityDistanceScaling", GALLERY_ENTITY_DISTANCE_SCALING);
         options.put("mipmapLevels", GALLERY_MIPMAP_LEVELS);
         options.put("chatWidth", GALLERY_CHAT_WIDTH);
+        // Voxy requires OpenGL and Distant Horizons draws with it on 26.3, and a Vulkan run would not be comparable.
+        options.put("preferredGraphicsBackend", "\"opengl\"");
         return options;
     }
 

@@ -186,7 +186,8 @@ class ClientGameTestOptionsTest {
                 "biomeBlendRadius", "2",
                 "entityDistanceScaling", "1.0",
                 "mipmapLevels", "4",
-                "chatWidth", "1.0")), changed);
+                "chatWidth", "1.0",
+                "preferredGraphicsBackend", "\"opengl\"")), changed);
     }
 
     @Test
