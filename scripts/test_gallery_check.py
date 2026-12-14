@@ -260,6 +260,11 @@ class GalleryCheckTest(unittest.TestCase):
 
         self.assertIn("renderDistance 12 differs", self.problems()[0])
 
+    def test_a_gradle_put_inside_a_one_line_closure_is_not_skipped(self) -> None:
+        self.gradle_with('options.put("chatWidth", "1.0")', 'doLast { options.put("renderDistance", "12") }')
+
+        self.assertIn("renderDistance 12 differs", self.problems()[0])
+
     def test_a_missing_exceptions_file_fails_the_command_line(self) -> None:
         original = gallery_check.EXCEPTIONS_FILE
         gallery_check.EXCEPTIONS_FILE = self.repo / "missing-exceptions.json"

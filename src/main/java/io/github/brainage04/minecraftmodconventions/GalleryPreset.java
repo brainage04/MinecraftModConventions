@@ -53,7 +53,6 @@ public final class GalleryPreset {
         options.biomeBlendRadius().set(BIOME_BLEND_RADIUS);
         options.entityDistanceScaling().set(ENTITY_DISTANCE_SCALING);
         options.cloudStatus().set(CloudStatus.FANCY);
-        options.mipmapLevels().set(MIPMAP_LEVELS);
     }
 
     public static void applyServerProperties(Properties properties) {
