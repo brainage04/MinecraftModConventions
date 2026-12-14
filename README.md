@@ -694,7 +694,7 @@ Every mod's screenshot gallery follows these rules so Modrinth, CurseForge and R
 
 ### Gallery preset
 
-A gallery that adopts the preset shows the same view. `GalleryPreset` holds the values and `ClientGameTestOptions.galleryOptions(recorderScreen, gpuRendering, captureFrameRate)` returns the matching `options.txt` entries for a Gradle gallery task. A mod calls them in place of its own constants; nothing applies them to a mod that does not.
+A gallery that adopts the preset shows the same view. `GalleryPreset` holds the values and `ClientGameTestOptions.galleryOptions(recorderScreen, gpuRendering, captureFrameRate)` returns the matching `options.txt` entries for a Gradle gallery task. A mod calls them in place of its own constants. Nothing applies them to a mod that does not.
 
 | Setting | Value | Why |
 | --- | --- | --- |
@@ -703,8 +703,8 @@ A gallery that adopts the preset shows the same view. `GalleryPreset` holds the 
 | GUI scale, FOV | 3, 70 | `ShowcaseStandard`. |
 | Chat width | 1.0 | Full width, the game's default. |
 | Biome blend, mipmaps, entity distance scaling, clouds | 2, 4, 1.0, on | The gallery options every mod repeated. |
-| Graphics backend | OpenGL first | Voxy requires OpenGL and Distant Horizons draws with it on 26.3, so `preferredGraphicsBackend` is `opengl`. The game tries Vulkan when OpenGL fails to start (`Minecraft.java:474-503`); check the backend in the log. |
-| Time of day | sunrise 23200, daytime 6000, sunset 12800 | `GalleryPreset.TimeOfDay`; sunrise and sunset sit in the peak of the sunrise and sunset glow of the overworld timeline. |
+| Graphics backend | OpenGL first | Voxy requires OpenGL and Distant Horizons draws with it on 26.3, so `preferredGraphicsBackend` is `opengl`. The game tries Vulkan when OpenGL fails to start (`Minecraft.java:474-503`). Check the backend in the log. |
+| Time of day | sunrise 23200, daytime 6000, sunset 12800 | `GalleryPreset.TimeOfDay`. Sunrise and sunset sit in the peak of the sunrise and sunset glow of the overworld timeline. |
 
 The game refuses more than 32 chunks: `renderDistance` in `options.txt` outside 2 to 32 leaves the default of 12, `OptionInstance.set` resets it to the default, and the server clamps `view-distance` to 32. `GalleryPreset.apply(options)` and `applyServerProperties(properties)` therefore ask for 32. `GalleryFrustum.chunks(...)` lists the chunks of the 64-chunk disc whose footprint touches the camera's view wedge (measured from the exact camera position and widened by a margin), plus a near disc behind it, so only those need generating.
 
@@ -712,9 +712,9 @@ The game refuses more than 32 chunks: `renderDistance` in `options.txt` outside 
 
 ### Gallery worlds
 
-`scripts/gallery-worlds.json` lists one curated seed (A-5464) per archetype with the gallery mods that use it: IceSkates on `frozen-icy-cliff-falls`; MagicCarpet, SimpleTPA and BrainageHUD on `clearing-frozen-peak-ring`; VeinMiner on `cliff-open-lush-arc`; AcceleratedDamage on `valley-range-around-ocean`. Each entry has the pregeneration centre and radius (64 chunks) and the sunrise, day and sunset camera poses.
+`scripts/gallery-worlds.json` lists one curated seed (A-5464) per archetype with the gallery mods that use it. IceSkates uses `frozen-icy-cliff-falls`. MagicCarpet, SimpleTPA and BrainageHUD use `clearing-frozen-peak-ring`. VeinMiner uses `cliff-open-lush-arc`. AcceleratedDamage uses `valley-range-around-ocean`. Each entry has the pregeneration centre and radius (64 chunks) and the sunrise, day and sunset camera poses.
 
-`scripts/showcase_pregen.py MODS_DIR SERVER_JAR OUT_DIR WORLD_ID...` generates a listed world on a headless Fabric 26.3 server with Chunky. `MODS_DIR` holds Fabric API, Chunky, and optionally C2ME and Lithium. The world lands in `OUT_DIR/seed<seed>-26.3-r64/world`; a `pregen-done` file marks it finished and makes the next run skip it. The galleries still build their own worlds from `GALLERY_SEED`; nothing loads these worlds yet.
+`scripts/showcase_pregen.py MODS_DIR SERVER_JAR OUT_DIR WORLD_ID...` generates a listed world on a headless Fabric 26.3 server with Chunky. `MODS_DIR` holds Fabric API, Chunky, and optionally C2ME and Lithium. The world lands in `OUT_DIR/seed<seed>-26.3-r64/world`. A `pregen-done` file marks it finished and makes the next run skip it. The galleries still build their own worlds from `GALLERY_SEED`, and nothing loads these worlds yet.
 
 ### Standard nine-slot hotbar
 
