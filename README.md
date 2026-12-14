@@ -127,7 +127,7 @@ NeoForge publication jobs while retaining Fabric and GitHub publication.
   }
   ```
 - For `mod_side` `client` or `both`, [DevAuth](https://github.com/DJtheRedstoner/DevAuth) (`DevAuth-fabric`/`DevAuth-neoforge`, version `1.2.2` or the `devauth_version` property) is on the development runtime of both loaders (Loom's `localRuntime`). It is not in the JARs, publications or production runs, and stays inactive until you enable it (`-Ddevauth.enabled=true` or its config file). Turn it off with `devAuth = false`.
-- `neoforge.mods.toml` can use `${minecraft_version_range}`, which the plugin computes from `minecraft_version` to match Fabric's `"minecraft": "~${minecraft_version}"`: from that version up to, not including, the next minor version (`26.2` → `[26.2,26.3)`, `26.2.1` → `[26.2.1,26.3)`, `26.3-pre1` → `[26.3-pre1,26.4)`). Any other shape, such as a weekly snapshot (`26w14a`), fails the build. Minecraft is the only bounded dependency: on both loaders, the loader and libraries are open-ended (`>=x` in `fabric.mod.json`, `[x,)` in `neoforge.mods.toml`).
+- `neoforge.mods.toml` can use `${minecraft_version_range}`, which the plugin computes from `minecraft_version` to match Fabric's `"minecraft": "~${minecraft_version}"`: from that version up to, not including, the next minor version (`26.2` → `[26.2,26.3)`, `26.2.1` → `[26.2.1,26.3)`, `26.3-pre1` → `[26.3-pre1,26.4)`). Any other shape, such as a weekly snapshot (`26w14a`), fails the build. Minecraft is bounded, and so is BrainageLib (brainage04's own library), whose range stops below its next major version because a major release may remove API (`">=3.0.0 <4.0.0"` in `fabric.mod.json`, `[3.0.0,4.0.0)` in `neoforge.mods.toml`, as in BrainageLib's [API guide](https://github.com/brainage04/BrainageLib/blob/main/docs/API.md#dependency)). On both loaders, the loader and every other library are open-ended (`>=x` in `fabric.mod.json`, `[x,)` in `neoforge.mods.toml`).
 
 Turn off parts that don't apply:
 
@@ -701,6 +701,30 @@ Every mod's screenshot gallery follows these rules so Modrinth, CurseForge and R
 - **Varied playthrough state.** Vary armour tiers, item counts, XP levels, XP progress bar fill, health, hunger and occasional golden-apple absorption across scenarios. Each shot should look like a separate playthrough.
 - **Real player accounts and skins.** Stage players with real Mojang accounts and signed skins, never default Steve or Alex skins. Set `ClientInformation.modelCustomisation` to the bitwise OR of every `PlayerModelPart.getMask()` (`PlayerModelPart.java:7-15` in the 26.3 sources) so every outer skin layer renders. `ClientInformation.createDefault()` (`ClientInformation.java:47-49`) sets that mask to `0` and hides all outer layers.
 - **Visual review before approval.** Inspect every rendered PNG for layout, overlaps, lighting, camera framing, Z-fighting and block seams before presenting a gallery for approval. Open review sets in Dolphin rather than Tern image panes.
+
+### Gallery preset
+
+A gallery that adopts the preset shows the same view. `GalleryPreset` holds the values and `ClientGameTestOptions.galleryOptions(recorderScreen, gpuRendering, captureFrameRate)` returns the matching `options.txt` entries for a Gradle gallery task. A mod calls them in place of its own constants; nothing applies them to a mod that does not.
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| Visible distance | 64 chunks | 32 vanilla chunks (`renderDistance`, `view-distance`), then a LOD renderer out to 64. |
+| Simulation distance | 8 chunks | Five of the six galleries that existed when the preset was written used 8. |
+| GUI scale, FOV | 3, 70 | `ShowcaseStandard`. |
+| Chat width | 1.0 | Full width, the game's default. |
+| Biome blend, mipmaps, entity distance scaling, clouds | 2, 4, 1.0, on | The gallery options every mod repeated. |
+| Graphics backend | OpenGL first | Voxy requires OpenGL and Distant Horizons draws with it on 26.3, so `preferredGraphicsBackend` is `opengl`. The game tries Vulkan when OpenGL fails to start (`Minecraft.java:474-503`); check the backend in the log. |
+| Time of day | sunrise 23200, daytime 6000, sunset 12800 | `GalleryPreset.TimeOfDay`; sunrise and sunset sit in the peak of the sunrise and sunset glow of the overworld timeline. |
+
+The game refuses more than 32 chunks: `renderDistance` in `options.txt` outside 2 to 32 leaves the default of 12, `OptionInstance.set` resets it to the default, and the server clamps `view-distance` to 32. `GalleryPreset.apply(options)` and `applyServerProperties(properties)` therefore ask for 32. `GalleryFrustum.chunks(...)` lists the chunks of the 64-chunk disc whose footprint touches the camera's view wedge (measured from the exact camera position and widened by a margin), plus a near disc behind it, so only those need generating.
+
+`scripts/gallery_check.py REPO` fails when a mod's gallery code or gallery Gradle task sets one of these to another value, leaves a value it cannot resolve, or sets the server's `view-distance` without `simulation-distance`. `scripts/gallery-exceptions.json` lists a setting with the values it may have and a reason. `--table` prints every setting it finds. Approved exceptions today: BrainageHUD GUI scale 2 and MagicCarpet FOV 60. `GalleryPreset.apply` needs a running client and no unit test calls it.
+
+### Gallery worlds
+
+`scripts/gallery-worlds.json` lists one curated seed (A-5464) per archetype with the gallery mods that use it: IceSkates on `frozen-icy-cliff-falls`; MagicCarpet, SimpleTPA and BrainageHUD on `clearing-frozen-peak-ring`; VeinMiner on `cliff-open-lush-arc`; AcceleratedDamage on `valley-range-around-ocean`. Each entry has the pregeneration centre and radius (64 chunks) and the sunrise, day and sunset camera poses.
+
+`scripts/showcase_pregen.py MODS_DIR SERVER_JAR OUT_DIR WORLD_ID...` generates a listed world on a headless Fabric 26.3 server with Chunky. `MODS_DIR` holds Fabric API, Chunky, and optionally C2ME and Lithium. The world lands in `OUT_DIR/seed<seed>-26.3-r64/world`; a `pregen-done` file marks it finished and makes the next run skip it. The galleries still build their own worlds from `GALLERY_SEED`; nothing loads these worlds yet.
 
 ### Standard nine-slot hotbar
 

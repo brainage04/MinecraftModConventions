@@ -1,0 +1,25 @@
+{
+  "BrainageHUD": {
+    "guiScale": {
+      "values": [
+        "2"
+      ],
+      "reason": "Thomas approved the HUD gallery at GUI scale 2 on 14 Dec 2026 (A-5472); BrainageHudNaturalGallery.java:77 and build.gradle:179",
+      "expressions": [
+        "GALLERY_GUI_SCALE",
+        "2"
+      ]
+    }
+  },
+  "MagicCarpet": {
+    "fov": {
+      "values": [
+        "60"
+      ],
+      "reason": "Thomas chose FOV 60 for the two close-up shots on 14 Dec 2026 (A-5531, from the 30, 45 and 60 comparison A-5523); MagicCarpetNaturalGallery.java:136, 1741, 1791",
+      "expressions": [
+        "CLOSEUP_FOV"
+      ]
+    }
+  }
+}

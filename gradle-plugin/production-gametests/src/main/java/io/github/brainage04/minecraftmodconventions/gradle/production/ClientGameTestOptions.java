@@ -27,6 +27,13 @@ public final class ClientGameTestOptions {
     public static final String SHOWCASE_GUI_SCALE = "3";
     public static final String TEST_GUI_SCALE = "2";
     public static final String OPTIONS_VERSION = "5023";
+    public static final int GALLERY_VISIBLE_DISTANCE_CHUNKS = 64;
+    public static final int GALLERY_VANILLA_DISTANCE_CHUNKS = 32;
+    public static final int GALLERY_SIMULATION_DISTANCE_CHUNKS = 8;
+    public static final String GALLERY_CHAT_WIDTH = "1.0";
+    public static final String GALLERY_BIOME_BLEND_RADIUS = "2";
+    public static final String GALLERY_MIPMAP_LEVELS = "4";
+    public static final String GALLERY_ENTITY_DISTANCE_SCALING = "1.0";
     private static final List<String> SOUND_CATEGORIES = List.of(
             "master", "music", "record", "weather", "block", "hostile", "neutral", "player", "ambient", "voice", "ui"
     );
@@ -114,6 +121,23 @@ public final class ClientGameTestOptions {
             throw new GradleException("Expected " + RECORDER_SCREEN_ENV + " to look like 1920x1080x24, not " + screen);
         }
         return new String[] {parts[0], parts[1]};
+    }
+
+    public static Map<String, String> galleryOptions(String recorderScreen, boolean gpuRendering, int captureFrameRate) {
+        Map<String, String> options = options(
+                Profile.SHOWCASE, "", true, recorderScreen, gpuRendering, captureFrameRate);
+        // Options.renderDistance accepts 2..32 on a client with 1 GB of heap; options.txt with a value outside that
+        // range logs an error and leaves the default of 12 (Options.java:1503-1508, 1719-1722 in the 26.3 sources).
+        options.put("renderDistance", Integer.toString(GALLERY_VANILLA_DISTANCE_CHUNKS));
+        options.put("simulationDistance", Integer.toString(GALLERY_SIMULATION_DISTANCE_CHUNKS));
+        options.put("renderClouds", "\"true\"");
+        options.put("biomeBlendRadius", GALLERY_BIOME_BLEND_RADIUS);
+        options.put("entityDistanceScaling", GALLERY_ENTITY_DISTANCE_SCALING);
+        options.put("mipmapLevels", GALLERY_MIPMAP_LEVELS);
+        options.put("chatWidth", GALLERY_CHAT_WIDTH);
+        // Voxy requires OpenGL and Distant Horizons draws with it on 26.3, and a Vulkan run would not be comparable.
+        options.put("preferredGraphicsBackend", "\"opengl\"");
+        return options;
     }
 
     public static Map<String, String> options(
