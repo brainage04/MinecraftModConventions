@@ -198,6 +198,51 @@ class GalleryCheckTest(unittest.TestCase):
         self.java_with("GALLERY_GUI_SCALE = 3", "GALLERY_GUI_SCALE = 4")
         self.assertEqual(1, len(gallery_check.check(self.repo, "BrainageHUD", exceptions)))
 
+    def test_a_gradle_put_with_single_quotes_or_a_bare_variable_is_not_skipped(self) -> None:
+        self.gradle_with('options.put("chatWidth", "1.0")', "options.put('renderDistance', '12')")
+        self.assertEqual(
+            ["Demo: fabric/build.gradle:6 renderDistance 12 differs from the preset's 32"], self.problems())
+
+        self.gradle_with('options.put("chatWidth", "1.0")', 'options.put("renderDistance", distance)')
+        self.assertEqual(["Demo: fabric/build.gradle:6 renderDistance unresolved (distance)"], self.problems())
+
+        self.gradle_with('options.put("chatWidth", "1.0")', "options.put('renderDistance', '32')")
+        self.assertEqual([], self.problems())
+
+    def test_a_double_quoted_option_line_is_read(self) -> None:
+        self.gradle_with("\t\t'mipmapLevels:4',", '\t\t"mipmapLevels:2",')
+
+        self.assertIn("mipmapLevels 2 differs from the preset's 4", self.problems()[0])
+
+    def test_a_duration_constant_with_time_in_its_name_is_not_a_time_of_day(self) -> None:
+        self.java_with(
+            "    private static final int TIME_SUNSET = 12800;",
+            "    private static final int TIME_SUNSET = 12800;\n    private static final int HOLD_TIME = 40;")
+
+        self.assertEqual([], self.problems())
+
+    def test_fast_clouds_are_not_the_presets_fancy_clouds(self) -> None:
+        self.java_with("CloudStatus.FANCY", "CloudStatus.FAST")
+
+        self.assertIn("renderClouds fast differs from the preset's true", self.problems()[0])
+
+    def test_the_presets_own_constants_resolve_to_its_values(self) -> None:
+        self.java_with("set(70)", "set(GalleryPreset.FOV)")
+        self.assertEqual([], self.problems())
+
+        self.java_with('"time set " + ticks', '"time set " + GalleryPreset.TimeOfDay.SUNRISE.dayTime()')
+        self.assertEqual([], self.problems())
+
+        self.java_with('Integer.toString(32)', 'Integer.toString(GalleryPreset.VANILLA_DISTANCE_CHUNKS)')
+        self.assertEqual([], self.problems())
+
+    def test_a_missing_exceptions_file_fails_the_command_line(self) -> None:
+        original = gallery_check.EXCEPTIONS_FILE
+        gallery_check.EXCEPTIONS_FILE = self.repo / "missing-exceptions.json"
+        self.addCleanup(setattr, gallery_check, "EXCEPTIONS_FILE", original)
+
+        self.assertEqual(2, gallery_check.main([str(self.repo)]))
+
     def test_the_table_lists_every_setting_with_its_value(self) -> None:
         rows = gallery_check.table(self.repo, "Demo")
 

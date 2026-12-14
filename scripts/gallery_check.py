@@ -60,13 +60,30 @@ GRADLE_OPTIONS = f"{JAVA_OPTIONS}|renderClouds|preferredGraphicsBackend"
 JAVA_OPTION_SET = re.compile(rf"\boptions(?:\(\))?\.({JAVA_OPTIONS})\(\)\.set\(")
 JAVA_CLOUD_SET = re.compile(r"\bcloudStatus\(\)\.set\(")
 JAVA_PROPERTY = re.compile(r"\bsetProperty\(")
-JAVA_TIME = re.compile(r"\"time set \"\s*\+\s*(\w+)|\"time set ([a-z0-9]+)\"")
+JAVA_TIME = re.compile(r"\"time set \"\s*\+\s*([\w.]+(?:\(\))?)|\"time set ([a-z0-9]+)\"")
 JAVA_TIME_MARKER = re.compile(r"moveToTimeMarker\(")
 JAVA_CONSTANT = re.compile(r"static final (?:int|long|double|float) (\w+)\s*=\s*([0-9_.]+)[DdLlFf]?;")
 MAX_HELPER_DEPTH = 3
+PRESET_CONSTANTS = {
+    "GalleryPreset.VANILLA_DISTANCE_CHUNKS": PRESET["renderDistance"],
+    "GalleryPreset.SIMULATION_DISTANCE_CHUNKS": PRESET["simulationDistance"],
+    "GalleryPreset.GUI_SCALE": PRESET["guiScale"],
+    "GalleryPreset.FOV": PRESET["fov"],
+    "GalleryPreset.CHAT_WIDTH": PRESET["chatWidth"],
+    "GalleryPreset.BIOME_BLEND_RADIUS": PRESET["biomeBlendRadius"],
+    "GalleryPreset.MIPMAP_LEVELS": PRESET["mipmapLevels"],
+    "GalleryPreset.ENTITY_DISTANCE_SCALING": PRESET["entityDistanceScaling"],
+    "GalleryPreset.TimeOfDay.SUNRISE.dayTime()": str(SUNRISE_TICK),
+    "GalleryPreset.TimeOfDay.DAYTIME.dayTime()": str(DAYTIME_TICK),
+    "GalleryPreset.TimeOfDay.SUNSET.dayTime()": str(SUNSET_TICK),
+}
 TIME_CONSTANT = re.compile(r"(?:^|_)(?:TIME|MORNING|NOON|SUNRISE|SUNSET|DAWN|DUSK)(?:_|$)")
-GRADLE_PUT = re.compile(rf"options\.put\(\"({GRADLE_OPTIONS})\",\s*\"((?:[^\"\\]|\\.)*)\"\)")
+DURATION_CONSTANT = re.compile(
+    r"(?:^|_)(?:TICKS|TIMEOUT|WAIT|HOLD|DELAY|DURATION|SETTLE|INTERVAL|COOLDOWN|SECONDS|MILLIS)(?:_|$)")
+GRADLE_PUT = re.compile(rf"options\.put\(\s*[\"']({GRADLE_OPTIONS})[\"']\s*,\s*(.*)\)\s*(?://.*)?$")
 GRADLE_LINE = re.compile(rf"'({GRADLE_OPTIONS}):([^']*)'")
+GRADLE_LINE_DOUBLE = re.compile(rf"\"({GRADLE_OPTIONS}):((?:[^\"\\]|\\.)*)\"")
+QUOTES = "\"'"
 GRADLE_CONSTANT = re.compile(r"^\s*def (\w+)\s*=\s*([0-9.]+)\s*$")
 GRADLE_REFERENCE = re.compile(r"^\$\{(\w+)\}$")
 GALLERY_TASK = re.compile(r"register\(.*allery")
@@ -88,7 +105,7 @@ def number(value: str) -> str:
 def normalise(setting: str, value: str) -> str:
     value = value.strip().strip('"')
     if setting == "renderClouds":
-        return {"fancy": "true", "fast": "true", "off": "false"}.get(value.lower(), value.lower())
+        return {"fancy": "true", "off": "false"}.get(value.lower(), value.lower())
     if setting == "preferredGraphicsBackend":
         return value.lower()
     if setting in ("chatWidth", "entityDistanceScaling"):
@@ -134,6 +151,8 @@ def resolve(argument: str, constants: dict[str, str]) -> str | None:
     wrapped = re.fullmatch(r"(?:Integer|String)\.(?:toString|valueOf)\((.*)\)", argument, re.DOTALL)
     if wrapped:
         return resolve(wrapped.group(1), constants)
+    if argument in PRESET_CONSTANTS:
+        return PRESET_CONSTANTS[argument]
     if IDENTIFIER.fullmatch(argument):
         return constants.get(argument)
     return argument if re.fullmatch(r'-?[0-9_.]+[DdFfLl]?|"[^"]*"', argument) else None
@@ -179,7 +198,7 @@ def scan_java(path: Path) -> list[Entry]:
     found: list[Entry] = []
     for match in JAVA_CONSTANT.finditer(text):
         name = match.group(1)
-        if TIME_CONSTANT.search(name):
+        if TIME_CONSTANT.search(name) and not DURATION_CONSTANT.search(name):
             found.append((line_of(text, match.start()), "time", match.group(2), name))
     for match in JAVA_OPTION_SET.finditer(text):
         argument = arguments(text, match.end() - 1)[0]
@@ -211,6 +230,11 @@ def scan_java(path: Path) -> list[Entry]:
     return found
 
 
+def unquoted(argument: str) -> str:
+    argument = argument.strip()
+    return argument[1:-1] if len(argument) >= 2 and argument[0] == argument[-1] and argument[0] in QUOTES else argument
+
+
 def serialized_fov(value: str) -> str:
     return str(int(float(value) * SERIALIZED_FOV_SCALE + SERIALIZED_FOV_BASE))
 
@@ -227,7 +251,8 @@ def scan_gradle(path: Path) -> list[Entry]:
             inside = False
         if not inside:
             continue
-        for setting, argument in GRADLE_PUT.findall(line) + GRADLE_LINE.findall(line):
+        puts = [(setting, unquoted(argument)) for setting, argument in GRADLE_PUT.findall(line)]
+        for setting, argument in puts + GRADLE_LINE.findall(line) + GRADLE_LINE_DOUBLE.findall(line):
             expression = argument.replace('\\"', '"').strip()
             value = resolve(expression, constants)
             value = f"?{argument}" if value is None else value
@@ -297,7 +322,10 @@ def main(argv: list[str]) -> int:
     if parsed.table:
         print("\n".join(table(parsed.repo, name)))
         return 0
-    exceptions = json.loads(EXCEPTIONS_FILE.read_text(encoding="utf-8")) if EXCEPTIONS_FILE.exists() else {}
+    if not EXCEPTIONS_FILE.is_file():
+        print(f"approved exceptions file {EXCEPTIONS_FILE} is missing", file=sys.stderr)
+        return 2
+    exceptions = json.loads(EXCEPTIONS_FILE.read_text(encoding="utf-8"))
     problems = check(parsed.repo, name, exceptions)
     print("\n".join(problems))
     return 1 if problems else 0
