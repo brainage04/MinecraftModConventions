@@ -21,10 +21,11 @@ hit = \.(?<setting>setCameraType)\(
 hit = \.(?<setting>smartCull)\s*=(?!=)
 hit = \.hud\s*\.(?<setting>toggle)\(\)
 hit = (?<![\w.])(?<setting>setHudHidden)\s*\(
-hit = "(?<setting>{command})\b
+hit = "/?(?<setting>{command})\b
 hit = \.(?<setting>setWeatherParameters)\s*\(
-hit = \bGameRules\.(?<setting>ADVANCE_TIME|ADVANCE_WEATHER)\b
+hit = \.set\(\s*GameRules\.(?<setting>ADVANCE_TIME|ADVANCE_WEATHER)\b
 hit = (?<!void\s)(?<![\w.])(?<setting>{timeHelper})\s*\(
 hit = \b(?<setting>RecordingFog)\.\w+\(
-hit = \b(?<setting>[Ss]haderPack\w*)
-hit = \.(?<setting>resourcePacks|incompatibleResourcePacks)\b
+hit = \b(?<setting>(?:set|apply|select|load|enable|disable)\w*[Ss]haderPack\w*)\s*\(
+hit = \.(?<setting>shaderPack\w*)\s*=(?!=)
+hit = \.(?<setting>resourcePacks|incompatibleResourcePacks)\s*\.\s*(?:add|remove|clear|set|retain|replace)\w*\(

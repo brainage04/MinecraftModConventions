@@ -79,6 +79,36 @@ class FilmSettingScannerTest {
     }
 
     @Test
+    void flagsSlashPrefixedCommandsAndKeepsTheWeatherRadiusIdentity() {
+        assertEquals(List.of("1:timeOfDay", "2:weather", "3:weatherRadius", "4:timeOfDay"), hits("""
+                commands.performPrefixedCommand(source, "/time set noon");
+                command(server, "/weather clear");
+                client.options.weatherRadius().set(4);
+                command(server, "/gamerule advance_time false");
+                """));
+    }
+
+    @Test
+    void aWeatherRadiusDeclarationCoversItsWrite() {
+        assertEquals(List.of(), hits("""
+                allowSettingForTake(context, "weatherRadius", "the film shows the rain radius");
+                client.options.weatherRadius().set(4);
+                """));
+    }
+
+    @Test
+    void ignoresReadsOfGameRulesResourcePacksAndShaders() {
+        assertEquals(List.of("4:shaders", "5:resourcePacks", "6:timeOfDay"), hits("""
+                boolean before = rules.get(GameRules.ADVANCE_TIME);
+                List<String> packs = new ArrayList<>(client.options.resourcePacks);
+                String active = iris.getShaderPackName();
+                iris.setShaderPackName("complementary");
+                client.options.resourcePacks.clear();
+                rules.set(GameRules.ADVANCE_TIME, false, server);
+                """));
+    }
+
+    @Test
     void keepsACommandWhoseStringHoldsSlashes() {
         assertEquals(List.of("1:weather"), hits("""
                 command(server, "weather clear"); String url = "http://example.test";
