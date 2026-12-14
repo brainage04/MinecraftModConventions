@@ -109,6 +109,43 @@ class FilmSettingScannerTest {
     }
 
     @Test
+    void flagsQualifiedClockWritesAndResourcePackUpdates() {
+        assertEquals(List.of("1:timeOfDay", "4:timeOfDay", "5:updateResourcePacks"), hits("""
+                server.clockManager().setTotalTicks(clock, 6000);
+                private static void setHudHidden(final Minecraft client, final boolean hidden) {
+                server.clockManager()
+                        .moveToTimeMarker(clock, ClockTimeMarkers.NOON);
+                client.options.updateResourcePacks(repository);
+                """));
+    }
+
+    @Test
+    void gameruleQueriesAreReadsAndQualifiedWritesAreHits() {
+        assertEquals(List.of("3:timeOfDay", "4:weather"), hits("""
+                command(server, "gamerule advance_time");
+                command(server, "/gamerule minecraft:advance_time");
+                command(server, "gamerule minecraft:advance_time false");
+                command(server, "/gamerule do_weather_cycle true");
+                """));
+    }
+
+    @Test
+    void aReasonOnAWriteDoesNotExcuseTheNextLine() {
+        assertEquals(List.of("2:guiScale"), hits("""
+                client.options.fov().set(42); // film-setting: close-up
+                client.options.guiScale().set(4);
+                """));
+    }
+
+    @Test
+    void aRuntimeDeclarationOnlyCoversFilmProfileIds() {
+        assertEquals(List.of("2:timeOfDay"), hits("""
+                allowSetting(context, "timeOfDay", "sunset");
+                command(server, "time set 12800");
+                """));
+    }
+
+    @Test
     void keepsACommandWhoseStringHoldsSlashes() {
         assertEquals(List.of("1:weather"), hits("""
                 command(server, "weather clear"); String url = "http://example.test";

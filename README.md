@@ -742,12 +742,6 @@ Arrange every player's hotbar left to right from slot 1 to slot 9. Keep arrows i
 | `8` | Blocks | |
 | `9` | Water bucket | |
 
-### Showcase worlds
-
-`tools/showcase-seeds` pre-generates 64 chunks (129 x 129) around a chosen centre with the real 26.3 server and writes them to a shared cache, `~/agent-work/MinecraftShowcaseWorlds/<archetype>-<seed>-r64/`, so no mod generates chunks for a gallery. A cache holds `manifest.json` (seed, Minecraft version, the centre of each dimension's area), `census.json` (what the chunks contain), `SHA256SUMS`, `COMPLETE` and `world/dimensions/<dimension>/{region,entities,poi}`. It is read-only after `COMPLETE` is written; a run never writes into it.
-
-`ShowcaseWorld.open(root, archetype, seed, 64, "26.3")` reads the manifest and fails when `COMPLETE` is missing, the seed, radius or Minecraft version differ, or the directory name and manifest disagree. `verifyChecksums()` hashes every listed file. `mountInto(worldDirectory, worldSeed)` copies `dimensions/` into the run's world directory, makes the copy writable, and keeps the run's own `level.dat`; it fails when the world was created with another seed or already has `dimensions/`. A run mounts into a world created with the cache's seed (`WorldCreationUiState.setSeed`), normal world type and structures on, as the galleries already create theirs.
-
 ## Client GameTest recording
 
 ```shell
