@@ -132,7 +132,7 @@ public final class FilmSettingScanner {
                 || lower.equals("movetotimemarker") || lower.equals("preparedayclear")) {
             return "timeOfDay";
         }
-        if (lower.startsWith("weather") || lower.contains("advance_weather") || lower.equals("setweatherparameters")) {
+        if (lower.startsWith("weather ") || lower.contains("advance_weather") || lower.equals("setweatherparameters")) {
             return "weather";
         }
         if (lower.equals("toggle") || lower.equals("sethudhidden")) {
