@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -185,6 +186,17 @@ class GalleryCheckTest(unittest.TestCase):
         self.assertEqual([], self.problems(exceptions))
         self.java.write_text(with_constants.replace("set(70)", "set(NORMAL_FOV)"), encoding="utf-8")
         self.assertEqual(1, len(self.problems(exceptions)))
+
+    def test_the_approved_hud_gui_scale_passes_only_for_brainagehud_at_scale_2(self) -> None:
+        exceptions = json.loads(gallery_check.EXCEPTIONS_FILE.read_text(encoding="utf-8"))
+        self.java_with("GALLERY_GUI_SCALE = 3", "GALLERY_GUI_SCALE = 2")
+        self.gradle_with('options.put("chatWidth", "1.0")', 'options.put("chatWidth", "1.0")\n\t\t\'guiScale:2\',')
+
+        self.assertEqual([], gallery_check.check(self.repo, "BrainageHUD", exceptions))
+        self.assertEqual(2, len(gallery_check.check(self.repo, "Demo", exceptions)))
+
+        self.java_with("GALLERY_GUI_SCALE = 3", "GALLERY_GUI_SCALE = 4")
+        self.assertEqual(1, len(gallery_check.check(self.repo, "BrainageHUD", exceptions)))
 
     def test_the_table_lists_every_setting_with_its_value(self) -> None:
         rows = gallery_check.table(self.repo, "Demo")
