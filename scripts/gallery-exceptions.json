@@ -1,12 +1,23 @@
 {
   "MagicCarpet": {
     "entityDistanceScaling": {
-      "values": ["3.0"],
-      "reason": "carpets staggered about 100 blocks ahead of the camera stay tracked and drawn (MagicCarpetNaturalGallery.java:742-745)"
+      "values": [
+        "3.0"
+      ],
+      "reason": "carpets staggered about 100 blocks ahead of the camera stay tracked and drawn (MagicCarpetNaturalGallery.java:742-745)",
+      "expressions": [
+        "GALLERY_ENTITY_DISTANCE_SCALING",
+        "3.0"
+      ]
     },
     "fov": {
-      "values": ["42"],
-      "reason": "two close-up shots frame the carpet at FOV 42 (MagicCarpetNaturalGallery.java:1759, 1809)"
+      "values": [
+        "42"
+      ],
+      "reason": "two close-up shots frame the carpet at FOV 42 (MagicCarpetNaturalGallery.java:1759, 1809)",
+      "expressions": [
+        "CLOSEUP_FOV"
+      ]
     }
   }
 }

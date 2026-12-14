@@ -22,6 +22,9 @@ class DemoGallery {
         command("time set noon");
         clockManager.moveToTimeMarker(clock, ClockTimeMarkers.NOON);
     }
+    void shoot() {
+        run(TIME_SUNSET);
+    }
 }
 """
 CONFORMING_GRADLE = """
@@ -32,6 +35,7 @@ tasks.register('prepareGalleryRun') {
 		options.put("chatWidth", "1.0")
 		options.put("renderClouds", "\\"true\\"")
 		options.put("fov", "0.0")
+		options.put("preferredGraphicsBackend", "\\"opengl\\"")
 		'mipmapLevels:4',
 	}
 }
@@ -139,6 +143,48 @@ class GalleryCheckTest(unittest.TestCase):
         self.java_with("set(70)", "set(50)")
         self.assertEqual(1, len(self.problems(exceptions)))
         self.assertEqual(1, len(self.problems({"Other": exceptions["Demo"]})))
+
+    def test_a_literal_passed_to_the_time_helper_is_checked_at_its_call(self) -> None:
+        self.java_with("run(TIME_SUNSET);", "run(3400);")
+
+        self.assertEqual(
+            ["Demo: fabric/src/recording/java/DemoGallery.java:18 time time 3400 is not one of ['12800', '23200', '6000']"],
+            self.problems())
+
+    def test_a_time_passed_through_two_helpers_is_followed_to_the_outer_call(self) -> None:
+        self.java.write_text(
+            CONFORMING_JAVA.replace("run(TIME_SUNSET);", "stage(3400);").replace(
+                "void shoot() {", "void stage(int when) {\n        run(when);\n    }\n    void shoot() {"),
+            encoding="utf-8")
+
+        self.assertIn("time 3400 is not one of", " ".join(self.problems()))
+
+    def test_a_time_helper_nobody_calls_is_unresolved_rather_than_passing(self) -> None:
+        self.java_with("run(TIME_SUNSET);", "")
+
+        self.assertIn("time unresolved (ticks)", self.problems()[0])
+
+    def test_a_serialized_fov_is_truncated_the_way_the_game_does(self) -> None:
+        self.gradle_with('"fov", "0.0"', '"fov", "-0.01"')
+
+        self.assertIn("fov 69 differs from the preset's 70", self.problems()[0])
+
+    def test_a_vulkan_backend_in_either_gradle_format_is_reported(self) -> None:
+        self.gradle_with('"\\"opengl\\""', '"\\"vulkan\\""')
+        self.assertIn("preferredGraphicsBackend vulkan differs from the preset's opengl", self.problems()[0])
+
+        self.gradle.write_text(CONFORMING_GRADLE.replace("\t\t'mipmapLevels:4',", "\t\t'mipmapLevels:4',\n\t\t'preferredGraphicsBackend:\"vulkan\"',"), encoding="utf-8")
+        self.assertIn("preferredGraphicsBackend vulkan differs", self.problems()[0])
+
+    def test_an_exception_for_one_constant_does_not_cover_another_that_has_the_same_value(self) -> None:
+        exceptions = {"Demo": {"fov": {"values": ["42"], "expressions": ["CLOSEUP_FOV"], "reason": "close-up shot"}}}
+        constants = "    private static final int GALLERY_GUI_SCALE = 3;\n    private static final int CLOSEUP_FOV = 42;\n    private static final int NORMAL_FOV = 42;"
+        with_constants = CONFORMING_JAVA.replace("    private static final int GALLERY_GUI_SCALE = 3;", constants)
+        self.java.write_text(with_constants.replace("set(70)", "set(CLOSEUP_FOV)"), encoding="utf-8")
+
+        self.assertEqual([], self.problems(exceptions))
+        self.java.write_text(with_constants.replace("set(70)", "set(NORMAL_FOV)"), encoding="utf-8")
+        self.assertEqual(1, len(self.problems(exceptions)))
 
     def test_the_table_lists_every_setting_with_its_value(self) -> None:
         rows = gallery_check.table(self.repo, "Demo")
