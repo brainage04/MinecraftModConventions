@@ -710,6 +710,12 @@ The game refuses more than 32 chunks: `renderDistance` in `options.txt` outside 
 
 `scripts/gallery_check.py REPO` fails when a mod's gallery code or gallery Gradle task sets one of these to another value, leaves a value it cannot resolve, or sets the server's `view-distance` without `simulation-distance`. `scripts/gallery-exceptions.json` lists a setting with the values it may have and a reason. `--table` prints every setting it finds. Approved exceptions today: BrainageHUD GUI scale 2 and MagicCarpet FOV 60. `GalleryPreset.apply` needs a running client and no unit test calls it.
 
+### Gallery worlds
+
+`scripts/gallery-worlds.json` lists one curated seed (A-5464) per archetype with the gallery mods that use it: IceSkates on `frozen-icy-cliff-falls`; MagicCarpet, SimpleTPA and BrainageHUD on `clearing-frozen-peak-ring`; VeinMiner on `cliff-open-lush-arc`; AcceleratedDamage on `valley-range-around-ocean`. Each entry has the pregeneration centre and radius (64 chunks) and the sunrise, day and sunset camera poses.
+
+`scripts/showcase_pregen.py MODS_DIR SERVER_JAR OUT_DIR WORLD_ID...` generates a listed world on a headless Fabric 26.3 server with Chunky. `MODS_DIR` holds Fabric API, Chunky, and optionally C2ME and Lithium. The world lands in `OUT_DIR/seed<seed>-26.3-r64/world`; a `pregen-done` file marks it finished and makes the next run skip it. The galleries still build their own worlds from `GALLERY_SEED`; nothing loads these worlds yet.
+
 ### Standard nine-slot hotbar
 
 Arrange every player's hotbar left to right from slot 1 to slot 9. Keep arrows in the inventory rather than on the hotbar.

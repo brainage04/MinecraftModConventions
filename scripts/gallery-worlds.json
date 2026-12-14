@@ -1,0 +1,254 @@
+{
+  "comment": "Top candidate per archetype from A-5464 (candidate-seeds.json, preview-manifest.json), Minecraft 26.3, overworld only. Seeds are strings so no JSON reader rounds them.",
+  "minecraft": "26.3",
+  "dimension": "minecraft:overworld",
+  "worlds": [
+    {
+      "id": "frozen-icy-cliff-falls",
+      "archetype": "1-frozen",
+      "seed": "-6754240583840597428",
+      "galleries": [
+        "IceSkates"
+      ],
+      "biome_anchor": {
+        "x": 16,
+        "z": 80,
+        "biome": "minecraft:snowy_beach"
+      },
+      "pregen": {
+        "center_x": 64,
+        "center_z": 160,
+        "radius_chunks": 64
+      },
+      "shots": [
+        {
+          "name": "frozen-icy-cliff-falls-sunrise",
+          "time": 23200,
+          "pose": [
+            64,
+            72,
+            160,
+            -90,
+            4
+          ]
+        },
+        {
+          "name": "frozen-icy-cliff-falls-day",
+          "time": 6000,
+          "pose": [
+            64,
+            72,
+            160,
+            -135,
+            5
+          ]
+        },
+        {
+          "name": "frozen-icy-cliff-falls-sunset",
+          "time": 12800,
+          "pose": [
+            64,
+            72,
+            160,
+            90,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "clearing-frozen-peak-ring",
+      "archetype": "2-clearing",
+      "seed": "975447",
+      "galleries": [
+        "MagicCarpet",
+        "SimpleTPA",
+        "BrainageHUD"
+      ],
+      "biome_anchor": {
+        "x": 0,
+        "z": 0,
+        "biome": "minecraft:frozen_peaks"
+      },
+      "pregen": {
+        "center_x": 116,
+        "center_z": -60,
+        "radius_chunks": 64
+      },
+      "shots": [
+        {
+          "name": "clearing-frozen-peak-ring-sunrise",
+          "time": 23200,
+          "pose": [
+            116,
+            104,
+            -60,
+            -90,
+            4
+          ]
+        },
+        {
+          "name": "clearing-frozen-peak-ring-day",
+          "time": 6000,
+          "pose": [
+            116,
+            104,
+            -60,
+            90,
+            5
+          ]
+        },
+        {
+          "name": "clearing-frozen-peak-ring-sunset",
+          "time": 12800,
+          "pose": [
+            116,
+            104,
+            -60,
+            90,
+            4
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cliff-open-lush-arc",
+      "archetype": "3-cliff-ore",
+      "seed": "-1940305225479694039",
+      "galleries": [
+        "VeinMiner"
+      ],
+      "biome_anchor": {
+        "x": 55,
+        "z": 64,
+        "biome": "minecraft:jagged_peaks"
+      },
+      "pregen": {
+        "center_x": 55,
+        "center_z": 64,
+        "radius_chunks": 64
+      },
+      "shots": [
+        {
+          "name": "cliff-open-lush-arc-sunrise",
+          "time": 23200,
+          "pose": [
+            55,
+            172,
+            64,
+            -90,
+            4
+          ]
+        },
+        {
+          "name": "cliff-open-lush-arc-day",
+          "time": 6000,
+          "pose": [
+            55,
+            172,
+            64,
+            90,
+            5
+          ]
+        },
+        {
+          "name": "cliff-open-lush-arc-sunset",
+          "time": 12800,
+          "pose": [
+            55,
+            172,
+            64,
+            90,
+            4
+          ]
+        },
+        {
+          "name": "cliff-open-lush-arc-day-alt1",
+          "time": 6000,
+          "pose": [
+            55,
+            172,
+            64,
+            -180,
+            5
+          ]
+        },
+        {
+          "name": "cliff-open-lush-arc-day-alt2",
+          "time": 6000,
+          "pose": [
+            55,
+            172,
+            64,
+            -90,
+            5
+          ]
+        },
+        {
+          "name": "cliff-open-lush-arc-day-alt3",
+          "time": 6000,
+          "pose": [
+            55,
+            172,
+            64,
+            0,
+            5
+          ]
+        }
+      ]
+    },
+    {
+      "id": "valley-range-around-ocean",
+      "archetype": "4-mountain-coast",
+      "seed": "-7800234554605696708",
+      "galleries": [
+        "AcceleratedDamage"
+      ],
+      "biome_anchor": {
+        "x": 164,
+        "z": -9,
+        "biome": "minecraft:plains"
+      },
+      "pregen": {
+        "center_x": 164,
+        "center_z": -9,
+        "radius_chunks": 64
+      },
+      "shots": [
+        {
+          "name": "valley-range-around-ocean-sunrise",
+          "time": 23200,
+          "pose": [
+            164,
+            141,
+            -9,
+            -90,
+            4
+          ]
+        },
+        {
+          "name": "valley-range-around-ocean-day",
+          "time": 6000,
+          "pose": [
+            164,
+            141,
+            -9,
+            -112,
+            5
+          ]
+        },
+        {
+          "name": "valley-range-around-ocean-sunset",
+          "time": 12800,
+          "pose": [
+            164,
+            141,
+            -9,
+            90,
+            4
+          ]
+        }
+      ]
+    }
+  ]
+}
