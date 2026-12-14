@@ -1,0 +1,1789 @@
+{
+ "minecraft": "26.3",
+ "status_legend": {
+  "verified-in-mc26.3": "Generated on the vanilla 26.3 dedicated server (512x512 blocks around the anchor), measured from the chunk files; biomes, ice, trees and open lawn are measurements, not screenshots.",
+  "pending 64-chunk render": "No picture of any candidate has been looked at yet."
+ },
+ "candidates": [
+  {
+   "id": "frozen-icy-cliff-falls",
+   "archetype": "1-frozen",
+   "seed": -6754240583840597428,
+   "mods": [
+    "IceSkates"
+   ],
+   "source": {
+    "urls": [
+     "https://wisehosting.com/minecraft-seeds/icy-cliff-with-frozen-falls"
+    ],
+    "kind": "wisehosting (Java 26.4 Verified badge)",
+    "claimed_versions": "Java 26.1 to 26.4"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Continuous ice sheet about 400 blocks across with an ice-spikes field on its east shore.",
+   "anchor": {
+    "x": 16,
+    "z": 80,
+    "ground_y": 62,
+    "biome": "minecraft:snowy_beach"
+   },
+   "measured_512_window": {
+    "center": [
+     16,
+     80
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 21.0,
+     "ice_pct": 54.9,
+     "tree_pct": 0.0,
+     "snow_top_pct": 20.6,
+     "feature_columns": {
+      "ore": 16
+     },
+     "height_min": 62,
+     "height_median": 62,
+     "height_max": 185,
+     "biomes_pct": {
+      "frozen_ocean": 36.7,
+      "ice_spikes": 28.4,
+      "snowy_beach": 8.6,
+      "frozen_river": 7.7,
+      "snowy_plains": 7.3,
+      "deep_frozen_ocean": 6.0
+     },
+     "ground_pct": {
+      "ice": 42.8,
+      "water": 21.0,
+      "snow_block": 12.5,
+      "packed_ice": 12.0,
+      "grass_block": 4.3,
+      "sand": 4.1
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 32,
+     "center_x": -92.0,
+     "center_z": 76.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": -592,
+     "y": null,
+     "z": 1008,
+     "distance": 1168
+    },
+    "nether_fortress": {
+     "x": 272,
+     "y": null,
+     "z": 160,
+     "distance": 315
+    },
+    "bastion": {
+     "x": 112,
+     "y": null,
+     "z": -192,
+     "distance": 222
+    },
+    "basalt_deltas": {
+     "x": -96,
+     "y": 64,
+     "z": 96,
+     "distance": 135
+    },
+    "crimson_forest": {
+     "x": 96,
+     "y": 64,
+     "z": -64,
+     "distance": 115
+    },
+    "warped_forest": {
+     "x": 256,
+     "y": 64,
+     "z": 192,
+     "distance": 320
+    },
+    "soul_sand_valley": {
+     "x": 32,
+     "y": 64,
+     "z": 256,
+     "distance": 257
+    }
+   },
+   "parity_1_21_11_vs_26_3": null
+  },
+  {
+   "id": "frozen-ice-spikes-coast",
+   "archetype": "1-frozen",
+   "seed": -2548217162743132835,
+   "mods": [
+    "IceSkates"
+   ],
+   "source": {
+    "urls": [
+     "https://ezseed.net/popular/seed/26.3-Java/-2548217162743132835/"
+    ],
+    "kind": "ezseed (26.3 page)",
+    "claimed_versions": "Java 26.3"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Flat frozen bays and a long ice-spikes peninsula, snowy plains behind.",
+   "anchor": {
+    "x": 8,
+    "z": 8,
+    "ground_y": 64,
+    "biome": "minecraft:snowy_plains"
+   },
+   "measured_512_window": {
+    "center": [
+     8,
+     8
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 2.4,
+     "ice_pct": 38.7,
+     "tree_pct": 0.1,
+     "snow_top_pct": 56.2,
+     "feature_columns": {
+      "ore": 13
+     },
+     "height_min": 40,
+     "height_median": 63,
+     "height_max": 136,
+     "biomes_pct": {
+      "snowy_plains": 61.8,
+      "ice_spikes": 13.4,
+      "frozen_river": 12.2,
+      "snowy_beach": 5.1,
+      "frozen_ocean": 3.7,
+      "snowy_taiga": 2.4
+     },
+     "ground_pct": {
+      "grass_block": 47.6,
+      "ice": 36.8,
+      "sand": 4.6,
+      "snow_block": 3.6,
+      "water": 2.4,
+      "packed_ice": 1.9
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 56,
+     "center_x": 224.0,
+     "center_z": -184.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": -864,
+     "y": null,
+     "z": -912,
+     "distance": 1256
+    },
+    "nether_fortress": {
+     "x": -160,
+     "y": null,
+     "z": -224,
+     "distance": 275
+    },
+    "bastion": {
+     "x": 336,
+     "y": null,
+     "z": 160,
+     "distance": 372
+    },
+    "basalt_deltas": {
+     "x": 256,
+     "y": 64,
+     "z": -96,
+     "distance": 273
+    },
+    "crimson_forest": {
+     "x": -128,
+     "y": 64,
+     "z": -128,
+     "distance": 181
+    },
+    "warped_forest": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    },
+    "soul_sand_valley": {
+     "x": 96,
+     "y": 64,
+     "z": 320,
+     "distance": 334
+    }
+   },
+   "parity_1_21_11_vs_26_3": null
+  },
+  {
+   "id": "frozen-sulfur-lake",
+   "archetype": "1-frozen",
+   "seed": 6551893032894046009,
+   "mods": [
+    "IceSkates"
+   ],
+   "source": {
+    "urls": [
+     "https://wisehosting.com/minecraft-seeds/sulfur-village-lake-on-ice"
+    ],
+    "kind": "wisehosting (Java 26.4 Verified badge)",
+    "claimed_versions": "Java 26.1 to 26.4"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Frozen lakes in snowy plains around a sulfur crater lake; the smallest ice area of the three.",
+   "anchor": {
+    "x": 54,
+    "z": -3,
+    "ground_y": 62,
+    "biome": "minecraft:snowy_plains"
+   },
+   "measured_512_window": {
+    "center": [
+     54,
+     -3
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 2.9,
+     "ice_pct": 21.2,
+     "tree_pct": 0.3,
+     "snow_top_pct": 69.8,
+     "feature_columns": {
+      "ore": 48,
+      "sulfur": 3119,
+      "lava": 2
+     },
+     "height_min": 32,
+     "height_median": 66,
+     "height_max": 126,
+     "biomes_pct": {
+      "snowy_plains": 82.2,
+      "snowy_taiga": 6.5,
+      "sulfur_caves": 5.3,
+      "frozen_river": 3.4,
+      "windswept_gravelly_hills": 1.8,
+      "snowy_beach": 0.5
+     },
+     "ground_pct": {
+      "grass_block": 67.3,
+      "ice": 21.2,
+      "water": 2.9,
+      "spruce_leaves": 2.5,
+      "sand": 1.4,
+      "stone": 1.2
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 64,
+     "center_x": -44.0,
+     "center_z": -244.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": -928,
+     "y": null,
+     "z": -912,
+     "distance": 1301
+    },
+    "nether_fortress": {
+     "x": -112,
+     "y": null,
+     "z": -368,
+     "distance": 384
+    },
+    "bastion": {
+     "x": 304,
+     "y": null,
+     "z": 224,
+     "distance": 377
+    },
+    "basalt_deltas": {
+     "x": -192,
+     "y": 64,
+     "z": -128,
+     "distance": 230
+    },
+    "crimson_forest": {
+     "x": -64,
+     "y": 64,
+     "z": 96,
+     "distance": 115
+    },
+    "warped_forest": {
+     "x": -192,
+     "y": 64,
+     "z": 256,
+     "distance": 320
+    },
+    "soul_sand_valley": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    }
+   },
+   "parity_1_21_11_vs_26_3": null
+  },
+  {
+   "id": "clearing-frozen-peak-ring",
+   "archetype": "2-clearing",
+   "seed": 975447,
+   "mods": [
+    "IceSkates",
+    "MagicCarpet",
+    "SimpleTPA",
+    "BrainageHUD"
+   ],
+   "source": {
+    "urls": [
+     "https://www.reddit.com/r/minecraftseeds/comments/1ds4wt6/975447_cherry_grove_valley_surrounded_by_frozen/"
+    ],
+    "kind": "r/minecraftseeds",
+    "claimed_versions": "Java 1.21 (post of 2024-06-30)"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Ring of frozen peaks around a cherry valley, with a treeless plains lawn on the east side.",
+   "anchor": {
+    "x": 0,
+    "z": 0,
+    "ground_y": 188,
+    "biome": "minecraft:frozen_peaks"
+   },
+   "measured_512_window": {
+    "center": [
+     0,
+     0
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 0.0,
+     "ice_pct": 3.1,
+     "tree_pct": 10.0,
+     "snow_top_pct": 20.5,
+     "feature_columns": {
+      "ore": 132,
+      "dripstone": 78,
+      "lava": 1
+     },
+     "height_min": 76,
+     "height_median": 111,
+     "height_max": 207,
+     "biomes_pct": {
+      "plains": 39.1,
+      "cherry_grove": 17.4,
+      "snowy_slopes": 14.9,
+      "forest": 10.5,
+      "frozen_peaks": 8.7,
+      "sunflower_plains": 5.3
+     },
+     "ground_pct": {
+      "grass_block": 64.0,
+      "snow_block": 17.5,
+      "oak_leaves": 4.9,
+      "cherry_leaves": 3.7,
+      "packed_ice": 2.9,
+      "stone": 2.3
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 80,
+     "center_x": 116.0,
+     "center_z": -60.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": 1024,
+     "y": null,
+     "z": 720,
+     "distance": 1251
+    },
+    "nether_fortress": {
+     "x": 80,
+     "y": null,
+     "z": 352,
+     "distance": 360
+    },
+    "bastion": {
+     "x": -432,
+     "y": null,
+     "z": 80,
+     "distance": 439
+    },
+    "basalt_deltas": {
+     "x": -32,
+     "y": 64,
+     "z": -64,
+     "distance": 71
+    },
+    "crimson_forest": {
+     "x": -160,
+     "y": 64,
+     "z": 128,
+     "distance": 204
+    },
+    "warped_forest": {
+     "x": -352,
+     "y": 64,
+     "z": 160,
+     "distance": 386
+    },
+    "soul_sand_valley": {
+     "x": 224,
+     "y": 64,
+     "z": -192,
+     "distance": 295
+    }
+   },
+   "parity_1_21_11_vs_26_3": {
+    "seed": 975447,
+    "label": "p-reddit-975447",
+    "center": [
+     0,
+     0
+    ],
+    "window": 256,
+    "columns": 65536,
+    "same_height_pct": 89.1,
+    "same_biome_pct": 99.98,
+    "top_biome_changes": [
+     [
+      "dripstone_caves -> snowy_slopes",
+      4
+     ],
+     [
+      "plains -> dripstone_caves",
+      4
+     ],
+     [
+      "cherry_grove -> dripstone_caves",
+      2
+     ],
+     [
+      "dripstone_caves -> cherry_grove",
+      1
+     ],
+     [
+      "dripstone_caves -> plains",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "id": "clearing-icy-wall-meadow",
+   "archetype": "2-clearing",
+   "seed": 100000065386833855,
+   "mods": [
+    "IceSkates",
+    "MagicCarpet",
+    "SimpleTPA",
+    "BrainageHUD"
+   ],
+   "source": {
+    "urls": [
+     "https://wisehosting.com/minecraft-seeds/massive-icy-wall-ring"
+    ],
+    "kind": "wisehosting (Java 26.3 Verified badge)",
+    "claimed_versions": "Java 26.1 to 26.3"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "About 1,000 block long meadow valley between snow-capped mountains; flat treeless plateau in the middle.",
+   "anchor": {
+    "x": 5,
+    "z": 7,
+    "ground_y": 73,
+    "biome": "minecraft:plains"
+   },
+   "measured_512_window": {
+    "center": [
+     5,
+     7
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 18.6,
+     "ice_pct": 0.0,
+     "tree_pct": 12.0,
+     "snow_top_pct": 3.2,
+     "feature_columns": {
+      "ore": 22,
+      "lush": 10
+     },
+     "height_min": 44,
+     "height_median": 70,
+     "height_max": 165,
+     "biomes_pct": {
+      "plains": 50.9,
+      "forest": 23.7,
+      "river": 13.8,
+      "meadow": 4.4,
+      "taiga": 3.6,
+      "snowy_slopes": 1.7
+     },
+     "ground_pct": {
+      "grass_block": 61.1,
+      "water": 18.6,
+      "oak_leaves": 8.8,
+      "leaf_litter": 2.9,
+      "snow_block": 2.4,
+      "birch_leaves": 2.3
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 64,
+     "center_x": -164.0,
+     "center_z": -116.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": -960,
+     "y": null,
+     "z": 416,
+     "distance": 1046
+    },
+    "nether_fortress": {
+     "x": 336,
+     "y": null,
+     "z": 352,
+     "distance": 486
+    },
+    "bastion": {
+     "x": -272,
+     "y": null,
+     "z": -176,
+     "distance": 323
+    },
+    "basalt_deltas": {
+     "x": 160,
+     "y": 64,
+     "z": -160,
+     "distance": 226
+    },
+    "crimson_forest": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    },
+    "warped_forest": {
+     "x": -480,
+     "y": 64,
+     "z": -32,
+     "distance": 481
+    },
+    "soul_sand_valley": {
+     "x": 160,
+     "y": 64,
+     "z": -64,
+     "distance": 172
+    }
+   },
+   "parity_1_21_11_vs_26_3": null
+  },
+  {
+   "id": "clearing-flower-plains-cherry",
+   "archetype": "2-clearing",
+   "seed": -2702147056580786441,
+   "mods": [
+    "IceSkates",
+    "MagicCarpet",
+    "SimpleTPA",
+    "BrainageHUD"
+   ],
+   "source": {
+    "urls": [
+     "https://www.reddit.com/r/minecraftseeds/comments/1ny2qka/plains_surrounded_by_mountains_1219_java/"
+    ],
+    "kind": "r/minecraftseeds",
+    "claimed_versions": "Java 1.21.9 (comment of 2025-10-06)"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Plains, sunflower plains and flower forest with a river, cherry grove south, jagged and snowy peaks behind.",
+   "anchor": {
+    "x": 0,
+    "z": 0,
+    "ground_y": 94,
+    "biome": "minecraft:flower_forest"
+   },
+   "measured_512_window": {
+    "center": [
+     0,
+     0
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 7.0,
+     "ice_pct": 0.0,
+     "tree_pct": 15.7,
+     "snow_top_pct": 4.4,
+     "feature_columns": {
+      "ore": 43,
+      "dripstone": 72,
+      "lush": 1
+     },
+     "height_min": 56,
+     "height_median": 111,
+     "height_max": 192,
+     "biomes_pct": {
+      "cherry_grove": 32.7,
+      "meadow": 15.3,
+      "plains": 14.6,
+      "sunflower_plains": 12.5,
+      "flower_forest": 12.1,
+      "river": 5.5
+     },
+     "ground_pct": {
+      "grass_block": 72.1,
+      "cherry_leaves": 11.5,
+      "water": 7.0,
+      "snow_block": 3.8,
+      "oak_leaves": 3.2,
+      "stone": 0.8
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 48,
+     "center_x": -12.0,
+     "center_z": -228.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": -1264,
+     "y": null,
+     "z": -1232,
+     "distance": 1765
+    },
+    "nether_fortress": {
+     "x": -208,
+     "y": null,
+     "z": -208,
+     "distance": 294
+    },
+    "bastion": {
+     "x": 336,
+     "y": null,
+     "z": 240,
+     "distance": 412
+    },
+    "basalt_deltas": {
+     "x": 192,
+     "y": 64,
+     "z": -192,
+     "distance": 271
+    },
+    "crimson_forest": {
+     "x": -32,
+     "y": 64,
+     "z": 32,
+     "distance": 45
+    },
+    "warped_forest": {
+     "x": 96,
+     "y": 64,
+     "z": 96,
+     "distance": 135
+    },
+    "soul_sand_valley": {
+     "x": -32,
+     "y": 64,
+     "z": 0,
+     "distance": 32
+    }
+   },
+   "parity_1_21_11_vs_26_3": {
+    "seed": -2702147056580786441,
+    "label": "p-reddit-flower-plains",
+    "center": [
+     0,
+     0
+    ],
+    "window": 256,
+    "columns": 65536,
+    "same_height_pct": 87.45,
+    "same_biome_pct": 100.0,
+    "top_biome_changes": []
+   }
+  },
+  {
+   "id": "cliff-open-lush-arc",
+   "archetype": "3-cliff-ore",
+   "seed": -1940305225479694039,
+   "mods": [
+    "VeinMiner",
+    "Telekinesis"
+   ],
+   "source": {
+    "urls": [
+     "https://wisehosting.com/minecraft-seeds/open-lush-cave-arc"
+    ],
+    "kind": "wisehosting (Java 26.4 Verified badge)",
+    "claimed_versions": "Java 26.1 to 26.4"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Lush cave opened to the sky on a snowy coastal jagged-peaks plateau; the most exposed lush and ore columns of any seed measured.",
+   "anchor": {
+    "x": 55,
+    "z": 64,
+    "ground_y": 137,
+    "biome": "minecraft:jagged_peaks"
+   },
+   "measured_512_window": {
+    "center": [
+     55,
+     64
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 43.2,
+     "ice_pct": 1.2,
+     "tree_pct": 17.0,
+     "snow_top_pct": 20.4,
+     "feature_columns": {
+      "lush": 8756,
+      "ore": 241
+     },
+     "height_min": 16,
+     "height_median": 73,
+     "height_max": 221,
+     "biomes_pct": {
+      "ocean": 36.6,
+      "jagged_peaks": 14.8,
+      "jungle": 11.4,
+      "dark_forest": 10.4,
+      "grove": 7.0,
+      "bamboo_jungle": 5.8
+     },
+     "ground_pct": {
+      "water": 43.2,
+      "snow_block": 14.7,
+      "oak_leaves": 7.6,
+      "grass_block": 7.2,
+      "dark_oak_leaves": 5.0,
+      "stone": 4.9
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 32,
+     "center_x": 132.0,
+     "center_z": -44.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": -576,
+     "y": null,
+     "z": 1072,
+     "distance": 1216
+    },
+    "nether_fortress": {
+     "x": -304,
+     "y": null,
+     "z": 96,
+     "distance": 318
+    },
+    "bastion": {
+     "x": 304,
+     "y": null,
+     "z": 64,
+     "distance": 310
+    },
+    "basalt_deltas": {
+     "x": 224,
+     "y": 64,
+     "z": -192,
+     "distance": 295
+    },
+    "crimson_forest": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    },
+    "warped_forest": {
+     "x": -32,
+     "y": 64,
+     "z": -256,
+     "distance": 257
+    },
+    "soul_sand_valley": {
+     "x": 192,
+     "y": 64,
+     "z": 64,
+     "distance": 202
+    }
+   },
+   "parity_1_21_11_vs_26_3": null
+  },
+  {
+   "id": "cliff-hidden-lush-peaks",
+   "archetype": "3-cliff-ore",
+   "seed": -3856230406843526594,
+   "mods": [
+    "VeinMiner",
+    "Telekinesis"
+   ],
+   "source": {
+    "urls": [
+     "https://wisehosting.com/minecraft-seeds/huge-hidden-lush-cave"
+    ],
+    "kind": "wisehosting (Java 26.4 Verified badge)",
+    "claimed_versions": "Java 26.1 to 26.4"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Jagged peaks over spruce taiga with surface lush blocks and ore; the cave itself is below spawn.",
+   "anchor": {
+    "x": 26,
+    "z": -6,
+    "ground_y": 121,
+    "biome": "minecraft:old_growth_spruce_taiga"
+   },
+   "measured_512_window": {
+    "center": [
+     26,
+     -6
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 0.1,
+     "ice_pct": 0.0,
+     "tree_pct": 25.3,
+     "snow_top_pct": 34.9,
+     "feature_columns": {
+      "dripstone": 176,
+      "ore": 521,
+      "lush": 1863
+     },
+     "height_min": 20,
+     "height_median": 121,
+     "height_max": 255,
+     "biomes_pct": {
+      "old_growth_spruce_taiga": 29.5,
+      "old_growth_pine_taiga": 25.6,
+      "jagged_peaks": 21.6,
+      "grove": 13.2,
+      "taiga": 9.0,
+      "lush_caves": 0.5
+     },
+     "ground_pct": {
+      "spruce_leaves": 28.9,
+      "snow_block": 22.7,
+      "grass_block": 15.8,
+      "podzol": 14.2,
+      "stone": 6.6,
+      "coarse_dirt": 6.1
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 24,
+     "center_x": -200.0,
+     "center_z": -144.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": -944,
+     "y": null,
+     "z": 736,
+     "distance": 1197
+    },
+    "nether_fortress": {
+     "x": -96,
+     "y": null,
+     "z": 784,
+     "distance": 789
+    },
+    "bastion": {
+     "x": 336,
+     "y": null,
+     "z": 64,
+     "distance": 342
+    },
+    "basalt_deltas": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    },
+    "crimson_forest": {
+     "x": 128,
+     "y": 64,
+     "z": -224,
+     "distance": 257
+    },
+    "warped_forest": {
+     "x": 64,
+     "y": 64,
+     "z": -64,
+     "distance": 90
+    },
+    "soul_sand_valley": {
+     "x": -384,
+     "y": 64,
+     "z": 384,
+     "distance": 543
+    }
+   },
+   "parity_1_21_11_vs_26_3": null
+  },
+  {
+   "id": "cliff-frozen-crater-lush",
+   "archetype": "3-cliff-ore",
+   "seed": 340883181811974,
+   "mods": [
+    "VeinMiner",
+    "Telekinesis"
+   ],
+   "source": {
+    "urls": [
+     "https://wisehosting.com/minecraft-seeds/frozen-crater-lake-with-a-lush-mega-cave"
+    ],
+    "kind": "wisehosting",
+    "claimed_versions": "Java 1.20 to 1.21.10"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Frozen crater lake beside a lush cave entrance under jagged peaks and grove.",
+   "anchor": {
+    "x": 55,
+    "z": 72,
+    "ground_y": 62,
+    "biome": "minecraft:frozen_ocean"
+   },
+   "measured_512_window": {
+    "center": [
+     55,
+     72
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 14.6,
+     "ice_pct": 8.0,
+     "tree_pct": 6.3,
+     "snow_top_pct": 52.5,
+     "feature_columns": {
+      "ore": 411,
+      "lush": 1026,
+      "lava": 3
+     },
+     "height_min": 28,
+     "height_median": 122,
+     "height_max": 231,
+     "biomes_pct": {
+      "jagged_peaks": 30.7,
+      "grove": 21.8,
+      "frozen_ocean": 11.4,
+      "taiga": 11.3,
+      "stony_shore": 7.7,
+      "cold_ocean": 6.1
+     },
+     "ground_pct": {
+      "snow_block": 38.2,
+      "water": 14.6,
+      "spruce_leaves": 11.3,
+      "grass_block": 10.4,
+      "stone": 9.5,
+      "ice": 5.3
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 32,
+     "center_x": 172.0,
+     "center_z": 68.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": 64,
+     "y": null,
+     "z": -1216,
+     "distance": 1217
+    },
+    "nether_fortress": {
+     "x": 64,
+     "y": null,
+     "z": -112,
+     "distance": 128
+    },
+    "bastion": {
+     "x": 224,
+     "y": null,
+     "z": 256,
+     "distance": 340
+    },
+    "basalt_deltas": {
+     "x": -256,
+     "y": 64,
+     "z": 128,
+     "distance": 286
+    },
+    "crimson_forest": {
+     "x": -32,
+     "y": 64,
+     "z": -32,
+     "distance": 45
+    },
+    "warped_forest": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    },
+    "soul_sand_valley": {
+     "x": -384,
+     "y": 64,
+     "z": -32,
+     "distance": 385
+    }
+   },
+   "parity_1_21_11_vs_26_3": {
+    "seed": 340883181811974,
+    "label": "p-frozen-crater-lush",
+    "center": [
+     55,
+     72
+    ],
+    "window": 256,
+    "columns": 65536,
+    "same_height_pct": 83.62,
+    "same_biome_pct": 99.93,
+    "top_biome_changes": [
+     [
+      "grove -> lush_caves",
+      16
+     ],
+     [
+      "lush_caves -> taiga",
+      15
+     ],
+     [
+      "jagged_peaks -> lush_caves",
+      4
+     ],
+     [
+      "lush_caves -> jagged_peaks",
+      3
+     ],
+     [
+      "taiga -> lush_caves",
+      3
+     ]
+    ]
+   }
+  },
+  {
+   "id": "valley-range-around-ocean",
+   "archetype": "4-mountain-coast",
+   "seed": -7800234554605696708,
+   "mods": [
+    "AcceleratedDamage",
+    "SimpleHomes",
+    "SpawnCommands",
+    "ToggleSprint"
+   ],
+   "source": {
+    "urls": [
+     "https://wisehosting.com/minecraft-seeds/huge-mountain-range-around-an-ocean"
+    ],
+    "kind": "wisehosting",
+    "claimed_versions": "Java 1.19 to 1.21.11"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Snowy slopes and frozen peaks around a cold ocean, plains strip at the foot.",
+   "anchor": {
+    "x": 164,
+    "z": -9,
+    "ground_y": 87,
+    "biome": "minecraft:plains"
+   },
+   "measured_512_window": {
+    "center": [
+     164,
+     -9
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 18.5,
+     "ice_pct": 3.1,
+     "tree_pct": 0.7,
+     "snow_top_pct": 48.1,
+     "feature_columns": {
+      "ore": 279
+     },
+     "height_min": 43,
+     "height_median": 117,
+     "height_max": 254,
+     "biomes_pct": {
+      "snowy_slopes": 31.3,
+      "plains": 25.8,
+      "cold_ocean": 14.8,
+      "frozen_peaks": 13.7,
+      "jagged_peaks": 5.6,
+      "stony_shore": 4.0
+     },
+     "ground_pct": {
+      "snow_block": 38.5,
+      "grass_block": 25.2,
+      "water": 18.5,
+      "powder_snow": 5.9,
+      "stone": 5.7,
+      "packed_ice": 2.6
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 48,
+     "center_x": 52.0,
+     "center_z": -236.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": -1200,
+     "y": null,
+     "z": -928,
+     "distance": 1516
+    },
+    "nether_fortress": {
+     "x": 256,
+     "y": null,
+     "z": 272,
+     "distance": 373
+    },
+    "bastion": {
+     "x": -192,
+     "y": null,
+     "z": 208,
+     "distance": 283
+    },
+    "basalt_deltas": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    },
+    "crimson_forest": {
+     "x": 288,
+     "y": 64,
+     "z": 256,
+     "distance": 385
+    },
+    "warped_forest": {
+     "x": 96,
+     "y": 64,
+     "z": -96,
+     "distance": 135
+    },
+    "soul_sand_valley": {
+     "x": -64,
+     "y": 64,
+     "z": 64,
+     "distance": 90
+    }
+   },
+   "parity_1_21_11_vs_26_3": {
+    "seed": -7800234554605696708,
+    "label": "p-mtn-range-ocean",
+    "center": [
+     164,
+     -9
+    ],
+    "window": 256,
+    "columns": 65536,
+    "same_height_pct": 99.75,
+    "same_biome_pct": 100.0,
+    "top_biome_changes": []
+   }
+  },
+  {
+   "id": "valley-stony-peaks-range",
+   "archetype": "4-mountain-coast",
+   "seed": 100000381628293346,
+   "mods": [
+    "AcceleratedDamage",
+    "SimpleHomes",
+    "SpawnCommands",
+    "ToggleSprint"
+   ],
+   "source": {
+    "urls": [
+     "https://wisehosting.com/minecraft-seeds/stony-peak-mountain-range-with-village"
+    ],
+    "kind": "wisehosting (Java 26.4 Verified badge)",
+    "claimed_versions": "Java 26.1 to 26.4"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Stony-peaks spine at y 207 with exposed copper and iron, forest and savanna valleys on both sides, badlands to the north-east.",
+   "anchor": {
+    "x": -2,
+    "z": -4,
+    "ground_y": 207,
+    "biome": "minecraft:stony_peaks"
+   },
+   "measured_512_window": {
+    "center": [
+     -2,
+     -4
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 0.1,
+     "ice_pct": 0.0,
+     "tree_pct": 12.1,
+     "snow_top_pct": 0.0,
+     "feature_columns": {
+      "ore": 2948,
+      "dripstone": 834
+     },
+     "height_min": 63,
+     "height_median": 166,
+     "height_max": 255,
+     "biomes_pct": {
+      "stony_peaks": 43.3,
+      "forest": 20.0,
+      "savanna_plateau": 12.6,
+      "savanna": 10.5,
+      "plains": 3.7,
+      "sparse_jungle": 3.2
+     },
+     "ground_pct": {
+      "stone": 41.4,
+      "grass_block": 37.1,
+      "oak_leaves": 8.6,
+      "leaf_litter": 1.8,
+      "terracotta": 1.7,
+      "birch_leaves": 1.4
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 56,
+     "center_x": -144.0,
+     "center_z": -240.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": 1056,
+     "y": null,
+     "z": 80,
+     "distance": 1059
+    },
+    "nether_fortress": {
+     "x": 192,
+     "y": null,
+     "z": 96,
+     "distance": 214
+    },
+    "bastion": {
+     "x": -416,
+     "y": null,
+     "z": 0,
+     "distance": 416
+    },
+    "basalt_deltas": {
+     "x": 96,
+     "y": 64,
+     "z": 96,
+     "distance": 135
+    },
+    "crimson_forest": {
+     "x": 0,
+     "y": 64,
+     "z": -288,
+     "distance": 288
+    },
+    "warped_forest": {
+     "x": -160,
+     "y": 64,
+     "z": 96,
+     "distance": 186
+    },
+    "soul_sand_valley": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    }
+   },
+   "parity_1_21_11_vs_26_3": null
+  },
+  {
+   "id": "valley-meadow-strip",
+   "archetype": "4-mountain-coast",
+   "seed": 1899845621555937036,
+   "mods": [
+    "AcceleratedDamage",
+    "SimpleHomes",
+    "SpawnCommands",
+    "ToggleSprint"
+   ],
+   "source": {
+    "urls": [
+     "https://www.reddit.com/r/minecraftseeds/comments/1jia4cl/long_strip_of_meadows_outlined_with_forests/"
+    ],
+    "kind": "r/minecraftseeds",
+    "claimed_versions": "Java 1.21.4 (post of 2025-03-23, screenshots taken with shaders)"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Long meadow strip lined with forest and cherry grove, at spawn.",
+   "anchor": {
+    "x": 0,
+    "z": 0,
+    "ground_y": 131,
+    "biome": "minecraft:meadow"
+   },
+   "measured_512_window": {
+    "center": [
+     0,
+     0
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 8.8,
+     "ice_pct": 0.0,
+     "tree_pct": 17.3,
+     "snow_top_pct": 0.0,
+     "feature_columns": {
+      "ore": 42,
+      "dripstone": 73,
+      "lava": 1,
+      "lush": 1
+     },
+     "height_min": 59,
+     "height_median": 112,
+     "height_max": 152,
+     "biomes_pct": {
+      "cherry_grove": 36.0,
+      "meadow": 26.2,
+      "flower_forest": 14.6,
+      "sunflower_plains": 13.2,
+      "river": 6.7,
+      "dappled_forest": 2.6
+     },
+     "ground_pct": {
+      "grass_block": 72.2,
+      "cherry_leaves": 12.6,
+      "water": 8.8,
+      "oak_leaves": 3.1,
+      "stone": 1.2,
+      "birch_leaves": 0.6
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 56,
+     "center_x": -216.0,
+     "center_z": 80.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": 1008,
+     "y": null,
+     "z": -896,
+     "distance": 1348
+    },
+    "nether_fortress": {
+     "x": 128,
+     "y": null,
+     "z": 272,
+     "distance": 300
+    },
+    "bastion": {
+     "x": -272,
+     "y": null,
+     "z": 784,
+     "distance": 829
+    },
+    "basalt_deltas": {
+     "x": -64,
+     "y": 64,
+     "z": 160,
+     "distance": 172
+    },
+    "crimson_forest": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    },
+    "warped_forest": {
+     "x": 64,
+     "y": 64,
+     "z": -96,
+     "distance": 115
+    },
+    "soul_sand_valley": {
+     "x": 128,
+     "y": 64,
+     "z": 128,
+     "distance": 181
+    }
+   },
+   "parity_1_21_11_vs_26_3": {
+    "seed": 1899845621555937036,
+    "label": "p-reddit-meadow-strip",
+    "center": [
+     0,
+     0
+    ],
+    "window": 256,
+    "columns": 65536,
+    "same_height_pct": 89.7,
+    "same_biome_pct": 99.98,
+    "top_biome_changes": [
+     [
+      "flower_forest -> dripstone_caves",
+      5
+     ],
+     [
+      "dripstone_caves -> sunflower_plains",
+      2
+     ],
+     [
+      "dripstone_caves -> flower_forest",
+      2
+     ],
+     [
+      "sunflower_plains -> dripstone_caves",
+      1
+     ]
+    ]
+   }
+  },
+  {
+   "id": "vista-fortress-warped",
+   "archetype": "5-end-nether",
+   "seed": -8047883719325039759,
+   "mods": [
+    "FloodedEnd",
+    "DimensionStructureVariants"
+   ],
+   "source": {
+    "urls": [
+     "https://chunkscan.com/seeds/end-city"
+    ],
+    "kind": "chunkscan end-city list",
+    "claimed_versions": "Java 26.3"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Fortress 144 blocks, warped forest at the Nether origin, basalt deltas 64 and crimson forest 181 blocks away, End city about 1,030 blocks out.",
+   "anchor": {
+    "x": -336,
+    "z": 96,
+    "ground_y": 66,
+    "biome": "minecraft:forest"
+   },
+   "measured_512_window": {
+    "center": [
+     -336,
+     96
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 70.1,
+     "ice_pct": 6.5,
+     "tree_pct": 3.2,
+     "snow_top_pct": 15.5,
+     "feature_columns": {
+      "lush": 12
+     },
+     "height_min": 43,
+     "height_median": 62,
+     "height_max": 111,
+     "biomes_pct": {
+      "deep_cold_ocean": 34.6,
+      "cold_ocean": 28.0,
+      "snowy_taiga": 15.7,
+      "forest": 7.1,
+      "frozen_ocean": 3.9,
+      "river": 3.1
+     },
+     "ground_pct": {
+      "water": 70.1,
+      "grass_block": 10.6,
+      "spruce_leaves": 7.3,
+      "ice": 6.0,
+      "oak_leaves": 2.5,
+      "sand": 1.5
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 24,
+     "center_x": -464.0,
+     "center_z": 336.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": -224,
+     "y": null,
+     "z": 1008,
+     "distance": 1032
+    },
+    "nether_fortress": {
+     "x": 16,
+     "y": null,
+     "z": 144,
+     "distance": 144
+    },
+    "bastion": {
+     "x": -256,
+     "y": null,
+     "z": 672,
+     "distance": 719
+    },
+    "basalt_deltas": {
+     "x": 64,
+     "y": 64,
+     "z": 0,
+     "distance": 64
+    },
+    "crimson_forest": {
+     "x": -128,
+     "y": 64,
+     "z": -128,
+     "distance": 181
+    },
+    "warped_forest": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    },
+    "soul_sand_valley": {
+     "x": -64,
+     "y": 64,
+     "z": -224,
+     "distance": 232
+    }
+   },
+   "parity_1_21_11_vs_26_3": null
+  },
+  {
+   "id": "vista-snowy-taiga-bastion",
+   "archetype": "5-end-nether",
+   "seed": 1784399724398754901,
+   "mods": [
+    "FloodedEnd",
+    "DimensionStructureVariants"
+   ],
+   "source": {
+    "urls": [
+     "https://chunkscan.com/seeds/end-city"
+    ],
+    "kind": "chunkscan end-city list",
+    "claimed_versions": "Java 26.3"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Crimson forest at the Nether origin, bastion 226 and fortress 352 blocks away; the overworld spawn is a frozen-ocean coast (55 percent frozen ocean).",
+   "anchor": {
+    "x": 64,
+    "z": 128,
+    "ground_y": 63,
+    "biome": "minecraft:snowy_beach"
+   },
+   "measured_512_window": {
+    "center": [
+     64,
+     128
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 23.3,
+     "ice_pct": 43.6,
+     "tree_pct": 0.3,
+     "snow_top_pct": 32.2,
+     "feature_columns": {
+      "ore": 3
+     },
+     "height_min": 43,
+     "height_median": 62,
+     "height_max": 110,
+     "biomes_pct": {
+      "frozen_ocean": 55.2,
+      "snowy_taiga": 18.9,
+      "snowy_plains": 14.8,
+      "snowy_beach": 9.5,
+      "frozen_river": 1.6
+     },
+     "ground_pct": {
+      "ice": 34.1,
+      "water": 23.3,
+      "grass_block": 20.1,
+      "packed_ice": 9.4,
+      "spruce_leaves": 8.0,
+      "sand": 4.3
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 64,
+     "center_x": -92.0,
+     "center_z": 284.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": -240,
+     "y": null,
+     "z": 1024,
+     "distance": 1051
+    },
+    "nether_fortress": {
+     "x": 0,
+     "y": null,
+     "z": 352,
+     "distance": 352
+    },
+    "bastion": {
+     "x": -224,
+     "y": null,
+     "z": 32,
+     "distance": 226
+    },
+    "basalt_deltas": {
+     "x": -288,
+     "y": 64,
+     "z": -512,
+     "distance": 587
+    },
+    "crimson_forest": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    },
+    "warped_forest": {
+     "x": 32,
+     "y": 64,
+     "z": -512,
+     "distance": 512
+    },
+    "soul_sand_valley": {
+     "x": 128,
+     "y": 64,
+     "z": -128,
+     "distance": 181
+    }
+   },
+   "parity_1_21_11_vs_26_3": null
+  },
+  {
+   "id": "vista-desert-basalt",
+   "archetype": "5-end-nether",
+   "seed": 721636367723397961,
+   "mods": [
+    "FloodedEnd",
+    "DimensionStructureVariants"
+   ],
+   "source": {
+    "urls": [
+     "https://chunkscan.com/seeds/end-city"
+    ],
+    "kind": "chunkscan end-city list",
+    "claimed_versions": "Java 26.3"
+   },
+   "status": "verified-in-mc26.3 (generated and measured on the 26.3 server; source screenshots not compared)",
+   "note": "Basalt deltas at the Nether origin, warped forest 249, fortress 294, bastion 381 blocks away; End city about 1,290 blocks out.",
+   "anchor": {
+    "x": -160,
+    "z": 32,
+    "ground_y": 68,
+    "biome": "minecraft:desert"
+   },
+   "measured_512_window": {
+    "center": [
+     -160,
+     32
+    ],
+    "metrics_r256": {
+     "columns": 262144,
+     "water_pct": 45.4,
+     "ice_pct": 0.0,
+     "tree_pct": 12.4,
+     "snow_top_pct": 0.0,
+     "feature_columns": {
+      "lush": 2,
+      "ore": 8,
+      "sulfur": 14
+     },
+     "height_min": 28,
+     "height_median": 63,
+     "height_max": 102,
+     "biomes_pct": {
+      "desert": 25.1,
+      "warm_ocean": 23.2,
+      "savanna": 12.4,
+      "jungle": 9.2,
+      "forest": 8.4,
+      "lukewarm_ocean": 7.7
+     },
+     "ground_pct": {
+      "water": 45.4,
+      "sand": 19.5,
+      "grass_block": 18.6,
+      "oak_leaves": 7.0,
+      "jungle_leaves": 4.0,
+      "acacia_leaves": 1.4
+     }
+    },
+    "open_lawn": {
+     "side_blocks": 88,
+     "center_x": -200.0,
+     "center_z": 160.0
+    }
+   },
+   "locate_from_dimension_origin": {
+    "end_city": {
+     "x": -896,
+     "y": null,
+     "z": -928,
+     "distance": 1289
+    },
+    "nether_fortress": {
+     "x": -208,
+     "y": null,
+     "z": -208,
+     "distance": 294
+    },
+    "bastion": {
+     "x": 320,
+     "y": null,
+     "z": 208,
+     "distance": 381
+    },
+    "basalt_deltas": {
+     "x": 0,
+     "y": 64,
+     "z": 0,
+     "distance": 0
+    },
+    "crimson_forest": {
+     "x": 256,
+     "y": 64,
+     "z": 256,
+     "distance": 362
+    },
+    "warped_forest": {
+     "x": 192,
+     "y": 64,
+     "z": -160,
+     "distance": 249
+    },
+    "soul_sand_valley": {
+     "x": -256,
+     "y": 64,
+     "z": 192,
+     "distance": 320
+    }
+   },
+   "parity_1_21_11_vs_26_3": null
+  }
+ ]
+}

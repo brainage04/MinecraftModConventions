@@ -1,0 +1,1326 @@
+{
+ "minecraft": "26.3",
+ "resolution": [
+  1920,
+  1080
+ ],
+ "fov": 70,
+ "gui_scale": 3,
+ "hide_hud": true,
+ "camera_mode": "spectator",
+ "times_ticks": {
+  "sunrise": 23200,
+  "day": 6000,
+  "sunset": 12800
+ },
+ "pose_format": "[x, y, z, yaw, pitch] for /tp; yaw -90 is east (sunrise), 90 is west (sunset), 0 is south (+z)",
+ "preset_source": "MinecraftModConventions feat/unified-gallery-64chunk-5459 (GalleryPreset): 64 chunks = 32 vanilla + Voxy LOD, simulation distance 8, OpenGL",
+ "pregen": {
+  "tool": "Chunky 1.5.116 + C2ME on the 26.3 Fabric server",
+  "radius_blocks": 1024,
+  "measured_seconds_full_square": 153,
+  "cache_key": "seed-26.3-r64-dimension"
+ },
+ "per_shot_commands": [
+  "gamerule advance_time false",
+  "gamerule advance_weather false",
+  "time set {time}",
+  "weather clear",
+  "gamemode spectator",
+  "execute in {dimension} run tp @s {x} {y} {z} {yaw} {pitch}",
+  "F1 then F2 screenshot"
+ ],
+ "output": "previews/{world}/{shot}.png",
+ "worlds": [
+  {
+   "id": "frozen-icy-cliff-falls",
+   "seed": -6754240583840597428,
+   "archetype": "1-frozen",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      64,
+      160
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": 64,
+      "z": 160,
+      "ground_cell_y": 64,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "frozen-icy-cliff-falls-sunrise",
+       "time": 23200,
+       "pose": [
+        64,
+        72,
+        160,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "frozen-icy-cliff-falls-day",
+       "time": 6000,
+       "pose": [
+        64,
+        72,
+        160,
+        -135,
+        5
+       ]
+      },
+      {
+       "name": "frozen-icy-cliff-falls-sunset",
+       "time": 12800,
+       "pose": [
+        64,
+        72,
+        160,
+        90,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "frozen-ice-spikes-coast",
+   "seed": -2548217162743132835,
+   "archetype": "1-frozen",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      -144,
+      -48
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": -144,
+      "z": -48,
+      "ground_cell_y": 65,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "frozen-ice-spikes-coast-sunrise",
+       "time": 23200,
+       "pose": [
+        -144,
+        73,
+        -48,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "frozen-ice-spikes-coast-day",
+       "time": 6000,
+       "pose": [
+        -144,
+        73,
+        -48,
+        -180,
+        5
+       ]
+      },
+      {
+       "name": "frozen-ice-spikes-coast-sunset",
+       "time": 12800,
+       "pose": [
+        -144,
+        73,
+        -48,
+        90,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "frozen-sulfur-lake",
+   "seed": 6551893032894046009,
+   "archetype": "1-frozen",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      224,
+      96
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": 224,
+      "z": 96,
+      "ground_cell_y": 63,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "frozen-sulfur-lake-sunrise",
+       "time": 23200,
+       "pose": [
+        224,
+        71,
+        96,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "frozen-sulfur-lake-day",
+       "time": 6000,
+       "pose": [
+        224,
+        71,
+        96,
+        45,
+        5
+       ]
+      },
+      {
+       "name": "frozen-sulfur-lake-sunset",
+       "time": 12800,
+       "pose": [
+        224,
+        71,
+        96,
+        90,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "clearing-frozen-peak-ring",
+   "seed": 975447,
+   "archetype": "2-clearing",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      116,
+      -60
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": 116,
+      "z": -60,
+      "ground_cell_y": 96,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "clearing-frozen-peak-ring-sunrise",
+       "time": 23200,
+       "pose": [
+        116,
+        104,
+        -60,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "clearing-frozen-peak-ring-day",
+       "time": 6000,
+       "pose": [
+        116,
+        104,
+        -60,
+        90,
+        5
+       ]
+      },
+      {
+       "name": "clearing-frozen-peak-ring-sunset",
+       "time": 12800,
+       "pose": [
+        116,
+        104,
+        -60,
+        90,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "clearing-icy-wall-meadow",
+   "seed": 100000065386833855,
+   "archetype": "2-clearing",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      -164,
+      -116
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": -164,
+      "z": -116,
+      "ground_cell_y": 70,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "clearing-icy-wall-meadow-sunrise",
+       "time": 23200,
+       "pose": [
+        -164,
+        78,
+        -116,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "clearing-icy-wall-meadow-day",
+       "time": 6000,
+       "pose": [
+        -164,
+        78,
+        -116,
+        -68,
+        5
+       ]
+      },
+      {
+       "name": "clearing-icy-wall-meadow-sunset",
+       "time": 12800,
+       "pose": [
+        -164,
+        78,
+        -116,
+        90,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "clearing-flower-plains-cherry",
+   "seed": -2702147056580786441,
+   "archetype": "2-clearing",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      -12,
+      -228
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": -12,
+      "z": -228,
+      "ground_cell_y": 130,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "clearing-flower-plains-cherry-sunrise",
+       "time": 23200,
+       "pose": [
+        -12,
+        138,
+        -228,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "clearing-flower-plains-cherry-day",
+       "time": 6000,
+       "pose": [
+        -12,
+        138,
+        -228,
+        90,
+        5
+       ]
+      },
+      {
+       "name": "clearing-flower-plains-cherry-sunset",
+       "time": 12800,
+       "pose": [
+        -12,
+        138,
+        -228,
+        90,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cliff-open-lush-arc",
+   "seed": -1940305225479694039,
+   "archetype": "3-cliff-ore",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      55,
+      64
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": 55,
+      "z": 64,
+      "ground_cell_y": 164,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "cliff-open-lush-arc-sunrise",
+       "time": 23200,
+       "pose": [
+        55,
+        172,
+        64,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "cliff-open-lush-arc-day",
+       "time": 6000,
+       "pose": [
+        55,
+        172,
+        64,
+        90,
+        5
+       ]
+      },
+      {
+       "name": "cliff-open-lush-arc-sunset",
+       "time": 12800,
+       "pose": [
+        55,
+        172,
+        64,
+        90,
+        4
+       ]
+      },
+      {
+       "name": "cliff-open-lush-arc-day-alt1",
+       "time": 6000,
+       "pose": [
+        55,
+        172,
+        64,
+        -180,
+        5
+       ]
+      },
+      {
+       "name": "cliff-open-lush-arc-day-alt2",
+       "time": 6000,
+       "pose": [
+        55,
+        172,
+        64,
+        -90,
+        5
+       ]
+      },
+      {
+       "name": "cliff-open-lush-arc-day-alt3",
+       "time": 6000,
+       "pose": [
+        55,
+        172,
+        64,
+        0,
+        5
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cliff-hidden-lush-peaks",
+   "seed": -3856230406843526594,
+   "archetype": "3-cliff-ore",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      26,
+      -6
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": 26,
+      "z": -6,
+      "ground_cell_y": 171,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "cliff-hidden-lush-peaks-sunrise",
+       "time": 23200,
+       "pose": [
+        26,
+        179,
+        -6,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "cliff-hidden-lush-peaks-day",
+       "time": 6000,
+       "pose": [
+        26,
+        179,
+        -6,
+        158,
+        5
+       ]
+      },
+      {
+       "name": "cliff-hidden-lush-peaks-sunset",
+       "time": 12800,
+       "pose": [
+        26,
+        179,
+        -6,
+        90,
+        4
+       ]
+      },
+      {
+       "name": "cliff-hidden-lush-peaks-day-alt1",
+       "time": 6000,
+       "pose": [
+        26,
+        179,
+        -6,
+        -112,
+        5
+       ]
+      },
+      {
+       "name": "cliff-hidden-lush-peaks-day-alt2",
+       "time": 6000,
+       "pose": [
+        26,
+        179,
+        -6,
+        -22,
+        5
+       ]
+      },
+      {
+       "name": "cliff-hidden-lush-peaks-day-alt3",
+       "time": 6000,
+       "pose": [
+        26,
+        179,
+        -6,
+        68,
+        5
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "cliff-frozen-crater-lush",
+   "seed": 340883181811974,
+   "archetype": "3-cliff-ore",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      55,
+      72
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": 55,
+      "z": 72,
+      "ground_cell_y": 132,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "cliff-frozen-crater-lush-sunrise",
+       "time": 23200,
+       "pose": [
+        55,
+        140,
+        72,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "cliff-frozen-crater-lush-day",
+       "time": 6000,
+       "pose": [
+        55,
+        140,
+        72,
+        112,
+        5
+       ]
+      },
+      {
+       "name": "cliff-frozen-crater-lush-sunset",
+       "time": 12800,
+       "pose": [
+        55,
+        140,
+        72,
+        90,
+        4
+       ]
+      },
+      {
+       "name": "cliff-frozen-crater-lush-day-alt1",
+       "time": 6000,
+       "pose": [
+        55,
+        140,
+        72,
+        -158,
+        5
+       ]
+      },
+      {
+       "name": "cliff-frozen-crater-lush-day-alt2",
+       "time": 6000,
+       "pose": [
+        55,
+        140,
+        72,
+        -68,
+        5
+       ]
+      },
+      {
+       "name": "cliff-frozen-crater-lush-day-alt3",
+       "time": 6000,
+       "pose": [
+        55,
+        140,
+        72,
+        22,
+        5
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "valley-range-around-ocean",
+   "seed": -7800234554605696708,
+   "archetype": "4-mountain-coast",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      164,
+      -9
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": 164,
+      "z": -9,
+      "ground_cell_y": 133,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "valley-range-around-ocean-sunrise",
+       "time": 23200,
+       "pose": [
+        164,
+        141,
+        -9,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "valley-range-around-ocean-day",
+       "time": 6000,
+       "pose": [
+        164,
+        141,
+        -9,
+        -112,
+        5
+       ]
+      },
+      {
+       "name": "valley-range-around-ocean-sunset",
+       "time": 12800,
+       "pose": [
+        164,
+        141,
+        -9,
+        90,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "valley-stony-peaks-range",
+   "seed": 100000381628293346,
+   "archetype": "4-mountain-coast",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      -2,
+      -4
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": -2,
+      "z": -4,
+      "ground_cell_y": 225,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "valley-stony-peaks-range-sunrise",
+       "time": 23200,
+       "pose": [
+        -2,
+        233,
+        -4,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "valley-stony-peaks-range-day",
+       "time": 6000,
+       "pose": [
+        -2,
+        233,
+        -4,
+        45,
+        5
+       ]
+      },
+      {
+       "name": "valley-stony-peaks-range-sunset",
+       "time": 12800,
+       "pose": [
+        -2,
+        233,
+        -4,
+        90,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "valley-meadow-strip",
+   "seed": 1899845621555937036,
+   "archetype": "4-mountain-coast",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      0,
+      0
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": 0,
+      "z": 0,
+      "ground_cell_y": 131,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "valley-meadow-strip-sunrise",
+       "time": 23200,
+       "pose": [
+        0,
+        139,
+        0,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "valley-meadow-strip-day",
+       "time": 6000,
+       "pose": [
+        0,
+        139,
+        0,
+        -180,
+        5
+       ]
+      },
+      {
+       "name": "valley-meadow-strip-sunset",
+       "time": 12800,
+       "pose": [
+        0,
+        139,
+        0,
+        90,
+        4
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "vista-fortress-warped",
+   "seed": -8047883719325039759,
+   "archetype": "5-end-nether",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      -336,
+      96
+     ],
+     "radius_blocks": 1024
+    },
+    {
+     "dimension": "minecraft:the_end",
+     "center": [
+      -224,
+      1008
+     ],
+     "radius_blocks": 1024
+    },
+    {
+     "dimension": "minecraft:the_nether",
+     "center": [
+      0,
+      0
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": -336,
+      "z": 96,
+      "ground_cell_y": 72,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "vista-fortress-warped-sunrise",
+       "time": 23200,
+       "pose": [
+        -336,
+        80,
+        96,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "vista-fortress-warped-day",
+       "time": 6000,
+       "pose": [
+        -336,
+        80,
+        96,
+        45,
+        5
+       ]
+      },
+      {
+       "name": "vista-fortress-warped-sunset",
+       "time": 12800,
+       "pose": [
+        -336,
+        80,
+        96,
+        90,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "dimension": "minecraft:the_end",
+     "shots": [
+      {
+       "name": "vista-fortress-warped-end-city",
+       "time": null,
+       "pose": [
+        -224,
+        100,
+        1008,
+        -167,
+        10
+       ]
+      },
+      {
+       "name": "vista-fortress-warped-end-city-alt",
+       "time": null,
+       "pose": [
+        -224,
+        100,
+        1008,
+        -77,
+        10
+       ]
+      }
+     ]
+    },
+    {
+     "dimension": "minecraft:the_nether",
+     "shots": [
+      {
+       "name": "vista-fortress-warped-nether-warped_forest",
+       "time": null,
+       "pose": [
+        0,
+        70,
+        0,
+        0,
+        5
+       ]
+      },
+      {
+       "name": "vista-fortress-warped-nether-crimson_forest",
+       "time": null,
+       "pose": [
+        -128,
+        70,
+        -128,
+        0,
+        5
+       ]
+      },
+      {
+       "name": "vista-fortress-warped-nether-basalt_deltas",
+       "time": null,
+       "pose": [
+        64,
+        70,
+        0,
+        0,
+        5
+       ]
+      },
+      {
+       "name": "vista-fortress-warped-nether-nether_fortress",
+       "time": null,
+       "pose": [
+        16,
+        70,
+        144,
+        0,
+        5
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "vista-snowy-taiga-bastion",
+   "seed": 1784399724398754901,
+   "archetype": "5-end-nether",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      64,
+      128
+     ],
+     "radius_blocks": 1024
+    },
+    {
+     "dimension": "minecraft:the_end",
+     "center": [
+      -240,
+      1024
+     ],
+     "radius_blocks": 1024
+    },
+    {
+     "dimension": "minecraft:the_nether",
+     "center": [
+      32,
+      -512
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": 64,
+      "z": 128,
+      "ground_cell_y": 66,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "vista-snowy-taiga-bastion-sunrise",
+       "time": 23200,
+       "pose": [
+        64,
+        74,
+        128,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "vista-snowy-taiga-bastion-day",
+       "time": 6000,
+       "pose": [
+        64,
+        74,
+        128,
+        22,
+        5
+       ]
+      },
+      {
+       "name": "vista-snowy-taiga-bastion-sunset",
+       "time": 12800,
+       "pose": [
+        64,
+        74,
+        128,
+        90,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "dimension": "minecraft:the_end",
+     "shots": [
+      {
+       "name": "vista-snowy-taiga-bastion-end-city",
+       "time": null,
+       "pose": [
+        -240,
+        100,
+        1024,
+        -167,
+        10
+       ]
+      },
+      {
+       "name": "vista-snowy-taiga-bastion-end-city-alt",
+       "time": null,
+       "pose": [
+        -240,
+        100,
+        1024,
+        -77,
+        10
+       ]
+      }
+     ]
+    },
+    {
+     "dimension": "minecraft:the_nether",
+     "shots": [
+      {
+       "name": "vista-snowy-taiga-bastion-nether-warped_forest",
+       "time": null,
+       "pose": [
+        32,
+        70,
+        -512,
+        0,
+        5
+       ]
+      },
+      {
+       "name": "vista-snowy-taiga-bastion-nether-crimson_forest",
+       "time": null,
+       "pose": [
+        0,
+        70,
+        0,
+        0,
+        5
+       ]
+      },
+      {
+       "name": "vista-snowy-taiga-bastion-nether-basalt_deltas",
+       "time": null,
+       "pose": [
+        -288,
+        70,
+        -512,
+        0,
+        5
+       ]
+      },
+      {
+       "name": "vista-snowy-taiga-bastion-nether-nether_fortress",
+       "time": null,
+       "pose": [
+        0,
+        70,
+        352,
+        0,
+        5
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "vista-desert-basalt",
+   "seed": 721636367723397961,
+   "archetype": "5-end-nether",
+   "pregen": [
+    {
+     "dimension": "minecraft:overworld",
+     "center": [
+      -160,
+      32
+     ],
+     "radius_blocks": 1024
+    },
+    {
+     "dimension": "minecraft:the_end",
+     "center": [
+      -896,
+      -928
+     ],
+     "radius_blocks": 1024
+    },
+    {
+     "dimension": "minecraft:the_nether",
+     "center": [
+      192,
+      -160
+     ],
+     "radius_blocks": 1024
+    }
+   ],
+   "dimensions": [
+    {
+     "dimension": "minecraft:overworld",
+     "hero": {
+      "x": -160,
+      "z": 32,
+      "ground_cell_y": 68,
+      "pose_note": "camera hovers 8 blocks above the highest 32-block cell mean around it; use spectator mode so terrain cannot block it"
+     },
+     "shots": [
+      {
+       "name": "vista-desert-basalt-sunrise",
+       "time": 23200,
+       "pose": [
+        -160,
+        76,
+        32,
+        -90,
+        4
+       ]
+      },
+      {
+       "name": "vista-desert-basalt-day",
+       "time": 6000,
+       "pose": [
+        -160,
+        76,
+        32,
+        45,
+        5
+       ]
+      },
+      {
+       "name": "vista-desert-basalt-sunset",
+       "time": 12800,
+       "pose": [
+        -160,
+        76,
+        32,
+        90,
+        4
+       ]
+      }
+     ]
+    },
+    {
+     "dimension": "minecraft:the_end",
+     "shots": [
+      {
+       "name": "vista-desert-basalt-end-city",
+       "time": null,
+       "pose": [
+        -896,
+        100,
+        -928,
+        -44,
+        10
+       ]
+      },
+      {
+       "name": "vista-desert-basalt-end-city-alt",
+       "time": null,
+       "pose": [
+        -896,
+        100,
+        -928,
+        46,
+        10
+       ]
+      }
+     ]
+    },
+    {
+     "dimension": "minecraft:the_nether",
+     "shots": [
+      {
+       "name": "vista-desert-basalt-nether-warped_forest",
+       "time": null,
+       "pose": [
+        192,
+        70,
+        -160,
+        0,
+        5
+       ]
+      },
+      {
+       "name": "vista-desert-basalt-nether-crimson_forest",
+       "time": null,
+       "pose": [
+        256,
+        70,
+        256,
+        0,
+        5
+       ]
+      },
+      {
+       "name": "vista-desert-basalt-nether-basalt_deltas",
+       "time": null,
+       "pose": [
+        0,
+        70,
+        0,
+        0,
+        5
+       ]
+      },
+      {
+       "name": "vista-desert-basalt-nether-nether_fortress",
+       "time": null,
+       "pose": [
+        -208,
+        70,
+        -208,
+        0,
+        5
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
