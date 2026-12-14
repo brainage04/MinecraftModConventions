@@ -462,6 +462,49 @@ class MultiLoaderModConventionsTest {
     }
 
     @Test
+    void filmSettingsCheckFailsOnAnUndeclaredWriteInRecordingCodeAndPassesADeclaredOne() throws IOException {
+        writeFixture("both", """
+                tasks.register('verifyFilmSettingsWiring') {
+                    doLast {
+                        def check = project(":fabric").tasks.check
+                        assert check.taskDependencies.getDependencies(check)*.name.contains('checkFilmSettings')
+                    }
+                }
+                """);
+        String gallery = "fabric/src/recording/java/io/github/brainage04/fixture/Gallery.java";
+        write(gallery, """
+                package io.github.brainage04.fixture;
+                public final class Gallery {
+                    void closeUp(Object client) {
+                        client.options.fov().set(42);
+                        command(server, "time set 6400");
+                    }
+                }
+                """);
+
+        BuildResult failed = runner(":fabric:checkFilmSettings").buildAndFail();
+
+        assertEquals(TaskOutcome.FAILED, failed.task(":fabric:checkFilmSettings").getOutcome(), failed.getOutput());
+        assertTrue(failed.getOutput().contains(gallery + ":4: fov: client.options.fov().set(42);"), failed.getOutput());
+        assertTrue(failed.getOutput().contains(gallery + ":5: timeOfDay: command(server, \"time set 6400\");"),
+                failed.getOutput());
+
+        write(gallery, """
+                package io.github.brainage04.fixture;
+                public final class Gallery {
+                    void closeUp(Object client) {
+                        // film-setting: close-up of the carpet corner
+                        client.options.fov().set(42);
+                        command(server, "time set 6400"); // film-setting: the close-up is taken at midday
+                    }
+                }
+                """);
+        BuildResult held = runGradle(":fabric:checkFilmSettings", "verifyFilmSettingsWiring");
+        assertEquals(TaskOutcome.SUCCESS, held.task(":fabric:checkFilmSettings").getOutcome(), held.getOutput());
+        assertEquals(TaskOutcome.SUCCESS, held.task(":verifyFilmSettingsWiring").getOutcome(), held.getOutput());
+    }
+
+    @Test
     void recordingSourcesCompileAgainstTheModsOwnMainAndClientClasses() throws IOException {
         // The film compiles against the GameTest classpath, which the recorder's runtime helper is part
         // of; a consumer resolves the published jar, so the fixture serves a stub of it.
