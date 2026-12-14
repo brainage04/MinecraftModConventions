@@ -20,6 +20,7 @@ STOP_TIMEOUT_S = 120
 POLL_S = 0.5
 BASE_PORT = 25600
 COMMAND_GAP_S = 0.3
+C2ME_JAR_PREFIX = "c2me"
 
 
 def main() -> int:
@@ -29,9 +30,14 @@ def main() -> int:
     label, flavour, radius = sys.argv[1], sys.argv[2], int(sys.argv[3])
     base = os.path.dirname(os.path.abspath(__file__))
     run = os.path.join(base, "run-" + label)
-    os.makedirs(run + "/mods")
-    for jar in os.listdir(base + "/mods"):
-        if flavour == "vanilla" and jar.startswith("c2me"):
+    jars = os.listdir(base + "/mods")
+    if flavour == "c2me" and not any(jar.startswith(C2ME_JAR_PREFIX) for jar in jars):
+        print("the c2me arm needs a %s* jar in %s/mods" % (C2ME_JAR_PREFIX, base), file=sys.stderr)
+        return 2
+    os.mkdir(run)
+    os.mkdir(run + "/mods")
+    for jar in jars:
+        if flavour == "vanilla" and jar.startswith(C2ME_JAR_PREFIX):
             continue
         os.link(base + "/mods/" + jar, run + "/mods/" + jar)
     with open(run + "/eula.txt", "w") as eula:

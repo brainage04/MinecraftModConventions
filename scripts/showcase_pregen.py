@@ -33,7 +33,9 @@ def pregenerate(spec: dict, minecraft: str, dimension: str, mods_dir: str, serve
     run = os.path.join(out_dir, "seed%s-%s-r%d" % (spec["seed"], minecraft, pregen["radius_chunks"]))
     if os.path.exists(os.path.join(run, DONE_FILE)):
         return "cached " + run
-    os.makedirs(run + "/mods")
+    os.makedirs(out_dir, exist_ok=True)
+    os.mkdir(run)
+    os.mkdir(run + "/mods")
     for jar in os.listdir(mods_dir):
         shutil.copy2(os.path.join(mods_dir, jar), run + "/mods/" + jar)
     with open(run + "/eula.txt", "w") as eula:
@@ -92,6 +94,9 @@ def pregenerate(spec: dict, minecraft: str, dimension: str, mods_dir: str, serve
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+                state["killed"] = True
+    if state.get("killed") or proc.returncode != 0:
+        raise RuntimeError("server did not stop cleanly (exit %s); see %s/pregen.log" % (proc.returncode, run))
     with open(os.path.join(run, DONE_FILE), "w") as done:
         done.write("wall_s=%.1f %s\n" % (wall_s, state["finished"]))
     return "generated %s in %.0f s" % (run, wall_s)
