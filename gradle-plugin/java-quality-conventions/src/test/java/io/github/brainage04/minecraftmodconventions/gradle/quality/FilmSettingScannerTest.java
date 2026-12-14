@@ -150,6 +150,15 @@ class FilmSettingScannerTest {
     }
 
     @Test
+    void recognisesComputedClockRates() {
+        assertEquals(List.of("1:timeOfDay", "2:timeOfDay"), hits("""
+                command(server, "time rate " + GALLERY_TIME_RATE);
+                command(server, "time of minecraft:overworld rate %s".formatted(rate));
+                command(server, "time of minecraft:overworld query time");
+                """));
+    }
+
+    @Test
     void packSelectionAndAssignmentExcludeReads() {
         assertEquals(List.of("1:resourcePacks", "2:resourcePacks", "3:resourcePacks", "4:resourcePacks",
                 "5:incompatibleResourcePacks"), hits("""

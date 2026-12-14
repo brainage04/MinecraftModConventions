@@ -438,6 +438,37 @@ class FabricModConventionsPluginTest {
     }
 
     @Test
+    void filmSettingsCheckRejectsAnUndeclaredRecordingWriteUnderStrictQuality() throws IOException {
+        writeFixture("25", false, """
+                plugins {
+                    id '%s'
+                }
+                sourceSets.maybeCreate('recording')
+                tasks.register('verifyFilmSettingsWiring') {
+                    doLast {
+                        assert tasks.check.taskDependencies.getDependencies(tasks.check)*.name.contains('checkFilmSettings')
+                    }
+                }
+                """.formatted(BASE_PLUGIN_ID));
+        String gallery = "src/recording/java/example/Gallery.java";
+        write(gallery, """
+                package example;
+                final class Gallery {
+                    void stage() {
+                        command(server, "time pause");
+                    }
+                }
+                """);
+        BuildResult failed = runGradleAndFail("checkFilmSettings");
+        assertEquals(TaskOutcome.FAILED, failed.task(":checkFilmSettings").getOutcome(), failed.getOutput());
+        assertTrue(failed.getOutput().contains(gallery + ":4: timeOfDay:"), failed.getOutput());
+
+        BuildResult optedOut = runGradle("checkFilmSettings", "verifyFilmSettingsWiring", "-PstrictQuality=false");
+        assertEquals(TaskOutcome.SKIPPED, optedOut.task(":checkFilmSettings").getOutcome(), optedOut.getOutput());
+        assertEquals(TaskOutcome.SUCCESS, optedOut.task(":verifyFilmSettingsWiring").getOutcome(), optedOut.getOutput());
+    }
+
+    @Test
     void sideImportsCheckFailsOnClientCodeInMainAndPassesTheClientSourceSet() throws IOException {
         writeFixture("25", false, """
                 plugins {
