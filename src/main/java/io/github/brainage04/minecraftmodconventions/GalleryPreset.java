@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Options;
 
 import java.util.Properties;
@@ -51,6 +52,8 @@ public final class GalleryPreset {
         options.chatWidth().set(CHAT_WIDTH);
         options.biomeBlendRadius().set(BIOME_BLEND_RADIUS);
         options.entityDistanceScaling().set(ENTITY_DISTANCE_SCALING);
+        options.cloudStatus().set(CloudStatus.FANCY);
+        options.mipmapLevels().set(MIPMAP_LEVELS);
     }
 
     public static void applyServerProperties(Properties properties) {
