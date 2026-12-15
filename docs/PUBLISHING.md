@@ -1,5 +1,23 @@
 # Publishing
 
+## Publishing mods
+
+`mod-publishing` enables a destination only when its block is configured:
+
+```gradle
+modPublishing {
+    github { repository.set("brainage04/example-mod") }
+    modrinth { projectId.set("example-project") }
+    curseforge { projectId.set("123456") }
+}
+```
+
+`publishGithub`, `publishModrinth` and `publishCurseforge` can be retried independently. `publishMods` runs all enabled ones. The Modrinth description is synced from `README.md` and the icon from `assets/<mod_id>/icon.png`. `build` and `check` never contact these services.
+
+Use `maven-central-publishing` for libraries. See [Publish a release](#publish-a-release) for the release command.
+
+## Publishing libraries
+
 Publishing is configured for Sonatype Central via the OSSRH Staging API compatibility service, matching the HudRendererLib release setup.
 
 Before publishing, create a Sonatype Central account, verify the `io.github.brainage04` namespace, generate a Central Portal user token, and create a GPG key for signing releases.

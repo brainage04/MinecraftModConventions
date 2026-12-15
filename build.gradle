@@ -78,6 +78,10 @@ java {
 tasks.register("javadocJar", Jar) {
 	archiveClassifier = "javadoc"
 	from("README.md")
+	from("docs") {
+		include "*.md"
+		into "docs"
+	}
 }
 
 jar {

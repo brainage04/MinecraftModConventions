@@ -20,10 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The Gradle snippet of the README's "Recording on NeoForge" section extracts exactly the sources the list names. */
 @Timeout(value = 5, unit = TimeUnit.MINUTES)
 class RecordingRuntimeExtractionTest {
-    private static final String README = "../../README.md";
+    private static final String GUIDE = "../../docs/RECORDING.md";
     private static final String HEADING = "### Recording on NeoForge";
     private static final String FENCE = "```";
     private static final String LIST = "neoforge-recording-runtime.txt";
@@ -33,11 +32,11 @@ class RecordingRuntimeExtractionTest {
 
     @Test
     void theSnippetExtractsTheListedSourcesOnly() throws IOException {
-        String readme = Files.readString(Path.of(README));
-        int heading = readme.indexOf(HEADING);
-        assertTrue(heading >= 0, "the README has the section");
-        int open = readme.indexOf(FENCE + "groovy\n", heading) + (FENCE + "groovy\n").length();
-        String snippet = readme.substring(open, readme.indexOf(FENCE, open));
+        String guide = Files.readString(Path.of(GUIDE));
+        int heading = guide.indexOf(HEADING);
+        assertTrue(heading >= 0, "the recording guide has the section");
+        int open = guide.indexOf(FENCE + "groovy\n", heading) + (FENCE + "groovy\n").length();
+        String snippet = guide.substring(open, guide.indexOf(FENCE, open));
 
         Path repository = Files.createDirectories(projectDir.resolve("repository"));
         try (OutputStream file = Files.newOutputStream(repository.resolve("minecraftmodconventions-9.9.9-sources.jar"));

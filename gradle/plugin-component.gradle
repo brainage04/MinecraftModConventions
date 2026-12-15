@@ -53,6 +53,10 @@ gradlePlugin {
 tasks.register("javadocJar", Jar) {
 	archiveClassifier = "javadoc"
 	from(rootProject.file("README.md"))
+	from(rootProject.file("docs")) {
+		include "*.md"
+		into "docs"
+	}
 }
 
 tasks.named("jar", Jar) {
