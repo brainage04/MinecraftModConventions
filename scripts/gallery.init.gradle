@@ -1,6 +1,7 @@
 import groovy.json.JsonSlurper
 
-// Use the sibling scripts/gallery-headless runner with ./gradlew --no-daemon -I ../MinecraftModConventions/scripts/gallery.init.gradle.
+// Use scripts/gallery-headless [--server-egl | --vulkan-loader FILE] gamescope ./gradlew --no-daemon -I ../MinecraftModConventions/scripts/gallery.init.gradle.
+// PC gamescope 3.16.23 needs --vulkan-loader with its own libvulkan.so.1 ahead of NVIDIA EGL.
 gradle.projectsEvaluated {
     if (gradle.parent != null) return
     def fabric = rootProject.project(':fabric')

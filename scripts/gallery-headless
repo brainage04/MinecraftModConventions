@@ -14,15 +14,20 @@ if [[ ${1-} == --inside-gamescope ]]; then
     exit 0
 fi
 
-egl=/run/opengl-driver/lib/libEGL_nvidia.so.0
-[[ -r $egl ]] || { echo "Missing NVIDIA EGL driver: $egl" >&2; exit 1; }
-if [[ ${1-} == --vulkan-loader ]]; then
-    [[ -f ${2-} ]] || { echo "Missing Vulkan loader: ${2-}" >&2; exit 1; }
-    egl="$2:$egl"
-    shift 2
+driver=()
+if [[ ${1-} == --server-egl || ${1-} == --vulkan-loader ]]; then
+    egl=/run/opengl-driver/lib/libEGL_nvidia.so.0
+    [[ -r $egl ]] || { echo "Missing NVIDIA EGL driver: $egl" >&2; exit 1; }
+    if [[ $1 == --vulkan-loader ]]; then
+        [[ -f ${2-} && -r ${2-} ]] || { echo "Missing Vulkan loader: ${2-}" >&2; exit 1; }
+        egl="$2:$egl"
+        shift
+    fi
+    driver=("LD_PRELOAD=$egl")
+    shift
 fi
 if (( $# < 2 )); then
-    echo 'Usage: gallery-headless [--vulkan-loader FILE] GAMESCOPE COMMAND [ARG...]' >&2
+    echo 'Usage: gallery-headless [--server-egl | --vulkan-loader FILE] GAMESCOPE COMMAND [ARG...]' >&2
     exit 2
 fi
 compositor=$1
@@ -35,7 +40,7 @@ prlimit --core=1:1 -- unshare --user --map-current-user --mount --keep-caps bash
     set -e
     mount -t tmpfs -o mode=1777 tmpfs /tmp/.X11-unix
     exec "$@"
-' gallery env -u DISPLAY -u WAYLAND_DISPLAY LD_PRELOAD="$egl" "$compositor" \
+' gallery env -u DISPLAY -u WAYLAND_DISPLAY "${driver[@]}" "$compositor" \
     --backend headless --xwayland-count 2 -w 1920 -h 1080 -W 1920 -H 1080 -- \
     env -u LD_PRELOAD "$0" --inside-gamescope "$status" "$@"
 if ! read -r result <"$status"; then
