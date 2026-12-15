@@ -43,7 +43,6 @@ class GeneratedSourcesStyleTest {
                         + "ProductionGameTestTicker.java")), "the generator ran and Checkstyle read its output");
     }
 
-    /** A consumer's NeoForge build extracts these sources into its {@code gametest} source set (README, "Recording on NeoForge"). */
     @Test
     void theExtractedNeoForgeRecordingSourcesPassTheStyleChecks() throws IOException {
         List<String> listed = Files.readAllLines(REPO_ROOT.resolve("src/main/resources/neoforge-recording-runtime.txt"))

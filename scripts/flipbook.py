@@ -23,7 +23,7 @@ Repeats. ffmpeg reduces every frame to an ANALYSIS_WIDTH-wide RGB picture. A fra
 CHANGED_PIXELS of its pixels have a colour channel that differs by more than PIXEL_DELTA levels from the last frame
 that was drawn in its stretch (not from the frame just before it, so a slow change that adds up over many frames is
 still drawn when it passes the threshold). Repeats are listed in `index.md` as frame ranges and not drawn. Both
-thresholds come from the measurement in the README's "Flipbook" section.
+thresholds come from the measurement in the "Flipbook" section of docs/RECORDING.md.
 
 Input strip. A band sits under each row of tiles. Its columns are the tiles' columns: column c covers the time from
 tile c's frame to the next drawn frame (or the end of the stretch or of the video), so a mark's x tells which tile it
