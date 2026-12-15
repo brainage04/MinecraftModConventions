@@ -154,7 +154,8 @@ def description_problems(repo: Path, name: str, description: str) -> list[str]:
         found = True
         text = path.read_text(encoding="utf-8")
         if path.suffix == ".toml":
-            # ActionAssist build.gradle:307 expands the bare ${mod_id} dependency key.
+            # Gradle expands the bare dependency key before TOML parsing:
+            # https://github.com/brainage04/ActionAssist/blob/40e846e9349116a37a9208b39aa0296956e2bf47/build.gradle#L306-L313
             mods = tomllib.loads(text.replace("${mod_id}", "mod_id"))["mods"]
         elif path.name == "mcmod.info":
             mods = json.loads(text)
