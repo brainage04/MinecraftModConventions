@@ -12,8 +12,11 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.irisshaders.iris.Iris;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class GalleryTerrain implements FabricClientGameTest {
+    private static final Logger LOGGER = LoggerFactory.getLogger(GalleryTerrain.class);
     private static final int IMPORT_TIMEOUT_TICKS = 10 * 60 * SharedConstants.TICKS_PER_SECOND;
     private static final int CHUNKS_PER_SECTION = 16;
     private static final int RADIUS = Integer.getInteger("gallery.radius");
@@ -48,8 +51,7 @@ public final class GalleryTerrain implements FabricClientGameTest {
                         client.options.save();
                         client.gui.hud.getChat().clearMessages(true);
                     });
-            System.out.println(
-                    "Gallery: imported " + chunks + " chunks, Voxy=" + RADIUS + " Iris=" + PACK);
+            LOGGER.info("Gallery: imported {} chunks, Voxy={} Iris={}", chunks, RADIUS, PACK);
         } finally {
             importer.shutdown();
         }
