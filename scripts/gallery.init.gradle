@@ -1,6 +1,6 @@
 import groovy.json.JsonSlurper
 
-// Run with -I ../MinecraftModConventions/scripts/gallery.init.gradle inside headless gamescope.
+// Launch with scripts/gallery-headless gamescope ./gradlew -I ../MinecraftModConventions/scripts/gallery.init.gradle.
 gradle.projectsEvaluated {
     if (gradle.parent != null) return
     def fabric = rootProject.project(':fabric')
