@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Checks that a mod repository follows the shared conventions.
 
-usage: conventions_check.py REPO [--name NAME] [--template TEMPLATE]
+usage: conventions_check.py REPO [--name NAME] [--template TEMPLATE] [--github]
+
+With --github: use gh to check that the About description names the current repository
+and matches the description in each production mod manifest.
 
 Always: the repository root and docs/ hold no todo or notes file. Work is tracked in GitHub issues
 and pull requests, so a local list is deleted and its open items become issues.
@@ -24,7 +27,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 KEEP_IDENTICAL = (
@@ -126,12 +131,49 @@ def check(repo: Path, name: str, template: Path | None, exceptions: dict[str, di
     return problems
 
 
+def description_problems(repo: Path, name: str, description: str) -> list[str]:
+    problems = []
+    words = re.split(r"(?<=[a-z0-9])(?=[A-Z])|[-_ ]+", name)
+    pattern = r"\b" + r"[ _-]*".join(map(re.escape, words)) + r"\b"
+    if not re.search(pattern, description, re.IGNORECASE):
+        problems.append(f"GitHub description must name {name}: {description!r}")
+
+    found = False
+    for relative in (
+        "src/main/resources/fabric.mod.json",
+        "src/main/resources/mcmod.info",
+        "src/main/resources/META-INF/neoforge.mods.toml",
+        "fabric/src/main/resources/fabric.mod.json",
+        "neoforge/src/main/resources/META-INF/neoforge.mods.toml",
+        "src/fabric/resources/fabric.mod.json",
+        "src/neoforge/resources/META-INF/neoforge.mods.toml",
+    ):
+        path = repo / relative
+        if not path.is_file():
+            continue
+        found = True
+        text = path.read_text(encoding="utf-8")
+        if path.suffix == ".toml":
+            # ActionAssist build.gradle:307 expands the bare ${mod_id} dependency key.
+            mods = tomllib.loads(text.replace("${mod_id}", "mod_id"))["mods"]
+        elif path.name == "mcmod.info":
+            mods = json.loads(text)
+        else:
+            mods = [json.loads(text)]
+        if not mods or any(mod.get("description") != description for mod in mods):
+            problems.append(f"{relative} description differs from GitHub")
+    if not found:
+        problems.append("No production mod manifest found")
+    return problems
+
+
 def arguments(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="conventions_check.py", add_help=False, allow_abbrev=False)
     parser.error = lambda message: (print(__doc__, file=sys.stderr), sys.exit(2))  # type: ignore[assignment]
     parser.add_argument("repo")
     parser.add_argument("--name")
     parser.add_argument("--template")
+    parser.add_argument("--github", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -142,6 +184,13 @@ def main(argv: list[str]) -> int:
     template = Path(args.template).resolve() if args.template else None
     exceptions = json.loads(EXCEPTIONS_FILE.read_text(encoding="utf-8"))
     problems = check(repo, name, template, exceptions)
+    if args.github:
+        result = subprocess.run(["gh", "repo", "view", "--json", "name,description"], cwd=repo, capture_output=True, text=True)
+        if result.returncode:
+            print(f"{name}: gh repo view failed: {result.stderr.strip()}", file=sys.stderr)
+            return 2
+        about = json.loads(result.stdout)
+        problems += description_problems(repo, about["name"], about["description"] or "")
     for problem in problems:
         print(f"{name}: {problem}")
     return 1 if problems else 0

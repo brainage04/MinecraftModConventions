@@ -18,6 +18,28 @@ def write(root: Path, files: dict[str, str]) -> None:
 TEMPLATE_FILES = {relative: f"template {relative}" for relative in conventions_check.KEEP_IDENTICAL + conventions_check.WORKFLOWS}
 
 
+class DescriptionTest(unittest.TestCase):
+    def test_stale_name_even_when_the_manifest_agrees(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old = "BetterVillagerTrades improves villager trading."
+            write(root, {"src/main/resources/fabric.mod.json": json.dumps({"description": old})})
+            problems = conventions_check.description_problems(root, "SmartTrades", old)
+            self.assertIn("must name SmartTrades", problems[0])
+
+    def test_spaced_name_and_drift_in_only_one_loader(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            description = "Action Assist adds macros."
+            toml = "src/neoforge/resources/META-INF/neoforge.mods.toml"
+            write(root, {
+                "src/fabric/resources/fabric.mod.json": json.dumps({"description": description}),
+                toml: '[[mods]]\ndescription="Old"\n[[dependencies.${mod_id}]]',
+            })
+            self.assertEqual(conventions_check.description_problems(root, "ActionAssist", description),
+                             [f"{toml} description differs from GitHub"])
+
+
 class LocalListsTest(unittest.TestCase):
     def test_todo_and_notes_files_at_the_root_and_in_docs_are_found(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
