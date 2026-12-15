@@ -19,7 +19,7 @@ ActionAssist keeps its own multi-version layout (owner decision, 2026-10-01); th
 
 ### Platform contracts
 
-Common holds the gameplay code; loader modules only adapt it. No mod's `common` imports Fabric, NeoForge or Architectury packages. Remaining gaps (NPCAddons is left out because it is being rewritten; TwitchPlaysMinecraft and HudRendererLib gaps are in their own `todo.md`):
+Common holds the gameplay code. Loader modules only adapt it. No mod's `common` imports Fabric, NeoForge or Architectury packages. TwitchPlaysMinecraft and HudRendererLib list their gaps in their own `todo.md`. Remaining gaps:
 
 - [ ] BetterVillagerTrades: `MerchantScreenMixin` and `VillagerMixin` are copied into both loader modules; move them to common.
 - [ ] IceSkates: `common/.../mixin/GameRendererMixin` uses Fabric's `@Environment(EnvType.CLIENT)`; the creative-tab item lists are copied into both loaders.

@@ -170,17 +170,6 @@
       }
     },
     {
-      "name": "NPCAddons",
-      "visibility": "private",
-      "platform": "Fabric and NeoForge client",
-      "status": "active",
-      "managed": true,
-      "recording": {
-        "enabled": true,
-        "profile": "showcase"
-      }
-    },
-    {
       "name": "ProceduralDungeon",
       "visibility": "public",
       "platform": "Fabric and NeoForge",
