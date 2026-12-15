@@ -1,0 +1,60 @@
+import groovy.json.JsonSlurper
+
+// Run with -I ../MinecraftModConventions/scripts/gallery.init.gradle inside headless gamescope.
+gradle.projectsEvaluated {
+    if (gradle.parent != null) return
+    def fabric = rootProject.project(':fabric')
+    fabric.ext.galleryTerrain = true
+    def scripts = rootProject.file('../MinecraftModConventions/scripts')
+    def gallery = fabric.tasks.getByName(rootProject.name == 'BrainageHUD' ? 'captureNaturalGallery' : 'captureGallery')
+    def assets = new File(fabric.providers.environmentVariable('GALLERY_ASSETS').get())
+    def pack = new File(assets, 'shaderpacks/' + fabric.providers.environmentVariable('GALLERY_SHADER').get())
+    def catalog = new JsonSlurper().parse(new File(scripts, 'gallery-worlds.json'))
+    def world = catalog.worlds.find { rootProject.name in it.galleries }
+    if (!world || !pack.isFile()) throw new GradleException("Missing gallery world for ${rootProject.name} or pack ${pack}")
+    def radius = world.pregen.radius_chunks
+    def worlds = fabric.providers.environmentVariable('GALLERY_WORLDS').get()
+    def region = new File(worlds, "seed${world.seed}-${catalog.minecraft}-r${radius}/world/dimensions/minecraft/overworld/region")
+    if (!region.isDirectory()) throw new GradleException("Missing pregenerated region ${region}")
+    def jars = fabric.fileTree(new File(assets, 'mods')) { include '*.jar' }
+    fabric.sourceSets.recording.java.srcDir(new File(scripts, 'gallery/java'))
+    fabric.sourceSets.recording.resources.srcDir(new File(scripts, 'gallery/resources'))
+    fabric.sourceSets.recording.compileClasspath += jars
+    gallery.mods.from(jars)
+    gallery.useXVFB.set(false)
+    gallery.jvmArgs.addAll("-Dgallery.seed=${world.seed}", "-Dgallery.region=${region}", "-Dgallery.shader=${pack.name}", "-Dgallery.radius=${radius}")
+    def output = fabric.layout.buildDirectory.dir('gallery').get().asFile
+    def requested = fabric.providers.gradleProperty('galleryShots').orNull?.tokenize(',')
+    def started
+    gallery.doFirst {
+        started = System.currentTimeMillis()
+        def validation = new ProcessBuilder('python3', new File(scripts, 'gallery_check.py').path, rootProject.projectDir.path).inheritIO().start()
+        if (validation.waitFor() != 0) throw new GradleException('Gallery preset check failed')
+        def pid = ['xprop', '-root', 'GAMESCOPE_PID'].execute().text.trim().tokenize(' ').last()
+        if (!pid.isInteger() || !new File("/proc/${pid}/cmdline").text.split('\u0000--\u0000')[0].contains('--backend\u0000headless')) {
+            throw new GradleException('Gallery capture requires gamescope --backend headless')
+        }
+        def run = gallery.runDir.get().asFile
+        def config = new File(run, 'config')
+        config.mkdirs()
+        fabric.copy { from pack; into new File(run, 'shaderpacks') }
+        new File(config, 'iris.properties').text = "enableShaders=true\nshaderPack=${pack.name}\n"
+        new File(config, 'voxy-config.json').text = groovy.json.JsonOutput.toJson([
+            enabled:true, enable_rendering:true, ingest_enabled:true, section_render_distance:radius / 16, fog_mode:'FOG_AND_FADE'])
+        def options = new File(run, 'options.txt').readLines()
+        ['chatWidth:1.0', 'renderDistance:32'].each { expected ->
+            if (options.findAll { it.startsWith(expected.split(':')[0] + ':') } != [expected]) {
+                throw new GradleException("Expected ${expected} in ${run}/options.txt")
+            }
+        }
+        logger.lifecycle("Gallery ${world.id} seed=${world.seed} chatWidth=1.0 renderDistance=32 Voxy=${radius} Iris=${pack.name}")
+    }
+    gallery.doLast {
+        def fresh = fabric.fileTree(output) { include '*.png' }.files.findAll { it.lastModified() >= started }
+        def names = fresh.collect { it.name.dropRight(4) } as Set
+        if (!names || (requested && names != (requested as Set))) {
+            throw new GradleException("Missing gallery captures: requested ${requested}, produced ${names}")
+        }
+        logger.lifecycle("Gallery captures: ${names}")
+    }
+}
