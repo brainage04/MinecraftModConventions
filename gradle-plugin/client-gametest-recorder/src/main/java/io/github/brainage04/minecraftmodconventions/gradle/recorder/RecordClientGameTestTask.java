@@ -105,9 +105,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 : parsePositiveInt(fps, ClientGameTestOptions.CAPTURE_FPS_ENV);
         String gpuDisplayRequest = getRecordingDisplay().getOrElse("");
         boolean offscreen = ClientLaunchEnvironment.OFFSCREEN.equals(ClientGpuCapture.display(gpuDisplayRequest));
-        if (offscreen && !gameCapture) {
-            throw new GradleException(ClientGpuCapture.DISPLAY_ENV + "=" + ClientLaunchEnvironment.OFFSCREEN
-                    + " leaves no screen to grab, so it needs " + CAPTURE_SOURCE_ENV + "=game.");
+        String offscreenProblem = offscreenFailure(offscreen, gameCapture, System.getProperty("os.name", ""));
+        if (offscreenProblem != null) {
+            throw new GradleException(offscreenProblem);
         }
         requireTools(offscreen
                 ? List.of("ffmpeg", "ffprobe")
@@ -717,6 +717,22 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return "ffmpeg cannot encode with " + encoder + " on this host, so the client was not started ("
                 + VIDEO_ENCODER_ENV + "=" + encoder + "): " + output.strip()
                 + (encoder.equals("libx264") ? "" : ". Unset " + VIDEO_ENCODER_ENV + " to encode on the CPU with libx264.");
+    }
+
+    static String offscreenFailure(boolean offscreen, boolean gameCapture, String osName) {
+        if (!offscreen) {
+            return null;
+        }
+        String request = ClientGpuCapture.DISPLAY_ENV + "=" + ClientLaunchEnvironment.OFFSCREEN;
+        if (!osName.toLowerCase(Locale.ROOT).contains("linux")) {
+            return request + " works only on Linux, where the recorder sets SDL's offscreen video driver; this host runs "
+                    + osName + ". The client was not started.";
+        }
+        if (!gameCapture) {
+            return request + " leaves no screen to grab, so it needs " + CAPTURE_SOURCE_ENV
+                    + "=game. The client was not started.";
+        }
+        return null;
     }
 
     static String captureRateFailure(int frameRate, String gpuDisplay, String fallbackReason) {

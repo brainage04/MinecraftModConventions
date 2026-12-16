@@ -240,6 +240,22 @@ class RecordClientGameTestTaskTest {
     }
 
     @Test
+    void anOffscreenRecordingNeedsLinuxAndTheGameCapture() {
+        assertNull(RecordClientGameTestTask.offscreenFailure(true, true, "Linux"));
+        assertNull(RecordClientGameTestTask.offscreenFailure(false, false, "Mac OS X"));
+
+        String screenGrab = RecordClientGameTestTask.offscreenFailure(true, false, "Linux");
+        assertNotNull(screenGrab);
+        assertTrue(screenGrab.contains("GTR_RECORDING_CAPTURE=game"), screenGrab);
+
+        for (String os : new String[] {"Mac OS X", "Windows 11"}) {
+            String elsewhere = RecordClientGameTestTask.offscreenFailure(true, true, os);
+            assertNotNull(elsewhere, os);
+            assertTrue(elsewhere.contains("only on Linux"), elsewhere);
+        }
+    }
+
+    @Test
     void theGameCaptureStartsOnAWholeFrameOfTheEpoch() {
         assertEquals(53_834_985_352L, RecordClientGameTestTask.captureStartFrames(1_794_499_511_700_001L, 30));
         assertEquals(53_834_985_351L, RecordClientGameTestTask.captureStartFrames(1_794_499_511_700_000L, 30));
