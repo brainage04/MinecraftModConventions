@@ -135,8 +135,16 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
     private static Provider<String> recordingDisplay(Project project) {
         Provider<String> property = project.getProviders().gradleProperty(ClientGpuCapture.DISPLAY_PROPERTY);
         Provider<String> environment = project.getProviders().environmentVariable(ClientGpuCapture.DISPLAY_ENV);
-        return property.orElse(environment)
-                .orElse(hostDisplay(project).map(ClientGpuCapture.HostDisplay::display))
+        Provider<ClientGpuCapture.HostDisplay> host = hostDisplay(project);
+        return project.getProviders()
+                .provider(() -> ClientGpuCapture.resolveDisplay(
+                        property.getOrNull(),
+                        environment.getOrNull(),
+                        host.get(),
+                        System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("linux"),
+                        RecordClientGameTestTask.capturesGame(project.getProviders()
+                                .environmentVariable(RecordClientGameTestTask.CAPTURE_SOURCE_ENV)
+                                .getOrElse(RecordClientGameTestTask.DEFAULT_CAPTURE_SOURCE))))
                 .map(String::strip);
     }
 

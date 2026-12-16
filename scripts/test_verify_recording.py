@@ -68,6 +68,15 @@ class VerifyRecordingTest(unittest.TestCase):
         self.assertEqual(report["videoInfo"]["width"], 1920)
         self.assertEqual(report["videoInfo"]["height"], 1080)
 
+    def test_explicit_30fps_showcase_passes_when_requested(self) -> None:
+        video = self.root / "explicit_30fps.mp4"
+        make_test_video(video, 1920, 1080, source_fps=30, container_fps=30, duration_s=2)
+        meta = self.write_meta("explicit_30fps.json", self.valid_meta())
+
+        report = verify_recording.verify_recording(video, meta, expected_fps=30)
+
+        self.assertTrue(report["passed"], report)
+
     def test_software_crawl_4_8_fps_in_60fps_container_is_rejected(self) -> None:
         video = self.root / "iceskates_crawl.mp4"
         make_test_video(video, 1920, 1080, source_fps=5, container_fps=60, duration_s=2)

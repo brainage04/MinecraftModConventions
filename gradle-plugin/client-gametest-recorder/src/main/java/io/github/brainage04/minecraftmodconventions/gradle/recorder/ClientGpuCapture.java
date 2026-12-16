@@ -29,19 +29,27 @@ final class ClientGpuCapture {
     private static final Pattern DIMENSIONS = Pattern.compile("(?m)^\\s*dimensions:\\s*([0-9]+x[0-9]+) pixels");
     private static final Pattern ROOT_DEPTH = Pattern.compile("(?m)^\\s*depth of root window:\\s*([0-9]+)");
     private static final Pattern SOFTWARE_RENDERER = Pattern.compile(
-            "(?i)llvmpipe|softpipe|swrast|software rasterizer|microsoft basic render");
+            "(?i)llvmpipe|mesa offscreen|softpipe|swrast|software rasterizer|microsoft basic render");
 
     private ClientGpuCapture() {
     }
 
-    static String resolveDisplay(String propertyValue, String environmentValue, String hostFileValue) {
+    static String resolveDisplay(
+            String propertyValue,
+            String environmentValue,
+            HostDisplay hostDisplay,
+            boolean linux,
+            boolean gameCapture) {
         if (propertyValue != null) {
             return propertyValue.strip();
         }
         if (environmentValue != null) {
             return environmentValue.strip();
         }
-        return hostFileValue == null ? "" : hostFileValue.strip();
+        if (hostDisplay != null && !hostDisplay.display().isEmpty()) {
+            return hostDisplay.display().strip();
+        }
+        return linux && gameCapture ? ClientLaunchEnvironment.OFFSCREEN : "";
     }
 
     record HostDisplay(String display, String expectedRenderer) {

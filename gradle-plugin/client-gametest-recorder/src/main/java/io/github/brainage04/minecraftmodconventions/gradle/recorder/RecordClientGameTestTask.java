@@ -100,9 +100,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     @TaskAction
     public void record() {
         boolean gameCapture = capturesGame(env(CAPTURE_SOURCE_ENV, DEFAULT_CAPTURE_SOURCE));
-        String fps = env(ClientGameTestOptions.CAPTURE_FPS_ENV, Integer.toString(ClientGameTestOptions.DEFAULT_CAPTURE_FPS));
-        int frameRate = gameCapture ? ClientGameTestOptions.gameCaptureFrameRate(fps)
-                : parsePositiveInt(fps, ClientGameTestOptions.CAPTURE_FPS_ENV);
+        String requestedFps = env(ClientGameTestOptions.CAPTURE_FPS_ENV, "");
+        int frameRate = captureFrameRate(gameCapture, requestedFps, true);
         String gpuDisplayRequest = getRecordingDisplay().getOrElse("");
         boolean offscreen = ClientLaunchEnvironment.OFFSCREEN.equals(ClientGpuCapture.display(gpuDisplayRequest));
         String offscreenProblem = offscreenFailure(offscreen, gameCapture, System.getProperty("os.name", ""));
@@ -228,6 +227,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             xvfbProcess = display.process();
             gpuDisplay = display.gpuDisplay();
             gpuFallback = display.fallbackReason();
+            frameRate = captureFrameRate(gameCapture, requestedFps, gpuDisplay != null);
             String rateProblem = captureRateFailure(frameRate, gpuDisplay, gpuFallback);
             if (rateProblem != null) {
                 throw new RecordingPreflightException(rateProblem);
@@ -340,7 +340,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                                 grab[0], grab[1], xvfbDisplay);
                     }
                     getLogger().lifecycle("Recording display {} to {}", xvfbDisplay, output.getAbsolutePath());
-                    ffmpegCommand = captureCommand(fps, videoSize, xvfbDisplay, audioRoute.source(),
+                    ffmpegCommand = captureCommand(Integer.toString(frameRate), videoSize, xvfbDisplay, audioRoute.source(),
                             progress.getAbsolutePath(), audioProgress.getAbsolutePath(), rawCapture.getAbsolutePath(),
                             grab[0], grab[1], videoEncoder);
                 }
@@ -591,7 +591,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         gpuModel.put("fallbackReason", gpuFallback);
         gpuModel.put("active", gpuActive(gpuDisplay, glRenderer));
         metadataModel.put("gpu", gpuModel);
-        metadataModel.put("fps", fps);
+        metadataModel.put("fps", Integer.toString(frameRate));
         metadataModel.put("videoEncoder", videoEncoderName);
         metadataModel.put("clientFrameCap", ClientGameTestOptions.frameCap(gpuDisplay != null, frameRate));
         metadataModel.put("xvfbScreen", xvfbScreen);
@@ -733,6 +733,17 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                     + "=game. The client was not started.";
         }
         return null;
+    }
+
+    static int captureFrameRate(boolean gameCapture, String requestedRate, boolean cardDisplay) {
+        if (requestedRate == null || requestedRate.isBlank()) {
+            return cardDisplay
+                    ? ClientGameTestOptions.DEFAULT_CAPTURE_FPS
+                    : ClientGameTestOptions.MAX_VIRTUAL_DISPLAY_FPS;
+        }
+        return gameCapture
+                ? ClientGameTestOptions.gameCaptureFrameRate(requestedRate)
+                : parsePositiveInt(requestedRate, ClientGameTestOptions.CAPTURE_FPS_ENV);
     }
 
     static String captureRateFailure(int frameRate, String gpuDisplay, String fallbackReason) {

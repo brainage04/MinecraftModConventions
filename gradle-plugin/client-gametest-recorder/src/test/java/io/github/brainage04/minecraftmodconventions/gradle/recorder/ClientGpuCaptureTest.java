@@ -105,6 +105,7 @@ class ClientGpuCaptureTest {
     @Test
     void softwareRasterizersAreNotCards() {
         assertTrue(ClientGpuCapture.isSoftwareRenderer("llvmpipe (LLVM 21.1.8, 256 bits)"));
+        assertTrue(ClientGpuCapture.isSoftwareRenderer("Mesa Offscreen"));
         assertTrue(ClientGpuCapture.isSoftwareRenderer("softpipe (LLVM 21.1.8, 256 bits)"));
         assertTrue(ClientGpuCapture.isSoftwareRenderer("Microsoft Basic Render Driver"));
         assertFalse(ClientGpuCapture.isSoftwareRenderer("AMD Radeon RX 6600 (RADV NAVI23)"));
@@ -145,23 +146,36 @@ class ClientGpuCaptureTest {
 
     @Test
     void theGradlePropertyWinsOverTheEnvironmentAndTheHostFile() {
-        assertEquals(":2", ClientGpuCapture.resolveDisplay(":2", ":1", ":3\n"));
+        ClientGpuCapture.HostDisplay host = new ClientGpuCapture.HostDisplay(":3", "");
+        assertEquals(":2", ClientGpuCapture.resolveDisplay(":2", ":1", host, true, true));
         // A present but blank value is an explicit choice of the recorder's own virtual display.
-        assertEquals("", ClientGpuCapture.resolveDisplay("", ":1", ":3\n"));
-        assertEquals("", ClientGpuCapture.resolveDisplay(null, "", ":3\n"));
+        assertEquals("", ClientGpuCapture.resolveDisplay("", ":1", host, true, true));
+        assertEquals("", ClientGpuCapture.resolveDisplay(null, "", host, true, true));
     }
 
     @Test
     void theEnvironmentSpeaksWhenNoPropertyIsSet() {
-        assertEquals(":1", ClientGpuCapture.resolveDisplay(null, ":1", ":3\n"));
-        assertEquals("0", ClientGpuCapture.resolveDisplay(null, "0", ":3\n"));
+        ClientGpuCapture.HostDisplay host = new ClientGpuCapture.HostDisplay(":3", "");
+        assertEquals(":1", ClientGpuCapture.resolveDisplay(null, ":1", host, true, true));
+        assertEquals("0", ClientGpuCapture.resolveDisplay(null, "0", host, true, true));
     }
 
     @Test
     void theHostFileSpeaksWhenNothingElseDoes() {
-        assertEquals(":1", ClientGpuCapture.resolveDisplay(null, null, ":1\n"));
-        assertEquals("", ClientGpuCapture.resolveDisplay(null, null, null));
-        assertEquals("", ClientGpuCapture.resolveDisplay(null, null, ""));
+        assertEquals(":1", ClientGpuCapture.resolveDisplay(
+                null, null, new ClientGpuCapture.HostDisplay(":1", ""), true, true));
+    }
+
+    @Test
+    void anUnconfiguredLinuxGameCaptureDefaultsToOffscreen() {
+        assertEquals("offscreen", ClientGpuCapture.resolveDisplay(
+                null, null, ClientGpuCapture.HostDisplay.NONE, true, true));
+        assertEquals("offscreen", ClientGpuCapture.resolveDisplay(
+                null, null, new ClientGpuCapture.HostDisplay("", ""), true, true));
+        assertEquals("", ClientGpuCapture.resolveDisplay(null, null, ClientGpuCapture.HostDisplay.NONE, true, false));
+        assertEquals("", ClientGpuCapture.resolveDisplay(null, null, ClientGpuCapture.HostDisplay.NONE, false, true));
+        assertEquals("", ClientGpuCapture.resolveDisplay("", null, ClientGpuCapture.HostDisplay.NONE, true, true));
+        assertEquals("", ClientGpuCapture.resolveDisplay(null, "", ClientGpuCapture.HostDisplay.NONE, true, true));
     }
 
     @Test
@@ -176,8 +190,9 @@ class ClientGpuCaptureTest {
 
     @Test
     void aHostFileWhoseDisplayIsFalseChoosesTheVirtualDisplay() {
-        assertEquals("false", ClientGpuCapture.resolveDisplay(null, null, "false\n"));
-        assertNull(ClientGpuCapture.display(ClientGpuCapture.resolveDisplay(null, null, "false\n")));
+        ClientGpuCapture.HostDisplay host = new ClientGpuCapture.HostDisplay("false", "");
+        assertEquals("false", ClientGpuCapture.resolveDisplay(null, null, host, true, true));
+        assertNull(ClientGpuCapture.display(ClientGpuCapture.resolveDisplay(null, null, host, true, true)));
     }
 
     @Test
@@ -199,6 +214,8 @@ class ClientGpuCaptureTest {
 
         assertNotNull(ClientGpuCapture.rendererFailure("llvmpipe (LLVM 18.1.8, 256 bits)", "NVIDIA"),
                 "a software rasterizer is not the card");
+        assertNotNull(ClientGpuCapture.rendererFailure("Mesa Offscreen", ""),
+                "Mesa Offscreen is a software rasterizer");
         assertNotNull(ClientGpuCapture.rendererFailure("", "NVIDIA"), "a missing renderer proves nothing");
         assertNotNull(ClientGpuCapture.rendererFailure("NVIDIA GeForce GTX 1070 (NVIDIA)", "Intel"),
                 "another card than the host declares");

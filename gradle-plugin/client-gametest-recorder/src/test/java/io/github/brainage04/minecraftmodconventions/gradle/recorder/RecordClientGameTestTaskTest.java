@@ -351,11 +351,34 @@ class RecordClientGameTestTaskTest {
     }
 
     @Test
+    void anUnconfiguredLinuxGameCaptureUsesOffscreenAt60AndTheVirtualDisplayDefaultsTo30() {
+        String offscreen = ClientGpuCapture.resolveDisplay(
+                null, null, ClientGpuCapture.HostDisplay.NONE, true, true);
+        boolean card = ClientGpuCapture.display(offscreen) != null;
+        assertTrue(card);
+        int cardDefault = RecordClientGameTestTask.captureFrameRate(true, "", card);
+        assertEquals(60, cardDefault);
+        assertNull(RecordClientGameTestTask.captureRateFailure(cardDefault, offscreen, null));
+
+        String virtualDisplay = ClientGpuCapture.resolveDisplay(
+                "", null, ClientGpuCapture.HostDisplay.NONE, true, true);
+        boolean virtualCard = ClientGpuCapture.display(virtualDisplay) != null;
+        assertFalse(virtualCard);
+        int virtualDefault = RecordClientGameTestTask.captureFrameRate(true, "", virtualCard);
+        assertEquals(30, virtualDefault);
+        assertNull(RecordClientGameTestTask.captureRateFailure(virtualDefault, null, null));
+        int explicit60 = RecordClientGameTestTask.captureFrameRate(true, "60", virtualCard);
+        assertEquals(60, explicit60);
+        assertNotNull(RecordClientGameTestTask.captureRateFailure(explicit60, null, null));
+    }
+
+    @Test
     void aTakeWithoutANamedCardRendererIsNotReportedAsUsingTheCard() {
         assertFalse(RecordClientGameTestTask.gpuActive("offscreen", ""));
         assertFalse(RecordClientGameTestTask.gpuActive(":1", "   "));
         assertFalse(RecordClientGameTestTask.gpuActive("offscreen", null));
         assertFalse(RecordClientGameTestTask.gpuActive("offscreen", "llvmpipe (LLVM 20.1.0, 256 bits)"));
+        assertFalse(RecordClientGameTestTask.gpuActive("offscreen", "Mesa Offscreen"));
         assertFalse(RecordClientGameTestTask.gpuActive(null, "NVIDIA GeForce RTX 4070 Ti SUPER"));
         assertTrue(RecordClientGameTestTask.gpuActive("offscreen", "NVIDIA GeForce RTX 4070 Ti SUPER"));
     }
