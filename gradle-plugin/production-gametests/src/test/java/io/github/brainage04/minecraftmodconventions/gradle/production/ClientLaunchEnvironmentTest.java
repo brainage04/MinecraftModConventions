@@ -41,9 +41,20 @@ class ClientLaunchEnvironmentTest {
         Map<String, String> environment = new HashMap<>(Map.of(
                 "DISPLAY", ":90", "WAYLAND_DISPLAY", "wayland-0", "SDL_VIDEO_DRIVER", "wayland"));
 
-        ClientLaunchEnvironment.useX11(environment, "Linux");
+        ClientLaunchEnvironment.selectVideoDriver(environment, "Linux");
 
         assertEquals(Map.of("DISPLAY", ":90", "SDL_VIDEO_DRIVER", "x11"), environment);
+    }
+
+    @Test
+    void onLinuxAnOffscreenRecordingDropsEveryDisplayAndUsesSdlOffscreen() {
+        Map<String, String> environment = new HashMap<>(Map.of(
+                "DISPLAY", ":0", "WAYLAND_DISPLAY", "wayland-0", "SDL_VIDEO_DRIVER", "wayland",
+                "GTR_RECORDING_DISPLAY", "offscreen"));
+
+        ClientLaunchEnvironment.selectVideoDriver(environment, "Linux");
+
+        assertEquals(Map.of("GTR_RECORDING_DISPLAY", "offscreen", "SDL_VIDEO_DRIVER", "offscreen"), environment);
     }
 
     @Test
@@ -51,7 +62,7 @@ class ClientLaunchEnvironmentTest {
         for (String os : new String[] {"Windows 11", "Mac OS X"}) {
             Map<String, String> environment = new HashMap<>(Map.of("WAYLAND_DISPLAY", "wayland-0"));
 
-            ClientLaunchEnvironment.useX11(environment, os);
+            ClientLaunchEnvironment.selectVideoDriver(environment, os);
 
             assertEquals(Map.of("WAYLAND_DISPLAY", "wayland-0"), environment, os);
         }

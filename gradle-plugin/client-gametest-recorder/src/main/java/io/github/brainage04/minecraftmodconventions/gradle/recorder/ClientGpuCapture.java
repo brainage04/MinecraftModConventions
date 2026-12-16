@@ -1,5 +1,7 @@
 package io.github.brainage04.minecraftmodconventions.gradle.recorder;
 
+import io.github.brainage04.minecraftmodconventions.gradle.production.ClientLaunchEnvironment;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -11,7 +13,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class ClientGpuCapture {
-    static final String DISPLAY_ENV = "GTR_RECORDING_DISPLAY";
+    static final String DISPLAY_ENV = ClientLaunchEnvironment.RECORDING_DISPLAY_ENV;
     static final String DISPLAY_PROPERTY = "recordingDisplay";
     static final String DISPLAY_FILE = "/etc/gametest-recording-display";
     static final String DISPLAY_FILE_ENV = "GTR_RECORDING_DISPLAY_FILE";
@@ -89,6 +91,9 @@ final class ClientGpuCapture {
         String requested = value == null ? "" : value.strip();
         if (SOFTWARE_VALUES.contains(requested.toLowerCase(Locale.ROOT))) {
             return null;
+        }
+        if (requested.equalsIgnoreCase(ClientLaunchEnvironment.OFFSCREEN)) {
+            return ClientLaunchEnvironment.OFFSCREEN;
         }
         return requested.startsWith(":") ? requested : ":" + requested;
     }

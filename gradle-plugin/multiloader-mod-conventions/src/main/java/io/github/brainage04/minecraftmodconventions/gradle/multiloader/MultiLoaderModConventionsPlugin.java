@@ -232,7 +232,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             loom.getMods().getByName("main").sourceSet(fabricClient);
         }
         configureDefaultRunDirectories(loom);
-        useX11ForRuns(fabric);
+        selectVideoDriverForRuns(fabric);
         fabric.getTasks().matching(task -> task.getName().equals(DEVELOPMENT_GAMETEST_TASK))
                 .configureEach(task -> task.doFirst("resetGameTestWorld", _ ->
                         fabric.delete(fabric.file(loom.getRuns().getByName("gameTest").getRunDir())
@@ -356,11 +356,12 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 .configureEach(run -> run.setRunDir("run/server"));
     }
 
-    private static void useX11ForRuns(Project loader) {
+    private static void selectVideoDriverForRuns(Project loader) {
         loader.getTasks().withType(AbstractRunTask.class)
                 .matching(task -> task.getName().contains("GameTest"))
                 .configureEach(task -> task.doFirst(
-                        "useX11", running -> ClientLaunchEnvironment.useX11((AbstractRunTask) running)));
+                        "selectVideoDriver",
+                        running -> ClientLaunchEnvironment.selectVideoDriver((AbstractRunTask) running)));
     }
 
     private static void configureFabricTests(Project root, Project fabric) {
@@ -469,7 +470,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             run.runDir("run/gametest");
         });
         configureDefaultRunDirectories(loom);
-        useX11ForRuns(neoForge);
+        selectVideoDriverForRuns(neoForge);
 
         Configuration commonConfiguration = resolvableConfiguration(neoForge, "common");
         extendIfPresent(neoForge, "compileClasspath", commonConfiguration);

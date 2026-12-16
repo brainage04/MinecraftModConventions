@@ -103,7 +103,15 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         String fps = env(ClientGameTestOptions.CAPTURE_FPS_ENV, Integer.toString(ClientGameTestOptions.DEFAULT_CAPTURE_FPS));
         int frameRate = gameCapture ? ClientGameTestOptions.gameCaptureFrameRate(fps)
                 : parsePositiveInt(fps, ClientGameTestOptions.CAPTURE_FPS_ENV);
-        requireTools(gameCapture
+        String gpuDisplayRequest = getRecordingDisplay().getOrElse("");
+        boolean offscreen = ClientLaunchEnvironment.OFFSCREEN.equals(ClientGpuCapture.display(gpuDisplayRequest));
+        if (offscreen && !gameCapture) {
+            throw new GradleException(ClientGpuCapture.DISPLAY_ENV + "=" + ClientLaunchEnvironment.OFFSCREEN
+                    + " leaves no screen to grab, so it needs " + CAPTURE_SOURCE_ENV + "=game.");
+        }
+        requireTools(offscreen
+                ? List.of("ffmpeg", "ffprobe")
+                : gameCapture
                 ? List.of("ffmpeg", "ffprobe", "Xvfb", "xdpyinfo")
                 : List.of("ffmpeg", "ffprobe", "Xvfb", "xdpyinfo", "pactl"));
 
@@ -116,7 +124,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         File runDir = getRunDirectory().get().getAsFile();
         int startWaitSeconds = parsePositiveInt(env("GTR_RECORDING_START_WAIT_SECONDS", "90"), "GTR_RECORDING_START_WAIT_SECONDS");
         String xvfbScreen = env(ClientGameTestOptions.RECORDER_SCREEN_ENV, ClientGameTestOptions.DEFAULT_RECORDER_SCREEN);
-        String gpuDisplayRequest = getRecordingDisplay().getOrElse("");
         double prePadding = parsePadding(env("GTR_RECORDING_PRE_PADDING_SECONDS", "0.5"));
         double postPadding = parsePadding(env("GTR_RECORDING_POST_PADDING_SECONDS", "0.5"));
         String videoEncoderName = env(VIDEO_ENCODER_ENV, "libx264");
@@ -243,9 +250,11 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
             processEnvironment.clear();
             processEnvironment.putAll(System.getenv());
-            processEnvironment.put("DISPLAY", xvfbDisplay);
+            if (xvfbDisplay != null) {
+                processEnvironment.put("DISPLAY", xvfbDisplay);
+            }
             processEnvironment.put(ClientGpuCapture.DISPLAY_ENV, gpuDisplay == null ? "" : gpuDisplay);
-            ClientLaunchEnvironment.useX11(processEnvironment);
+            ClientLaunchEnvironment.selectVideoDriver(processEnvironment);
             processEnvironment.put(ClientGameTestOptions.RECORDER_SCREEN_ENV, xvfbScreen);
             processEnvironment.putAll(audioRoute.environment());
             processEnvironment.put("GTR_RECORDING_MANAGED_XVFB", "true");
@@ -532,9 +541,11 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                     ? "Game audio must render into the recording through an OpenAL loopback device and decode to PCM samples."
                     : "Game audio must initialize successfully on the isolated sink and decode to PCM samples.");
         }
-        if (!sdlVideoDriver.isEmpty() && !sdlVideoDriver.equals("x11")) {
-            recordingFailures.add("The client used SDL's " + sdlVideoDriver
-                    + " video driver: a recording must render on the recorder's own x11 display.");
+        String expectedVideoDriver = offscreen ? ClientLaunchEnvironment.OFFSCREEN : "x11";
+        if (!sdlVideoDriver.isEmpty() && !sdlVideoDriver.equals(expectedVideoDriver)) {
+            recordingFailures.add("The client used SDL's " + sdlVideoDriver + " video driver: this recording must render"
+                    + " with SDL's " + expectedVideoDriver + " driver"
+                    + (offscreen ? "." : " on the recorder's own display."));
         }
         if (gpuDisplay != null) {
             String rendererProblem = ClientGpuCapture.rendererFailure(glRenderer, getExpectedRenderer().getOrElse(""));
@@ -562,7 +573,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         metadataModel.put("startedAt", recordingStartedAt);
         metadataModel.put("finishedAt", DateTimeFormatter.ISO_INSTANT.format(Instant.now()));
         metadataModel.put("gradleStatus", gradleStatus);
-        metadataModel.put("captureMode", gpuDisplay == null ? "xvfb" : "x11");
+        metadataModel.put("captureMode", gpuDisplay == null ? "xvfb" : offscreen ? ClientLaunchEnvironment.OFFSCREEN : "x11");
         metadataModel.put("captureSource", gameCapture ? "game" : "x11grab");
         metadataModel.put("glRenderer", glRenderer.isEmpty() ? null : glRenderer);
         metadataModel.put("sdlVideoDriver", sdlVideoDriver.isEmpty() ? null : sdlVideoDriver);
@@ -910,6 +921,11 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     private DisplayResolution startDisplay(String requested, String configuredDisplay, String configuredScreen) {
         String gpuDisplay = ClientGpuCapture.display(requested);
+        if (ClientLaunchEnvironment.OFFSCREEN.equals(gpuDisplay)) {
+            getLogger().lifecycle("Rendering the client offscreen on the machine's graphics card through EGL, with no"
+                    + " X display or window; the capture reads the game's own picture.");
+            return new DisplayResolution(null, configuredScreen, configuredScreen, null, gpuDisplay, null, null);
+        }
         String fallback = null;
         if (gpuDisplay != null) {
             ExclusiveDisplayLock lock = null;

@@ -36,6 +36,7 @@ class ClientGpuCaptureTest {
         // :0 is the machine's own desktop display, and a runner may leave a host file line reading "0".
         assertEquals(":0", ClientGpuCapture.display("0"));
         assertEquals(":0", ClientGpuCapture.display(":0"));
+        assertEquals("offscreen", ClientGpuCapture.display(" Offscreen "));
     }
 
     @Test

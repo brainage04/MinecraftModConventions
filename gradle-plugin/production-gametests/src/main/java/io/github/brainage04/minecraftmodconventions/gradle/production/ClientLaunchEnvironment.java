@@ -11,19 +11,21 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class ClientLaunchEnvironment {
+    public static final String RECORDING_DISPLAY_ENV = "GTR_RECORDING_DISPLAY";
+    public static final String OFFSCREEN = "offscreen";
     private static final String XVFB_RUN = "xvfb-run";
 
     private ClientLaunchEnvironment() {
     }
 
-    public static void useX11(ProcessForkOptions launch) {
+    public static void selectVideoDriver(ProcessForkOptions launch) {
         Map<String, Object> environment = new HashMap<>(launch.getEnvironment());
-        useX11(environment);
+        selectVideoDriver(environment);
         launch.setEnvironment(environment);
     }
 
-    public static void useX11(Map<String, ? super String> environment) {
-        useX11(environment, System.getProperty("os.name", ""));
+    public static void selectVideoDriver(Map<String, ? super String> environment) {
+        selectVideoDriver(environment, System.getProperty("os.name", ""));
     }
 
     public static void requireXvfbRun() {
@@ -46,11 +48,16 @@ public final class ClientLaunchEnvironment {
                 + "or set productionGameTests { clientUseXvfb = false } to run on a display you provide.");
     }
 
-    static void useX11(Map<String, ? super String> environment, String osName) {
+    static void selectVideoDriver(Map<String, ? super String> environment, String osName) {
         if (!osName.toLowerCase(Locale.ROOT).contains("linux")) {
             return;
         }
         environment.remove("WAYLAND_DISPLAY");
-        environment.put("SDL_VIDEO_DRIVER", "x11");
+        if (OFFSCREEN.equals(environment.get(RECORDING_DISPLAY_ENV))) {
+            environment.remove("DISPLAY");
+            environment.put("SDL_VIDEO_DRIVER", OFFSCREEN);
+        } else {
+            environment.put("SDL_VIDEO_DRIVER", "x11");
+        }
     }
 }
