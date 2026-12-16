@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions.gradle.recorder;
 
+import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientGameTestRecorderPluginTest {
@@ -24,6 +26,16 @@ class ClientGameTestRecorderPluginTest {
         for (String off : new String[] {"0", "false", "no", "off", "", null}) {
             assertFalse(ClientGameTestRecorderPlugin.truthy(off), String.valueOf(off));
         }
+    }
+
+    @Test
+    void aBlankCaptureSourceSelectsTheGameCaptureDefault() {
+        assertTrue(ClientGameTestRecorderPlugin.gameCapture(null));
+        assertTrue(ClientGameTestRecorderPlugin.gameCapture(""));
+        assertTrue(ClientGameTestRecorderPlugin.gameCapture("   "));
+        assertTrue(ClientGameTestRecorderPlugin.gameCapture("game"));
+        assertFalse(ClientGameTestRecorderPlugin.gameCapture("x11grab"));
+        assertThrows(GradleException.class, () -> ClientGameTestRecorderPlugin.gameCapture("pipewire"));
     }
 
     @Test

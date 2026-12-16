@@ -142,10 +142,17 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                         environment.getOrNull(),
                         host.get(),
                         System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("linux"),
-                        RecordClientGameTestTask.capturesGame(project.getProviders()
+                        gameCapture(project.getProviders()
                                 .environmentVariable(RecordClientGameTestTask.CAPTURE_SOURCE_ENV)
-                                .getOrElse(RecordClientGameTestTask.DEFAULT_CAPTURE_SOURCE))))
+                                .getOrNull())))
                 .map(String::strip);
+    }
+
+    static boolean gameCapture(String captureSource) {
+        return RecordClientGameTestTask.capturesGame(
+                captureSource == null || captureSource.isBlank()
+                        ? RecordClientGameTestTask.DEFAULT_CAPTURE_SOURCE
+                        : captureSource.strip());
     }
 
     private static Provider<ClientGpuCapture.HostDisplay> hostDisplay(Project project) {

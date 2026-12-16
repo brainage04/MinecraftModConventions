@@ -988,8 +988,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                         lock.close();
                         throw new GradleException("The recording display " + gpuDisplay + " is " + screen
                                 + ", too small to record at the standard " + standard + " window and capture. Point "
-                                + ClientGpuCapture.DISPLAY_ENV + " at a display of at least that size, or unset it to"
-                                + " record on the recorder's own virtual display.");
+                                + ClientGpuCapture.DISPLAY_ENV + " at a display of at least that size, or set it to"
+                                + " an empty value to record on the recorder's own virtual display.");
                     }
                     getLogger().lifecycle("Recording X display {} ({}), which renders with the machine's graphics card.",
                             gpuDisplay, screen);
