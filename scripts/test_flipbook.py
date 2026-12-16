@@ -330,6 +330,26 @@ class FlipbookEndToEndTest(unittest.TestCase):
         self.assertEqual(self.exit, flipbook.RULE_FAILURE_STATUS)
         self.assertIn("R2 FAIL stage b:", (self.out / "flags.md").read_text(encoding="utf-8"))
 
+    def test_selecting_a_still_reports_b_failure_and_preserves_the_full_flipbook(self):
+        args = [str(self.dir / name) for name in ("film.mp4", "film.events.jsonl", "film.json")]
+        full = (self.out / "01-a-to-b.png").read_bytes()
+        for option, suffix, sheets in [(["--stage", "a"], "selected", ["01-a.png"]),
+                                       (["--no-sheets"], "checks", [])]:
+            with self.subTest(option=option), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(flipbook.main(args + option), flipbook.RULE_FAILURE_STATUS)
+                out = self.dir / f"film.{suffix}"
+                self.assertEqual(sorted(p.name for p in out.glob("*.png")), sheets)
+                for name in ("flags.md", "changed-pixels.csv", flipbook.FRAMES_FILE):
+                    self.assertEqual((out / name).read_bytes(), (self.out / name).read_bytes())
+                self.assertIn("frame 21: not on a sheet", (out / "index.md").read_text())
+                self.assertEqual((self.out / "01-a-to-b.png").read_bytes(), full)
+
+    def test_an_unknown_stage_does_not_erase_an_existing_review(self):
+        args = [str(self.dir / name) for name in ("film.mp4", "film.events.jsonl", "film.json")]
+        with self.assertRaisesRegex(SystemExit, "No recorded frames for stage: missing"):
+            flipbook.main(args + ["--out", str(self.out), "--stage", "a", "--stage", "missing"])
+        self.assertTrue((self.out / "01-a-to-b.png").is_file())
+
     def test_two_short_stages_and_the_start_of_a_longer_one_share_a_sheet_and_the_rest_is_the_next(self):
         self.assertEqual(sorted(p.name for p in self.out.glob("*.png")), ["01-a-to-b.png", "02-b.png"])
 

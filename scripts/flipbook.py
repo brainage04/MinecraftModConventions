@@ -1095,7 +1095,7 @@ def tick_at(ticks, t_ms):
 
 
 def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_changed=CHANGED_PIXELS, gui_scale=None,
-          caps=None, caption=None):
+          caps=None, caption=None, *, sheet_stages=None):
     events = read_events(events_path)
     meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
     try:
@@ -1109,6 +1109,10 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
     interval_ms = statistics.median(b - a for a, b in zip(frame_ms, frame_ms[1:])) if len(frame_ms) > 1 else 0.0
     segments = segments_from(film_stages_from(events))
     segment_of = segment_of_frames(frame_ms, segments)
+    if sheet_stages:
+        missing = sheet_stages - {segments[i].name for i in set(segment_of) if segments[i].staged}
+        if missing:
+            raise SystemExit(f"No recorded frames for stage: {', '.join(sorted(missing))}")
     analysis_height = round(ANALYSIS_WIDTH * height / width)
     decisions = classify(analysis_frames(video, ANALYSIS_WIDTH, analysis_height), segment_of, pixel_delta, min_changed)
     if len(decisions) != len(pts):
@@ -1125,11 +1129,11 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
     crops = list({crop.name: crop for group in crops_of for crop in group}.values())
     ticks = [(e["time_millis"], e["tick"], e["client_tick"]) for e in events if e["event"] == "tick"]
     tile_height = round(TILE_WIDTH * height / width / 2) * 2
-    font = find_font()
-
     video_end_ms = frame_ms[-1] + interval_ms if frame_ms else 0.0
     stretches = []
     for position, segment in enumerate(segments):
+        if sheet_stages is not None and (not segment.staged or segment.name not in sheet_stages):
+            continue
         kept = [i for i, d in enumerate(decisions) if segment_of[i] == position and d.kept]
         if not kept:
             continue
@@ -1137,6 +1141,7 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
         lanes = lanes_in(bars, marks, starts[0], ends[-1])
         stretches.append(Stretch(segment.name, segment.staged, lanes, list(zip(kept, starts, ends))))
     sheets = pack(stretches)
+    font = find_font() if sheets else None
     names = [sheet_name(number, sheet) for number, sheet in enumerate(sheets, start=1)]
     claim_out_dir(out_dir, owned, [f"{name}.png" for name in names] + [f".{name}.graph" for name in names]
                   + ["index.md", "changed-pixels.csv", FRAMES_FILE, FLAGS_FILE] + ([CROPS_DIR] if crops else [])
@@ -1202,7 +1207,7 @@ def down_entries(marks, frame_ms, images) -> list:
         count = f" ({seen[m.key, m.time_ms]} of {totals[m.key, m.time_ms]})" if totals[m.key, m.time_ms] > 1 else ""
         frame = frame_at(frame_ms, m.time_ms)
         lines.append(f"- {m.key} at tick {m.tick} (client tick {m.client_tick}), frame {frame}: "
-                     f"{image_of(images, m.time_ms) or 'outside the video'}{count}")
+                     f"{image_of(images, m.time_ms) or 'not on a sheet'}{count}")
     return lines
 
 
@@ -1220,7 +1225,7 @@ def repeated_entries(marks, frame_ms, images) -> list:
             continue
         what = ", ".join(f"{n} {names[kind][n > 1]}" for kind, n in counts.items())
         lines.append(f"- {key} at tick {group[0].tick} (client tick {group[0].client_tick}), frame "
-                     f"{frame_at(frame_ms, time_ms)}: {what}: {image_of(images, time_ms) or 'outside the video'}")
+                     f"{frame_at(frame_ms, time_ms)}: {what}: {image_of(images, time_ms) or 'not on a sheet'}")
     return lines
 
 
@@ -1229,8 +1234,9 @@ def write_index(out_dir, video, segments, segment_of, decisions, images, marks, 
     kept_total = sum(d.kept for d in decisions)
     fps = 1000.0 / interval_ms if interval_ms else 0.0
     lines = [f"# Flipbook of {Path(video).name}", "",
-             f"{total} frames at about {fps:.2f} a second, {kept_total} drawn in {len(images)} images, "
-             f"{total - kept_total} dropped as repeats.", "",
+             f"{total} frames at about {fps:.2f} a second, {total - kept_total} repeats. "
+             f"{sum(len(row['frames']) for image in images for row in image['rows'])} frames shown on "
+             f"{len(images)} sheets.", "",
              f"A frame is a repeat when fewer than {min_changed} of the pixels of its {ANALYSIS_WIDTH}-wide colour "
              f"picture have a channel more than {pixel_delta} levels away from the last drawn frame of its stretch. "
              f"A sheet holds up to {ROWS} rows of {COLUMNS} tiles, {TILE_WIDTH} px wide, labelled `f<frame> tick "
@@ -1263,7 +1269,7 @@ def write_index(out_dir, video, segments, segment_of, decisions, images, marks, 
         lines.append(f"### {segment.name}")
         lines.append("")
         lines.append(f"{'Stage' if segment.staged else 'Unstaged'}, frames {frames[0]}-{frames[-1]}: "
-                     f"{kept} drawn, {len(frames) - kept} repeats.")
+                     f"{kept} distinct, {len(frames) - kept} repeats.")
         mine = [r for r in ranges if segment_of[r[0]] == position]
         if mine:
             lines.append("")
@@ -1285,6 +1291,11 @@ def main(argv=None) -> int:
     parser.add_argument("events")
     parser.add_argument("meta")
     parser.add_argument("--out", help="output directory, default VIDEO.flipbook")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--stage", action="append", metavar="ID",
+                           help="draw sheets only for this stage (repeatable); check the whole video")
+    selection.add_argument("--no-sheets", action="store_true",
+                           help="check the whole video and save flagged crops without drawing sheets")
     parser.add_argument("--pixel-delta", type=int, default=PIXEL_DELTA,
                         help=f"levels a colour channel must differ by to count as changed (default {PIXEL_DELTA})")
     parser.add_argument("--changed-pixels", type=int, default=CHANGED_PIXELS,
@@ -1303,9 +1314,12 @@ def main(argv=None) -> int:
         if name not in CAP_CELLS:
             raise SystemExit(f"--cap {option}: {name!r} is not one of {', '.join(CAP_CELLS)}")
         caps[name] = parse_rect(rect)
-    out = args.out or str(Path(args.video).with_suffix("")) + ".flipbook"
+    sheet_stages = set(args.stage or ()) if args.stage or args.no_sheets else None
+    suffix = ".checks" if args.no_sheets else ".selected" if args.stage else ".flipbook"
+    out = args.out or str(Path(args.video).with_suffix("")) + suffix
     images, index, rule_failures = build(args.video, args.events, args.meta, out, args.pixel_delta,
-                                         args.changed_pixels, args.gui_scale, caps, args.caption_box)
+                                         args.changed_pixels, args.gui_scale, caps, args.caption_box,
+                                         sheet_stages=sheet_stages)
     print(f"flipbook: {len(images)} images, index {index}")
     for failure in rule_failures:
         print(failure)
