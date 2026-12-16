@@ -589,7 +589,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         gpuModel.put("requestedDisplay", gpuDisplayRequest.isEmpty() ? null : gpuDisplayRequest);
         gpuModel.put("display", gpuDisplay);
         gpuModel.put("fallbackReason", gpuFallback);
-        gpuModel.put("active", gpuDisplay != null && !ClientGpuCapture.isSoftwareRenderer(glRenderer));
+        gpuModel.put("active", gpuActive(gpuDisplay, glRenderer));
         metadataModel.put("gpu", gpuModel);
         metadataModel.put("fps", fps);
         metadataModel.put("videoEncoder", videoEncoderName);
@@ -736,14 +736,24 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     }
 
     static String captureRateFailure(int frameRate, String gpuDisplay, String fallbackReason) {
-        if (frameRate <= ClientGameTestOptions.DEFAULT_CAPTURE_FPS || gpuDisplay != null) {
+        if (frameRate <= ClientGameTestOptions.MAX_VIRTUAL_DISPLAY_FPS || gpuDisplay != null) {
             return null;
         }
         return ClientGameTestOptions.CAPTURE_FPS_ENV + "=" + frameRate + " needs a recording display on the card, "
                 + "and this recording got the virtual display"
                 + (fallbackReason == null ? "" : " (" + fallbackReason + ")")
-                + ", where the client presents at most " + ClientGameTestOptions.DEFAULT_CAPTURE_FPS
-                + " frames a second. The client was not started.";
+                + ", where the client presents at most " + ClientGameTestOptions.MAX_VIRTUAL_DISPLAY_FPS
+                + " frames a second. Set " + ClientGpuCapture.DISPLAY_ENV + "=" + ClientLaunchEnvironment.OFFSCREEN
+                + " to record on the card, or " + ClientGameTestOptions.CAPTURE_FPS_ENV + "="
+                + ClientGameTestOptions.MAX_VIRTUAL_DISPLAY_FPS
+                + " for the virtual display. The client was not started.";
+    }
+
+    static boolean gpuActive(String gpuDisplay, String glRenderer) {
+        return gpuDisplay != null
+                && glRenderer != null
+                && !glRenderer.isBlank()
+                && !ClientGpuCapture.isSoftwareRenderer(glRenderer);
     }
 
     static List<Integer> tornFramesToReplace(boolean cardDisplay, long firstKept, long endKept,

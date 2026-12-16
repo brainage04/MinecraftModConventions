@@ -21,7 +21,8 @@ public final class ClientGameTestOptions {
     public static final String RECORDER_SCREEN_ENV = "GTR_RECORDING_XVFB_SCREEN";
     public static final String DEFAULT_RECORDER_SCREEN = "1920x1080x24";
     public static final String CAPTURE_FPS_ENV = "GTR_RECORDING_FPS";
-    public static final int DEFAULT_CAPTURE_FPS = 30;
+    public static final int DEFAULT_CAPTURE_FPS = 60;
+    public static final int MAX_VIRTUAL_DISPLAY_FPS = 30;
     public static final int MIN_GAME_CAPTURE_FPS = 20;
     static final int UNLIMITED_FRAME_CAP = 260;
     public static final String SHOWCASE_GUI_SCALE = "3";
@@ -84,7 +85,10 @@ public final class ClientGameTestOptions {
     }
 
     public static int captureFrameRate(boolean gpuRendering, String rate) {
-        return gpuRendering && !rate.isBlank() ? parseCaptureFrameRate(rate) : DEFAULT_CAPTURE_FPS;
+        if (!gpuRendering) {
+            return MAX_VIRTUAL_DISPLAY_FPS;
+        }
+        return rate.isBlank() ? DEFAULT_CAPTURE_FPS : parseCaptureFrameRate(rate);
     }
 
     public static int gameCaptureFrameRate(String rate) {
@@ -112,7 +116,7 @@ public final class ClientGameTestOptions {
     }
 
     public static int frameCap(boolean gpuRendering, int captureFrameRate) {
-        return gpuRendering ? Math.min(UNLIMITED_FRAME_CAP, captureFrameRate) : DEFAULT_CAPTURE_FPS;
+        return gpuRendering ? Math.min(UNLIMITED_FRAME_CAP, captureFrameRate) : MAX_VIRTUAL_DISPLAY_FPS;
     }
 
     static String[] windowOfScreen(String screen) {

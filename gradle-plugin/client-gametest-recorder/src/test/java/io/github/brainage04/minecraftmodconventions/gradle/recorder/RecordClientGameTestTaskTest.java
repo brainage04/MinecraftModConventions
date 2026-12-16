@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions.gradle.recorder;
 
+import io.github.brainage04.minecraftmodconventions.gradle.production.ClientGameTestOptions;
 import org.gradle.api.GradleException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -339,9 +340,24 @@ class RecordClientGameTestTaskTest {
 
         assertTrue(failure.contains("GTR_RECORDING_FPS=60 needs a recording display on the card"), failure);
         assertTrue(failure.contains("display :1 is in use by another recording"), failure);
+        assertTrue(failure.contains("where the client presents at most 30"), failure);
+        assertTrue(failure.contains("GTR_RECORDING_DISPLAY=offscreen"), failure);
+        assertTrue(failure.contains("GTR_RECORDING_FPS=30"), failure);
         assertTrue(failure.contains("The client was not started"), failure);
         assertNull(RecordClientGameTestTask.captureRateFailure(60, ":1", null));
         assertNull(RecordClientGameTestTask.captureRateFailure(30, null, null));
+        assertNotNull(RecordClientGameTestTask.captureRateFailure(
+                ClientGameTestOptions.DEFAULT_CAPTURE_FPS, null, null));
+    }
+
+    @Test
+    void aTakeWithoutANamedCardRendererIsNotReportedAsUsingTheCard() {
+        assertFalse(RecordClientGameTestTask.gpuActive("offscreen", ""));
+        assertFalse(RecordClientGameTestTask.gpuActive(":1", "   "));
+        assertFalse(RecordClientGameTestTask.gpuActive("offscreen", null));
+        assertFalse(RecordClientGameTestTask.gpuActive("offscreen", "llvmpipe (LLVM 20.1.0, 256 bits)"));
+        assertFalse(RecordClientGameTestTask.gpuActive(null, "NVIDIA GeForce RTX 4070 Ti SUPER"));
+        assertTrue(RecordClientGameTestTask.gpuActive("offscreen", "NVIDIA GeForce RTX 4070 Ti SUPER"));
     }
 
     @Test

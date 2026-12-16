@@ -415,7 +415,7 @@ class PluginComponentIsolationTest {
     }
 
     @Test
-    void aRecordingOnACardAt60FramesASecondCapsTheClientAt60() throws IOException {
+    void aRecordingOnACardDefaultsTo60FramesASecond() throws IOException {
         writeLoomFixture(BASE_PLUGIN_ID + "'\n    id '" + RECORDER_PLUGIN_ID + "'\n    id '" + PRODUCTION_PLUGIN_ID,
                 "productionGameTests { includeFabricApiDependency = false }\n");
 
@@ -425,8 +425,7 @@ class PluginComponentIsolationTest {
                 .withEnvironment(java.util.Map.of(
                         "GTR_RECORDING_MANAGED_XVFB", "true",
                         "GTR_RECORDING_AUDIO_DEVICE", "gametest_recorder_fixture",
-                        "GTR_RECORDING_DISPLAY", ":1",
-                        "GTR_RECORDING_FPS", "60"
+                        "GTR_RECORDING_DISPLAY", ":1"
                 ))
                 .withArguments("prepareClientGameTestRun", "prepareProductionGameTestRuns")
                 .build();

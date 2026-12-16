@@ -55,9 +55,9 @@ class VerifyRecordingTest(unittest.TestCase):
         meta.update(overrides)
         return meta
 
-    def test_smooth_30fps_1080p_showcase_passes_all_gates(self) -> None:
+    def test_smooth_60fps_1080p_showcase_passes_all_gates(self) -> None:
         video = self.root / "magic_carpet.mp4"
-        make_test_video(video, 1920, 1080, source_fps=30, container_fps=30, duration_s=2)
+        make_test_video(video, 1920, 1080, source_fps=60, container_fps=60, duration_s=2)
         meta = self.write_meta("magic_carpet.json", self.valid_meta())
         options = self.root / "options.txt"
         options.write_text("guiScale:3\noverrideWidth:1920\noverrideHeight:1080\n", encoding="utf-8")
@@ -68,9 +68,9 @@ class VerifyRecordingTest(unittest.TestCase):
         self.assertEqual(report["videoInfo"]["width"], 1920)
         self.assertEqual(report["videoInfo"]["height"], 1080)
 
-    def test_software_crawl_4_8_fps_in_30fps_container_is_rejected(self) -> None:
+    def test_software_crawl_4_8_fps_in_60fps_container_is_rejected(self) -> None:
         video = self.root / "iceskates_crawl.mp4"
-        make_test_video(video, 1920, 1080, source_fps=5, container_fps=30, duration_s=2)
+        make_test_video(video, 1920, 1080, source_fps=5, container_fps=60, duration_s=2)
         meta = self.write_meta("iceskates_crawl.json", self.valid_meta())
 
         report = verify_recording.verify_recording(video, meta)
@@ -81,7 +81,7 @@ class VerifyRecordingTest(unittest.TestCase):
 
     def test_missing_or_empty_metadata_fails_closed_unless_video_only(self) -> None:
         video = self.root / "no_meta.mp4"
-        make_test_video(video, 320, 180, source_fps=30, container_fps=30, duration_s=1)
+        make_test_video(video, 320, 180, source_fps=60, container_fps=60, duration_s=1)
 
         with self.assertRaises(verify_recording.InputError):
             verify_recording.verify_recording(video, expected_width=320, expected_height=180)
@@ -114,7 +114,7 @@ class VerifyRecordingTest(unittest.TestCase):
 
     def test_gui_scale_and_mid_take_drift_fail(self) -> None:
         video = self.root / "scale_drift.mp4"
-        make_test_video(video, 320, 180, source_fps=30, container_fps=30, duration_s=1)
+        make_test_video(video, 320, 180, source_fps=60, container_fps=60, duration_s=1)
         meta_data = self.valid_meta(width=320, height=180, guiScale=2)
         meta_data["boundaries"]["perfGuiScale"] = "2"
         meta_data["boundaries"]["perfSettingsConsistent"] = "false"
@@ -133,7 +133,7 @@ class VerifyRecordingTest(unittest.TestCase):
 
     def test_software_renderer_fails_unless_explicitly_allowed(self) -> None:
         video = self.root / "llvmpipe.mp4"
-        make_test_video(video, 320, 180, source_fps=30, container_fps=30, duration_s=1)
+        make_test_video(video, 320, 180, source_fps=60, container_fps=60, duration_s=1)
         cases = [
             # Exercise SOFTWARE_RENDERER_RE directly rather than short-circuiting on perfSoftwareRenderer.
             ("Mesa Offscreen", "false"),
@@ -159,7 +159,7 @@ class VerifyRecordingTest(unittest.TestCase):
 
     def test_missing_or_whitespace_renderer_fails_even_with_allow_software_flag(self) -> None:
         video = self.root / "blank_renderer.mp4"
-        make_test_video(video, 320, 180, source_fps=30, container_fps=30, duration_s=1)
+        make_test_video(video, 320, 180, source_fps=60, container_fps=60, duration_s=1)
         for gl_value, perf_value in [(None, None), ("   ", "  "), ("", None)]:
             for sw_flag in ("false", "true"):
                 with self.subTest(gl_value=gl_value, perf_value=perf_value, sw_flag=sw_flag):
@@ -188,21 +188,21 @@ class VerifyRecordingTest(unittest.TestCase):
         fake_video = {
             "width": 1920,
             "height": 1080,
-            "totalFrames": 7500,
+            "totalFrames": 15000,
             "rawDurationSeconds": 250.0,
             "durationSeconds": 250.0,
-            "rawNominalFps": 30.0,
-            "nominalFps": 30.0,
+            "rawNominalFps": 60.0,
+            "nominalFps": 60.0,
         }
         fake_fps = {
-            "totalFrames": 7500,
+            "totalFrames": 15000,
             "uniqueFrames": 2999,
-            "droppedDuplicateFrames": 4501,
+            "droppedDuplicateFrames": 12001,
             "durationSeconds": 250.0,
-            "nominalFps": 30.0,
+            "nominalFps": 60.0,
             "rawEffectiveUniqueFps": 2999 / 250.0,
             "effectiveUniqueFps": 12.0,
-            "uniqueFrameRatio": round(2999 / 7500, 4),
+            "uniqueFrameRatio": round(2999 / 15000, 4),
         }
         with mock.patch.object(verify_recording, "probe_video_stream", return_value=fake_video), \
              mock.patch.object(verify_recording, "measure_unique_fps", return_value=fake_fps):
@@ -212,7 +212,7 @@ class VerifyRecordingTest(unittest.TestCase):
 
     def test_resolution_window_fov_and_overlay_version_mismatches_fail(self) -> None:
         video = self.root / "wrong_res.mp4"
-        make_test_video(video, 640, 360, source_fps=30, container_fps=30, duration_s=1)
+        make_test_video(video, 640, 360, source_fps=60, container_fps=60, duration_s=1)
         meta_data = self.valid_meta(width=1280, height=720, overlayStandardVersion="1")
         meta_data["boundaries"]["perfFov"] = "90"
         meta_data["boundaries"]["perfFovEffectScale"] = "1.00"
@@ -234,7 +234,7 @@ class VerifyRecordingTest(unittest.TestCase):
         self.assertEqual(status, verify_recording.EXIT_INPUT_ERROR)
 
         video = self.root / "cli_ok.mp4"
-        make_test_video(video, 320, 180, source_fps=30, container_fps=30, duration_s=1)
+        make_test_video(video, 320, 180, source_fps=60, container_fps=60, duration_s=1)
         self.write_meta("cli_ok.json", self.valid_meta(width=320, height=180))
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):

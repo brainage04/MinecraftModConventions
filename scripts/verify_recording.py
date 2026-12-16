@@ -3,15 +3,15 @@
 
 usage: verify_recording.py VIDEO.mp4 [META.json] [--options OPTIONS.txt]
                            [--min-unique-fps 12.0] [--allow-software-renderer]
-                           [--video-only] [--width 1920] [--height 1080] [--fps 30]
+                           [--video-only] [--width 1920] [--height 1080] [--fps 60]
                            [--gui-scale 3] [--fov 70]
                            [--overlay-version 2] [--json]
 
 Checks:
-  1. Video geometry & nominal FPS (ffprobe): 1920x1080 at 30 fps by default.
+  1. Video geometry & nominal FPS (ffprobe): 1920x1080 at 60 fps by default.
   2. Effective unique-FPS gate (ffmpeg -vf mpdecimate): rejects software-crawl recordings
      whose duplicated frames yield low real unique FPS (e.g. 4.8 fps) while passing true
-     30 fps showcase takes, using unrounded duration and frame-rate math.
+     60 fps showcase takes, using unrounded duration and frame-rate math.
   3. Hardware renderer check (from metadata glRenderer / boundaries.perfRenderer): fails
      closed if renderer is missing or is a software rasterizer (llvmpipe, mesa offscreen,
      softpipe, swrast, Microsoft Basic Render) unless --allow-software-renderer is passed.
@@ -42,7 +42,7 @@ EXIT_INPUT_ERROR = 2
 
 SHOWCASE_WIDTH = 1920
 SHOWCASE_HEIGHT = 1080
-SHOWCASE_FPS = 30
+SHOWCASE_FPS = 60
 SHOWCASE_FPS_TOLERANCE = 1.0
 SHOWCASE_GUI_SCALE = 3
 SHOWCASE_FOV = 70
