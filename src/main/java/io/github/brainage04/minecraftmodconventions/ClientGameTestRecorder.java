@@ -26,6 +26,9 @@ public final class ClientGameTestRecorder {
                 && client.level != null && !ClientGameTestRecordingSession.isStarted()) {
             throw new IllegalStateException("Start recording before connecting to a world.");
         }
+        if (GameTestRecorderEnvironment.isFilm() && RuntimeChecks.isFilmActive()) {
+            return;
+        }
         ClientGameTestRecordingHud.clear();
         InputOverlay.clear();
         if (GameTestRecorderEnvironment.isFilm()) {

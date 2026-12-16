@@ -51,6 +51,7 @@ public final class RuntimeChecks {
     private static final int[] nextHotbarConsumeTicks = new int[Inventory.SELECTION_SIZE];
     private static boolean useClickOpen;
     private static int useClickRequests;
+    private static boolean profileHeld;
     private static boolean registered;
 
     enum Role {
@@ -82,6 +83,7 @@ public final class RuntimeChecks {
         Arrays.fill(carriedItemSendsThisTick, 0);
         Arrays.fill(nextHotbarConsumeTicks, 0);
         useClickOpen = false;
+        profileHeld = false;
         clientSeenServerTick = serverTick;
         active = true;
     }
@@ -131,6 +133,7 @@ public final class RuntimeChecks {
             }
         } finally {
             active = false;
+            profileHeld = false;
         }
     }
 
@@ -167,6 +170,7 @@ public final class RuntimeChecks {
         Arrays.fill(carriedItemSendsThisTick, 0);
         Arrays.fill(nextHotbarConsumeTicks, 0);
         useClickOpen = false;
+        profileHeld = false;
     }
 
     static void setGuardTimeoutNanos(long nanos) {
@@ -183,6 +187,10 @@ public final class RuntimeChecks {
 
     static boolean isStageOpen() {
         return active && checks.isOpen();
+    }
+
+    static boolean isFilmActive() {
+        return active;
     }
 
     static void serverTickStarted(int tick) {
@@ -232,7 +240,7 @@ public final class RuntimeChecks {
     }
 
     static void holdProfile(Minecraft client) {
-        if (!active) {
+        if (!active || profileHeld) {
             return;
         }
         FilmProfileOptions.read(client, observedSettings);
@@ -240,7 +248,11 @@ public final class RuntimeChecks {
     }
 
     static long holdSettings(long[] launch) {
-        return active ? checks.beginProfile(launch) : 0;
+        if (!active || profileHeld) {
+            return 0;
+        }
+        profileHeld = true;
+        return checks.beginProfile(launch);
     }
 
     static long observeSettings(long[] current) {

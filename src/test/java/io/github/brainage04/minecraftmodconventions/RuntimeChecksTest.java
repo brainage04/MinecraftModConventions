@@ -181,6 +181,22 @@ class RuntimeChecksTest {
     }
 
     @Test
+    void aRepeatStartKeepsTheTakesChecksAndOptOuts() {
+        RuntimeChecks.holdSettings(FilmProfileTestValues.launched());
+        RuntimeChecks.allowSetting(FilmProfile.CAMERA_TYPE, "the film is shot in third person", true);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        long[] client = FilmProfileTestValues.launched();
+        client[FilmProfile.CAMERA_TYPE.ordinal()] = 1;
+
+        assertEquals(0, RuntimeChecks.holdSettings(client));
+        assertTrue(RuntimeChecks.isStageOpen());
+        assertTrue(RuntimeChecks.isFilmActive());
+        assertEquals(0, RuntimeChecks.observeSettings(client));
+        RuntimeChecks.close(STAGE);
+        RuntimeChecks.endFilm();
+    }
+
+    @Test
     void aSettingOptedOutOfForTheTakeNeverFailsIt() {
         RuntimeChecks.holdSettings(FilmProfileTestValues.launched());
         RuntimeChecks.allowSetting(FilmProfile.CAMERA_TYPE, "the film is shot in third person", true);

@@ -117,6 +117,32 @@ class ClientGameTestRecorderStepTest {
     }
 
     @Test
+    void aRepeatStartKeepsTheTakesChecksAndOptOuts() {
+        RuntimeChecks.reset();
+        System.setProperty(GameTestRecorderEnvironment.FILM_PROPERTY, "true");
+        try {
+            ClientGameTestRecorder.prepareRecording(null);
+            RuntimeChecks.holdSettings(FilmProfileTestValues.launched());
+            RuntimeChecks.allowSetting(FilmProfile.CAMERA_TYPE, "the film is shot in third person", true);
+            long[] client = FilmProfileTestValues.launched();
+            client[FilmProfile.CAMERA_TYPE.ordinal()] = 1;
+            assertEquals(0, RuntimeChecks.observeSettings(client));
+            ClientGameTestRecordingHud.showStep("a", "First step", "");
+
+            ClientGameTestRecorder.prepareRecording(null);
+            assertEquals(0, RuntimeChecks.holdSettings(client));
+
+            AssertionError failure = assertThrows(AssertionError.class,
+                    () -> ClientGameTestRecordingHud.showStep("b", "Second step", ""));
+            assertTrue(failure.getMessage().startsWith("R2 FAIL stage a:"), failure.getMessage());
+            assertEquals(0, RuntimeChecks.observeSettings(client));
+        } finally {
+            System.clearProperty(GameTestRecorderEnvironment.FILM_PROPERTY);
+            RuntimeChecks.reset();
+        }
+    }
+
+    @Test
     void aPlainClientTestThatStartsARecordingIsNotChecked() {
         RuntimeChecks.reset();
         ClientGameTestRecorder.prepareRecording(null);
