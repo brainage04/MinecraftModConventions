@@ -442,6 +442,27 @@ class ModPublishingPluginTest {
     }
 
     @Test
+    void rejectsNonPngModrinthIcon() throws Exception {
+        Files.write(
+                projectDirectory.resolve("icon.jpg"),
+                pngBytes(512, 512, 0)
+        );
+        writeBuildFile("""
+                github.repository = 'brainage04/publisher-fixture'
+                modrinth {
+                    token = 'fixture-token'
+                    apiEndpoint = 'http://127.0.0.1:1'
+                    iconFile = file('icon.jpg')
+                }
+                """, "");
+
+        BuildResult result = runGradleAndFail("syncModrinthIcon");
+
+        assertTrue(result.getOutput().contains("Modrinth icon must be a PNG file"));
+        assertTrue(result.getOutput().contains("icon.jpg"));
+    }
+
+    @Test
     void rejectsModrinthIconThatDiffersFromDocsIcon() throws Exception {
         Files.write(
                 projectDirectory.resolve("src/main/resources/assets/publisher_fixture/icon.png"),

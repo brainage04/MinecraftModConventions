@@ -6,8 +6,8 @@ usage: normalize_mod_icon.py REPO [--source PATH] [--check]
 docs/icon/icon.png is the master: a 512x512 8-bit RGBA non-interlaced PNG no larger than
 524288 bytes. Every in-jar assets/<mod_id>/icon.png is written byte-identical to it.
 A larger square master is downscaled with Lanczos; an icon smaller than 512x512 is refused
-because upscaling it would blur it. Use --source when docs/icon/icon.png does not exist yet.
-With --check nothing is written; exit status 1 means a copy would change.
+because upscaling it would blur it. Use --source to create or replace docs/icon/icon.png from
+another master. With --check nothing is written; exit status 1 means a copy would change.
 """
 from __future__ import annotations
 
@@ -37,13 +37,29 @@ def png_summary(data: bytes) -> str:
 
 def normalized_png(source: Path) -> bytes:
     try:
+        raw = source.read_bytes()
+    except OSError as exc:
+        raise SystemExit(f"Cannot read {source}: {exc}") from exc
+    if len(raw) >= 24 and raw[:8] == conventions_check.PNG_SIGNATURE:
+        width = int.from_bytes(raw[16:20], "big")
+        height = int.from_bytes(raw[20:24], "big")
+        if width != height:
+            raise SystemExit(f"{source}: {width}x{height} is not square; provide a square master")
+        if width < ICON_SIZE:
+            raise SystemExit(
+                f"{source}: {width}x{height} is smaller than {ICON_SIZE}x{ICON_SIZE}; "
+                "refusing to upscale a low-resolution icon. Regenerate the master at 512x512 or larger."
+            )
+        if conventions_check.png_icon_problem(str(source), raw) is None:
+            return raw
+    try:
         from PIL import Image
     except ImportError as exc:
         raise SystemExit(
             "Pillow is required to resize icons; install Pillow or run with PYTHONPATH set to a Pillow site-packages"
         ) from exc
     try:
-        with Image.open(source) as image:
+        with Image.open(io.BytesIO(raw)) as image:
             width, height = image.size
             if width != height:
                 raise SystemExit(f"{source}: {width}x{height} is not square; provide a square master")
@@ -93,14 +109,8 @@ def main(argv: list[str]) -> int:
     planned: dict[Path, bytes] = {}
     messages: list[str] = []
 
-    if not docs_icon.is_file():
-        if not args.source:
-            print(
-                f"{repo}: docs/icon/icon.png is missing; pass --source with a >=512x512 master "
-                "or regenerate the icon art first",
-                file=sys.stderr,
-            )
-            return 1
+    source_data: bytes | None = None
+    if args.source:
         source = Path(args.source)
         if not source.is_absolute():
             candidate = repo / source
@@ -108,35 +118,53 @@ def main(argv: list[str]) -> int:
         if not source.is_file():
             print(f"{repo}: source icon {source} does not exist", file=sys.stderr)
             return 1
-        data = normalized_png(source)
-        planned[docs_icon] = data
-        messages.append(f"{docs_icon.relative_to(repo)}: new {png_summary(data)} from {source}")
+        source_data = normalized_png(source)
+        had_docs = docs_icon.is_file()
+        if not had_docs or docs_icon.read_bytes() != source_data:
+            planned[docs_icon] = source_data
+            action = "new" if not had_docs else "normalized to"
+            messages.append(f"{docs_icon.relative_to(repo)}: {action} {png_summary(source_data)} from {source}")
         for target in base_targets(repo):
-            if not target.is_file() or target.read_bytes() != data:
-                planned[target] = data
-                messages.append(f"{target.relative_to(repo)}: sync {png_summary(data)}")
-    else:
-        pairs = conventions_check.icon_pairs(repo)
-        if not pairs:
-            print(f"{repo}: docs/icon/icon.png could not be paired with in-jar icons", file=sys.stderr)
-            return 1
-        for docs_path, targets in pairs:
-            docs_relative = docs_path.relative_to(repo).as_posix()
-            data = docs_path.read_bytes()
-            if conventions_check.png_icon_problem(docs_relative, data) is not None:
-                data = normalized_png(docs_path)
-                planned[docs_path] = data
-                messages.append(f"{docs_relative}: normalized to {png_summary(data)}")
+            if not target.is_file() or target.read_bytes() != source_data:
+                planned[target] = source_data
+                messages.append(f"{target.relative_to(repo)}: sync {png_summary(source_data)}")
+    elif not docs_icon.is_file():
+        print(
+            f"{repo}: docs/icon/icon.png is missing; pass --source with a >=512x512 master "
+            "or regenerate the icon art first",
+            file=sys.stderr,
+        )
+        return 1
+
+    pairs = conventions_check.icon_pairs(repo)
+    if not pairs and source_data is None:
+        print(f"{repo}: docs/icon/icon.png could not be paired with in-jar icons", file=sys.stderr)
+        return 1
+    for docs_path, targets in pairs:
+        if docs_path == docs_icon and source_data is not None:
             if not targets:
                 print(
-                    f"{repo}: {docs_relative} has no in-jar assets/<mod_id>/icon.png copy",
+                    f"{repo}: docs/icon/icon.png has no in-jar assets/<mod_id>/icon.png copy",
                     file=sys.stderr,
                 )
                 return 1
-            for target in targets:
-                if target.read_bytes() != data:
-                    planned[target] = data
-                    messages.append(f"{target.relative_to(repo)}: sync {png_summary(data)}")
+            continue
+        docs_relative = docs_path.relative_to(repo).as_posix()
+        data = docs_path.read_bytes()
+        if conventions_check.png_icon_problem(docs_relative, data) is not None:
+            data = normalized_png(docs_path)
+            planned[docs_path] = data
+            messages.append(f"{docs_relative}: normalized to {png_summary(data)}")
+        if not targets:
+            print(
+                f"{repo}: {docs_relative} has no in-jar assets/<mod_id>/icon.png copy",
+                file=sys.stderr,
+            )
+            return 1
+        for target in targets:
+            if not target.is_file() or target.read_bytes() != data:
+                planned[target] = data
+                messages.append(f"{target.relative_to(repo)}: sync {png_summary(data)}")
 
     if args.check:
         for message in messages:

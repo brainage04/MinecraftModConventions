@@ -18,15 +18,16 @@ final class ModrinthIcon {
         if (!Files.isRegularFile(icon)) {
             throw new GradleException("Modrinth icon does not exist: " + icon);
         }
+        if (!"png".equals(extension(icon))) {
+            throw new GradleException("Modrinth icon must be a PNG file: " + icon);
+        }
         long bytes = Files.size(icon);
         if (bytes > MAX_BYTES) {
             throw new GradleException(
                     "Modrinth icon is too large: " + bytes + " bytes, max " + MAX_BYTES + " bytes: " + icon
             );
         }
-        if ("png".equals(extension(icon))) {
-            validatePng(icon);
-        }
+        validatePng(icon);
         if (docsIcon != null) {
             if (!Files.isRegularFile(docsIcon)) {
                 throw new GradleException("Modrinth docs icon does not exist: " + docsIcon);
