@@ -636,11 +636,19 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         publishing.getCurseforge().getClient().set(!side.equals("server"));
         publishing.getCurseforge().getServer().set(!side.equals("client"));
 
-        File icon = root.file("common/src/main/resources/assets/" + modId + "/icon.png");
-        if (!icon.isFile()) {
-            icon = root.file("fabric/src/main/resources/assets/" + modId + "/icon.png");
+        File icon = null;
+        for (String candidate : List.of(
+                "common/src/main/resources/assets/" + modId + "/icon.png",
+                "fabric/src/main/resources/assets/" + modId + "/icon.png",
+                "neoforge/src/main/resources/assets/" + modId + "/icon.png"
+        )) {
+            File file = root.file(candidate);
+            if (file.isFile()) {
+                icon = file;
+                break;
+            }
         }
-        if (icon.isFile()) {
+        if (icon != null) {
             publishing.getModrinth().getIconFile().convention(
                     root.getLayout().getProjectDirectory().file(root.relativePath(icon))
             );

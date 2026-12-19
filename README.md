@@ -980,7 +980,11 @@ modPublishing {
 }
 ```
 
-`publishGithub`, `publishModrinth` and `publishCurseforge` can be retried independently; `publishMods` runs all enabled ones. The Modrinth description is synced from `README.md` and the icon from `assets/<mod_id>/icon.png`. `build` and `check` never contact these services.
+`publishGithub`, `publishModrinth` and `publishCurseforge` can be retried independently; `publishMods` runs all enabled ones. The Modrinth description is synced from `README.md` and the icon from `assets/<mod_id>/icon.png`, which must be byte-identical to `docs/icon/icon.png`. `build` and `check` never contact these services.
+
+### Icons
+
+Every mod ships one icon: a 512x512 PNG, 8-bit RGBA, non-interlaced, at most 524288 bytes (512 KiB). `docs/icon/icon.png` is the master and every in-jar `assets/<mod_id>/icon.png` is byte-identical to it. `scripts/normalize_mod_icon.py` downsamples a larger square master with Lanczos, optimizes the PNG losslessly, refuses to upscale anything smaller than 512x512, and writes every in-jar copy. `scripts/conventions_check.py` enforces the dimensions, format, size and byte identity. `syncModrinthIcon` rejects an icon that exceeds 512 KiB, is not a 512x512 8-bit RGBA non-interlaced PNG, or differs from `docs/icon/icon.png`. A repository with two separate projects keeps `docs/icon/icon.png` for the base edition and `docs/icon/icon-<edition>.png` for the in-jar copies under `<edition>/`.
 
 `maven-central-publishing` is for libraries. See [docs/PUBLISHING.md](docs/PUBLISHING.md) for credentials and the release command.
 

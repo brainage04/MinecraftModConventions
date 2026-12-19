@@ -16,6 +16,11 @@ CURSEFORGE.md), and no docs/ page that is a moved notice (at most 3 lines of tex
 headings and link targets, one saying has moved, moved to, now lives at, was renamed, replaced by or see instead).
 CHANGELOG.md is exempt.
 
+A repository with docs/icon/icon.png must ship that icon as a 512x512 8-bit RGBA
+non-interlaced PNG no larger than 524288 bytes, and every in-jar copy at
+assets/<mod_id>/icon.png must be byte-identical to it. A docs/icon/icon-<variant>.png
+matches the in-jar copies under a top-level <variant>/ directory.
+
 With --template: the workflow files, the Gradle wrapper, LICENSE, .editorconfig, .gitattributes and
 .java-version are byte-identical to the template's. A repository that cannot follow one of them is
 listed with its reason in conventions-exceptions.json (next to this script) under NAME.
@@ -27,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import struct
 import subprocess
 import sys
 import tomllib
@@ -56,6 +62,13 @@ NOTICE_MAX_LINES = 3
 EXEMPT_DOCS = frozenset(("changelog.md",))
 MMC_REPO = "MinecraftModConventions"
 EXCEPTIONS_FILE = Path(__file__).with_name("conventions-exceptions.json")
+ICON_SIZE = 512
+MAX_ICON_BYTES = 512 * 1024
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+ICON_VARIANT = re.compile(r"^icon-([A-Za-z][A-Za-z0-9-]*)\.png$")
+EXCLUDED_ICON_DIRECTORIES = frozenset((
+    ".git", ".gradle", "bin", "build", "node_modules", "out", "run", "target",
+))
 
 
 def local_lists(repo: Path) -> list[str]:
@@ -101,6 +114,87 @@ def history_docs(repo: Path) -> list[str]:
     return found
 
 
+def resource_icons(repo: Path) -> list[Path]:
+    """In-jar icon copies under resource assets, ignoring build outputs and run directories."""
+    found = []
+    for path in sorted(repo.rglob("icon.png")):
+        if not path.is_file():
+            continue
+        relative = path.relative_to(repo)
+        parts = relative.parts
+        if any(part in EXCLUDED_ICON_DIRECTORIES for part in parts[:-1]):
+            continue
+        if len(parts) >= 5 and parts[-4] == "resources" and parts[-3] == "assets":
+            found.append(path)
+        elif len(parts) == 3 and parts[0] == "assets":
+            found.append(path)
+    return found
+
+
+def icon_pairs(repo: Path) -> list[tuple[Path, list[Path]]]:
+    """Each docs/icon icon and the in-jar copies it has to match byte for byte."""
+    docs = repo / "docs" / "icon"
+    base = docs / "icon.png"
+    variants: dict[str, Path] = {}
+    if docs.is_dir():
+        for path in sorted(docs.glob("icon-*.png")):
+            if path.is_file():
+                match = ICON_VARIANT.match(path.name)
+                if match:
+                    variants[match.group(1)] = path
+    icons = resource_icons(repo)
+    pairs: list[tuple[Path, list[Path]]] = []
+    if base.is_file():
+        pairs.append((base, [
+            icon for icon in icons if icon.relative_to(repo).parts[0] not in variants
+        ]))
+    for variant, path in variants.items():
+        pairs.append((path, [
+            icon for icon in icons if icon.relative_to(repo).parts[0] == variant
+        ]))
+    return pairs
+
+
+def png_icon_problem(relative: str, data: bytes) -> str | None:
+    if len(data) > MAX_ICON_BYTES:
+        return f"{relative} is {len(data)} bytes, exceeding the {MAX_ICON_BYTES}-byte icon limit"
+    if (
+        len(data) < 33
+        or data[:8] != PNG_SIGNATURE
+        or data[8:12] != b"\x00\x00\x00\r"
+        or data[12:16] != b"IHDR"
+    ):
+        return f"{relative} is not a PNG file"
+    width, height = struct.unpack(">II", data[16:24])
+    bit_depth, colour_type, interlace = data[24], data[25], data[28]
+    if width != ICON_SIZE or height != ICON_SIZE:
+        return f"{relative} is {width}x{height}, not {ICON_SIZE}x{ICON_SIZE}"
+    if bit_depth != 8 or colour_type != 6 or interlace != 0:
+        return (
+            f"{relative} is not an 8-bit RGBA non-interlaced PNG "
+            f"(bit depth {bit_depth}, colour type {colour_type}, interlace {interlace})"
+        )
+    return None
+
+
+def icon_problems(repo: Path) -> list[str]:
+    problems = []
+    for docs_icon, targets in icon_pairs(repo):
+        docs_relative = docs_icon.relative_to(repo).as_posix()
+        data = docs_icon.read_bytes()
+        problem = png_icon_problem(docs_relative, data)
+        if problem:
+            problems.append(problem)
+        if not targets:
+            problems.append(f"{docs_relative} has no in-jar assets/<mod_id>/icon.png copy")
+            continue
+        for target in targets:
+            relative = target.relative_to(repo).as_posix()
+            if target.read_bytes() != data:
+                problems.append(f"{relative} differs from {docs_relative}")
+    return problems
+
+
 def differences(repo: Path, template: Path) -> list[str]:
     problems = []
     for relative in KEEP_IDENTICAL + WORKFLOWS:
@@ -123,6 +217,7 @@ def check(repo: Path, name: str, template: Path | None, exceptions: dict[str, di
     ]
     if name != MMC_REPO:
         problems += [problem for problem in history_docs(repo) if problem.split(" ", 1)[0] not in allowed]
+    problems += [problem for problem in icon_problems(repo) if problem.split(" ", 1)[0] not in allowed]
     if template is not None:
         for problem in differences(repo, template):
             path = problem.split(" ", 1)[0]

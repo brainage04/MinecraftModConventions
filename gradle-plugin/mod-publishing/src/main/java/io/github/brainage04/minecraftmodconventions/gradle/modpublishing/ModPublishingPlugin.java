@@ -140,6 +140,12 @@ public final class ModPublishingPlugin implements Plugin<Project> {
                     rootProject.getLayout().getProjectDirectory().file("README.md")
             );
         }
+        File docsIcon = rootProject.file("docs/icon/icon.png");
+        if (docsIcon.isFile()) {
+            extension.getModrinth().getDocsIconFile().convention(
+                    rootProject.getLayout().getProjectDirectory().file("docs/icon/icon.png")
+            );
+        }
 
         extension.getGithub().getEnabled().convention(booleanProperty(project, "publishGithub"));
         extension.getGithub().getRepository().convention(providers.environmentVariable("GITHUB_REPOSITORY"));
@@ -403,6 +409,7 @@ public final class ModPublishingPlugin implements Plugin<Project> {
                             PrepareModrinthProjectMetadataTask::getOutputFile
                     ));
                     sync.getIconFile().convention(extension.getModrinth().getIconFile());
+                    sync.getDocsIconFile().convention(extension.getModrinth().getDocsIconFile());
                     sync.getApiEndpoint().convention(extension.getModrinth().getApiEndpoint());
                     sync.getUserAgent().convention(userAgent);
                     sync.getMaxRetries().convention(extension.getMaxRetries());
@@ -435,6 +442,7 @@ public final class ModPublishingPlugin implements Plugin<Project> {
                     PrepareModrinthProjectMetadataTask::getOutputFile
             ));
             sync.getIconFile().convention(extension.getModrinth().getIconFile());
+            sync.getDocsIconFile().convention(extension.getModrinth().getDocsIconFile());
             sync.getApiEndpoint().convention(extension.getModrinth().getApiEndpoint());
             sync.getUserAgent().convention(userAgent);
             sync.getMaxRetries().convention(extension.getMaxRetries());

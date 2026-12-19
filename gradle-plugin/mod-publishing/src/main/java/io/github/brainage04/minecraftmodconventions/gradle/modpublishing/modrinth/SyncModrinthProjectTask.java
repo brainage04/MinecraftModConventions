@@ -38,6 +38,11 @@ public abstract class SyncModrinthProjectTask extends DefaultTask {
     @Optional
     public abstract RegularFileProperty getIconFile();
 
+    @InputFile
+    @PathSensitive(PathSensitivity.RELATIVE)
+    @Optional
+    public abstract RegularFileProperty getDocsIconFile();
+
     @Input
     public abstract Property<String> getApiEndpoint();
 
@@ -61,6 +66,12 @@ public abstract class SyncModrinthProjectTask extends DefaultTask {
         JsonObject metadata = PrepareModrinthProjectMetadataTask.readObject(
                 getMetadataFile().get().getAsFile().toPath()
         );
+        if (getIconFile().isPresent()) {
+            Path docsIcon = getDocsIconFile().isPresent()
+                    ? getDocsIconFile().get().getAsFile().toPath()
+                    : null;
+            ModrinthIcon.validate(getIconFile().get().getAsFile().toPath(), docsIcon);
+        }
         String slug = required(JsonValues.string(metadata, "slug"), "Modrinth project slug");
         boolean created;
         String projectId;

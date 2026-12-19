@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -19,12 +20,15 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.zip.CRC32;
+import java.util.zip.Deflater;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -39,6 +43,7 @@ class ModPublishingPluginTest {
     @BeforeEach
     void createFixtureFiles() throws IOException {
         Files.createDirectories(projectDirectory.resolve("src/main/resources/assets/publisher_fixture"));
+        Files.createDirectories(projectDirectory.resolve("docs/icon"));
         Files.createDirectories(projectDirectory.resolve(".modrinth"));
         Files.writeString(projectDirectory.resolve("settings.gradle"), "rootProject.name = 'publisher-fixture'\n");
         Files.writeString(projectDirectory.resolve("gradle.properties"), """
@@ -48,9 +53,11 @@ class ModPublishingPluginTest {
         Files.writeString(projectDirectory.resolve("payload.txt"), "exact release payload\n");
         Files.writeString(projectDirectory.resolve("README.md"), "# Publisher fixture\n\nProject body.\n");
         Files.writeString(projectDirectory.resolve("LICENSE"), "fixture license\n");
+        byte[] icon = pngBytes(512, 512, 0);
+        Files.write(projectDirectory.resolve("docs/icon/icon.png"), icon);
         Files.write(
                 projectDirectory.resolve("src/main/resources/assets/publisher_fixture/icon.png"),
-                new byte[]{(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10}
+                icon
         );
         Files.writeString(
                 projectDirectory.resolve("src/main/resources/fabric.mod.json"),
@@ -409,6 +416,46 @@ class ModPublishingPluginTest {
     }
 
     @Test
+    void rejectsOversizedModrinthIcon() throws Exception {
+        byte[] oversized = pngBytes(512, 512, 525_000);
+        Files.write(projectDirectory.resolve("docs/icon/icon.png"), oversized);
+        Files.write(projectDirectory.resolve("src/main/resources/assets/publisher_fixture/icon.png"), oversized);
+        writeBuildFile(modrinthSyncConfiguration("http://127.0.0.1:1"), "");
+
+        BuildResult result = runGradleAndFail("syncModrinthIcon");
+
+        assertTrue(result.getOutput().contains("Modrinth icon is too large"));
+        assertTrue(result.getOutput().contains("524288"));
+    }
+
+    @Test
+    void rejectsModrinthIconWithWrongDimensions() throws Exception {
+        byte[] wrongSize = pngBytes(1024, 1024, 0);
+        Files.write(projectDirectory.resolve("docs/icon/icon.png"), wrongSize);
+        Files.write(projectDirectory.resolve("src/main/resources/assets/publisher_fixture/icon.png"), wrongSize);
+        writeBuildFile(modrinthSyncConfiguration("http://127.0.0.1:1"), "");
+
+        BuildResult result = runGradleAndFail("syncModrinthIcon");
+
+        assertTrue(result.getOutput().contains("must be 512x512"));
+        assertTrue(result.getOutput().contains("1024x1024"));
+    }
+
+    @Test
+    void rejectsModrinthIconThatDiffersFromDocsIcon() throws Exception {
+        Files.write(
+                projectDirectory.resolve("src/main/resources/assets/publisher_fixture/icon.png"),
+                pngBytes(512, 512, 8)
+        );
+        writeBuildFile(modrinthSyncConfiguration("http://127.0.0.1:1"), "");
+
+        BuildResult result = runGradleAndFail("syncModrinthIcon");
+
+        assertTrue(result.getOutput().contains("differs from"));
+        assertTrue(result.getOutput().contains("docs/icon/icon.png"));
+    }
+
+    @Test
     void resolvesAnnotatedTagNotesWithoutCallingGitHub() throws Exception {
         writeBuildFile("""
                 changelog = ''
@@ -753,6 +800,63 @@ class ModPublishingPluginTest {
                 .withPluginClasspath()
                 .withArguments(arguments)
                 .buildAndFail();
+    }
+
+    private static byte[] pngBytes(int width, int height, int extraTextBytes) throws IOException {
+        ByteArrayOutputStream raw = new ByteArrayOutputStream();
+        byte[] row = new byte[1 + width * 4];
+        for (int y = 0; y < height; y++) {
+            raw.write(row);
+        }
+        Deflater deflater = new Deflater(Deflater.BEST_COMPRESSION);
+        deflater.setInput(raw.toByteArray());
+        deflater.finish();
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        while (!deflater.finished()) {
+            compressed.write(buffer, 0, deflater.deflate(buffer));
+        }
+        deflater.end();
+
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        png.write(new byte[]{(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10});
+        ByteArrayOutputStream header = new ByteArrayOutputStream();
+        writeInt(header, width);
+        writeInt(header, height);
+        header.write(8);
+        header.write(6);
+        header.write(0);
+        header.write(0);
+        header.write(0);
+        writeChunk(png, "IHDR", header.toByteArray());
+        writeChunk(png, "IDAT", compressed.toByteArray());
+        if (extraTextBytes > 0) {
+            byte[] text = new byte[extraTextBytes];
+            Arrays.fill(text, (byte) 'a');
+            byte[] keyword = "note\0".getBytes(StandardCharsets.US_ASCII);
+            System.arraycopy(keyword, 0, text, 0, keyword.length);
+            writeChunk(png, "tEXt", text);
+        }
+        writeChunk(png, "IEND", new byte[0]);
+        return png.toByteArray();
+    }
+
+    private static void writeChunk(ByteArrayOutputStream output, String type, byte[] data) throws IOException {
+        byte[] name = type.getBytes(StandardCharsets.US_ASCII);
+        writeInt(output, data.length);
+        output.write(name);
+        output.write(data);
+        CRC32 crc = new CRC32();
+        crc.update(name);
+        crc.update(data);
+        writeInt(output, (int) crc.getValue());
+    }
+
+    private static void writeInt(ByteArrayOutputStream output, int value) throws IOException {
+        output.write(value >>> 24);
+        output.write(value >>> 16);
+        output.write(value >>> 8);
+        output.write(value);
     }
     private static final class FakeModrinthServer implements AutoCloseable {
         private final HttpServer server;

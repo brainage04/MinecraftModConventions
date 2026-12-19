@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import struct
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 import conventions_check
@@ -13,6 +15,35 @@ def write(root: Path, files: dict[str, str]) -> None:
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
+
+
+def write_bytes(root: Path, files: dict[str, bytes]) -> None:
+    for relative, content in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+
+def png_bytes(
+    width: int = 512,
+    height: int = 512,
+    *,
+    bit_depth: int = 8,
+    colour_type: int = 6,
+    interlace: int = 0,
+    padding: int = 0,
+) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+
+    channels = {0: 1, 2: 3, 4: 2, 6: 4}.get(colour_type, 4)
+    row = b"\x00" + b"\x00" * (width * channels * max(1, bit_depth // 8))
+    header = struct.pack(">IIBBBBB", width, height, bit_depth, colour_type, 0, 0, interlace)
+    parts = [b"\x89PNG\r\n\x1a\n", chunk(b"IHDR", header), chunk(b"IDAT", zlib.compress(row * height))]
+    if padding:
+        parts.append(chunk(b"tEXt", b"note\x00" + b"a" * padding))
+    parts.append(chunk(b"IEND", b""))
+    return b"".join(parts)
 
 
 TEMPLATE_FILES = {relative: f"template {relative}" for relative in conventions_check.KEEP_IDENTICAL + conventions_check.WORKFLOWS}
@@ -148,6 +179,104 @@ class HistoryDocsTest(unittest.TestCase):
             write(root, {"docs/MODRINTH.md": "# Modrinth publishing\nOwn page."})
             self.assertEqual(conventions_check.check(root, "TwitchPlaysMinecraft", None, exceptions), [])
             self.assertEqual(len(conventions_check.check(root, "OtherMod", None, exceptions)), 1)
+
+
+class IconTest(unittest.TestCase):
+    def problems(self, files: dict[str, bytes]) -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_bytes(root, files)
+            return conventions_check.icon_problems(root)
+
+    def test_docs_icon_and_in_jar_copies_must_be_identical_512_pngs(self) -> None:
+        icon = png_bytes()
+        self.assertEqual(self.problems({
+            "docs/icon/icon.png": icon,
+            "common/src/main/resources/assets/mod/icon.png": icon,
+            "fabric/src/gametest/resources/assets/mod/icon.png": icon,
+            "src/main/resources/assets/mod/icon.png": icon,
+        }), [])
+
+    def test_in_jar_copy_with_different_bytes_is_reported(self) -> None:
+        problems = self.problems({
+            "docs/icon/icon.png": png_bytes(),
+            "src/main/resources/assets/mod/icon.png": png_bytes(padding=4),
+            "build/resources/main/assets/mod/icon.png": png_bytes(padding=8),
+        })
+        self.assertEqual(
+            problems,
+            ["src/main/resources/assets/mod/icon.png differs from docs/icon/icon.png"],
+        )
+
+    def test_wrong_size_colour_type_and_size_limit_are_reported(self) -> None:
+        self.assertIn("1024x1024", self.problems({
+            "docs/icon/icon.png": png_bytes(1024, 1024),
+            "src/main/resources/assets/mod/icon.png": png_bytes(1024, 1024),
+        })[0])
+        self.assertIn("8-bit RGBA", self.problems({
+            "docs/icon/icon.png": png_bytes(colour_type=2),
+            "src/main/resources/assets/mod/icon.png": png_bytes(colour_type=2),
+        })[0])
+        self.assertIn("exceeding the 524288-byte", self.problems({
+            "docs/icon/icon.png": png_bytes(padding=525000),
+            "src/main/resources/assets/mod/icon.png": png_bytes(padding=525000),
+        })[0])
+        self.assertIn("not a PNG", self.problems({
+            "docs/icon/icon.png": b"not a png",
+        })[0])
+
+    def test_numeric_thumbnail_is_not_an_edition_variant(self) -> None:
+        icon = png_bytes()
+        self.assertEqual(self.problems({
+            "docs/icon/icon.png": icon,
+            "docs/icon/icon-128.png": png_bytes(128, 128),
+            "src/main/resources/assets/mod/icon.png": icon,
+        }), [])
+
+    def test_docs_icon_without_in_jar_copy_is_reported(self) -> None:
+        self.assertEqual(
+            self.problems({"docs/icon/icon.png": png_bytes()}),
+            ["docs/icon/icon.png has no in-jar assets/<mod_id>/icon.png copy"],
+        )
+
+    def test_variant_docs_icon_matches_only_its_edition(self) -> None:
+        full = png_bytes()
+        speedrun = png_bytes(padding=4)
+        files = {
+            "docs/icon/icon.png": full,
+            "docs/icon/icon-speedrun.png": speedrun,
+            "full/src/main/resources/assets/mod/icon.png": full,
+            "speedrun/src/main/resources/assets/mod/icon.png": speedrun,
+        }
+        self.assertEqual(self.problems(files), [])
+        files["speedrun/src/main/resources/assets/mod/icon.png"] = full
+        self.assertEqual(
+            self.problems(files),
+            ["speedrun/src/main/resources/assets/mod/icon.png differs from docs/icon/icon-speedrun.png"],
+        )
+
+    def test_exception_silences_only_its_icon_path(self) -> None:
+        icon = png_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_bytes(root, {
+                "docs/icon/icon.png": icon,
+                "src/main/resources/assets/mod/icon.png": png_bytes(padding=4),
+                "common/src/main/resources/assets/mod/icon.png": png_bytes(padding=8),
+            })
+            problems = conventions_check.check(
+                root,
+                "Mod",
+                None,
+                {"Mod": {"src/main/resources/assets/mod/icon.png": "pending regeneration"}},
+            )
+            self.assertEqual(
+                [problem.split(" ", 1)[0] for problem in problems],
+                ["common/src/main/resources/assets/mod/icon.png"],
+            )
+
+    def test_missing_docs_icon_is_not_checked(self) -> None:
+        self.assertEqual(self.problems({"src/main/resources/assets/mod/icon.png": png_bytes()}), [])
 
 
 class DifferencesTest(unittest.TestCase):

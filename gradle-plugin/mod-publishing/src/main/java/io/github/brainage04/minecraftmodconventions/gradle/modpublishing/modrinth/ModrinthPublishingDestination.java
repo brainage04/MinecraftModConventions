@@ -21,4 +21,6 @@ public abstract class ModrinthPublishingDestination extends PublishingDestinatio
     public abstract RegularFileProperty getProjectBody();
 
     public abstract RegularFileProperty getIconFile();
+
+    public abstract RegularFileProperty getDocsIconFile();
 }

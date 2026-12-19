@@ -31,7 +31,6 @@ import java.util.Set;
 
 @DisableCachingByDefault(because = "This task synchronizes remote Modrinth state")
 public abstract class SyncModrinthIconTask extends DefaultTask {
-    private static final long MAX_ICON_BYTES = 262_144L;
     private static final Set<String> SUPPORTED_EXTENSIONS = Set.of(
             "png", "jpg", "jpeg", "bmp", "gif", "webp", "svg", "svgz", "rgb"
     );
@@ -44,6 +43,11 @@ public abstract class SyncModrinthIconTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     @Optional
     public abstract RegularFileProperty getIconFile();
+
+    @InputFile
+    @PathSensitive(PathSensitivity.RELATIVE)
+    @Optional
+    public abstract RegularFileProperty getDocsIconFile();
 
     @Input
     public abstract Property<String> getApiEndpoint();
@@ -79,8 +83,11 @@ public abstract class SyncModrinthIconTask extends DefaultTask {
         }
 
         Path sourceIcon = getIconFile().get().getAsFile().toPath();
-        PreparedIcon icon = prepareIcon(sourceIcon);
-        String sha1 = sha1(icon.path());
+        Path docsIcon = getDocsIconFile().isPresent()
+                ? getDocsIconFile().get().getAsFile().toPath()
+                : null;
+        ModrinthIcon.validate(sourceIcon, docsIcon);
+        String sha1 = sha1(sourceIcon);
         if (getDryRun().get()) {
             writeState("dry-run", sha1);
             getLogger().lifecycle("Would synchronize Modrinth project icon for {} from {}", slug, sourceIcon);
@@ -111,9 +118,9 @@ public abstract class SyncModrinthIconTask extends DefaultTask {
         }
 
         PublishingHttpClient.Response updateResponse = client.patchBytes(
-                "/project/" + pathSegment(projectId) + "/icon?ext=" + icon.extension(),
-                icon.contentType(),
-                Files.readAllBytes(icon.path())
+                "/project/" + pathSegment(projectId) + "/icon?ext=" + extension(sourceIcon),
+                contentType(sourceIcon),
+                Files.readAllBytes(sourceIcon)
         );
         if (updateResponse.status() != 204) {
             throw failure("synchronize Modrinth project icon for " + slug, updateResponse);
@@ -132,42 +139,6 @@ public abstract class SyncModrinthIconTask extends DefaultTask {
             case "svgz" -> "image/svgz";
             default -> "image/" + extension;
         };
-    }
-
-    private static PreparedIcon prepareIcon(Path source) throws IOException {
-        String extension = extension(source);
-        String contentType = contentType(source);
-        Path upload = source;
-        if ("png".equals(extension) && Files.size(source) > MAX_ICON_BYTES) {
-            Path optimized = Files.createTempFile("modrinth-icon-", ".png");
-            Process process;
-            try {
-                process = new ProcessBuilder(
-                        "pngquant", "--force", "--output", optimized.toString(), "--speed", "1", "256", source.toString()
-                ).inheritIO().start();
-            } catch (IOException exception) {
-                throw new GradleException(
-                        "Modrinth PNG icon exceeds 262144 bytes and pngquant is unavailable: " + source,
-                        exception
-                );
-            }
-            try {
-                if (process.waitFor() != 0) {
-                    throw new GradleException("pngquant failed while optimizing Modrinth icon: " + source);
-                }
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-                throw new GradleException("Interrupted while optimizing Modrinth icon", exception);
-            }
-            upload = optimized;
-        }
-        if (Files.size(upload) > MAX_ICON_BYTES) {
-            throw new GradleException(
-                    "Modrinth project icon is too large after optimization: " + Files.size(upload)
-                            + " bytes, max " + MAX_ICON_BYTES + " bytes"
-            );
-        }
-        return new PreparedIcon(upload, extension, contentType);
     }
 
     private void writeState(String status, String detail) throws IOException {
@@ -220,8 +191,5 @@ public abstract class SyncModrinthIconTask extends DefaultTask {
 
     private static String pathSegment(String value) {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
-    }
-
-    private record PreparedIcon(Path path, String extension, String contentType) {
     }
 }

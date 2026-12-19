@@ -2,14 +2,30 @@
 
 ## The icon
 
-`docs/icon/icon.png` – the mod's icon: 1024x1024 PNG, 8-bit RGBA, non-interlaced,
-362,931 bytes, sha256
-`4354aecbe1d341c23946cadfe205511a3e16907e86bb59e3678744fe460830ce`.
+`docs/icon/icon.png` – the mod's icon: 512x512 PNG, 8-bit RGBA, non-interlaced,
+143,674 bytes, sha256
+`4f413d10fa776a4043f14707b7148263006b2bffe2e4e9a7f63e3b2a441b7a1e`. The in-jar copy
+`src/main/resources/assets/minecraftmodconventions/icon.png` is byte-identical.
+
+## Icon convention
+
+Every mod ships one icon: a 512x512 PNG, 8-bit RGBA, non-interlaced, at most 524288 bytes
+(512 KiB), stored at `docs/icon/icon.png`. Every in-jar `assets/<mod_id>/icon.png` is
+byte-identical to it (SHA-256 match). 512x512 clears CurseForge's 400x400 minimum, stays a
+power of two for Minecraft GL, and fits Modrinth's 512 KiB icon upload limit.
+
+`scripts/normalize_mod_icon.py` downsamples a larger square master with Lanczos, optimizes
+the PNG losslessly, refuses to upscale anything smaller than 512x512, and writes every
+in-jar copy. `scripts/conventions_check.py` enforces the dimensions, format, size and byte
+identity. A repository holding two separate projects keeps one icon per project:
+`docs/icon/icon.png` for the base edition and `docs/icon/icon-<edition>.png` for the
+in-jar copies under `<edition>/`.
 
 ## Making the icon
 
 Blender render (Blender **5.1.1**, headless CLI, **Cycles on CPU**, 32 samples, 2 render
-threads, 1024x1024, orthographic camera; 2.15 s).
+threads, 1024x1024 master, orthographic camera; 2.15 s). The master is downscaled to the
+512x512 `docs/icon/icon.png` with `scripts/normalize_mod_icon.py`.
 
 The scene is the selected "modern conventions hub" template scene with seven real vanilla
 block models placed in the chosen layout:
@@ -80,7 +96,9 @@ into `evidence/`):
 python3 run-blender.py conventions2-selected-owner-layout.py
 ```
 
-Then compare `conventions2-selected-owner-layout.png` with the sha256 above. Passing both
+Then replace `docs/icon/icon.png` with the render, run
+`python3 scripts/normalize_mod_icon.py .` from the repository root, and compare
+`docs/icon/icon.png` with the sha256 above. Passing both
 scripts, as in the original run, also re-measures the references:
 `python3 run-blender.py inspect-references.py conventions2-selected-owner-layout.py`.
 
