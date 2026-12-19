@@ -724,7 +724,17 @@ The game refuses more than 32 chunks: `renderDistance` in `options.txt` outside 
 
 `scripts/gallery-worlds.json` lists one curated seed (A-5464) per archetype with the gallery mods that use it. IceSkates uses `frozen-icy-cliff-falls`. MagicCarpet, SimpleTPA and BrainageHUD use `clearing-frozen-peak-ring`. VeinMiner uses `cliff-open-lush-arc`. AcceleratedDamage uses `valley-range-around-ocean`. Each entry has the pregeneration centre and radius (64 chunks) and the sunrise, day and sunset camera poses.
 
-`scripts/showcase_pregen.py MODS_DIR SERVER_JAR OUT_DIR WORLD_ID...` generates a listed world on a headless Fabric 26.3 server with Chunky. `MODS_DIR` holds Fabric API, Chunky, and optionally C2ME and Lithium. The world lands in `OUT_DIR/seed<seed>-26.3-r64/world`. A `pregen-done` file marks it finished and makes the next run skip it. The galleries still build their own worlds from `GALLERY_SEED`, and nothing loads these worlds yet.
+`scripts/showcase_pregen.py MODS_DIR SERVER_JAR OUT_DIR WORLD_ID...` generates a listed world on a headless Fabric 26.3 server with Chunky. `MODS_DIR` holds Fabric API, Chunky, and optionally C2ME and Lithium. The world lands in `OUT_DIR/seed<seed>-26.3-r64/world`. A `pregen-done` file marks it finished and makes the next run skip it.
+
+IceSkates, BrainageHUD, MagicCarpet and SimpleTPA use the catalog seed for the dedicated server and import the pregenerated region into Voxy. This covers the square around the catalog centre, not every biome the server can find outside it.
+
+For these four galleries, check out MinecraftModConventions beside the mod. Set `GALLERY_ASSETS` to a directory containing `mods/` (Iris, Sodium and Voxy) and `shaderpacks/`, `GALLERY_SHADER` to the pack filename and `GALLERY_WORLDS` to the pregeneration output directory. From the mod checkout on a headless gamescope display, run:
+
+```sh
+./gradlew -I ../MinecraftModConventions/scripts/gallery.init.gradle :fabric:captureGallery
+```
+
+Use `:fabric:captureNaturalGallery` for BrainageHUD. Pass `-PgalleryRosterFile=/absolute/path/to/gallery-roster.json` for IceSkates and MagicCarpet. `-PgalleryShots` accepts comma-separated numbers in IceSkates and comma-separated shot names without `.png` in MagicCarpet. The gallery entrypoint loads `GalleryTerrain` through Java's `ServiceLoader` after connecting. The task checks the seed, active pack, render distances, chat width, import log and fresh screenshots before reporting success.
 
 ### Standard nine-slot hotbar
 
