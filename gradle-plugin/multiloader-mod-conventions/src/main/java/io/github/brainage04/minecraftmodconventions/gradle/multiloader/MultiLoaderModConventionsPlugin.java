@@ -631,20 +631,10 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
 
     private static void configureSharedPublishing(Project root, ModPublishingExtension publishing) {
         publishing.getGithub().getRepository().convention("brainage04/" + root.getName());
-        String modId = requiredProperty(root, "mod_id");
         String side = property(root, "mod_side", "both").toLowerCase();
         publishing.getCurseforge().getClient().set(!side.equals("server"));
         publishing.getCurseforge().getServer().set(!side.equals("client"));
 
-        File icon = root.file("common/src/main/resources/assets/" + modId + "/icon.png");
-        if (!icon.isFile()) {
-            icon = root.file("fabric/src/main/resources/assets/" + modId + "/icon.png");
-        }
-        if (icon.isFile()) {
-            publishing.getModrinth().getIconFile().convention(
-                    root.getLayout().getProjectDirectory().file(root.relativePath(icon))
-            );
-        }
         File neoForgeDependencies = root.file(".modrinth/neoforge-dependencies.json");
         if (neoForgeDependencies.isFile()) {
             publishing.getSourceFabricModJson().set(

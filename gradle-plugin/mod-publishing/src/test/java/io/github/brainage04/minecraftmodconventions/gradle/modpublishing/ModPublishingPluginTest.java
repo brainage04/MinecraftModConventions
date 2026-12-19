@@ -11,6 +11,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -48,10 +51,8 @@ class ModPublishingPluginTest {
         Files.writeString(projectDirectory.resolve("payload.txt"), "exact release payload\n");
         Files.writeString(projectDirectory.resolve("README.md"), "# Publisher fixture\n\nProject body.\n");
         Files.writeString(projectDirectory.resolve("LICENSE"), "fixture license\n");
-        Files.write(
-                projectDirectory.resolve("src/main/resources/assets/publisher_fixture/icon.png"),
-                new byte[]{(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10}
-        );
+        Files.createDirectories(projectDirectory.resolve("docs/icon"));
+        Files.write(projectDirectory.resolve("docs/icon/icon.png"), iconPng(512, 512));
         Files.writeString(
                 projectDirectory.resolve("src/main/resources/fabric.mod.json"),
                 """
@@ -98,6 +99,26 @@ class ModPublishingPluginTest {
                         }
                         """
         );
+    }
+
+    @Test
+    void rejectsIconThatIsNotA512PngBeforeSyncing() throws IOException {
+        writeBuildFile(modrinthSyncConfiguration("http://127.0.0.1:1"), "");
+        Files.write(projectDirectory.resolve("docs/icon/icon.png"), iconPng(256, 256));
+
+        BuildResult result = runGradleAndFail("prepareModrinthProjectMetadata");
+
+        assertTrue(result.getOutput().contains("must be 512x512"), result.getOutput());
+    }
+
+    @Test
+    void rejectsOversizedIconBeforeSyncing() throws IOException {
+        writeBuildFile(modrinthSyncConfiguration("http://127.0.0.1:1"), "");
+        Files.write(projectDirectory.resolve("docs/icon/icon.png"), new byte[(int) ModIcon.MAX_BYTES + 1]);
+
+        BuildResult result = runGradleAndFail("prepareModrinthProjectMetadata");
+
+        assertTrue(result.getOutput().contains("the maximum is " + ModIcon.MAX_BYTES + " bytes"), result.getOutput());
     }
 
     @Test
@@ -632,6 +653,7 @@ class ModPublishingPluginTest {
                         println('PROJECT_CONFIG=' + modPublishing.modrinth.projectConfig.get().asFile.canonicalPath)
                         println('PROJECT_BODY=' + modPublishing.modrinth.projectBody.get().asFile.canonicalPath)
                         println('LICENSE_FILE=' + modPublishing.licenseFile.get().asFile.canonicalPath)
+                        println('ICON_FILE=' + modPublishing.modrinth.iconFile.get().asFile.canonicalPath)
                     }
                 }
                 """.formatted(PLUGIN_ID));
@@ -651,6 +673,16 @@ class ModPublishingPluginTest {
         assertTrue(result.getOutput().contains(
                 "LICENSE_FILE=" + projectDirectory.resolve("LICENSE").toFile().getCanonicalPath()
         ));
+        assertTrue(result.getOutput().contains(
+                "ICON_FILE=" + projectDirectory.resolve("docs/icon/icon.png").toFile().getCanonicalPath()
+        ));
+    }
+
+    private static byte[] iconPng(int width, int height) throws IOException {
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", output);
+        return output.toByteArray();
     }
 
     private String modrinthSyncConfiguration(String apiEndpoint) {

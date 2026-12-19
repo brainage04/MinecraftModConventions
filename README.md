@@ -60,6 +60,8 @@ The build also runs `scripts/conventions_check.py`: no `todo` or `notes` file at
 
 Films on 3.8: a film that changes a [film profile](#film-profile) setting (`fov`, `cameraType`, `renderDistance`, `particles`, `hideGui`, `guiScale`) fails R6 unless it calls `allowSetting` for the stage or `allowSettingForTake` for the take. `endStage` with a hold and `showStepAndHold` now add the [minimum caption time](#shooting-a-recording) in every client GameTest that calls them, filmed or not (neither method checks for a film run), so a test that relied on a short hold or none gets longer. SimpleTPA's film is the one the 3.8.0 notes name. No other mod's film was checked for either change.
 
+`conventions_check.py` also checks the mod icon: `docs/icon/icon.png` must be a valid 512x512 PNG of at most 524288 bytes, and every in-jar icon at `src/*/resources/assets/<modid>/icon.png` must be byte-identical to it.
+
 ## Plugins
 
 | Plugin (`io.github.brainage04.…`) | Apply to | Purpose |
@@ -980,7 +982,7 @@ modPublishing {
 }
 ```
 
-`publishGithub`, `publishModrinth` and `publishCurseforge` can be retried independently; `publishMods` runs all enabled ones. The Modrinth description is synced from `README.md` and the icon from `assets/<mod_id>/icon.png`. `build` and `check` never contact these services.
+`publishGithub`, `publishModrinth` and `publishCurseforge` can be retried independently; `publishMods` runs all enabled ones. The Modrinth description is synced from `README.md` and the icon from `docs/icon/icon.png`, a valid 512x512 PNG of at most 524288 bytes that is byte-identical to the in-jar icon. `build` and `check` never contact these services.
 
 `maven-central-publishing` is for libraries. See [docs/PUBLISHING.md](docs/PUBLISHING.md) for credentials and the release command.
 

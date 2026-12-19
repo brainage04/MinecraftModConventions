@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.brainage04.minecraftmodconventions.gradle.modpublishing.JsonValues;
+import io.github.brainage04.minecraftmodconventions.gradle.modpublishing.ModIcon;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
@@ -153,9 +154,13 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
         if (config.has("project_id") && !config.get("project_id").isJsonNull()) {
             output.add("project_id", config.get("project_id").deepCopy());
         }
+        if (!getIconFile().isPresent()) {
+            throw new GradleException("Missing Modrinth icon file; expected " + ModIcon.RELATIVE_PATH);
+        }
+        ModIcon.requireValid(getIconFile().get().getAsFile().toPath());
         output.add("create", create);
         output.add("update", update);
-        output.addProperty("has_icon", getIconFile().isPresent());
+        output.addProperty("has_icon", true);
 
         Path outputPath = getOutputFile().get().getAsFile().toPath();
         Files.createDirectories(outputPath.getParent());

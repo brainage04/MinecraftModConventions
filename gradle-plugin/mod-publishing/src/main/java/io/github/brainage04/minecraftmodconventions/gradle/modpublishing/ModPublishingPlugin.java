@@ -140,6 +140,9 @@ public final class ModPublishingPlugin implements Plugin<Project> {
                     rootProject.getLayout().getProjectDirectory().file("README.md")
             );
         }
+        extension.getModrinth().getIconFile().convention(
+                rootProject.getLayout().getProjectDirectory().file(ModIcon.RELATIVE_PATH)
+        );
 
         extension.getGithub().getEnabled().convention(booleanProperty(project, "publishGithub"));
         extension.getGithub().getRepository().convention(providers.environmentVariable("GITHUB_REPOSITORY"));
@@ -222,6 +225,7 @@ public final class ModPublishingPlugin implements Plugin<Project> {
                     validation.getModLoaders().convention(extension.getModLoaders());
                     validation.getReleaseJar().convention(extension.getReleaseJar());
                     validation.getFabricModJson().convention(extension.getFabricModJson());
+                    validation.getIconFile().convention(extension.getModrinth().getIconFile());
                     validation.getDryRun().convention(extension.getDryRun());
                     validation.getMaxRetries().convention(extension.getMaxRetries());
                     validation.getGithubEnabled().convention(extension.getGithub().getEnabled());

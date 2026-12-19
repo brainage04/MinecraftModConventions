@@ -9,6 +9,9 @@ and matches the description in each production mod manifest.
 Always: the repository root and docs/ hold no todo or notes file. Work is tracked in GitHub issues
 and pull requests, so a local list is deleted and its open items become issues.
 
+Always: docs/icon/icon.png is a valid 512x512 PNG of at most 524288 bytes, and every in-jar icon at
+src/*/resources/assets/<modid>/icon.png is byte-identical to it.
+
 Always, except in MinecraftModConventions itself: no history doc. The repository root and docs/ hold no Markdown file
 with migration, moved, renamed, history, tombstone or replaces as a whole word of its name (getenchantinfo-migration.md,
 MOVED.md, but not removed-features.md), and docs/ holds no copy of an MMC page (MODRINTH.md, RELEASE.md, GRADLE_RUN_TASKS.md,
@@ -25,11 +28,13 @@ Exits 1 when any check fails, printing one line per failure; any bad argument ex
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
 import sys
 import tomllib
+import zlib
 from pathlib import Path
 
 KEEP_IDENTICAL = (
@@ -56,6 +61,14 @@ NOTICE_MAX_LINES = 3
 EXEMPT_DOCS = frozenset(("changelog.md",))
 MMC_REPO = "MinecraftModConventions"
 EXCEPTIONS_FILE = Path(__file__).with_name("conventions-exceptions.json")
+ICON_PATH = "docs/icon/icon.png"
+ICON_SIZE = 512
+ICON_MAX_BYTES = 512 * 1024
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+IN_JAR_ICON_PATTERNS = (
+    "src/*/resources/assets/*/icon.png",
+    "*/src/*/resources/assets/*/icon.png",
+)
 
 
 def local_lists(repo: Path) -> list[str]:
@@ -68,6 +81,75 @@ def local_lists(repo: Path) -> list[str]:
                 if path.is_file() and LOCAL_LIST.match(path.name)
             ]
     return found
+
+
+def png_dimensions(data: bytes) -> tuple[int, int] | None:
+    """The width and height of a complete PNG with valid chunk CRCs, or None."""
+    if not data.startswith(PNG_SIGNATURE):
+        return None
+    offset = len(PNG_SIGNATURE)
+    dimensions = None
+    saw_idat = False
+    while offset + 12 <= len(data):
+        length = int.from_bytes(data[offset:offset + 4], "big")
+        kind = data[offset + 4:offset + 8]
+        end = offset + 12 + length
+        if end > len(data):
+            return None
+        payload = data[offset + 8:offset + 8 + length]
+        if zlib.crc32(kind + payload) & 0xFFFFFFFF != int.from_bytes(data[offset + 8 + length:end], "big"):
+            return None
+        if dimensions is None:
+            if kind != b"IHDR" or length != 13:
+                return None
+            width = int.from_bytes(payload[0:4], "big")
+            height = int.from_bytes(payload[4:8], "big")
+            if width == 0 or height == 0:
+                return None
+            dimensions = (width, height)
+        elif kind == b"IDAT":
+            saw_idat = True
+        elif kind == b"IEND":
+            return dimensions if length == 0 and end == len(data) and saw_idat else None
+        offset = end
+    return None
+
+
+def icon_problems(repo: Path) -> list[str]:
+    """Problems with the universal docs icon and its byte-identical in-jar copies."""
+    problems = []
+    document = repo / ICON_PATH
+    document_bytes = None
+    if not document.is_file():
+        problems.append(f"{ICON_PATH} is missing")
+    else:
+        document_bytes = document.read_bytes()
+        if len(document_bytes) > ICON_MAX_BYTES:
+            problems.append(f"{ICON_PATH} is {len(document_bytes)} bytes, the maximum is {ICON_MAX_BYTES}")
+        dimensions = png_dimensions(document_bytes)
+        if dimensions is None:
+            problems.append(f"{ICON_PATH} is not a valid PNG")
+        elif dimensions != (ICON_SIZE, ICON_SIZE):
+            problems.append(
+                f"{ICON_PATH} is {dimensions[0]}x{dimensions[1]}, must be {ICON_SIZE}x{ICON_SIZE}"
+            )
+    icons = sorted({
+        path
+        for pattern in IN_JAR_ICON_PATTERNS
+        for path in repo.glob(pattern)
+        if path.is_file()
+    })
+    if not icons:
+        problems.append("no in-jar icon found at src/*/resources/assets/<modid>/icon.png")
+        return problems
+    if document_bytes is not None:
+        expected = hashlib.sha256(document_bytes).hexdigest()
+        for path in icons:
+            relative = path.relative_to(repo).as_posix()
+            actual = hashlib.sha256(path.read_bytes()).hexdigest()
+            if actual != expected:
+                problems.append(f"{relative} is not byte-identical to {ICON_PATH} (sha256 {actual} != {expected})")
+    return problems
 
 
 def is_moved_notice(text: str) -> bool:
@@ -121,6 +203,7 @@ def check(repo: Path, name: str, template: Path | None, exceptions: dict[str, di
         f"{path} is a local to-do or notes file: open a GitHub issue for each open item and delete the file"
         for path in local_lists(repo)
     ]
+    problems += icon_problems(repo)
     if name != MMC_REPO:
         problems += [problem for problem in history_docs(repo) if problem.split(" ", 1)[0] not in allowed]
     if template is not None:

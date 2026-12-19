@@ -53,6 +53,10 @@ public abstract class ValidateModPublicationTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract RegularFileProperty getFabricModJson();
 
+    @InputFile
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract RegularFileProperty getIconFile();
+
     @Input
     public abstract Property<Boolean> getDryRun();
 
@@ -120,6 +124,7 @@ public abstract class ValidateModPublicationTask extends DefaultTask {
         if (!releaseJar.getName().endsWith(".jar")) {
             throw new GradleException("Configured release artifact is not a JAR: " + releaseJar);
         }
+        ModIcon.requireValid(getIconFile().get().getAsFile().toPath());
 
         boolean requireTokens = !getDryRun().get();
         if (github) {

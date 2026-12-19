@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 import conventions_check
@@ -13,6 +14,35 @@ def write(root: Path, files: dict[str, str]) -> None:
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
+
+
+def png_bytes(width: int, height: int, padding: int = 0) -> bytes:
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return (
+            len(payload).to_bytes(4, "big")
+            + kind
+            + payload
+            + (zlib.crc32(kind + payload) & 0xFFFFFFFF).to_bytes(4, "big")
+        )
+
+    raw = b"".join(b"\x00" + b"\x00\x00\x00\x00" * width for _ in range(height))
+    ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes((8, 6, 0, 0, 0))
+    extra = chunk(b"tEXt", b"pad\x00" + b"x" * padding) if padding else b""
+    return (
+        conventions_check.PNG_SIGNATURE
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + extra
+        + chunk(b"IEND", b"")
+    )
+
+
+def write_icon(root: Path, data: bytes | None = None, *, modules: tuple[str, ...] = ("src/main",)) -> None:
+    icon = data if data is not None else png_bytes(512, 512)
+    for directory in ("docs/icon",) + tuple(f"{module}/resources/assets/fixturemod" for module in modules):
+        path = root / directory / "icon.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(icon)
 
 
 TEMPLATE_FILES = {relative: f"template {relative}" for relative in conventions_check.KEEP_IDENTICAL + conventions_check.WORKFLOWS}
@@ -129,6 +159,7 @@ class HistoryDocsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write(root, {"CHANGELOG.md": "# History\nText.", "docs/History.md": "# H\nText."})
+            write_icon(root)
             self.assertEqual(conventions_check.history_docs(root), ["docs/History.md is a history doc (migration, move, rename or history): delete it, current behaviour only"])
             self.assertEqual(conventions_check.check(root, "MinecraftModConventions", None, {}), [])
             self.assertEqual(len(conventions_check.check(root, "Mod", None, {})), 1)
@@ -137,6 +168,7 @@ class HistoryDocsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write(root, {"docs/keep-history.md": "# K\nText.", "docs/RELEASE.md": "# R\nText."})
+            write_icon(root)
             problems = conventions_check.check(root, "Mod", None, {"Mod": {"docs/keep-history.md": "own page"}})
             self.assertEqual([problem.split(" ", 1)[0] for problem in problems], ["docs/RELEASE.md"])
 
@@ -146,8 +178,66 @@ class HistoryDocsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write(root, {"docs/MODRINTH.md": "# Modrinth publishing\nOwn page."})
+            write_icon(root)
             self.assertEqual(conventions_check.check(root, "TwitchPlaysMinecraft", None, exceptions), [])
             self.assertEqual(len(conventions_check.check(root, "OtherMod", None, exceptions)), 1)
+
+
+class IconTest(unittest.TestCase):
+    def test_valid_docs_icon_and_matching_in_jar_icons_pass_in_every_module(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_icon(root, modules=(
+                "src/main",
+                "common/src/main",
+                "fabric/src/gametest",
+                "neoforge/src/main",
+            ))
+            self.assertEqual(conventions_check.icon_problems(root), [])
+
+    def test_missing_docs_icon_and_missing_in_jar_icon_are_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(
+                conventions_check.icon_problems(root),
+                [
+                    "docs/icon/icon.png is missing",
+                    "no in-jar icon found at src/*/resources/assets/<modid>/icon.png",
+                ],
+            )
+
+    def test_wrong_dimensions_invalid_data_and_oversized_icon_are_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_icon(root, png_bytes(256, 256))
+            self.assertEqual(
+                conventions_check.icon_problems(root),
+                ["docs/icon/icon.png is 256x256, must be 512x512"],
+            )
+            write_icon(root, b"not a png")
+            self.assertEqual(
+                conventions_check.icon_problems(root),
+                ["docs/icon/icon.png is not a valid PNG"],
+            )
+            write_icon(root, png_bytes(512, 512, padding=conventions_check.ICON_MAX_BYTES))
+            self.assertEqual(
+                conventions_check.icon_problems(root),
+                [f"docs/icon/icon.png is {len(png_bytes(512, 512, padding=conventions_check.ICON_MAX_BYTES))} bytes, the maximum is {conventions_check.ICON_MAX_BYTES}"],
+            )
+
+    def test_every_in_jar_icon_must_match_the_docs_icon(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_icon(root, modules=("common/src/main",))
+            other = root / "fabric/src/gametest/resources/assets/fixturemod/icon.png"
+            other.parent.mkdir(parents=True)
+            other.write_bytes(png_bytes(512, 512, padding=1))
+            problems = conventions_check.icon_problems(root)
+            self.assertEqual(len(problems), 1)
+            self.assertTrue(
+                problems[0].startswith("fabric/src/gametest/resources/assets/fixturemod/icon.png is not byte-identical to docs/icon/icon.png")
+            )
+            self.assertIn("sha256 ", problems[0])
 
 
 class DifferencesTest(unittest.TestCase):
@@ -171,6 +261,7 @@ class DifferencesTest(unittest.TestCase):
             template, repo = Path(a), Path(b)
             write(template, TEMPLATE_FILES)
             write(repo, TEMPLATE_FILES)
+            write_icon(repo)
             write(repo, {".github/workflows/release.yml": "own", "LICENSE": "own", "todo.md": ""})
             problems = conventions_check.check(
                 repo, "Mod", template, {"Mod": {".github/workflows/release.yml": "own release flow"}}
@@ -179,9 +270,17 @@ class DifferencesTest(unittest.TestCase):
             self.assertTrue(problems[0].startswith("todo.md"))
             self.assertTrue(problems[1].startswith("LICENSE"))
 
-    def test_without_a_template_only_the_local_lists_count(self) -> None:
+    def test_without_a_template_local_lists_and_icons_are_checked(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            self.assertEqual(
+                conventions_check.check(root, "Mod", None, {}),
+                [
+                    "docs/icon/icon.png is missing",
+                    "no in-jar icon found at src/*/resources/assets/<modid>/icon.png",
+                ],
+            )
+            write_icon(root)
             self.assertEqual(conventions_check.check(root, "Mod", None, {}), [])
 
 

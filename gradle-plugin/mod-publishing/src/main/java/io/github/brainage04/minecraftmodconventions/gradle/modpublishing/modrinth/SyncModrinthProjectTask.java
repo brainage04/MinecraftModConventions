@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import io.github.brainage04.minecraftmodconventions.gradle.modpublishing.JsonValues;
+import io.github.brainage04.minecraftmodconventions.gradle.modpublishing.ModIcon;
 import io.github.brainage04.minecraftmodconventions.gradle.modpublishing.http.PublishingHttpClient;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
@@ -92,19 +93,16 @@ public abstract class SyncModrinthProjectTask extends DefaultTask {
             } else if (projectResponse.status() == 404) {
                 created = true;
                 JsonObject create = metadata.getAsJsonObject("create");
-                byte[] icon = getIconFile().isPresent()
-                        ? Files.readAllBytes(getIconFile().get().getAsFile().toPath())
-                        : null;
-                String iconName = getIconFile().isPresent() ? getIconFile().get().getAsFile().getName() : null;
-                String iconType = getIconFile().isPresent()
-                        ? SyncModrinthIconTask.contentType(getIconFile().get().getAsFile().toPath())
-                        : null;
+                if (!getIconFile().isPresent()) {
+                    throw new GradleException("Missing Modrinth icon file; expected " + ModIcon.RELATIVE_PATH);
+                }
+                Path iconPath = ModIcon.requireValid(getIconFile().get().getAsFile().toPath());
                 PublishingHttpClient.MultipartBody body = PublishingHttpClient.multipartJson(
                         GSON.toJson(create),
                         "icon",
-                        iconName,
-                        iconType,
-                        icon
+                        iconPath.getFileName().toString(),
+                        ModIcon.CONTENT_TYPE,
+                        Files.readAllBytes(iconPath)
                 );
                 PublishingHttpClient.Response createResponse = client.postMultipart("/project", body);
                 expect(createResponse, 200, "create Modrinth project " + slug);

@@ -6,7 +6,7 @@ The CurseForge jobs in that workflow upload the built release jars as CurseForge
 
 ## What you set up by hand
 
-1. Create the project at <https://authors.curseforge.com>: name, summary, logo, class Mods, main and additional categories, licence and distribution. The description is not synced by the release (the `mod-publishing` plugin has no description code), so paste it by hand.
+1. Create the project at <https://authors.curseforge.com>: name, summary, logo, class Mods, main and additional categories, licence and distribution. Upload `docs/icon/icon.png` as the project logo: the same valid 512x512 PNG of at most 524288 bytes that is byte-identical to every in-jar `assets/<modid>/icon.png`, so CurseForge, Modrinth and the jar share one icon. The description is not synced by the release (the `mod-publishing` plugin has no description code), so paste it by hand.
 2. Copy the numeric project id from the project page.
 3. Create a CurseForge API token and keep it for the secret below.
 
