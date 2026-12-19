@@ -82,7 +82,7 @@ def base_targets(repo: Path) -> list[Path]:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="normalize_mod_icon.py", add_help=False, allow_abbrev=False)
-    parser.error = lambda message: (print(__doc__, file=sys.stderr), sys.exit(2))  # type: ignore[assignment]
+    parser.error = lambda message: (print(__doc__, file=sys.stderr), sys.exit(2))  # type: ignore[assignment]  # return type differs from argparse.error
     parser.add_argument("repo")
     parser.add_argument("--source")
     parser.add_argument("--check", action="store_true")

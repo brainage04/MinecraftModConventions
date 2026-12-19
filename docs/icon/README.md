@@ -17,14 +17,14 @@ power of two for Minecraft GL, and fits Modrinth's 512 KiB icon upload limit.
 `scripts/normalize_mod_icon.py` downsamples a larger square master with Lanczos, optimizes
 the PNG losslessly, refuses to upscale anything smaller than 512x512, and writes every
 in-jar copy. `scripts/conventions_check.py` enforces the dimensions, format, size and byte
-identity. A repository holding two separate projects keeps one icon per project:
+identity. A repo holding two separate projects keeps one icon per project:
 `docs/icon/icon.png` for the base edition and `docs/icon/icon-<edition>.png` for the
 in-jar copies under `<edition>/`.
 
 ## Making the icon
 
 Blender render (Blender **5.1.1**, headless CLI, **Cycles on CPU**, 32 samples, 2 render
-threads, 1024x1024 master, orthographic camera; 2.15 s). The master is downscaled to the
+threads, 1024x1024 master, orthographic camera, 2.15 s). The master is downscaled to the
 512x512 `docs/icon/icon.png` with `scripts/normalize_mod_icon.py`.
 
 The scene is the selected "modern conventions hub" template scene with seven real vanilla
@@ -97,7 +97,7 @@ python3 run-blender.py conventions2-selected-owner-layout.py
 ```
 
 Then replace `docs/icon/icon.png` with the render, run
-`python3 scripts/normalize_mod_icon.py .` from the repository root, and compare
+`python3 scripts/normalize_mod_icon.py .` from the repo root, and compare
 `docs/icon/icon.png` with the sha256 above. Passing both
 scripts, as in the original run, also re-measures the references:
 `python3 run-blender.py inspect-references.py conventions2-selected-owner-layout.py`.
