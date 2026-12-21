@@ -51,6 +51,11 @@ public abstract class CheckRecipeAdvancementsTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getDataFiles();
 
+    @InputFiles
+    @IgnoreEmptyDirectories
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getSharedDataFiles();
+
     @Input
     public abstract Property<String> getModId();
 
@@ -70,14 +75,13 @@ public abstract class CheckRecipeAdvancementsTask extends DefaultTask {
         final Map<String, RecipeInfo> recipes = new TreeMap<>();
         final List<AdvancementInfo> recipeAdvancements = new ArrayList<>();
         final List<String> progressionAdvancements = new ArrayList<>();
-        final List<File> files = new ArrayList<>(getDataFiles().getFiles());
-        files.sort(Comparator.comparing(File::getPath));
-        for (final File file : files) {
-            final Path path = file.toPath().toAbsolutePath().normalize();
-            final String relative = modDataPath(path, modId);
-            if (relative == null) {
-                continue;
-            }
+        final Map<String, Path> paths = new LinkedHashMap<>();
+        collectPaths(projectDir, modId, getSharedDataFiles().getFiles(), paths);
+        collectPaths(projectDir, modId, getDataFiles().getFiles(), paths);
+        final List<String> relativePaths = new ArrayList<>(paths.keySet());
+        relativePaths.sort(String::compareTo);
+        for (final String relative : relativePaths) {
+            final Path path = paths.get(relative);
             final String displayPath = displayPath(projectDir, path);
             final JsonElement root;
             try {
@@ -125,6 +129,20 @@ public abstract class CheckRecipeAdvancementsTask extends DefaultTask {
         }
     }
 
+    private static void collectPaths(final Path projectDir, final String modId, final Iterable<File> files,
+            final Map<String, Path> paths) {
+        final List<File> sorted = new ArrayList<>();
+        files.forEach(sorted::add);
+        sorted.sort(Comparator.comparing(File::getPath));
+        for (final File file : sorted) {
+            final Path path = file.toPath().toAbsolutePath().normalize();
+            final String relative = modDataPath(path, modId);
+            if (relative != null && (relative.startsWith("recipe/") || relative.startsWith("advancement/"))) {
+                paths.put(relative, path);
+            }
+        }
+    }
+
     private static String modDataPath(final Path path, final String modId) {
         final List<String> parts = new ArrayList<>();
         for (final Path part : path) {
@@ -164,23 +182,29 @@ public abstract class CheckRecipeAdvancementsTask extends DefaultTask {
     private static List<Set<String>> ingredients(final JsonObject json) {
         final String type = normalizeId(string(json.get("type")));
         final List<JsonElement> values = new ArrayList<>();
-        if ("minecraft:crafting_shaped".equals(type)) {
-            addObjectValues(json.get("key"), values);
-        } else if ("minecraft:crafting_shapeless".equals(type)) {
-            addArrayValues(json.get("ingredients"), values);
-        } else if ("minecraft:crafting_dye".equals(type)) {
-            addIfPresent(json.get("target"), values);
-            addIfPresent(json.get("dye"), values);
-        } else if ("minecraft:crafting_transmute".equals(type)) {
-            addIfPresent(json.get("input"), values);
-            addIfPresent(json.get("material"), values);
-        } else {
-            addObjectValues(json.get("key"), values);
-            addArrayValues(json.get("ingredients"), values);
-            addIfPresent(json.get("target"), values);
-            addIfPresent(json.get("dye"), values);
-            addIfPresent(json.get("input"), values);
-            addIfPresent(json.get("material"), values);
+        switch (type) {
+            case "minecraft:crafting_shaped" -> addObjectValues(required(json, "key"), values);
+            case "minecraft:crafting_shapeless" -> addArrayValues(required(json, "ingredients"), values);
+            case "minecraft:crafting_dye" -> addFields(json, values, "target", "dye");
+            case "minecraft:crafting_imbue" -> addFields(json, values, "source", "material");
+            case "minecraft:crafting_transmute" -> addFields(json, values, "input", "material");
+            case "minecraft:crafting_decorated_pot" -> addFields(json, values, "back", "left", "right", "front");
+            case "minecraft:crafting_special_bookcloning" -> addFields(json, values, "source", "material");
+            case "minecraft:crafting_special_mapextending" -> addFields(json, values, "map", "material");
+            case "minecraft:crafting_special_firework_rocket" -> addFields(json, values, "shell", "fuel", "star");
+            case "minecraft:crafting_special_firework_star" -> {
+                addFields(json, values, "trail", "twinkle", "fuel", "dye");
+                if (json.has("shapes")) {
+                    addIfPresent(json.get("shapes"), values);
+                }
+            }
+            case "minecraft:crafting_special_firework_star_fade" -> addFields(json, values, "target", "dye");
+            case "minecraft:crafting_special_bannerduplicate" -> addFields(json, values, "banner");
+            case "minecraft:crafting_special_shielddecoration" -> addFields(json, values, "banner", "target");
+            case "minecraft:crafting_special_repairitem" -> {
+            }
+            default -> throw new GradleException("checkRecipeAdvancements does not know the ingredient fields of "
+                    + type + "; add them to the gate instead of ignoring the recipe.");
         }
         final Set<Set<String>> unique = new LinkedHashSet<>();
         for (final JsonElement value : values) {
@@ -190,6 +214,20 @@ public abstract class CheckRecipeAdvancementsTask extends DefaultTask {
             }
         }
         return List.copyOf(unique);
+    }
+
+    private static JsonElement required(final JsonObject json, final String field) {
+        final JsonElement value = json.get(field);
+        if (value == null || value.isJsonNull()) {
+            throw new GradleException("Crafting recipe is missing its '" + field + "' field.");
+        }
+        return value;
+    }
+
+    private static void addFields(final JsonObject json, final List<JsonElement> values, final String... fields) {
+        for (final String field : fields) {
+            addIfPresent(required(json, field), values);
+        }
     }
 
     private static void addIfPresent(final JsonElement element, final List<JsonElement> values) {
@@ -253,6 +291,32 @@ public abstract class CheckRecipeAdvancementsTask extends DefaultTask {
         }
     }
 
+    private static void collectPredicateItems(final JsonElement element, final Set<String> items) {
+        if (element == null || !element.isJsonArray()) {
+            return;
+        }
+        for (final JsonElement predicateElement : element.getAsJsonArray()) {
+            if (!predicateElement.isJsonObject()) {
+                continue;
+            }
+            final JsonObject predicate = predicateElement.getAsJsonObject();
+            final JsonElement value = predicate.get("items");
+            if (value != null && value.isJsonPrimitive()) {
+                final String id = value.getAsString().trim();
+                if (!id.isEmpty()) {
+                    items.add(id.startsWith("#") ? "#" + normalizeId(id.substring(1)) : normalizeId(id));
+                }
+            } else if (value != null && value.isJsonArray()) {
+                for (final JsonElement item : value.getAsJsonArray()) {
+                    final String id = string(item);
+                    if (id != null && !id.trim().isEmpty()) {
+                        items.add(id.startsWith("#") ? "#" + normalizeId(id.substring(1)) : normalizeId(id.trim()));
+                    }
+                }
+            }
+        }
+    }
+
     private static String missingRecipeAdvancement(final RecipeInfo recipe, final List<AdvancementInfo> advancements) {
         final List<AdvancementInfo> matching = new ArrayList<>();
         for (final AdvancementInfo advancement : advancements) {
@@ -274,43 +338,37 @@ public abstract class CheckRecipeAdvancementsTask extends DefaultTask {
                 + "(" + ingredientSummary(recipe.ingredients()) + ") in one requirements group";
     }
 
-    private static boolean coversAllIngredients(final AdvancementInfo advancement, final List<Set<String>> ingredients) {
+    private static boolean coversAllIngredients(final AdvancementInfo advancement,
+            final List<Set<String>> ingredients) {
         if (ingredients.isEmpty()) {
             return true;
         }
-        for (final Set<String> group : advancement.requirementGroups()) {
-            final List<CriteriaInfo> available = new ArrayList<>();
-            for (final String criterionName : group) {
-                final CriteriaInfo criteria = advancement.criteria().get(criterionName);
-                if (criteria != null && criteria.inventoryChanged()) {
-                    available.add(criteria);
+        for (final Set<String> ingredient : ingredients) {
+            boolean guaranteed = false;
+            for (final Set<String> group : advancement.requirementGroups()) {
+                boolean matchesCurrent = false;
+                boolean hasAlternative = false;
+                for (final String criterionName : group) {
+                    final CriteriaInfo criteria = advancement.criteria().get(criterionName);
+                    if (criteria == null || !criteria.inventoryChanged()) {
+                        continue;
+                    }
+                    if (criteria.items().stream().anyMatch(ingredient::contains)) {
+                        matchesCurrent = true;
+                    } else {
+                        hasAlternative = true;
+                    }
+                }
+                if (matchesCurrent && !hasAlternative) {
+                    guaranteed = true;
+                    break;
                 }
             }
-            if (matchesIngredients(available, ingredients, 0, new LinkedHashSet<>())) {
-                return true;
+            if (!guaranteed) {
+                return false;
             }
         }
-        return false;
-    }
-
-    private static boolean matchesIngredients(final List<CriteriaInfo> criteria, final List<Set<String>> ingredients,
-            final int index, final Set<Integer> used) {
-        if (index == ingredients.size()) {
-            return true;
-        }
-        final Set<String> ingredient = ingredients.get(index);
-        for (int criterionIndex = 0; criterionIndex < criteria.size(); criterionIndex++) {
-            if (used.contains(criterionIndex)
-                    || !criteria.get(criterionIndex).items().stream().anyMatch(ingredient::contains)) {
-                continue;
-            }
-            used.add(criterionIndex);
-            if (matchesIngredients(criteria, ingredients, index + 1, used)) {
-                return true;
-            }
-            used.remove(criterionIndex);
-        }
-        return false;
+        return true;
     }
 
     private static String ingredientSummary(final List<Set<String>> ingredients) {
@@ -380,7 +438,7 @@ public abstract class CheckRecipeAdvancementsTask extends DefaultTask {
                     if (inventoryChanged) {
                         final JsonElement conditions = criterion.get("conditions");
                         if (conditions != null && conditions.isJsonObject()) {
-                            collectItemOptions(conditions.getAsJsonObject().get("items"), items);
+                            collectPredicateItems(conditions.getAsJsonObject().get("items"), items);
                         }
                     }
                     criteria.put(entry.getKey(), new CriteriaInfo(inventoryChanged, Set.copyOf(items)));
@@ -388,23 +446,27 @@ public abstract class CheckRecipeAdvancementsTask extends DefaultTask {
             }
             final List<Set<String>> requirementGroups = new ArrayList<>();
             final JsonElement requirements = json.get("requirements");
-            if (requirements != null && requirements.isJsonArray()) {
+            if (requirements != null && !requirements.isJsonNull()) {
+                if (!requirements.isJsonArray() || requirements.getAsJsonArray().isEmpty()) {
+                    throw new GradleException(displayPath + " has an invalid requirements array.");
+                }
                 for (final JsonElement groupElement : requirements.getAsJsonArray()) {
+                    if (!groupElement.isJsonArray()) {
+                        throw new GradleException(displayPath + " has a non-array requirements group.");
+                    }
                     final Set<String> group = new LinkedHashSet<>();
-                    if (groupElement.isJsonArray()) {
-                        final JsonArray groupArray = groupElement.getAsJsonArray();
-                        for (final JsonElement criterionName : groupArray) {
-                            final String name = string(criterionName);
-                            if (name != null) {
-                                group.add(name);
-                            }
+                    for (final JsonElement criterionName : groupElement.getAsJsonArray()) {
+                        final String name = string(criterionName);
+                        if (name != null) {
+                            group.add(name);
                         }
                     }
                     requirementGroups.add(group);
                 }
-            }
-            if (requirementGroups.isEmpty()) {
-                requirementGroups.add(new LinkedHashSet<>(criteria.keySet()));
+            } else {
+                for (final String criterionName : criteria.keySet()) {
+                    requirementGroups.add(Set.of(criterionName));
+                }
             }
             return new AdvancementInfo(displayPath, Set.copyOf(rewardRecipes), Map.copyOf(criteria),
                     List.copyOf(requirementGroups));

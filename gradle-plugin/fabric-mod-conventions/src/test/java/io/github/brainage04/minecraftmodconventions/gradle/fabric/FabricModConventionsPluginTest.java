@@ -660,6 +660,7 @@ class FabricModConventionsPluginTest {
                     }
                 }
                 """.formatted(BASE_PLUGIN_ID));
+        write("src/main/resources/data/fixturemod/worldgen/density_function/zero.json", "0.0");
         write("src/main/resources/data/fixturemod/recipe/skates.json", """
                 {
                   "type": "minecraft:crafting_shaped",
@@ -683,7 +684,7 @@ class FabricModConventionsPluginTest {
                   "criteria": {
                     "has_leather_boots": {
                       "trigger": "minecraft:inventory_changed",
-                      "conditions": {"items": "minecraft:leather_boots"}
+                      "conditions": {"items": [{"items": "minecraft:leather_boots"}]}
                     },
                     "has_the_recipe": {
                       "trigger": "minecraft:recipe_unlocked",
@@ -704,18 +705,18 @@ class FabricModConventionsPluginTest {
                   "criteria": {
                     "has_blades": {
                       "trigger": "minecraft:inventory_changed",
-                      "conditions": {"items": "fixturemod:blades"}
+                      "conditions": {"items": [{"items": "fixturemod:blades"}]}
                     },
                     "has_leather_boots": {
                       "trigger": "minecraft:inventory_changed",
-                      "conditions": {"items": "minecraft:leather_boots"}
+                      "conditions": {"items": [{"items": "minecraft:leather_boots"}]}
                     },
                     "has_the_recipe": {
                       "trigger": "minecraft:recipe_unlocked",
                       "conditions": {"recipes": "fixturemod:skates"}
                     }
                   },
-                  "requirements": [["has_the_recipe", "has_leather_boots", "has_blades"]],
+                  "requirements": [["has_the_recipe", "has_leather_boots"], ["has_the_recipe", "has_blades"]],
                   "rewards": {"recipes": ["fixturemod:skates"]}
                 }
                 """);
@@ -734,7 +735,7 @@ class FabricModConventionsPluginTest {
                   "criteria": {
                     "got_skates": {
                       "trigger": "minecraft:inventory_changed",
-                      "conditions": {"items": "fixturemod:skates"}
+                      "conditions": {"items": [{"items": "fixturemod:skates"}]}
                     }
                   },
                   "requirements": [["got_skates"]]
@@ -754,7 +755,7 @@ class FabricModConventionsPluginTest {
                   "criteria": {
                     "got_skates": {
                       "trigger": "minecraft:inventory_changed",
-                      "conditions": {"items": "fixturemod:skates"}
+                      "conditions": {"items": [{"items": "fixturemod:skates"}]}
                     }
                   },
                   "requirements": [["got_skates"]]
@@ -765,6 +766,47 @@ class FabricModConventionsPluginTest {
                 passed.getOutput());
         assertEquals(TaskOutcome.SUCCESS, passed.task(":verifyRecipeAdvancementsWiring").getOutcome(),
                 passed.getOutput());
+
+        write("src/main/resources/data/fixturemod/advancement/recipes/skates.json", """
+                {
+                  "parent": "minecraft:recipes/root",
+                  "criteria": {
+                    "has_blades": {
+                      "trigger": "minecraft:inventory_changed",
+                      "conditions": {"items": [{"items": "fixturemod:blades"}]}
+                    },
+                    "has_leather_boots": {
+                      "trigger": "minecraft:inventory_changed",
+                      "conditions": {"items": [{"items": "minecraft:leather_boots"}]}
+                    },
+                    "has_the_recipe": {
+                      "trigger": "minecraft:recipe_unlocked",
+                      "conditions": {"recipes": "fixturemod:skates"}
+                    }
+                  },
+                  "rewards": {"recipes": ["fixturemod:skates"]}
+                }
+                """);
+        BuildResult omittedRequirements = runGradle("checkRecipeAdvancements");
+        assertEquals(TaskOutcome.SUCCESS, omittedRequirements.task(":checkRecipeAdvancements").getOutcome(),
+                omittedRequirements.getOutput());
+
+        write("src/main/resources/data/fixturemod/advancement/recipes/skates.json", """
+                {
+                  "parent": "minecraft:recipes/root",
+                  "criteria": {
+                    "has_the_recipe": {
+                      "trigger": "minecraft:recipe_unlocked",
+                      "conditions": {"recipes": "fixturemod:skates"}
+                    }
+                  },
+                  "requirements": [],
+                  "rewards": {"recipes": ["fixturemod:skates"]}
+                }
+                """);
+        BuildResult emptyRequirements = runGradleAndFail("checkRecipeAdvancements");
+        assertTrue(emptyRequirements.getOutput().contains("invalid requirements array"),
+                emptyRequirements.getOutput());
 
         Files.delete(projectDir.resolve("src/main/resources/data/fixturemod/advancement/root.json"));
         BuildResult optedOut = runGradle(

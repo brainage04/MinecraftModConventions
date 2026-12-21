@@ -117,8 +117,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         SideImportsCheck.register(fabric, clientOnlyMod);
         FilmSettingsCheck.register(common);
         FilmSettingsCheck.register(fabric);
-        RecipeAdvancementsCheck.register(common);
-        RecipeAdvancementsCheck.register(fabric);
+        RecipeAdvancementsCheck.register(fabric, common);
         if (neoForge != null) {
             configureNeoForge(root, common, fabric, neoForge, extension);
             VanillaIdentityCheck.register(neoForge);
@@ -129,7 +128,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             DeprecatedGameTestApiCheck.register(neoForge);
             SideImportsCheck.register(neoForge, clientOnlyMod);
             FilmSettingsCheck.register(neoForge);
-            RecipeAdvancementsCheck.register(neoForge);
+            RecipeAdvancementsCheck.register(neoForge, common);
         }
         configureRootTasks(root, fabric, neoForge, extension);
     }

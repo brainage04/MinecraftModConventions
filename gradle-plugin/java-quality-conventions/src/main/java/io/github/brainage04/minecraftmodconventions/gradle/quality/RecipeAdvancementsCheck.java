@@ -2,10 +2,13 @@ package io.github.brainage04.minecraftmodconventions.gradle.quality;
 
 import org.gradle.api.Project;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 public final class RecipeAdvancementsCheck {
     public static final String TASK_NAME = "checkRecipeAdvancements";
@@ -17,7 +20,7 @@ public final class RecipeAdvancementsCheck {
     private RecipeAdvancementsCheck() {
     }
 
-    public static void register(Project project) {
+    public static void register(Project project, Project... sharedProjects) {
         project.getPluginManager().withPlugin("java", _ -> {
             if (project.getTasks().getNames().contains(TASK_NAME)) {
                 return;
@@ -38,17 +41,30 @@ public final class RecipeAdvancementsCheck {
                         task.onlyIf(_ -> enabled.get());
                     }
             );
-            project.getExtensions().getByType(SourceSetContainer.class)
-                    .matching(sourceSet -> SourceCheckSupport.MOD_SOURCE_SETS.contains(sourceSet.getName()))
-                    .all(sourceSet -> check.configure(task -> {
-                        for (final File resourceDir : sourceSet.getResources().getSrcDirs()) {
-                            task.getDataFiles().from(project.fileTree(
-                                    resourceDir,
-                                    spec -> spec.include("data/**/*.json")
-                            ));
-                        }
-                    }));
+            addResources(project, check, false);
+            for (final Project shared : sharedProjects) {
+                addResources(shared, check, true);
+            }
             project.getTasks().named("check").configure(task -> task.dependsOn(check));
         });
+    }
+
+    private static void addResources(Project sourceProject, TaskProvider<CheckRecipeAdvancementsTask> check,
+            boolean shared) {
+        sourceProject.getExtensions().getByType(SourceSetContainer.class)
+                .matching(sourceSet -> SourceSet.MAIN_SOURCE_SET_NAME.equals(sourceSet.getName()))
+                .all(sourceSet -> check.configure(task -> {
+                    for (final File resourceDir : sourceSet.getResources().getSrcDirs()) {
+                        final Object tree = sourceProject.fileTree(resourceDir, spec -> {
+                            spec.include("data/*/recipe/*.json");
+                            spec.include("data/*/advancement/**/*.json");
+                        });
+                        if (shared) {
+                            task.getSharedDataFiles().from(tree);
+                        } else {
+                            task.getDataFiles().from(tree);
+                        }
+                    }
+                }));
     }
 }
