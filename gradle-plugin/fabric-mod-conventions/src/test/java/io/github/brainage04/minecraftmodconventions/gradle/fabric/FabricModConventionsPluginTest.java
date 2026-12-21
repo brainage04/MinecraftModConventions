@@ -647,6 +647,132 @@ class FabricModConventionsPluginTest {
         assertEquals(TaskOutcome.SKIPPED, optedOut.task(":checkCodeConventions").getOutcome(), optedOut.getOutput());
     }
 
+    @Test
+    void recipeAdvancementsCheckFailsOnMissingUnlockOrProgressionAndPassesWhenBothExist() throws IOException {
+        writeFixture("25", false, """
+                plugins {
+                    id '%s'
+                }
+
+                tasks.register('verifyRecipeAdvancementsWiring') {
+                    doLast {
+                        assert tasks.check.taskDependencies.getDependencies(tasks.check)*.name.contains('checkRecipeAdvancements')
+                    }
+                }
+                """.formatted(BASE_PLUGIN_ID));
+        write("src/main/resources/data/fixturemod/recipe/skates.json", """
+                {
+                  "type": "minecraft:crafting_shaped",
+                  "pattern": ["# ", "ii"],
+                  "key": {
+                    "#": "minecraft:leather_boots",
+                    "i": "fixturemod:blades"
+                  },
+                  "result": {"id": "fixturemod:skates"}
+                }
+                """);
+
+        BuildResult missingUnlock = runGradleAndFail("checkRecipeAdvancements");
+        assertEquals(TaskOutcome.FAILED, missingUnlock.task(":checkRecipeAdvancements").getOutcome(),
+                missingUnlock.getOutput());
+        assertTrue(missingUnlock.getOutput().contains("no recipe-unlock advancement"), missingUnlock.getOutput());
+
+        write("src/main/resources/data/fixturemod/advancement/recipes/skates.json", """
+                {
+                  "parent": "minecraft:recipes/root",
+                  "criteria": {
+                    "has_leather_boots": {
+                      "trigger": "minecraft:inventory_changed",
+                      "conditions": {"items": "minecraft:leather_boots"}
+                    },
+                    "has_the_recipe": {
+                      "trigger": "minecraft:recipe_unlocked",
+                      "conditions": {"recipes": "fixturemod:skates"}
+                    }
+                  },
+                  "requirements": [["has_the_recipe", "has_leather_boots"]],
+                  "rewards": {"recipes": ["fixturemod:skates"]}
+                }
+                """);
+        BuildResult incompleteIngredients = runGradleAndFail("checkRecipeAdvancements");
+        assertTrue(incompleteIngredients.getOutput().contains("every ingredient"),
+                incompleteIngredients.getOutput());
+
+        write("src/main/resources/data/fixturemod/advancement/recipes/skates.json", """
+                {
+                  "parent": "minecraft:recipes/root",
+                  "criteria": {
+                    "has_blades": {
+                      "trigger": "minecraft:inventory_changed",
+                      "conditions": {"items": "fixturemod:blades"}
+                    },
+                    "has_leather_boots": {
+                      "trigger": "minecraft:inventory_changed",
+                      "conditions": {"items": "minecraft:leather_boots"}
+                    },
+                    "has_the_recipe": {
+                      "trigger": "minecraft:recipe_unlocked",
+                      "conditions": {"recipes": "fixturemod:skates"}
+                    }
+                  },
+                  "requirements": [["has_the_recipe", "has_leather_boots", "has_blades"]],
+                  "rewards": {"recipes": ["fixturemod:skates"]}
+                }
+                """);
+        BuildResult missingProgression = runGradleAndFail("checkRecipeAdvancements");
+        assertTrue(missingProgression.getOutput().contains("no visible progression advancement"),
+                missingProgression.getOutput());
+
+        write("src/main/resources/data/fixturemod/advancement/root.json", """
+                {
+                  "display": {
+                    "icon": {"id": "fixturemod:skates"},
+                    "title": "Skates",
+                    "description": "Craft skates",
+                    "hidden": true
+                  },
+                  "criteria": {
+                    "got_skates": {
+                      "trigger": "minecraft:inventory_changed",
+                      "conditions": {"items": "fixturemod:skates"}
+                    }
+                  },
+                  "requirements": [["got_skates"]]
+                }
+                """);
+        BuildResult hiddenProgression = runGradleAndFail("checkRecipeAdvancements");
+        assertTrue(hiddenProgression.getOutput().contains("no visible progression advancement"),
+                hiddenProgression.getOutput());
+
+        write("src/main/resources/data/fixturemod/advancement/root.json", """
+                {
+                  "display": {
+                    "icon": {"id": "fixturemod:skates"},
+                    "title": "Skates",
+                    "description": "Craft skates"
+                  },
+                  "criteria": {
+                    "got_skates": {
+                      "trigger": "minecraft:inventory_changed",
+                      "conditions": {"items": "fixturemod:skates"}
+                    }
+                  },
+                  "requirements": [["got_skates"]]
+                }
+                """);
+        BuildResult passed = runGradle("checkRecipeAdvancements", "verifyRecipeAdvancementsWiring");
+        assertEquals(TaskOutcome.SUCCESS, passed.task(":checkRecipeAdvancements").getOutcome(),
+                passed.getOutput());
+        assertEquals(TaskOutcome.SUCCESS, passed.task(":verifyRecipeAdvancementsWiring").getOutcome(),
+                passed.getOutput());
+
+        Files.delete(projectDir.resolve("src/main/resources/data/fixturemod/advancement/root.json"));
+        BuildResult optedOut = runGradle(
+                "checkRecipeAdvancements", "-Pminecraftmodconventions.recipeAdvancements=false");
+        assertEquals(TaskOutcome.SKIPPED, optedOut.task(":checkRecipeAdvancements").getOutcome(),
+                optedOut.getOutput());
+    }
+
     private BuildResult runGradleAndFail(String... arguments) {
         return GradleRunner.create()
                 .withProjectDir(projectDir.toFile())

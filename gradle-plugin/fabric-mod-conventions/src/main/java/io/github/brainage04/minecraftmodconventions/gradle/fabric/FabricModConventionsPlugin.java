@@ -3,6 +3,7 @@ package io.github.brainage04.minecraftmodconventions.gradle.fabric;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.CodeConventionsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.DeprecatedGameTestApiCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.FilmSettingsCheck;
+import io.github.brainage04.minecraftmodconventions.gradle.quality.RecipeAdvancementsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.SideImportsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaIdentityCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaTagIdentitiesCheck;
@@ -66,6 +67,7 @@ public final class FabricModConventionsPlugin implements Plugin<Project> {
         DeprecatedGameTestApiCheck.register(project);
         SideImportsCheck.register(project, modSide == ModSide.CLIENT);
         FilmSettingsCheck.register(project);
+        RecipeAdvancementsCheck.register(project);
         project.getTasks().matching(task -> task.getName().equals("runGameTest"))
                 .configureEach(task -> task.doFirst("resetGameTestWorld", _ ->
                         project.delete(project.file(loom.getRuns().getByName("gameTest").getRunDir())

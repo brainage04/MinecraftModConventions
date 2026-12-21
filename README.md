@@ -301,6 +301,10 @@ The message names each `file:line` and says to move the class into client code (
 
 The check belongs to the strict policy: `-PstrictQuality=false` skips it, `-PstrictUnchecked=false` does not. Every mod that applies either plugin gets it by default, whatever its `mod_side`, except `mod_side=client` mods, where the whole mod is client code and the task is skipped. `mod_side=server` mods get it too, so a client mixin in `common` fails there until it moves to a `client` package or a client config.
 
+## Recipe advancement check
+
+`fabric-mod-conventions` and `multiloader-mod-conventions` (in `common`, `fabric` and `neoforge`) register `checkRecipeAdvancements` under `check` over the `main` and `client` resource sets. It **fails** the build when a craftable recipe under `data/<mod>/recipe` has no recipe-unlock advancement under `data/<mod>/advancement/recipes` that rewards it and requires an `inventory_changed` criterion for every ingredient in one requirements group, or when the mod has craftable recipes but no visible progression advancement under `data/<mod>/advancement` (an advancement with a `display` object whose `hidden` is not `true`). It writes the hits to `build/reports/recipe-advancements.txt`. Library mods and mods with no craftable recipes can pass `-Pminecraftmodconventions.recipeAdvancements=false` to skip it.
+
 ## Film setting check
 
 `fabric-mod-conventions` and `multiloader-mod-conventions` (in `common`, `fabric` and `neoforge`) register `checkFilmSettings` under `check`. It **fails** the build on a write to a locked film setting in the `recording`, `gallery` and `gametest` source sets: every file under `src/recording` or `src/gallery`, and any file that names `ClientGameTestContext` or `FabricClientGameTest`, so server GameTests are not scanned. A write after the run has started changes the picture between two scenarios of one video, and a write before the first scenario repeats a value the shared film options (the `SHOWCASE` profile) already hold.
