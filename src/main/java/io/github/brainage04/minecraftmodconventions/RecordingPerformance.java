@@ -69,17 +69,17 @@ public final class RecordingPerformance {
         // Singleplayer pause freezes IntegratedServer ticks (IntegratedServer.java:130-141), not a stall.
         final boolean paused = singleplayer != null && singleplayer.isPaused();
         ServerTickWindow.Reading ticks = null;
-        double tickRate = Double.NaN;
         if (paused) {
             windowFor(server).paused(now);
+            RecordingEvents.server(Double.NaN, Double.NaN);
         } else if (server != null) {
-            tickRate = server.tickRateManager().tickrate();
+            final double tickRate = server.tickRateManager().tickrate();
             ticks =
                     windowFor(server)
                             .sample(
                                     now, server.getTickCount(), server.getTickTimesNanos(), tickRate);
+            RecordingEvents.server(ticks.tps(), tickRate);
         }
-        RecordingEvents.server(ticks == null ? Double.NaN : ticks.tps(), tickRate);
         final double frameTimeMs = client.getFrameTimeNs() / 1_000_000.0;
         final Runtime runtime = Runtime.getRuntime();
         final long used = runtime.totalMemory() - runtime.freeMemory();
