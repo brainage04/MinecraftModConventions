@@ -28,7 +28,8 @@ final class RecordingEventLog {
                     "setting_opt_out",
                     "craft",
                     "view",
-                    "cursor");
+                    "cursor",
+                    "server");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";
@@ -44,6 +45,7 @@ final class RecordingEventLog {
     static final String EVENT_CRAFT = "craft";
     static final String EVENT_VIEW = "view";
     static final String EVENT_CURSOR = "cursor";
+    static final String EVENT_SERVER = "server";
     static final String SCOPE_STAGE = "stage";
     static final String SCOPE_TAKE = "take";
     static final String EVENT_HOLD_START = "hold_start";
@@ -294,6 +296,18 @@ final class RecordingEventLog {
         this.number(x);
         this.line.append(",\"y\":");
         this.number(y);
+        this.end(timeMillis, false);
+    }
+
+    synchronized void server(final long timeMillis, final float tps, final float tickRate) {
+        if (this.closed) {
+            return;
+        }
+        this.begin(EVENT_SERVER, this.clientTicks + 1, timeMillis);
+        this.line.append(",\"tps\":");
+        this.number(tps);
+        this.line.append(",\"tick_rate\":");
+        this.number(tickRate);
         this.end(timeMillis, false);
     }
 

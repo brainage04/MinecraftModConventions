@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Checks a film that `trim_stages.py` cut: R11, its stopwatch, R12, a camera that turns in jumps, and
-R14, a menu cursor that moves in jerks.
+"""Checks a film that `trim_stages.py` cut: R11, its stopwatch, R12, a camera that turns in jumps, R14, a menu
+cursor that moves in jerks, and R16, a server that falls behind.
 
 Prints one line per failure and exits 1, or exits 0. R11 reads the stopwatch off every frame. R12 reads the view the
 recorder logged for every frame (`view` lines) and fails where the turning speed changes at once, inside footage the
 film shows without a cut. R14 reads the cursor drawn on every frame (`cursor` lines) the same way.
+R16 reads the performance overlay's ticks per second for every frame (`server` lines).
 """
 from __future__ import annotations
 
@@ -43,6 +44,10 @@ CURSOR_REST_MILLIS = 50.0
 CURSOR_REST_FRAMES = 2
 # The fastest ride in a film, the legendary Magic Carpet, covers 2.4 blocks a tick.
 TELEPORT_BLOCKS = 4.0
+# The share of its tick rate a server must reach: 19.5 of 20. `/tick rate` sets the rate, so a planned slowdown passes.
+FULL_TPS = 0.975
+# The overlay's reading covers the last second, so one long tick shows in it for that long.
+SAME_DIP_MILLIS = 1000.0
 # The clock's digits are white and the box behind them darkens even a white sky to 111 of 255.
 LIT = 165
 MISREAD_CELLS = 2
@@ -181,10 +186,36 @@ def cursor_failures(events: list[dict], stages: list[dict], fps: Fraction) -> li
             for millis, pixels in cursor_jerks(in_footage(events, "cursor", start, end), float(1000 / fps))]
 
 
+def server_dips(readings: list[dict]) -> list[list[dict]]:
+    """The readings below the full tick rate, in one list for each time the server falls behind."""
+    dips = []
+    for reading in readings:
+        if reading["tps"] >= FULL_TPS * reading["tick_rate"]:
+            continue
+        if dips and reading["time_millis"] - dips[-1][-1]["time_millis"] <= SAME_DIP_MILLIS:
+            dips[-1].append(reading)
+        else:
+            dips.append([reading])
+    return dips
+
+
+def server_failures(events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
+    if not any(event["event"] == "server" for event in events):
+        return ["R16 not evaluated: the event log has no server lines"]
+    failures = []
+    for start, end, film_start in kept_footage(stages, fps):
+        for dip in server_dips(in_footage(events, "server", start, end)):
+            slowest = min(dip, key=lambda reading: reading["tps"])
+            failures.append(
+                f"R16 FAIL the server falls to {slowest['tps']:.1f} of {slowest['tick_rate']:.0f} ticks per second at "
+                f"{(film_start + dip[0]['time_millis'] - start) / 1000:.2f} s")
+    return failures
+
+
 def film_failures(video: Path, events: list[dict], stages: list[dict]) -> list[str]:
     height, fps = video_height_and_rate(video)
     return (clock_failures(shown_clocks(video, height), fps) + turn_failures(events, stages, fps)
-            + cursor_failures(events, stages, fps))
+            + cursor_failures(events, stages, fps) + server_failures(events, stages, fps))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -195,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     events = [json.loads(line) for line in args.events.read_text().splitlines()]
     stages = json.loads(args.video.with_suffix(".stages.json").read_text())
     failures = film_failures(args.video, events, stages)
-    print("\n".join(failures) if failures else "R11, R12 and R14 pass.")
+    print("\n".join(failures) if failures else "R11, R12, R14 and R16 pass.")
     return 1 if failures else 0
 
 

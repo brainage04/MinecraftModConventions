@@ -72,13 +72,12 @@ public final class RecordingPerformance {
         if (paused) {
             windowFor(server).paused(now);
         } else if (server != null) {
+            final double tickRate = server.tickRateManager().tickrate();
             ticks =
                     windowFor(server)
                             .sample(
-                                    now,
-                                    server.getTickCount(),
-                                    server.getTickTimesNanos(),
-                                    server.tickRateManager().tickrate());
+                                    now, server.getTickCount(), server.getTickTimesNanos(), tickRate);
+            RecordingEvents.server(ticks.tps(), tickRate);
         }
         final double frameTimeMs = client.getFrameTimeNs() / 1_000_000.0;
         final Runtime runtime = Runtime.getRuntime();
