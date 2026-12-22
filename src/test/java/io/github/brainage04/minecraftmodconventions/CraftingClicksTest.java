@@ -32,17 +32,35 @@ final class CraftingClicksTest {
     }
 
     @Test
-    void slotsNoDragCanJoinMayBeClicked() {
-        for (int slot : new int[] {2, 4, 6, 8}) {
-            assertNull(click("blaze_rod", slot), () -> "slot " + slot);
-        }
+    void aDiagonalNeighbourNeedsADrag() {
+        assertNull(click("blaze_rod", 1));
+        assertNotNull(click("blaze_rod", 5));
     }
 
     @Test
-    void oppositeCornersNeedADragOnceTheCentreIsFilled() {
-        assertNull(click("carpet", 5));
+    void slotsNoDragCanJoinMayBeClicked() {
         assertNull(click("blaze_rod", 1));
-        assertNotNull(click("blaze_rod", 9));
+        assertNull(click("blaze_rod", 3));
+        assertNull(click("breeze_rod", 9));
+    }
+
+    @Test
+    void theShortestWayPassesAndADetourFails() {
+        assertNull(drag(0b000010000, new int[] {1, 9}, 1, 5, 9), "straight over the filled middle");
+        assertNotNull(drag(0b111111110, new int[] {1, 9}, 1, 2, 3, 6, 9), "around the edge");
+        assertNull(drag(0, new int[] {2, 4, 6, 8}, 2, 4, 8, 6), "gold from edge to edge");
+        assertNotNull(drag(0b000010000, new int[] {4, 6}, 4, 1, 2, 3, 6), "around a filled slot");
+    }
+
+    private String drag(int filledBefore, int[] targets, int... way) {
+        clicks.moved(false, 0.0D, 0.0D);
+        for (int slot : way) {
+            clicks.moved(true, 18.0D * ((slot - 1) % 3), 18.0D * ((slot - 1) / 3));
+        }
+        for (int target : targets) {
+            clicks.draggedOver(target);
+        }
+        return clicks.dragEnded(filledBefore);
     }
 
     @Test
@@ -67,7 +85,7 @@ final class CraftingClicksTest {
                 List<List<Integer>> cells = second == 0 ? List.of(slots(first)) : List.of(slots(first), slots(second));
                 filled = 0;
                 clicks.reset();
-                for (CraftingPlan.Move move : CraftingPlan.of(cells, CraftingPlanTest.TABLE)) {
+                for (CraftingPlan.Move move : CraftingPlan.of(cells)) {
                     for (int slot : move.targets()) {
                         ContainerInput input = move.drag() ? ContainerInput.QUICK_CRAFT : ContainerInput.PICKUP;
                         assertNull(clicks.place(input, RIGHT, move.stack(), slot, filled), () -> cells + ": " + move);

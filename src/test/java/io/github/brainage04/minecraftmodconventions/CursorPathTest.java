@@ -13,6 +13,9 @@ import org.junit.jupiter.api.Test;
 class CursorPathTest {
     private static final int SLOT = 18;
     private static final int FRAMES_PER_TICK = 3;
+    /** R14's limits, CURSOR_JERK and CURSOR_JERK_PIXELS in scripts/film_checks.py, the second in GUI pixels. */
+    private static final float R14_SHARE = 0.2F;
+    private static final float R14_UNSEEN = 2.0F / 3.0F;
 
     @Test
     void aGlideIsAStraightLineThatStartsAndEndsAtRest() {
@@ -32,15 +35,19 @@ class CursorPathTest {
             CursorPath glide = CursorPath.through(List.of(new Vec2(0, 0), new Vec2(length, 0)));
             int frames = glide.ticks() * FRAMES_PER_TICK;
             for (int tenth = 0; tenth < 10; tenth++) {
+                float most = 0.0F;
+                float fastest = 0.0F;
                 float last = 0.0F;
                 float speed = 0.0F;
                 for (int frame = 0; frame <= frames + 1; frame++) {
                     float place = glide.at(Math.min(1.0F, (frame + tenth / 10.0F) / frames)).x;
-                    float change = Math.abs(place - last - speed);
-                    assertTrue(change <= 1.1D * CursorPath.MOST_CHANGE, length + " pixels: " + change);
+                    most = Math.max(most, Math.abs(place - last - speed));
                     speed = place - last;
+                    fastest = Math.max(fastest, speed);
                     last = place;
                 }
+                assertTrue(most <= 1.05D * CursorPath.MOST_CHANGE, length + " pixels gain " + most);
+                assertTrue(most <= Math.max(R14_UNSEEN, R14_SHARE * fastest), length + ": " + most + " of " + fastest);
             }
         }
     }
@@ -55,7 +62,7 @@ class CursorPathTest {
                 List<List<Integer>> cells =
                         filled == 0 ? List.of(slots(targets)) : List.of(slots(targets), slots(filled));
                 int open = 0;
-                for (CraftingPlan.Move move : CraftingPlan.of(cells, CraftingPlanTest.TABLE)) {
+                for (CraftingPlan.Move move : CraftingPlan.of(cells)) {
                     List<Integer> own = cells.get(move.stack());
                     if (move.drag() && tried.add(List.of(open, move.hashCode()))) {
                         assertEnters(move, own, open);

@@ -17,6 +17,9 @@ final class CursorPath {
             * ShowcaseStandard.SHOWCASE_HEIGHT / ShowcaseStandard.DEFAULT_FOV / ShowcaseStandard.SHOWCASE_GUI_SCALE;
     /** The most a frame's step may differ from the one before it, in GUI pixels. */
     static final double MOST_CHANGE = GAINED_PER_TICK / (FRAMES_PER_TICK * FRAMES_PER_TICK);
+    /** The same as a share of the longest step, a little below R14's limits (scripts/film_checks.py). */
+    static final double MOST_SHARE = 0.19D;
+    static final double UNSEEN_CHANGE = 1.9D / ShowcaseStandard.SHOWCASE_GUI_SCALE;
     /** A glide also keeps two clicks apart by {@link ClientGameTestPlayerActions#RELEASED_GAP_TICKS}. */
     private static final int FEWEST_TICKS = 3;
     /** Video frames fall anywhere between ticks, and a stop looks hardest when no frame lands on its tick. */
@@ -43,7 +46,7 @@ final class CursorPath {
                     + distance(this.points.get(point - 1), this.points.get(point));
         }
         int fewest = FEWEST_TICKS;
-        while (this.largestChange(fewest) > MOST_CHANGE) {
+        while (!this.isSmooth(fewest)) {
             fewest++;
         }
         this.ticks = fewest;
@@ -82,22 +85,27 @@ final class CursorPath {
         }
     }
 
-    /** The most that one frame's step differs from the step before it, in length or direction. */
-    private double largestChange(int moveTicks) {
+    /** Whether no frame's step differs too much from the step before it, in length or direction. */
+    private boolean isSmooth(int moveTicks) {
         int frames = moveTicks * FRAMES_PER_TICK;
-        double largestSquared = 0.0D;
         for (int offset = 0; offset < FRAME_OFFSETS; offset++) {
             Vec2 last = this.at(0.0F);
             Vec2 lastStep = Vec2.ZERO;
+            float longest = 0.0F;
+            float change = 0.0F;
             for (int frame = 0; frame <= frames + 1; frame++) {
                 Vec2 next = this.at(Math.min(1.0F, (frame + (float) offset / FRAME_OFFSETS) / frames));
                 Vec2 step = next.add(last.negated());
-                largestSquared = Math.max(largestSquared, step.distanceToSqr(lastStep));
+                longest = Math.max(longest, step.length());
+                change = Math.max(change, distance(lastStep, step));
                 last = next;
                 lastStep = step;
             }
+            if (change > MOST_CHANGE || change > Math.max(UNSEEN_CHANGE, MOST_SHARE * longest)) {
+                return false;
+            }
         }
-        return Math.sqrt(largestSquared);
+        return true;
     }
 
     private static Vec2 between(Vec2 from, Vec2 to, float share) {
