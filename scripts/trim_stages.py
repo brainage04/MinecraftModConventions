@@ -23,6 +23,7 @@ import statistics
 import struct
 import subprocess
 import sys
+from fractions import Fraction
 from pathlib import Path
 
 import film_checks
