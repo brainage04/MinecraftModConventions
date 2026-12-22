@@ -148,6 +148,43 @@ class ConfigKeysTest {
     }
 
     @Test
+    void staticImportsOfAHelperATextAndAKeyArePlayerText() {
+        String replies = """
+                class Replies {
+                    static final String HINT = "Turn on auto_accept first";
+                    static void tell(String text) { player.sendSystemMessage(Component.literal(text)); }
+                }
+                """;
+        String caller = """
+                import static example.Replies.HINT;
+                import static example.Replies.tell;
+                import static example.SimpleTPAConfig.AUTO_ACCEPT_KEY;
+                class Caller {
+                    void reply() {
+                        tell("auto_accept is off");
+                        tell(HINT);
+                        tell(AUTO_ACCEPT_KEY);
+                    }
+                }
+                """;
+        String unrelated = """
+                class Store {
+                    void load() { tell("auto_accept is off"); }
+                    void tell(String text) { database.run(text); }
+                }
+                """;
+        ConfigKeys keys = ConfigKeys.read(List.of(CONFIG, replies, caller, unrelated));
+
+        assertEquals(List.of(2), lines(keys, replies));
+        assertEquals(List.of(6, 8), lines(keys, caller));
+        assertEquals(List.of(), lines(keys, unrelated));
+    }
+
+    private static List<Integer> lines(ConfigKeys keys, String source) {
+        return keys.inPlayerText(JavaTokens.lex(source).tokens()).stream().map(ConfigKeys.Mention::line).toList();
+    }
+
+    @Test
     void textChosenByAComparisonOrAppendedIsPlayerText() {
         assertEquals(List.of(3, 5), hits(CONFIG, """
                 class Replies {
