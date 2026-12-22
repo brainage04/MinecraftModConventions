@@ -646,10 +646,10 @@ The long-drop warning is two chat messages that draw as three lines (one, then t
 
 | Call | What it does |
 | --- | --- |
-| `ClientGameTestMouse.glideTo(context, to)` | Glides the cursor to a point of the open screen, in GUI pixels, at rest at both ends. |
+| `ClientGameTestMouse.glideTo(context, to)` | Glides the cursor to a point of the open screen, in GUI pixels, at rest at both ends. The mouse itself moves on every frame, so the carried item and the lit slot move with the arrow, and it gains speed no faster than a camera turn. |
 | `ClientGameTestMouse.click(context, at, button)` | Glides there and clicks. |
 | `ClientGameTestMouse.drag(context, points, button)` | Holds the button down and moves through the points. The cursor starts on the first one. |
-| `ClientGameTestCrafting.fillGrid(context, cells, firstStackSlot)` | Fills an open crafting table from stacks in the inventory, with the fewest button presses. It right-click drags an item over its slots wherever the recipe allows it, and logs each press as a `craft` event. |
+| `ClientGameTestCrafting.fillGrid(context, cells, firstStackSlot)` | Fills an open crafting table from stacks in the inventory, with the fewest button presses and the shortest way for the cursor. It right-click drags an item straight from slot to slot, diagonally too, wherever the recipe allows it, and logs each press as a `craft` event. |
 | `ClientGameTestCrafting.takeResult(context)` | Takes the crafted item onto the cursor. |
 | `ClientGameTestCrafting.clickSlot(context, slot, button)` | Glides the cursor to a menu slot and clicks it. |
 | `ClientGameTestPlayerActions.lookAt`, `lookAtBlock`, `lookLevel`, `lookStraightUp` | Turn the view at once while a scene is set up. While a stage is filmed they ease in and out, and a wider turn takes longer: 13 ticks for 70 degrees. |

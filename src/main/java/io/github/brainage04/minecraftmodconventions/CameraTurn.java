@@ -13,7 +13,7 @@ import net.minecraft.util.Mth;
 final class CameraTurn {
     // The second derivative of ease() at its start, where a turn gains speed fastest.
     private static final double EASE_START = 6.0D;
-    private static final double GAINED_DEGREES_PER_TICK = 2.5D;
+    static final double GAINED_DEGREES_PER_TICK = 2.5D;
 
     private static boolean registered;
     private static float fromYaw;
