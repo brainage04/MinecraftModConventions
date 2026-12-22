@@ -85,14 +85,14 @@ class ModPublishingPluginTest {
                           "dependency_overrides": {
                             "fzzy_config": { "project_slug": "fzzy-config" },
                             "modmenu": { "skip": true },
-                            "bad_mod": { "project_id": "AbCdEf12", "dependency_type": "incompatible" }
+                            "bad_mod": { "project_id": "AbCdEf12", "project_slug": "bad-mod", "dependency_type": "incompatible" }
                           },
                           "version": {
                             "game_versions": ["26.1.2"],
                             "loaders": ["fabric"],
                             "featured": false,
                             "dependencies": [
-                              { "project_id": "ZyXwVu98", "dependency_type": "optional" }
+                              { "project_id": "ZyXwVu98", "project_slug": "extra-mod", "dependency_type": "optional" }
                             ]
                           }
                         }
@@ -359,6 +359,35 @@ class ModPublishingPluginTest {
                 projectDirectory.resolve("build/mod-publishing/modrinth-project-metadata.json"),
                 StandardCharsets.UTF_8
         )).getAsJsonObject();
+    }
+
+    @Test
+    void sendsTheSameDependenciesToCurseForge() throws IOException {
+        writeBuildFile(enabledDestinations(), """
+                tasks.register('verifyCurseforgeDependencies') {
+                    doLast {
+                        def dependencies = publishMods.platforms.getByName('curseforge').dependencies.get()
+                        assert dependencies.collect { [it.slug.get(), it.type.get().name()] } as Set == [
+                                ['fzzy-config', 'REQUIRED'], ['bad-mod', 'INCOMPATIBLE'], ['extra-mod', 'OPTIONAL']
+                        ] as Set
+                    }
+                }
+                """);
+
+        runGradle("verifyCurseforgeDependencies", "-PpublishCurseforge=true");
+    }
+
+    @Test
+    void curseForgeNeedsTheSlugOfEveryDependency() throws IOException {
+        Files.writeString(projectDirectory.resolve(".modrinth/project.json"), """
+                { "dependency_overrides": { "fzzy_config": { "project_id": "AbCdEf12" } } }
+                """);
+        writeBuildFile(enabledDestinations(), "");
+
+        runGradle("help");
+        BuildResult result = runGradleAndFail("help", "-PpublishCurseforge=true");
+
+        assertTrue(result.getOutput().contains("add its project_slug, which CurseForge needs"));
     }
 
     @Test

@@ -70,7 +70,8 @@ public final class ModPublishingPlugin implements Plugin<Project> {
         project.afterEvaluate(ignored -> UpstreamModPublishingAdapter.configureProjectMetadata(
                 project,
                 extension,
-                destinations.modrinth()
+                destinations.modrinth(),
+                destinations.curseforge()
         ));
     }
 
