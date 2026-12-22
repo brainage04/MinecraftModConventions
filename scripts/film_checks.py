@@ -190,7 +190,7 @@ def server_dips(readings: list[dict]) -> list[list[dict]]:
     """The readings below the full tick rate, in one list for each time the server falls behind."""
     dips = []
     for reading in readings:
-        if reading["tps"] >= FULL_TPS * reading["tick_rate"]:
+        if reading["tps"] is None or reading["tps"] >= FULL_TPS * reading["tick_rate"]:
             continue
         if dips and reading["time_millis"] - dips[-1][-1]["time_millis"] <= SAME_DIP_MILLIS:
             dips[-1].append(reading)
@@ -200,15 +200,17 @@ def server_dips(readings: list[dict]) -> list[list[dict]]:
 
 
 def server_failures(events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
-    if not any(event["event"] == "server" for event in events):
-        return ["R16 not evaluated: the event log has no server lines"]
     failures = []
     for start, end, film_start in kept_footage(stages, fps):
-        for dip in server_dips(in_footage(events, "server", start, end)):
+        readings = in_footage(events, "server", start, end)
+        if not readings:
+            failures.append(f"R16 FAIL the event log has no server line for the footage at "
+                            f"{film_start / 1000:.2f} s")
+        for dip in server_dips(readings):
             slowest = min(dip, key=lambda reading: reading["tps"])
             failures.append(
                 f"R16 FAIL the server falls to {slowest['tps']:.1f} of {slowest['tick_rate']:.0f} ticks per second at "
-                f"{(film_start + dip[0]['time_millis'] - start) / 1000:.2f} s")
+                f"{(film_start + slowest['time_millis'] - start) / 1000:.2f} s")
     return failures
 
 

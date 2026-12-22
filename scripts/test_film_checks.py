@@ -211,7 +211,7 @@ class ServerTest(unittest.TestCase):
         return film_checks.server_failures(events, self.STAGES, FPS)
 
     def test_a_server_that_falls_behind_fails_once_for_each_dip(self):
-        tps = [20.0] * 60 + [13.8] * 30 + [17.0] * 10 + [20.0] * 80
+        tps = [20.0] * 30 + [19.4] * 30 + [13.8] * 30 + [17.0] * 10 + [20.0] * 80
         self.assertEqual(self.failures(self.readings(tps)),
                          ["R16 FAIL the server falls to 13.8 of 20 ticks per second at 1.00 s"])
 
@@ -225,8 +225,13 @@ class ServerTest(unittest.TestCase):
     def test_a_dip_that_was_cut_out_passes(self):
         self.assertEqual(self.failures(self.readings([20.0] * 180) + self.readings([5.0] * 60, start=4000.0)), [])
 
-    def test_a_log_without_readings_does_not_pass(self):
-        self.assertEqual(self.failures([]), ["R16 not evaluated: the event log has no server lines"])
+    def test_a_paused_server_has_no_reading_to_judge(self):
+        self.assertEqual(self.failures(self.readings([None] * 180, tick_rate=None)), [])
+
+    def test_footage_without_readings_does_not_pass(self):
+        for elsewhere in ([], self.readings([20.0] * 60, start=4000.0)):
+            self.assertEqual(self.failures(elsewhere),
+                             ["R16 FAIL the event log has no server line for the footage at 0.00 s"])
 
 
 if __name__ == "__main__":
