@@ -22,7 +22,7 @@ final class CraftingPlan {
      */
     record Move(int stack, List<Integer> targets, List<Integer> path) {
         double length() {
-            return SlotPaths.length(this.path);
+            return SlotPaths.length(this.path.stream().map(cell -> cell - 1).toList());
         }
 
         boolean drag() {

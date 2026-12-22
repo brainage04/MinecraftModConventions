@@ -20,6 +20,8 @@ final class SlotPaths {
     private static final int SAMPLES = 72;
     // Between equally long paths, take the one with a point in every slot it crosses.
     private static final double SHORT_STEPS = 1.0E-3D;
+    // And between the two directions, the one that starts at the first slot.
+    private static final double FIRST_SLOT = 1.0E-6D;
 
     private SlotPaths() {
     }
@@ -50,9 +52,9 @@ final class SlotPaths {
         for (int slot = 0; slot < SLOTS; slot++) {
             if ((targets & 1 << slot) != 0) {
                 int state = slot << SLOTS | 1 << slot;
-                costs[state] = 0.0D;
+                costs[state] = FIRST_SLOT * slot;
                 cameFrom[state] = -1;
-                queue.add(new Step(state, 0.0D));
+                queue.add(new Step(state, costs[state]));
             }
         }
         while (!queue.isEmpty()) {
@@ -71,13 +73,13 @@ final class SlotPaths {
                 return path;
             }
             for (int to = 0; to < SLOTS; to++) {
-                int crossed = crossed(from, to);
-                if (to == from || (crossed & ~open) != 0) {
+                int between = crossed(from, to) & ~(1 << from | 1 << to);
+                if (to == from || (open & 1 << to) == 0 || (between & (targets | ~open)) != 0) {
                     continue;
                 }
                 double distance = distance(from, to);
                 double cost = step.cost() + distance + SHORT_STEPS * distance * distance;
-                int state = to << SLOTS | visited | crossed & targets;
+                int state = to << SLOTS | visited | 1 << to & targets;
                 if (cost < costs[state]) {
                     costs[state] = cost;
                     cameFrom[state] = step.state();
