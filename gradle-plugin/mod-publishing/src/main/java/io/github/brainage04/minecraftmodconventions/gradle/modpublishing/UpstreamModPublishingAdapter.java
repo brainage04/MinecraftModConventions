@@ -45,14 +45,11 @@ final class UpstreamModPublishingAdapter {
             NamedDomainObjectProvider<Modrinth> modrinth,
             NamedDomainObjectProvider<Curseforge> curseforge
     ) {
-        if (!extension.getSourceFabricModJson().isPresent()
-                || !extension.getSourceFabricModJson().get().getAsFile().isFile()) {
-            return;
-        }
-        String sourceJson = project.getProviders()
-                .fileContents(extension.getSourceFabricModJson())
-                .getAsText()
-                .get();
+        // A NeoForge module without dependencies has no such file, but the shared project.json can still list some.
+        String sourceJson = extension.getSourceFabricModJson().isPresent()
+                && extension.getSourceFabricModJson().get().getAsFile().isFile()
+                ? project.getProviders().fileContents(extension.getSourceFabricModJson()).getAsText().get()
+                : "{}";
         String configJson = extension.getModrinth().getProjectConfig().isPresent()
                 ? project.getProviders().fileContents(extension.getModrinth().getProjectConfig()).getAsText().get()
                 : "{}";

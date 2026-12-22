@@ -488,9 +488,7 @@ public final class ClientGameTestRecordingHud {
         List<OverlayLine> lines = recording ? RecordingPerformance.sample(client) : List.of();
         int width = font.width(RecordingPerformanceStats.WIDEST_SERVER_LINE);
         for (OverlayLine line : lines) {
-            int lineWidth = font.width(line.widest());
-            noteCutOff(line.text(), lineWidth);
-            width = Math.max(width, lineWidth);
+            width = Math.max(width, font.width(line.widest()));
         }
         int panelWidth = panelWidth(width);
         int panelHeight = panelHeight(lines.size());
@@ -502,6 +500,7 @@ public final class ClientGameTestRecordingHud {
         if (position == null) {
             return;
         }
+        lines.forEach(line -> noteCutOff(line.text(), font.width(line.widest())));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("performance overlay", performanceRect, "caption", captionRect));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("performance overlay", performanceRect, "table", tableRect));
         int panelX = position[0];

@@ -27,17 +27,22 @@ final class CraftingClicks {
 
     /** A click with this item on a grid slot, 1 to 9, that can take one. The mask holds the slots filled before it. */
     String place(ContainerInput input, int button, Object item, int slot, int filled) {
+        // An item taken out again, or replaced by another, leaves no slot for the drag to cover.
+        clicked.replaceAll((other, slots) -> slots & filled & ~CraftingPlan.bit(slot));
         if (input != ContainerInput.PICKUP || button != MENU_RIGHT_BUTTON) {
             return null;
         }
-        // An item taken out again, or replaced by another, leaves no slot for the drag to cover.
-        clicked.replaceAll((other, slots) -> slots & filled & ~CraftingPlan.bit(slot));
         int others = clicked.getOrDefault(item, 0);
         clicked.put(item, others | CraftingPlan.bit(slot));
         return CraftingPlan.canDrag(slot, others, filled)
                 ? String.format(Locale.ROOT, "%s is placed by single right clicks in crafting slots that one drag can"
                         + " cover; hold the right button and drag over the slots", item)
                 : null;
+    }
+
+    /** A click that swaps the item of a grid slot, 1 to 9, for the carried one. */
+    void swapped(int slot) {
+        clicked.replaceAll((item, slots) -> slots & ~CraftingPlan.bit(slot));
     }
 
     /** Follows the cursor, in GUI pixels, while the right button is down in a menu. */

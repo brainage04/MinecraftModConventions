@@ -282,17 +282,15 @@ public final class ConfigKeys {
     private static final class Method {
         final String scope;
         final String name;
-        /** Where its body starts, which tells overloads with equal parameter counts apart. */
-        final int bodyOpen;
         int parameters;
         boolean variableArity;
         final Map<String, Integer> textParameters = new HashMap<>();
-        final Set<String> locals = new HashSet<>();
+        /** Each parameter and variable with the place of its latest declaration, which tells equal names apart. */
+        final Map<String, Integer> locals = new HashMap<>();
 
-        Method(String scope, String name, int bodyOpen) {
+        Method(String scope, String name) {
             this.scope = scope;
             this.name = name;
-            this.bodyOpen = bodyOpen;
         }
 
         String key() {
@@ -329,7 +327,7 @@ public final class ConfigKeys {
         }
         Deque<Call> calls = new ArrayDeque<>();
         Deque<Block> blocks = new ArrayDeque<>();
-        blocks.push(new Block(new Method(scope, "", 0), Set.of(), 0));
+        blocks.push(new Block(new Method(scope, ""), Set.of(), 0));
         Set<String> owners = Set.of();
         for (int index = 0; index < tokens.size(); index++) {
             Token token = tokens.get(index);
@@ -357,14 +355,14 @@ public final class ConfigKeys {
                 int name = tokens.get(index - 1).is("+") ? index - 2 : index - 1;
                 if (tokens.get(name).kind() == Kind.IDENT) {
                     if (!block.method().name.isEmpty() && isDeclaration(tokens, name)) {
-                        block.method().locals.add(tokens.get(name).text());
+                        block.method().locals.put(tokens.get(name).text(), name);
                     }
                     owners = variableKey(tokens, name, block.method(), names).map(Set::of).orElse(Set.of());
                 }
             } else if (calls.stream().noneMatch(call -> call.hidden)) {
                 if (token.kind() == Kind.IDENT && tokens.get(index + 1).is(";") && isDeclaration(tokens, index)
                         && !block.method().name.isEmpty()) {
-                    block.method().locals.add(token.text());
+                    block.method().locals.put(token.text(), index);
                 }
                 visitor.accept(new Visit(index, block.method(), names, isShown(calls, block.callDepth(), owners)));
             }
@@ -399,12 +397,12 @@ public final class ConfigKeys {
     private Optional<String> variableKey(List<Token> tokens, int index, Method method, Names names) {
         String variable = tokens.get(index).text();
         return isLocal(tokens, index, method)
-                ? Optional.of(method.key() + "@" + method.bodyOpen + "." + variable)
+                ? Optional.of(names.scope() + "@" + method.locals.get(variable))
                 : receiverScope(tokens, index, names).map(scope -> scope + "." + variable);
     }
 
     private static boolean isLocal(List<Token> tokens, int index, Method method) {
-        return method.locals.contains(tokens.get(index).text()) && !tokens.get(index - 1).is(".");
+        return method.locals.containsKey(tokens.get(index).text()) && !tokens.get(index - 1).is(".");
     }
 
     private boolean isShown(Deque<Call> calls, int statementDepth, Set<String> owners) {
@@ -490,12 +488,12 @@ public final class ConfigKeys {
                 || tokens.get(open - 2).is(".")) {
             return Optional.empty();
         }
-        Method method = new Method(scope, tokens.get(open - 1).text(), bodyOpen);
+        Method method = new Method(scope, tokens.get(open - 1).text());
         int start = open + 1;
         for (int position = 0; start < close; position++) {
             int end = declaratorEnd(tokens, start, close);
             String name = tokens.get(end - 1).text();
-            method.locals.add(name);
+            method.locals.put(name, end - 1);
             if (end - 2 >= start && TEXT_TYPES.contains(tokens.get(end - 2).text())) {
                 method.textParameters.put(name, position);
             }

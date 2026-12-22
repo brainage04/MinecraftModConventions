@@ -596,6 +596,25 @@ class MultiLoaderModConventionsTest {
     }
 
     @Test
+    void neoForgePublishesTheSharedDependenciesWithoutItsOwnFile() throws IOException {
+        writeFixture("both", """
+                tasks.register('verifySharedDependencies') {
+                    doLast {
+                        ['modrinth', 'curseforge'].each { store ->
+                            assert project(':neoforge').publishMods.platforms.getByName(store).dependencies.get()
+                                    .collect { it.slug.get() } == ['shared-library']
+                        }
+                    }
+                }
+                """);
+        write(".modrinth/project.json", """
+                { "version": { "dependencies": [{ "project_slug": "shared-library", "dependency_type": "required" }] } }
+                """);
+
+        runGradle("verifySharedDependencies", "-PpublishModrinth=true", "-PpublishCurseforge=true");
+    }
+
+    @Test
     void runAllGameTestsLeavesOutTheFabricDevelopmentRunWithFabricServerGameTestsOff() throws IOException {
         writeFixture("both", """
                 multiLoaderModConventions {

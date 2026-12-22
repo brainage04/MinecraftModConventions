@@ -178,6 +178,23 @@ class ConfigKeysTest {
     }
 
     @Test
+    void theSameVariableNameInASiblingBlockIsNotPlayerText() {
+        assertEquals(List.of(7), hits(CONFIG, """
+                class Store {
+                    void reply(boolean loading) {
+                        if (loading) {
+                            String text = "auto_accept";
+                            store(text);
+                        } else {
+                            String text = "auto_accept is off";
+                            FEEDBACK.success(player, text);
+                        }
+                    }
+                }
+                """));
+    }
+
+    @Test
     void aHelperWithVariableArgumentsShowsItsText() {
         assertEquals(List.of(3, 4), hits(CONFIG, """
                 class Replies {
