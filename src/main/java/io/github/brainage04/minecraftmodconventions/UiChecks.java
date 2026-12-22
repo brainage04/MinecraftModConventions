@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.Util;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,8 +37,8 @@ public final class UiChecks {
     /** Options.java:296. The client GameTest API may have turned it off. */
     private static final int DEFAULT_BLUR = 5;
     private static final int MOTION_MILLIS = 1000;
-    /** A state change swaps a sprite once, and swaps it back at most once more. */
-    private static final int ANIMATED_SPRITE_CHANGES = 3;
+    /** A button that is switched on or off changes its sprite once. */
+    private static final int ANIMATED_SPRITE_CHANGES = 2;
     private static final List<String> CONFIG_LIBRARIES = List.of("me.shedaniel.", "dev.isxander.");
 
     private final String modId;
@@ -186,8 +187,8 @@ public final class UiChecks {
         report.saw(screen.name, layout.groups().stream().mapToLong(group -> group.widgets().size()).sum(), layout.texts().size());
         report.add(context, screen.name, view.toString(), UiRules.judge(layout));
         if (screen.added == null && !layout.blursHud()) {
-            report.add(context, screen.name, view.toString(),
-                    UiRules.overHud(layout, context.computeOnClient(client -> UiLayout.ofHuds(client, huds))));
+            addHud(context, screen.name, view,
+                    UiRules.overHud(layout, context.computeOnClient(client -> UiLayout.ofHuds(client, huds))), report);
         }
     }
 
@@ -231,7 +232,7 @@ public final class UiChecks {
 
     private static Finding watch(ClientGameTestContext context, ScreenCase screen) {
         UiLayout before = read(context, screen);
-        int spriteChanges = 0;
+        Map<Box, Integer> spriteChanges = new HashMap<>();
         long end = Util.getMillis() + MOTION_MILLIS;
         while (Util.getMillis() < end) {
             context.waitTick();
@@ -240,9 +241,10 @@ public final class UiChecks {
             if (movement != null) {
                 return movement;
             }
-            Finding sprite = UiRules.spriteChange(before, after);
-            if (sprite != null && ++spriteChanges >= ANIMATED_SPRITE_CHANGES) {
-                return sprite;
+            for (Box changed : UiRules.changedSprites(before, after)) {
+                if (spriteChanges.merge(changed, 1, Integer::sum) >= ANIMATED_SPRITE_CHANGES) {
+                    return UiRules.animatedSprite(changed);
+                }
             }
             before = after;
         }

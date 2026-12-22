@@ -20,6 +20,7 @@ import net.minecraft.client.renderer.state.gui.ColoredRectangleRenderState;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
 import net.minecraft.client.renderer.state.gui.TiledBlitRenderState;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.FormattedCharSequence;
 
 import java.util.ArrayList;
@@ -34,6 +35,7 @@ import java.util.function.Predicate;
 record UiLayout(int width, int height, boolean blursHud, List<Group> groups, List<Text> texts, List<Shape> shapes) {
     private static final int NO_MOUSE = -1;
     private static final float WHOLE_TICK = 1.0F;
+    private static final int OPAQUE = 255;
     private static final String VANILLA_PACKAGE = "net.minecraft.";
 
     record Box(int x, int y, int width, int height) {
@@ -103,8 +105,8 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
         }
     }
 
-    /** {@code u} and {@code v} tell one sprite of the atlas from another. */
-    record Shape(Box box, int colour, float u, float v, String hud) {
+    /** {@code u} and {@code v} tell one sprite of the atlas from another, and only a plain fill counts as {@code opaque}. */
+    record Shape(Box box, int colour, float u, float v, boolean opaque, String hud) {
         boolean isSameSprite(Shape other) {
             return u == other.u && v == other.v;
         }
@@ -234,7 +236,7 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
         if (allFromMod) {
             state.forEachItem(item -> {
                 if (item.bounds() != null) {
-                    shapes.add(new Shape(Box.of(item.bounds()), 0, 0, 0, hud));
+                    shapes.add(new Shape(Box.of(item.bounds()), 0, 0, 0, false, hud));
                 }
             });
         }
@@ -251,10 +253,11 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
 
     private static Shape shapeOf(GuiElementRenderState element, Box box, String hud) {
         return switch (element) {
-            case BlitRenderState blit -> new Shape(box, blit.color(), blit.u0(), blit.v0(), hud);
-            case TiledBlitRenderState tiles -> new Shape(box, tiles.color(), tiles.u0(), tiles.v0(), hud);
-            case ColoredRectangleRenderState rectangle -> new Shape(box, rectangle.col1(), 0, 0, hud);
-            default -> new Shape(box, 0, 0, 0, hud);
+            case BlitRenderState blit -> new Shape(box, blit.color(), blit.u0(), blit.v0(), false, hud);
+            case TiledBlitRenderState tiles -> new Shape(box, tiles.color(), tiles.u0(), tiles.v0(), false, hud);
+            case ColoredRectangleRenderState rectangle -> new Shape(box, rectangle.col1(), 0, 0,
+                    ARGB.alpha(rectangle.col1()) == OPAQUE && ARGB.alpha(rectangle.col2()) == OPAQUE, hud);
+            default -> new Shape(box, 0, 0, 0, false, hud);
         };
     }
 }

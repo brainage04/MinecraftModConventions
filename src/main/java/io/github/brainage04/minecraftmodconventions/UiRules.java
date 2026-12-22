@@ -192,7 +192,7 @@ final class UiRules {
         for (Row row : rows) {
             Widget last = row.widgets().getLast();
             Widget before = row.widgets().size() > 1 ? row.widgets().get(row.widgets().size() - 2) : null;
-            boolean besideInput = before != null && before.kind() == Kind.INPUT;
+            boolean besideInput = before != null && before.kind() != Kind.BUTTON;
             boolean standsApart = besideInput || before == null
                     ? besideInput || row.labels().stream().anyMatch(label -> label.whole().x() < last.box().x())
                     : row.hasLabelBetween(before, last) || last.box().x() - before.box().right() >= SECTION_GAP;
@@ -283,7 +283,7 @@ final class UiRules {
                 }
             }
             layout.groups().stream().flatMap(group -> group.widgets().stream())
-                    .filter(widget -> widget != text.owner() && (widget.kind() == Kind.BUTTON || widget.kind() == Kind.INPUT)
+                    .filter(widget -> widget != text.owner() && widget.kind() != Kind.TEXT
                             && (text.fromMod() || widget.fromMod()) && overlap(text.shown(), widget.box(), SHADOW))
                     .forEach(widget -> {
                         String fault = quoted(text) + " overlaps the widget \"" + widget.label() + "\"";
@@ -292,12 +292,12 @@ final class UiRules {
         }
     }
 
-    /** A screen that switches the blur off leaves the HUD readable behind its own text, unless a panel covers it. */
+    /** A screen that switches the blur off leaves the HUD readable behind its own text, unless a panel or an opaque background covers it. */
     static List<Finding> overHud(UiLayout screen, UiLayout hud) {
         List<Finding> findings = new ArrayList<>();
         Set<String> found = new HashSet<>();
         for (Text text : screen.texts()) {
-            boolean onPanel = screen.shapes().stream().anyMatch(shape -> !isBackdrop(shape, screen) && shape.box().holds(text.shown()));
+            boolean onPanel = screen.shapes().stream().anyMatch(shape -> (shape.opaque() || !isBackdrop(shape, screen)) && shape.box().holds(text.shown()));
             for (Text behind : hud.texts()) {
                 if (!onPanel && overlap(text.shown(), behind.shown(), SHADOW) && found.add(behind.hud())) {
                     findings.add(overlap("over " + behind.hud(), quoted(text) + " overlaps " + quoted(behind) + ", which the screen does not blur",
@@ -384,20 +384,23 @@ final class UiRules {
         return null;
     }
 
-    /** The first shape that shows another sprite in the same place, or null. A button that is switched off does this once. */
-    static Finding spriteChange(UiLayout before, UiLayout after) {
-        if (before.shapes().size() != after.shapes().size()) {
-            return null;
-        }
-        for (int index = 0; index < before.shapes().size(); index++) {
-            Shape from = before.shapes().get(index);
-            Shape to = after.shapes().get(index);
-            if (from.box().equals(to.box()) && !from.isSameSprite(to)) {
-                String what = "the sprite at " + place(to.box());
-                return new Finding(Rule.MOTION, "a sprite", what + " keeps changing", List.of(to.box()));
+    /** The places that show another sprite in {@code after}, each once. */
+    static Set<Box> changedSprites(UiLayout before, UiLayout after) {
+        Set<Box> changed = new HashSet<>();
+        if (before.shapes().size() == after.shapes().size()) {
+            for (int index = 0; index < before.shapes().size(); index++) {
+                Shape from = before.shapes().get(index);
+                Shape to = after.shapes().get(index);
+                if (from.box().equals(to.box()) && !from.isSameSprite(to)) {
+                    changed.add(to.box());
+                }
             }
         }
-        return null;
+        return changed;
+    }
+
+    static Finding animatedSprite(Box box) {
+        return new Finding(Rule.MOTION, "a sprite", "the sprite at " + place(box) + " keeps changing", List.of(box));
     }
 
     private static List<Widget> widgets(UiLayout layout) {

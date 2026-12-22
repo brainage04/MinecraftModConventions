@@ -8,6 +8,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.ImageWidget;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -26,6 +27,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -152,6 +154,11 @@ public final class UiChecksTest implements FabricClientGameTest {
     private void texts() {
         fails("Text, inside an empty button", TEXT + ": \"Stray\" overlaps the widget \"\"", screen ->
                 screen.button("", LEFT, 40, 100), (screen, graphics) -> screen.text(graphics, "Stray", 50, 46));
+        fails("Text, over a custom widget", TEXT + ": \"Stray\" overlaps the widget \"\"", screen -> {
+            ImageWidget image = ImageWidget.texture(60, 20, Identifier.withDefaultNamespace("textures/gui/title/mojangstudios.png"), 60, 20);
+            image.setPosition(LEFT, 40);
+            screen.add(image);
+        }, (screen, graphics) -> screen.text(graphics, "Stray", 30, 46));
         passes("Text, an outlined label", _ -> { }, (screen, graphics) -> {
             for (int x = -1; x <= 1; x++) {
                 screen.text(graphics, "Outlined", LEFT + x, 40);
@@ -199,6 +206,11 @@ public final class UiChecksTest implements FabricClientGameTest {
         BiConsumer<FixtureScreen, GuiGraphicsExtractor> overSpeed = (screen, graphics) -> screen.text(graphics, "Click to move", LEFT, 152);
         expected.put("Over the HUD without blur", TEXT + ": \"Click to move\" overlaps \"9 blocks\" in Speed");
         checks.screen("Over the HUD without blur", () -> new FixtureScreen(_ -> { }, overSpeed).withoutBlur());
+        expected.put("Over the HUD, opaque background", null);
+        checks.screen("Over the HUD, opaque background", () -> new FixtureScreen(_ -> { }, (screen, graphics) -> {
+            graphics.fill(0, 0, screen.width, screen.height, 0xFF202020);
+            overSpeed.accept(screen, graphics);
+        }).withoutBlur());
         passes("Over the HUD with blur", _ -> { }, overSpeed);
         expected.put("HUD", TEXT + ": \"100\" in Left overlaps \"100\" in Right");
         checks.hud("Left", graphics -> hudText(graphics, "100", 200, 180));
@@ -218,6 +230,7 @@ public final class UiChecksTest implements FabricClientGameTest {
         fails("Motion, only in the small window", MOTION + ": \"Slide\" goes from", _ -> { }, slide(UiChecksTest::isSmallWindow));
         fails("Motion, a sprite that cycles", MOTION + ": the sprite at", _ -> { }, (_, graphics) -> graphics.blitSprite(
                 RenderPipelines.GUI_TEXTURED, Identifier.withDefaultNamespace("icon/ping_" + (1 + Util.getMillis() / 100 % 5)), LEFT, 40, 10, 8));
+        passes("Motion, three sprites that change once each", _ -> { }, spritesChangingOnce());
         passes("Motion, still", screen -> screen.button("Still", LEFT, 40, 60), NOTHING);
     }
 
@@ -234,6 +247,17 @@ public final class UiChecksTest implements FabricClientGameTest {
         if (motion) {
             wrong.add("the motion setting was off before the check and is on after it");
         }
+    }
+
+    private static BiConsumer<FixtureScreen, GuiGraphicsExtractor> spritesChangingOnce() {
+        Map<FixtureScreen, Long> opened = new WeakHashMap<>();
+        return (screen, graphics) -> {
+            long open = Util.getMillis() - opened.computeIfAbsent(screen, _ -> Util.getMillis());
+            for (int icon = 0; icon < 3; icon++) {
+                String sprite = open > 200 * (icon + 1) ? "icon/ping_5" : "icon/ping_1";
+                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Identifier.withDefaultNamespace(sprite), LEFT + 20 * icon, 40, 10, 8);
+            }
+        };
     }
 
     /** Slides every time the window is laid out anew, which a real entrance does too. */
