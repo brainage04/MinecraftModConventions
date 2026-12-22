@@ -19,21 +19,34 @@ public final class FilmChunks {
     private static final double HALF_VIEW_DEGREES = 80.0D;
 
     private static ClientLevel filmed;
+    private static volatile boolean stageBegan;
 
     private FilmChunks() {
     }
 
     static void beginFilm() {
         filmed = null;
+        stageBegan = false;
     }
 
-    /** The client holds one dimension at a time, so a film that changes it may load until its next stage starts. */
-    static void beginStage(Minecraft client) {
-        filmed = client == null ? null : client.level;
+    /**
+     * The client holds one dimension at a time, so a film that changes it may load until its next stage starts. The test
+     * thread calls this, and only the client thread may read the client.
+     */
+    static void beginStage() {
+        stageBegan = true;
+    }
+
+    private static boolean isFilmed(Minecraft client) {
+        if (stageBegan) {
+            stageBegan = false;
+            filmed = client.level;
+        }
+        return filmed != null && client.level == filmed && client.player != null;
     }
 
     public static void arrived(Minecraft client, int chunkX, int chunkZ) {
-        if (!RuntimeChecks.isFilmActive() || filmed == null || client.level != filmed || client.player == null) {
+        if (!RuntimeChecks.isFilmActive() || !isFilmed(client)) {
             return;
         }
         ChunkPos player = client.player.chunkPosition();
@@ -44,7 +57,7 @@ public final class FilmChunks {
     }
 
     static void checkPresent(Minecraft client) {
-        if (client.level != filmed || client.player == null || RecordingFaults.isNoted(RecordingFaults.Rule.R13)) {
+        if (!isFilmed(client) || RecordingFaults.isNoted(RecordingFaults.Rule.R13)) {
             return;
         }
         ChunkPos player = client.player.chunkPosition();
