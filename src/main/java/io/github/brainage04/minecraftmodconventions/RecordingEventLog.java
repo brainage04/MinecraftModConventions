@@ -125,6 +125,7 @@ final class RecordingEventLog {
             final long timeMillis,
             final float yaw,
             final float pitch,
+            final float moved,
             final String caption) {
         if (this.closed) {
             return;
@@ -136,9 +137,11 @@ final class RecordingEventLog {
             this.line.append(",\"server_tick\":").append(this.serverTick);
         }
         this.line.append(",\"yaw\":");
-        this.angle(yaw);
+        this.number(yaw);
         this.line.append(",\"pitch\":");
-        this.angle(pitch);
+        this.number(pitch);
+        this.line.append(",\"moved\":");
+        this.number(moved);
         this.input();
         if (!caption.isEmpty()) {
             this.line.append(",\"caption\":");
@@ -356,11 +359,11 @@ final class RecordingEventLog {
         this.lastFlushMillis = timeMillis;
     }
 
-    private void angle(final float degrees) {
-        if (Float.isNaN(degrees) || Float.isInfinite(degrees)) {
+    private void number(final float value) {
+        if (Float.isNaN(value) || Float.isInfinite(value)) {
             this.line.append("null");
         } else {
-            this.line.append(degrees);
+            this.line.append(value);
         }
     }
 

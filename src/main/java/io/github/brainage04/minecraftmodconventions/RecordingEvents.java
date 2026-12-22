@@ -8,9 +8,11 @@ import java.nio.file.Path;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 
 public final class RecordingEvents {
     private static volatile RecordingEventLog log;
+    private static Vec3 cameraPosition;
 
     private RecordingEvents() {}
 
@@ -30,6 +32,7 @@ public final class RecordingEvents {
     static void close() {
         final RecordingEventLog closing = log;
         log = null;
+        cameraPosition = null;
         if (closing != null) {
             closing.close((GameCapture.timeUs() / 1000L));
         }
@@ -59,7 +62,14 @@ public final class RecordingEvents {
                 GameCapture.timeUs() / 1000L,
                 camera == null ? Float.NaN : camera.getYRot(),
                 camera == null ? Float.NaN : camera.getXRot(),
+                moved(camera),
                 RecordingHooks.caption());
+    }
+
+    private static float moved(final Entity camera) {
+        final Vec3 before = cameraPosition;
+        cameraPosition = camera == null ? null : camera.position();
+        return before == null || camera == null ? Float.NaN : (float) before.distanceTo(cameraPosition);
     }
 
     public static void chat(final Component message) {

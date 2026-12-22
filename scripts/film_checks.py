@@ -24,6 +24,8 @@ STILL_SHARE = 0.1
 SHORTEST_RUN_TICKS = 4
 JUMP_DEGREES = 10.0
 JUMP_RATIO = 3.0
+# The fastest ride in a film, the legendary Magic Carpet, covers 2.4 blocks a tick.
+TELEPORT_BLOCKS = 4.0
 
 
 def frame_rate(video: Path) -> Fraction:
@@ -64,7 +66,7 @@ def steps_once(tick: list[float], frames_per_tick: int) -> bool:
 
 def turns(events: list[dict]) -> list[tuple[int, str, float]]:
     """(client tick, stage, degrees turned) for each tick inside a stage. A stage's first tick follows a cut, so it
-    counts as no turn."""
+    counts as no turn, and so does a teleport, which may set the view."""
     found = []
     stage = None
     before = None
@@ -75,7 +77,7 @@ def turns(events: list[dict]) -> list[tuple[int, str, float]]:
             before = None
         elif kind == "tick" and stage is not None and event["yaw"] is not None:
             degrees = 0.0
-            if before is not None:
+            if before is not None and (event.get("moved") or 0.0) < TELEPORT_BLOCKS:
                 yaw = (event["yaw"] - before["yaw"] + 180.0) % 360.0 - 180.0
                 degrees = math.hypot(yaw, event["pitch"] - before["pitch"])
             found.append((event["client_tick"], stage, degrees))

@@ -29,6 +29,11 @@ class CameraTest(unittest.TestCase):
         eased = [0.0, 4.0, 12.0, 24.0, 38.0, 50.0, 58.0, 62.0, 63.0]
         self.assertEqual(film_checks.camera_failures([], FPS, stage(eased) + stage([180.0, 180.0])), [])
 
+    def test_a_teleport_may_turn_the_view(self):
+        events = stage([0.0, 180.0, 180.0])
+        events[2]["moved"] = 40.0
+        self.assertEqual(film_checks.camera_failures([], FPS, events), [])
+
     def test_a_frame_rate_that_cannot_show_it_is_an_error(self):
         for fps in (Fraction(20), Fraction(50)):
             with self.assertRaises(ValueError):

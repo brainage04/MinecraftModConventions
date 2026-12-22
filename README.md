@@ -835,7 +835,7 @@ Every line is one JSON object with `tick`, `client_tick`, `time_millis` (epoch m
 
 | `event` | When | Fields beyond the three every line has |
 | --- | --- | --- |
-| `tick` | the end of every client tick, with or without a world tick | `server_tick` (the server tick the client tick started on, left out when no server runs), `yaw`, `pitch` (the camera entity's, `null` without one), `down` (the keys and buttons held after this tick's input), `press`, `press_while_down`, `release`, `caption` |
+| `tick` | the end of every client tick, with or without a world tick | `server_tick` (the server tick the client tick started on, left out when no server runs), `yaw`, `pitch` (the camera entity's, `null` without one), `moved` (the blocks the camera entity moved since the last tick, `null` without one), `down` (the keys and buttons held after this tick's input), `press`, `press_while_down`, `release`, `caption` |
 | `stage_start`, `stage_end` | `markStage` and `endStage`, with the time their `STAGE_START` and `STAGE_END` lines print | `stage_id`, and `live_caption` (`true`, on a start only, when the stage was marked with `withLiveCaption()`) |
 | `caption` | `showStep` puts a caption on screen | `caption_id` (1 for the first caption of the recording, one more for each later call, also when the text repeats), `text` (the caption, title, subtitle and detail joined by ` \| `), `stage_id` (only when the caption opens a marked stage: a stage is open and the caption came in its first `StageChecks.CAPTION_SETTLE_TICKS` client ticks) |
 | `chat` | a line the chat accepts | `text` |
