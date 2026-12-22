@@ -87,7 +87,7 @@ public final class RuntimeChecks {
         checks = new StageChecks();
         RiddenModelCheck.allowPartsInGround(Set.of());
         RecordingFaults.clear();
-        FilmChunks.beginFilm();
+        FilmChunks.forgetFilm();
         explicitSeen = false;
         captionSpanOpen = false;
         failureAtWorldClear = null;
@@ -149,6 +149,7 @@ public final class RuntimeChecks {
         } finally {
             active = false;
             profileHeld = false;
+            FilmChunks.forgetFilm();
         }
     }
 

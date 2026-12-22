@@ -221,10 +221,15 @@ final class RecordingPerformanceStats {
     private static String serverLine(final double tps, final double mspt, final double msptMax) {
         return String.format(
                 Locale.ROOT,
-                "TPS %.1f, mspt %.1f, max %.1f",
-                Math.min(tps, MOST_TPS_SHOWN),
-                Math.min(mspt, MOST_MSPT_SHOWN),
-                Math.min(msptMax, MOST_MSPT_SHOWN));
+                "TPS %s, mspt %s, max %s",
+                shown(tps, MOST_TPS_SHOWN),
+                shown(mspt, MOST_MSPT_SHOWN),
+                shown(msptMax, MOST_MSPT_SHOWN));
+    }
+
+    /** A reading too wide for its column shows as more than the column holds. */
+    private static String shown(final double reading, final double most) {
+        return reading > most ? ">" + (int) most : String.format(Locale.ROOT, "%.1f", reading);
     }
 
     synchronized Properties summary() {

@@ -44,6 +44,8 @@ public final class ConfigKeys {
     private static final Set<String> TEXT_BUILDERS =
             Set.of("", "format", "formatted", "join", "concat", "append", "requireNonNullElse");
 
+    private static final int VARIABLE_ARITY = -1;
+
     private final Set<String> keys = new TreeSet<>();
     private final Map<String, String> constants = new HashMap<>();
     private final Map<String, String> topLevelTypes = new HashMap<>();
@@ -60,7 +62,7 @@ public final class ConfigKeys {
             for (int index = 0; index < tokens.size(); index++) {
                 typeAt(tokens, index).ifPresent(type -> topLevelTypes.put(type.name(), topLevel));
             }
-            collectTypes(tokens, 0, tokens.size(), false);
+            collectTypes(tokens, 0, tokens.size(), false, Names.of(tokens));
         }
         constants.values().retainAll(keys);
         mention = keys.isEmpty() ? null : Pattern.compile(
@@ -126,7 +128,7 @@ public final class ConfigKeys {
         }
     }
 
-    private void collectTypes(List<Token> tokens, int from, int to, boolean insideConfig) {
+    private void collectTypes(List<Token> tokens, int from, int to, boolean insideConfig, Names names) {
         for (int index = from; index < to; index++) {
             Optional<Type> found = typeAt(tokens, index);
             if (found.isEmpty()) {
@@ -135,27 +137,27 @@ public final class ConfigKeys {
             Type type = found.get();
             boolean config = insideConfig || CONFIG_TYPE.matcher(type.name()).matches();
             if (config && type.record() && tokens.get(type.nameIndex() + 1).is("(")) {
-                collectComponents(tokens, type);
+                collectComponents(tokens, type, names);
             } else if (config && tokens.get(index).is("class")) {
-                collectFields(tokens, type);
+                collectFields(tokens, type, names);
             }
-            collectTypes(tokens, type.bodyOpen() + 1, type.bodyClose(), config);
+            collectTypes(tokens, type.bodyOpen() + 1, type.bodyClose(), config, names);
             index = type.bodyClose();
         }
     }
 
-    private void collectComponents(List<Token> tokens, Type type) {
+    private void collectComponents(List<Token> tokens, Type type, Names names) {
         int open = type.nameIndex() + 1;
         int close = JavaTokens.matching(tokens, open);
         int start = open + 1;
         while (start < close) {
             int end = declaratorEnd(tokens, start, close);
-            addKey(tokens, start, end, type.name());
+            addKey(tokens, start, end, type.name(), names);
             start = end + 1;
         }
     }
 
-    private void collectFields(List<Token> tokens, Type type) {
+    private void collectFields(List<Token> tokens, Type type, Names names) {
         int start = type.bodyOpen() + 1;
         int generics = 0;
         for (int index = start; index < type.bodyClose(); index++) {
@@ -167,7 +169,7 @@ public final class ConfigKeys {
             } else if (token.is(">")) {
                 generics--;
             } else if (token.is("=") || token.is(";") || token.is(",") && generics == 0) {
-                index = collectDeclarators(tokens, start, index, type);
+                index = collectDeclarators(tokens, start, index, type, names);
                 start = index + 1;
                 generics = 0;
             } else if (token.is("(")) {
@@ -181,14 +183,14 @@ public final class ConfigKeys {
     }
 
     /** Adds every field of the declaration that starts at {@code start} and returns the index of its semicolon. */
-    private int collectDeclarators(List<Token> tokens, int start, int firstNameEnd, Type type) {
+    private int collectDeclarators(List<Token> tokens, int start, int firstNameEnd, Type type, Names names) {
         boolean saved = tokens.subList(start, firstNameEnd).stream()
                 .noneMatch(modifier -> UNSAVED_MODIFIERS.contains(modifier.text()));
         int from = start;
         int nameEnd = firstNameEnd;
         while (true) {
             if (saved) {
-                addKey(tokens, from, nameEnd, type.name());
+                addKey(tokens, from, nameEnd, type.name(), names);
             }
             int end = declaratorEnd(tokens, nameEnd, type.bodyClose());
             if (end >= type.bodyClose() || tokens.get(end).is(";")) {
@@ -226,10 +228,10 @@ public final class ConfigKeys {
         return tokens.get(index + 1).is("(") ? JavaTokens.matching(tokens, index + 1) : index;
     }
 
-    private void addKey(List<Token> tokens, int from, int nameEnd, String typeName) {
+    private void addKey(List<Token> tokens, int from, int nameEnd, String typeName, Names names) {
         for (int index = from; index + 2 < nameEnd; index++) {
             if (tokens.get(index).is("SerializedName") && tokens.get(index + 1).is("(")) {
-                serializedName(tokens, index + 2, typeName).ifPresent(keys::add);
+                serializedName(tokens, index + 2, typeName, names).ifPresent(keys::add);
                 return;
             }
         }
@@ -238,15 +240,18 @@ public final class ConfigKeys {
         }
     }
 
-    private Optional<String> serializedName(List<Token> tokens, int from, String typeName) {
+    private Optional<String> serializedName(List<Token> tokens, int from, String typeName, Names names) {
         int index = tokens.get(from).is("value") ? from + 2 : from;
         if (tokens.get(index).kind() == Kind.STRING) {
             return Optional.of(tokens.get(index).text());
         }
         boolean qualified = tokens.get(index + 1).is(".");
-        String owner = qualified ? tokens.get(index).text() : typeName;
-        String name = tokens.get(qualified ? index + 2 : index).text();
-        return Optional.ofNullable(constants.get(owner + "." + name));
+        if (qualified) {
+            return Optional.ofNullable(constants.get(tokens.get(index).text() + "." + tokens.get(index + 2).text()));
+        }
+        String name = tokens.get(index).text();
+        String own = constants.get(typeName + "." + name);
+        return Optional.ofNullable(own == null ? constants.get(names.staticImports().get(name) + "." + name) : own);
     }
 
     public record Mention(int line, String key) {
@@ -277,12 +282,21 @@ public final class ConfigKeys {
     private static final class Method {
         final String scope;
         final String name;
+        /** Where its body starts, which tells overloads with equal parameter counts apart. */
+        final int bodyOpen;
+        int parameters;
+        boolean variableArity;
         final Map<String, Integer> textParameters = new HashMap<>();
         final Set<String> locals = new HashSet<>();
 
-        Method(String scope, String name) {
+        Method(String scope, String name, int bodyOpen) {
             this.scope = scope;
             this.name = name;
+            this.bodyOpen = bodyOpen;
+        }
+
+        String key() {
+            return methodKey(scope, name, variableArity ? VARIABLE_ARITY : parameters);
         }
     }
 
@@ -315,7 +329,7 @@ public final class ConfigKeys {
         }
         Deque<Call> calls = new ArrayDeque<>();
         Deque<Block> blocks = new ArrayDeque<>();
-        blocks.push(new Block(new Method(scope, ""), Set.of(), 0));
+        blocks.push(new Block(new Method(scope, "", 0), Set.of(), 0));
         Set<String> owners = Set.of();
         for (int index = 0; index < tokens.size(); index++) {
             Token token = tokens.get(index);
@@ -338,7 +352,7 @@ public final class ConfigKeys {
             } else if (token.is(";")) {
                 owners = block.owners();
             } else if (token.is("return")) {
-                owners = Set.of(methodKey(scope, block.method().name));
+                owners = Set.of(block.method().key());
             } else if (token.is("=") && statementLevel && !tokens.get(index + 1).is("=")) {
                 int name = tokens.get(index - 1).is("+") ? index - 2 : index - 1;
                 if (tokens.get(name).kind() == Kind.IDENT) {
@@ -362,15 +376,30 @@ public final class ConfigKeys {
         return type.kind() == Kind.IDENT && !type.is("return") || type.is(">") || type.is("]");
     }
 
-    private static String methodKey(String scope, String method) {
-        return scope + "." + method + "()";
+    /** Overloads with equal parameter counts share a key, because a call does not show which of them it means. */
+    private static String methodKey(String scope, String method, int parameters) {
+        return scope + "." + method + "(" + parameters + ")";
+    }
+
+    /** The keys of the methods that the call with this opening parenthesis can mean. */
+    private static Set<String> calledKeys(List<Token> tokens, int open, String scope, String method) {
+        return Set.of(methodKey(scope, method, argumentCount(tokens, open)), methodKey(scope, method, VARIABLE_ARITY));
+    }
+
+    private static int argumentCount(List<Token> tokens, int open) {
+        int close = JavaTokens.matching(tokens, open);
+        int count = 0;
+        for (int start = open + 1; start < close; start = declaratorEnd(tokens, start, close) + 1) {
+            count++;
+        }
+        return count;
     }
 
     /** The local or field that the name at {@code index} refers to. A local hides only the unqualified name. */
     private Optional<String> variableKey(List<Token> tokens, int index, Method method, Names names) {
         String variable = tokens.get(index).text();
         return isLocal(tokens, index, method)
-                ? Optional.of(methodKey(names.scope(), method.name) + "." + variable)
+                ? Optional.of(method.key() + "@" + method.bodyOpen + "." + variable)
                 : receiverScope(tokens, index, names).map(scope -> scope + "." + variable);
     }
 
@@ -402,14 +431,14 @@ public final class ConfigKeys {
             return;
         }
         if (tokens.get(index + 1).is("(")) {
-            receiverScope(tokens, index, visit.names()).ifPresent(scope -> shown.add(methodKey(scope, token.text())));
+            receiverScope(tokens, index, visit.names()).ifPresent(scope ->
+                    shown.addAll(calledKeys(tokens, index + 1, scope, token.text())));
             return;
         }
         variableKey(tokens, index, visit.method(), visit.names()).ifPresent(shown::add);
         Integer parameter = visit.method().textParameters.get(token.text());
         if (parameter != null && isLocal(tokens, index, visit.method())) {
-            shownArguments.computeIfAbsent(
-                    methodKey(visit.names().scope(), visit.method().name), _ -> new HashSet<>()).add(parameter);
+            shownArguments.computeIfAbsent(visit.method().key(), _ -> new HashSet<>()).add(parameter);
         }
     }
 
@@ -460,7 +489,7 @@ public final class ConfigKeys {
                 || tokens.get(open - 2).is(".")) {
             return Optional.empty();
         }
-        Method method = new Method(scope, tokens.get(open - 1).text());
+        Method method = new Method(scope, tokens.get(open - 1).text(), bodyOpen);
         int start = open + 1;
         for (int position = 0; start < close; position++) {
             int end = declaratorEnd(tokens, start, close);
@@ -469,6 +498,8 @@ public final class ConfigKeys {
             if (end - 2 >= start && TEXT_TYPES.contains(tokens.get(end - 2).text())) {
                 method.textParameters.put(name, position);
             }
+            method.parameters++;
+            method.variableArity |= end - 2 >= start && (tokens.get(end - 2).is("...") || tokens.get(end - 2).is("."));
             start = end + 1;
         }
         return Optional.of(method);
@@ -515,7 +546,9 @@ public final class ConfigKeys {
         boolean exception = before >= 0 && tokens.get(before).is("new")
                 && (method.endsWith("Exception") || method.endsWith("Error"));
         Set<Integer> arguments = receiverScope(tokens, name, names)
-                .map(owner -> shownArguments.getOrDefault(methodKey(owner, method), Set.of())).orElse(Set.of());
+                .map(owner -> calledKeys(tokens, open, owner, method).stream()
+                        .flatMap(key -> shownArguments.getOrDefault(key, Set.of()).stream()).collect(Collectors.toSet()))
+                .orElse(Set.of());
         return new Call(method, receiver, annotation || exception || config || LOGGER.matcher(receiver).matches(),
                 arguments);
     }
