@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1390,6 +1392,15 @@ class RuntimeChecksTest {
         AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
 
         assertEquals("R13 FAIL between", failure.getMessage());
+    }
+
+    @Test
+    void aChunkThatNeverArrivesIsAHoleInTheScene() {
+        ChunkPos player = new ChunkPos(3, -4);
+        assertNull(FilmChunks.hole((x, z) -> true, player, 180.0F, 32));
+        assertEquals(new ChunkPos(3, -20), FilmChunks.hole((x, z) -> x != 3 || z != -20, player, 180.0F, 32));
+        assertNull(FilmChunks.hole((x, z) -> z < 13, player, 180.0F, 32), "only chunks behind the camera are missing");
+        assertNotNull(FilmChunks.hole((x, z) -> z < 13, player, 0.0F, 32), "the camera turned to them");
     }
 
     @Test
