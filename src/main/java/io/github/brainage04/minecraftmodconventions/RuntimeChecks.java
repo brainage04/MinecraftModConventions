@@ -83,6 +83,8 @@ public final class RuntimeChecks {
     static void beginFilm() {
         checks = new StageChecks();
         RiddenModelCheck.allowPartsInGround(Set.of());
+        RecordingFaults.clear();
+        FilmChunks.beginFilm();
         explicitSeen = false;
         captionSpanOpen = false;
         failureAtWorldClear = null;
@@ -356,9 +358,10 @@ public final class RuntimeChecks {
 
     private static void beginPictureRules() {
         ClientGameTestRecordingHud.takeOverlap();
-        RecordingFaults.clear();
+        RecordingFaults.beginStage();
         CRAFTING_CLICKS.reset();
         RiddenModelCheck.beginStage();
+        FilmChunks.beginStage(Minecraft.getInstance());
     }
 
     public static void containerClicked(AbstractContainerMenu menu, int slotIndex, int button, ContainerInput input) {

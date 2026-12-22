@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Checks a film that `trim_stages.py` cut: R11, its stopwatch, and R12, a camera that turns in jumps.
+"""Checks a film that `trim_stages.py` cut: R11, its stopwatch, R12, a camera that turns in jumps, and
+R14, a menu cursor that moves in jerks.
 
 Prints one line per failure and exits 1, or exits 0. R11 reads the stopwatch off every frame. R12 reads the view the
 recorder logged for every frame (`view` lines) and fails where the turning speed changes at once, inside footage the
-film shows without a cut.
+film shows without a cut. R14 reads the cursor drawn on every frame (`cursor` lines) the same way.
 """
 from __future__ import annotations
 
@@ -23,6 +24,12 @@ JUMP_DEGREES = 3.0
 SAME_JUMP_MILLIS = 500.0
 # The log rounds a frame's time down to a millisecond.
 LOG_ROUNDING_MILLIS = 1.0
+# A cursor's speed change between two frames, in video pixels a frame, may pass neither limit alone. The first follows
+# the move: its length over its frames squared. A smoothstep glide of 2 or 3 ticks reaches 4.4 to 5.0 of that, and one
+# drawn in straight lines from tick to tick 6.0 to 7.0. The second allows for the corners of a drag.
+CURSOR_JERK = 5.5
+CURSOR_JERK_PIXELS = 8.5
+CURSOR_REST_PIXELS = 0.01
 # The fastest ride in a film, the legendary Magic Carpet, covers 2.4 blocks a tick.
 TELEPORT_BLOCKS = 4.0
 # The clock's digits are white and the box behind them darkens even a white sky to 111 of 255.
@@ -117,9 +124,42 @@ def clock_failures(shown: list[int], fps: Fraction) -> list[str]:
             f"{clock_text(wrong[0] / fps)}"]
 
 
+def cursor_jerks(cursors: list[dict], frame_millis: float) -> list[tuple[float, float]]:
+    """(source milliseconds, pixels a frame gained or lost) of the worst jerk in each jerky move of the cursor."""
+    found = []
+    moves: list[list[tuple[float, float, float]]] = [[]]
+    for before, after in zip(cursors, cursors[1:]):
+        step = (after["x"] - before["x"], after["y"] - before["y"])
+        # The cursor is logged only while a menu is open, so a longer gap is another menu.
+        adjacent = after["time_millis"] - before["time_millis"] < 1.5 * frame_millis
+        if adjacent and math.hypot(*step) > CURSOR_REST_PIXELS:
+            moves[-1].append((after["time_millis"], *step))
+        elif moves[-1]:
+            moves.append([])
+    for move in filter(None, moves):
+        steps = [(0.0, 0.0), *((x, y) for _, x, y in move), (0.0, 0.0)]
+        changes = [math.dist(first, second) for first, second in zip(steps, steps[1:])]
+        jerk = max(changes)
+        frame = changes.index(jerk)
+        length = sum(math.hypot(x, y) for x, y in steps)
+        if jerk > max(CURSOR_JERK_PIXELS, CURSOR_JERK * length / len(move) ** 2):
+            found.append((move[min(frame, len(move) - 1)][0], jerk))
+    return found
+
+
+def cursor_failures(events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
+    cursors = [event for event in events if event["event"] == "cursor"]
+    return [f"R14 FAIL the cursor jerks at {(film_start + millis - start) / 1000:.2f} s: its speed changes by "
+            f"{pixels:.0f} pixels a frame"
+            for start, end, film_start in kept_footage(stages, fps)
+            for millis, pixels in cursor_jerks([cursor for cursor in cursors if start <= cursor["time_millis"] < end],
+                                               float(1000 / fps))]
+
+
 def film_failures(video: Path, events: list[dict], stages: list[dict]) -> list[str]:
     height, fps = video_height_and_rate(video)
-    return clock_failures(shown_clocks(video, height), fps) + turn_failures(events, stages, fps)
+    return (clock_failures(shown_clocks(video, height), fps) + turn_failures(events, stages, fps)
+            + cursor_failures(events, stages, fps))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -130,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     events = [json.loads(line) for line in args.events.read_text().splitlines()]
     stages = json.loads(args.video.with_suffix(".stages.json").read_text())
     failures = film_failures(args.video, events, stages)
-    print("\n".join(failures) if failures else "R11 and R12 pass.")
+    print("\n".join(failures) if failures else "R11, R12 and R14 pass.")
     return 1 if failures else 0
 
 
