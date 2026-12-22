@@ -31,6 +31,10 @@ LOG_ROUNDING_MILLIS = 1.0
 CURSOR_JERK = 5.5
 CURSOR_JERK_PIXELS = 8.5
 CURSOR_REST_PIXELS = 0.01
+# A cursor moved only on game ticks stands still in between, for 2 frames at 60 fps. That is one move, not many.
+CURSOR_REST_MILLIS = 50.0
+# No move of the shared code is shorter, so a jump within a frame or two gets no higher limit.
+FEWEST_MOVE_FRAMES = 4
 # The fastest ride in a film, the legendary Magic Carpet, covers 2.4 blocks a tick.
 TELEPORT_BLOCKS = 4.0
 # The clock's digits are white and the box behind them darkens even a white sky to 111 of 255.
@@ -127,24 +131,28 @@ def clock_failures(shown: list[int], fps: Fraction) -> list[str]:
 
 def cursor_jerks(cursors: list[dict], frame_millis: float) -> list[tuple[float, float]]:
     """(source milliseconds, pixels a frame gained or lost) of the worst jerk in each jerky move of the cursor."""
-    found = []
     moves: list[list[tuple[float, float, float]]] = [[]]
+    still = 0
     for before, after in zip(cursors, cursors[1:]):
-        step = (after["x"] - before["x"], after["y"] - before["y"])
+        x, y = after["x"] - before["x"], after["y"] - before["y"]
         # The cursor is logged only while a menu is open, so a longer gap is another menu.
-        adjacent = after["time_millis"] - before["time_millis"] < 1.5 * frame_millis
-        if adjacent and math.hypot(*step) > CURSOR_REST_PIXELS:
-            moves[-1].append((after["time_millis"], *step))
-        elif moves[-1]:
+        same_menu = after["time_millis"] - before["time_millis"] < 1.5 * frame_millis
+        still = still + 1 if math.hypot(x, y) <= CURSOR_REST_PIXELS else 0
+        if not same_menu or still * frame_millis >= CURSOR_REST_MILLIS:
             moves.append([])
+        elif moves[-1] or not still:
+            moves[-1].append((after["time_millis"], x, y))
+    found = []
     for move in filter(None, moves):
+        while math.hypot(*move[-1][1:]) <= CURSOR_REST_PIXELS:
+            move.pop()
         steps = [(0.0, 0.0), *((x, y) for _, x, y in move), (0.0, 0.0)]
         changes = [math.dist(first, second) for first, second in zip(steps, steps[1:])]
         jerk = max(changes)
-        frame = changes.index(jerk)
+        frames = max(FEWEST_MOVE_FRAMES, len(move))
         length = sum(math.hypot(x, y) for x, y in steps)
-        if jerk > max(CURSOR_JERK_PIXELS, CURSOR_JERK * length / len(move) ** 2):
-            found.append((move[min(frame, len(move) - 1)][0], jerk))
+        if jerk > max(CURSOR_JERK_PIXELS, CURSOR_JERK * length / frames ** 2):
+            found.append((move[min(changes.index(jerk), len(move) - 1)][0], jerk))
     return found
 
 

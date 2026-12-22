@@ -39,6 +39,13 @@ final class CraftingClicksTest {
     }
 
     @Test
+    void severalItemsInOneSlotNeedNoDrag() {
+        assertNull(click("wool", 5));
+        assertNull(click("wool", 5));
+        assertNotNull(click("wool", 6));
+    }
+
+    @Test
     void anEmptiedGridStartsAgain() {
         assertNull(click("wool", 1));
         filled = 0;

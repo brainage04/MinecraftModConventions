@@ -94,6 +94,16 @@ class CursorTest(unittest.TestCase):
         self.assertEqual(jerks([(9.0 * frame, 0.0) for frame in range(13)]),
                          ["R14 FAIL the cursor jerks at 0.10 s: its speed changes by 9 pixels a frame"])
 
+    def test_a_cursor_that_jumps_once_a_tick_fails(self):
+        for ticks in (1, 2, 3, 8):
+            points = [(54.0 * (frame // 3), 0.0) for frame in range(3 * ticks + 1)]
+            self.assertEqual(len(jerks(points)), 1, ticks)
+
+    def test_two_eased_moves_with_a_click_between_are_two_moves(self):
+        glide = [54 * smoothstep(frame / 6) for frame in range(7)]
+        points = [(x, 0.0) for x in glide] + [(54.0, 0.0)] * 6 + [(54.0 + x, 0.0) for x in glide]
+        self.assertEqual(jerks(points), [])
+
     def test_a_new_menu_may_start_the_cursor_elsewhere(self):
         later = [{**event, "time_millis": event["time_millis"] + 4000, "x": 900.0} for event in cursor_log([(0.0, 0.0)])]
         self.assertEqual(film_checks.cursor_failures(cursor_log([(0.0, 0.0)]) + later, [clip(0, 600, 0.0)], FPS), [])

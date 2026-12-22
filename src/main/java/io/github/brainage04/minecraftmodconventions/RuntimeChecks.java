@@ -251,6 +251,7 @@ public final class RuntimeChecks {
         }
         if (current.isOpen() && client != null && client.level != null) {
             RiddenModelCheck.measure(client);
+            FilmChunks.checkPresent(client);
         }
         int server = serverTick;
         clientSeenServerTick = server;

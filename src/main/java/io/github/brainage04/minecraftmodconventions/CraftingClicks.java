@@ -20,7 +20,7 @@ final class CraftingClicks {
         if (input != ContainerInput.PICKUP || button != MENU_RIGHT_BUTTON) {
             return null;
         }
-        int others = clicked.getOrDefault(item, 0);
+        int others = clicked.getOrDefault(item, 0) & ~CraftingPlan.bit(slot);
         clicked.put(item, others | CraftingPlan.bit(slot));
         return CraftingPlan.canDrag(slot, others, filled)
                 ? String.format(Locale.ROOT, "%s is placed by single right clicks in crafting slots that one drag can"

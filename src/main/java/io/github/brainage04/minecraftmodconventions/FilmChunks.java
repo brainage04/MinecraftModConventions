@@ -7,7 +7,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.ChunkPos;
 
 /**
- * R13: once the first scene has started, no chunk may arrive near the player. A film loads its whole area before that
+ * R13: once the first scene has started, no chunk may arrive near the player, nor be missing there during a scene. A film loads its whole area before that
  * and keeps it inside the view distance. Chunks that arrive at the far edge while the player travels don't count, nor
  * do farther ones behind the camera, which the film cannot show.
  */
@@ -37,19 +37,49 @@ public final class FilmChunks {
             return;
         }
         ChunkPos player = client.player.chunkPosition();
-        RecordingFaults.note(RecordingFaults.Rule.R13, fault(chunkX, chunkZ, player.x(), player.z(),
-                client.player.getYRot() + (client.options.getCameraType().isMirrored() ? 180.0F : 0.0F),
-                client.options.getEffectiveRenderDistance()));
+        if (counts(chunkX - player.x(), chunkZ - player.z(), cameraYaw(client),
+                client.options.getEffectiveRenderDistance())) {
+            note(chunkX, chunkZ, player, "loaded");
+        }
     }
 
-    static String fault(int chunkX, int chunkZ, int playerX, int playerZ, float yaw, int viewDistance) {
-        int away = Math.max(Math.abs(chunkX - playerX), Math.abs(chunkZ - playerZ));
-        double towards = PlayerActionGeometry.yawTo(chunkX - playerX, chunkZ - playerZ);
-        boolean inView = Math.abs(Mth.wrapDegrees(towards - yaw)) <= HALF_VIEW_DEGREES;
-        return away <= AROUND_PLAYER || inView && away < NEAR_SHARE * viewDistance
-                ? String.format(Locale.ROOT, "chunk %d, %d loaded %d chunks from the player after the first scene had"
-                        + " started; load the film's whole area before it and keep it within the view distance of %d",
-                        chunkX, chunkZ, away, viewDistance)
-                : null;
+    /** Looks for holes in the scene, such as a chunk the server never sent. */
+    static void checkPresent(Minecraft client) {
+        if (client.level != filmed || client.player == null || RecordingFaults.isNoted(RecordingFaults.Rule.R13)) {
+            return;
+        }
+        ChunkPos player = client.player.chunkPosition();
+        float yaw = cameraYaw(client);
+        int viewDistance = client.options.getEffectiveRenderDistance();
+        int radius = Math.max(AROUND_PLAYER, Mth.ceil(NEAR_SHARE * viewDistance) - 1);
+        for (int x = -radius; x <= radius; x++) {
+            for (int z = -radius; z <= radius; z++) {
+                if (filmed.getChunkSource().getChunk(player.x() + x, player.z() + z, false) == null
+                        && counts(x, z, yaw, viewDistance)) {
+                    note(player.x() + x, player.z() + z, player, "is missing");
+                    return;
+                }
+            }
+        }
+    }
+
+    private static float cameraYaw(Minecraft client) {
+        return client.player.getYRot() + (client.options.getCameraType().isMirrored() ? 180.0F : 0.0F);
+    }
+
+    private static void note(int chunkX, int chunkZ, ChunkPos player, String what) {
+        RecordingFaults.note(RecordingFaults.Rule.R13, String.format(Locale.ROOT, "chunk %d, %d %s %d chunks from the"
+                + " player after the first scene had started; load the film's whole area before it and keep it within"
+                + " the view distance", chunkX, chunkZ, what,
+                Math.max(Math.abs(chunkX - player.x()), Math.abs(chunkZ - player.z()))));
+    }
+
+    static boolean counts(int x, int z, float yaw, int viewDistance) {
+        int away = Math.max(Math.abs(x), Math.abs(z));
+        if (away <= AROUND_PLAYER) {
+            return true;
+        }
+        boolean inView = Math.abs(Mth.wrapDegrees(PlayerActionGeometry.yawTo(x, z) - yaw)) <= HALF_VIEW_DEGREES;
+        return inView && away < NEAR_SHARE * viewDistance;
     }
 }

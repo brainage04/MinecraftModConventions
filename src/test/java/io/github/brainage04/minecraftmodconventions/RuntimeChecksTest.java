@@ -10,7 +10,6 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -1394,14 +1393,14 @@ class RuntimeChecksTest {
     }
 
     @Test
-    void aChunkLoadsLateInViewOrAroundThePlayer() {
+    void aChunkCountsInViewOrAroundThePlayer() {
         float north = 180.0F;
-        assertNotNull(FilmChunks.fault(0, -23, 0, 0, north, 32), "in view");
-        assertNull(FilmChunks.fault(0, -24, 0, 0, north, 32), "at the far edge");
-        assertNull(FilmChunks.fault(0, 17, 0, 0, north, 32), "behind the camera");
-        assertNotNull(FilmChunks.fault(0, 17, 0, 0, 0.0F, 32), "the same chunk with the camera turned to it");
-        assertNotNull(FilmChunks.fault(0, 6, 0, 0, north, 32), "around the player");
-        assertNotNull(FilmChunks.fault(5, 5, 5, 5, north, 32), "under the player");
+        assertTrue(FilmChunks.counts(0, -23, north, 32), "in view");
+        assertFalse(FilmChunks.counts(0, -24, north, 32), "at the far edge");
+        assertFalse(FilmChunks.counts(0, 17, north, 32), "behind the camera");
+        assertTrue(FilmChunks.counts(0, 17, 0.0F, 32), "the same chunk with the camera turned to it");
+        assertTrue(FilmChunks.counts(0, 6, north, 32), "around the player");
+        assertTrue(FilmChunks.counts(0, 0, north, 32), "under the player");
     }
 
     @Test
