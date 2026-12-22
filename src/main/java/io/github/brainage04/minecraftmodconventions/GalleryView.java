@@ -7,6 +7,11 @@ import net.minecraft.world.phys.Vec3;
 public record GalleryView(Vec3 position, float yaw, float pitch) {
     private static final float QUARTER_TURN = 90.0F;
 
+    /** The game keeps a yaw between -180 and 180. A view outside that swings the held item a full circle. */
+    public GalleryView {
+        yaw = Mth.wrapDegrees(yaw);
+    }
+
     public GalleryView(double x, double y, double z, float yaw, float pitch) {
         this(new Vec3(x, y, z), yaw, pitch);
     }
