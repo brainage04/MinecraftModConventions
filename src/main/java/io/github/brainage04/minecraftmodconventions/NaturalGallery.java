@@ -351,6 +351,8 @@ public final class NaturalGallery {
         properties.setProperty("level-seed", seed);
         properties.setProperty("generate-structures", "true");
         properties.setProperty("spawn-protection", "0");
+        // The viewer joins with the real UUID that carries the skin, which the test framework does not whitelist.
+        properties.setProperty("white-list", "false");
         properties.setProperty("difficulty", difficulty.getSerializedName());
         properties.setProperty("max-players", Integer.toString(MAX_PLAYERS));
         // The watchdog would stop the server while the client compiles a long frame.
