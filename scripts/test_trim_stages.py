@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from fractions import Fraction
 from unittest import mock
 
 import trim_stages
@@ -196,9 +197,15 @@ def windows(begin_s=10.0, finish_s=20.0 + trim_stages.TRAIL, stage="first", firs
 
 class StopwatchTest(unittest.TestCase):
     def test_the_time_is_minutes_seconds_and_hundredths(self):
-        self.assertEqual("01:23.45", trim_stages.clock_text(83.45))
-        self.assertEqual("00:00.01", trim_stages.clock_text(1 / 60))
-        self.assertEqual("01:00.00", trim_stages.clock_text(3600 * (1 / 60)))
+        self.assertEqual("01:23.45", trim_stages.clock_text(Fraction(5007, 60)))
+        self.assertEqual("00:00.01", trim_stages.clock_text(Fraction(1, 60)))
+
+    def test_whole_seconds_are_exact_at_the_rate_read_from_a_recording(self):
+        for fps in (30, 60):
+            fixture = Fixture(self, fps=fps, static=True)
+            _, rate = trim_stages.video_height_and_rate(fixture.video)
+            for second in range(600):
+                self.assertEqual(f"{second // 60:02d}:{second % 60:02d}.00", trim_stages.clock_text(second * fps / rate))
 
     def test_the_cut_shows_its_own_time_after_a_cut(self):
         fixture = Fixture(self, stages=[("a", 1.0, 2.5, False), ("b", 3.5, 5.0, False)],
@@ -208,7 +215,7 @@ class StopwatchTest(unittest.TestCase):
         self.assertEqual(0, status, printed)
         margin = trim_stages.CLOCK_MARGIN
         for frame in (0, fixture.held_frames()[0] + 5):
-            width, height, picture = trim_stages.clock_picture(trim_stages.clock_text(frame / 30), 1)
+            width, height, picture = trim_stages.clock_picture(trim_stages.clock_text(Fraction(frame, 30)), 1)
             shown = subprocess.run(
                 ["ffmpeg", "-v", "error", "-i", str(fixture.cut), "-vf",
                  f"select=eq(n\\,{frame}),crop={width}:{height}:{margin}:{margin}", "-frames:v", "1",
