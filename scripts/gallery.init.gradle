@@ -73,7 +73,7 @@ gradle.projectsEvaluated {
             it.contains('Gallery: imported ') && it.endsWith("Voxy=${radius} Iris=${pack.name}")
         }) throw new GradleException("No successful GalleryTerrain import in ${log}")
         def pictures = world.galleries[rootProject.name]
-        if (requested ? names != requested as Set : names.size() != pictures) {
+        if (requested ? !names.containsAll(requested) : names.size() != pictures) {
             throw new GradleException("Expected ${requested ?: "the ${pictures} pictures that gallery-worlds.json lists for ${rootProject.name}"}, produced ${names}")
         }
         logger.lifecycle("Gallery captures: ${names}")
