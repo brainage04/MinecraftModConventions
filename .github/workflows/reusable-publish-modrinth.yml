@@ -73,6 +73,10 @@ on:
         description: Synchronized or configured Modrinth project id
         value: ${{ jobs.publish.outputs.project_id }}
 
+env:
+  # Waits up to 4 minutes for a file that Maven Central refuses with 429 Too Many Requests. The default is 3 seconds.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=9
+
 permissions:
   contents: read
 

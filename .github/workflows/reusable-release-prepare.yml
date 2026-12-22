@@ -56,6 +56,10 @@ on:
         description: Annotated-tag or GitHub-generated release notes
         value: ${{ jobs.prepare.outputs.release_body }}
 
+env:
+  # Waits up to 4 minutes for a file that Maven Central refuses with 429 Too Many Requests. The default is 3 seconds.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=9
+
 permissions:
   contents: read
 

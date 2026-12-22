@@ -53,6 +53,10 @@ on:
         description: Optional private half of read-only SSH deploy keys for private repositories the build clones, such as gitMod repositories; one key for all of git_ssh_repositories, or one per repository in their order (concatenated)
         required: false
 
+env:
+  # Waits up to 4 minutes for a file that Maven Central refuses with 429 Too Many Requests. The default is 3 seconds.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=9
+
 permissions:
   contents: read
 
