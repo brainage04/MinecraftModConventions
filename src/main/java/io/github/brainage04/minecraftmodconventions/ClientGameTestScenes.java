@@ -143,7 +143,6 @@ public final class ClientGameTestScenes {
         }
     }
 
-    /** Shoots a critical arrow that flies from one point towards another. */
     public static void shootArrow(
             ServerLevel level, ServerPlayer shooter, Vec3 from, Vec3 to, float speed, boolean spectral) {
         ItemStack bow = new ItemStack(Items.BOW);

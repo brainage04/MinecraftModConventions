@@ -204,7 +204,6 @@ public final class NaturalGallery {
         level.getEntitiesOfClass(ItemEntity.class, box).forEach(Entity::discard);
     }
 
-    /** Waits for the viewer to stand at the view the server gave it and points its camera. */
     public void look(GalleryView view, CameraType camera) {
         waitForViewer(view.position());
         // The server does not send the selected slot.
@@ -274,7 +273,6 @@ public final class NaturalGallery {
                 "The camera moved from " + view + " to " + client.player.position()));
     }
 
-    /** Sends every bot's gear to the viewer, and waits until the viewer sees what each holds. */
     public void waitForHands() {
         record Hand(int entityId, ItemStack stack) {
         }
@@ -286,7 +284,7 @@ public final class NaturalGallery {
                 .toList());
         context.waitFor(client -> hands.stream().allMatch(hand ->
                 client.level.getEntity(hand.entityId()) instanceof AbstractClientPlayer player
-                        && player.getMainHandItem().is(hand.stack().getItem())), SYNC_TIMEOUT_TICKS);
+                        && ItemStack.matches(player.getMainHandItem(), hand.stack())), SYNC_TIMEOUT_TICKS);
     }
 
     public void settle() {
@@ -404,6 +402,7 @@ public final class NaturalGallery {
         properties.setProperty("spawn-protection", "0");
         // The viewer joins with the real UUID that carries the skin, which the test framework does not whitelist.
         properties.setProperty("white-list", "false");
+        properties.setProperty("server-ip", "127.0.0.1");
         properties.setProperty("difficulty", difficulty.getSerializedName());
         properties.setProperty("max-players", Integer.toString(MAX_PLAYERS));
         // The watchdog would stop the server while the client compiles a long frame.

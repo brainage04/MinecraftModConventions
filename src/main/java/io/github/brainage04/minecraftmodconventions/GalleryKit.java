@@ -4,10 +4,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.food.FoodConstants;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ItemLike;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * A player's gear and vitals for one picture. Null in an armour slot leaves it empty.
@@ -38,7 +40,9 @@ public record GalleryKit(
 
     public static GalleryKit wearing(ItemStack helmet, ItemStack chestplate, ItemStack leggings, ItemStack boots) {
         return new GalleryKit(
-                List.of(helmet, chestplate, leggings, boots),
+                Stream.of(helmet, chestplate, leggings, boots)
+                        .map(stack -> stack == null ? ItemStack.EMPTY : stack)
+                        .toList(),
                 ItemStack.EMPTY, List.of(), 0, List.of(), Vitals.FULL);
     }
 
@@ -89,7 +93,7 @@ public record GalleryKit(
     }
 
     public record Vitals(float health, int food, int level, float levelProgress, float absorption) {
-        public static final Vitals FULL = new Vitals(20.0F, 20, 0, 0.0F, 0.0F);
+        public static final Vitals FULL = new Vitals(20.0F, FoodConstants.MAX_FOOD, 0, 0.0F, 0.0F);
 
         public void apply(ServerPlayer player) {
             player.removeAllEffects();
