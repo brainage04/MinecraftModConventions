@@ -72,7 +72,7 @@ gradle.projectsEvaluated {
         if (log.lastModified() < started || !log.readLines().any {
             it.contains('Gallery: imported ') && it.endsWith("Voxy=${radius} Iris=${pack.name}")
         }) throw new GradleException("No successful GalleryTerrain import in ${log}")
-        if (names.empty || requested && names != requested as Set) {
+        if (names.empty || requested && !names.containsAll(requested)) {
             throw new GradleException("Missing gallery captures: requested ${requested ?: 'every shot'}, produced ${names}")
         }
         logger.lifecycle("Gallery captures: ${names}")

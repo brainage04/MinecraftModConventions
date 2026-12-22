@@ -20,13 +20,22 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.world.entity.player.PlayerSkin;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.storage.LevelData;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.nio.file.Path;
@@ -56,6 +65,9 @@ public final class NaturalGallery {
     private static final int SETTLE_TICKS = 10;
     private static final int SYNC_TIMEOUT_TICKS = 160;
     private static final int SKIN_TIMEOUT_TICKS = 400;
+    private static final double SCENE_RADIUS = 180.0D;
+    private static final Vec3 OFF_STAGE = new Vec3(0.0D, 60.0D, -90.0D);
+    private static final double CAMERA_DRIFT = 0.05D;
     private static final double ARRIVAL_DISTANCE = 1.2D;
 
     private final ClientGameTestContext context;
@@ -121,8 +133,17 @@ public final class NaturalGallery {
         return roster;
     }
 
+    public List<GalleryBot> bots() {
+        return List.copyOf(bots);
+    }
+
     public boolean wants(String shot) {
         return requestedShots.isEmpty() || requestedShots.contains(shot);
+    }
+
+    /** For a picture that is not part of the set and is only taken when it is named. */
+    public boolean asksFor(String shot) {
+        return requestedShots.contains(shot);
     }
 
     public ServerPlayer viewer(MinecraftServer minecraftServer) {
@@ -147,18 +168,70 @@ public final class NaturalGallery {
         bots.clear();
     }
 
+    /** Sends every bot out of sight and takes the arrows and items of the last picture away. */
+    public void clearScene(ServerLevel level, Vec3 centre) {
+        for (GalleryBot bot : bots) {
+            ServerPlayer player = bot.player();
+            player.stopUsingItem();
+            player.stopRiding();
+            player.removeAllEffects();
+            player.setArrowCount(0);
+            player.setShiftKeyDown(false);
+            player.setPose(Pose.STANDING);
+            player.setLastClientInput(Input.EMPTY);
+            player.setGameMode(GameType.SPECTATOR);
+            new GalleryView(centre.add(OFF_STAGE), 0.0F, 0.0F).place(player);
+        }
+        AABB box = new AABB(centre, centre).inflate(SCENE_RADIUS);
+        level.getEntitiesOfClass(AbstractArrow.class, box).forEach(Entity::discard);
+        level.getEntitiesOfClass(ItemEntity.class, box).forEach(Entity::discard);
+    }
+
     /** Waits for the viewer to stand at the view the server gave it and points its camera. */
     public void look(GalleryView view, CameraType camera) {
         waitForViewer(view.position());
+        // The server does not send the selected slot.
+        int slot = server.computeOnServer(
+                minecraftServer -> viewer(minecraftServer).getInventory().getSelectedSlot());
         context.runOnClient(client -> {
             client.options.setCameraType(camera);
+            client.player.getInventory().setSelectedSlot(slot);
+        });
+        turnClient(view);
+    }
+
+    public void turnClient(GalleryView view) {
+        context.runOnClient(client -> {
             client.player.setYRot(view.yaw());
             client.player.yRotO = view.yaw();
             client.player.setYHeadRot(view.yaw());
+            client.player.yHeadRotO = view.yaw();
             client.player.setYBodyRot(view.yaw());
             client.player.yBodyRotO = view.yaw();
             client.player.setXRot(view.pitch());
             client.player.xRotO = view.pitch();
+        });
+    }
+
+    public void cameraDistance(double blocks) {
+        onServer(viewer -> viewer.getAttribute(Attributes.CAMERA_DISTANCE).setBaseValue(blocks));
+        context.runOnClient(client -> client.player.getAttribute(Attributes.CAMERA_DISTANCE).setBaseValue(blocks));
+    }
+
+    /** Turns the viewer to the entity where the client draws it, this far above its feet. */
+    public void aimAt(Entity target, double height) {
+        int id = target.getId();
+        GalleryView aim = context.computeOnClient(client -> {
+            Vec3 eye = client.player.getEyePosition();
+            Vec3 point = client.level.getEntity(id).position().add(0.0D, height, 0.0D);
+            return new GalleryView(client.player.position(),
+                    GalleryView.yawTowards(eye, point), GalleryView.pitchTowards(eye, point));
+        });
+        turnClient(aim);
+        onServer(viewer -> {
+            viewer.setYRot(aim.yaw());
+            viewer.setYHeadRot(aim.yaw());
+            viewer.setXRot(aim.pitch());
         });
     }
 
@@ -167,12 +240,22 @@ public final class NaturalGallery {
                 && client.player.position().distanceTo(position) < ARRIVAL_DISTANCE, SYNC_TIMEOUT_TICKS);
     }
 
-    /** Waits until the viewer sees what every bot holds. */
+    /** Fails when the viewer has moved from this view, so a pair of pictures shares one camera. */
+    public void requireViewer(GalleryView view) {
+        context.runOnClient(client -> ClientGameTestScenes.require(
+                client.player.position().distanceTo(view.position()) <= CAMERA_DRIFT
+                        && Math.abs(Mth.wrapDegrees(client.player.getYRot() - view.yaw())) <= CAMERA_DRIFT
+                        && Math.abs(client.player.getXRot() - view.pitch()) <= CAMERA_DRIFT,
+                "The camera moved from " + view + " to " + client.player.position()));
+    }
+
+    /** Waits until the viewer sees what every bot in the scene holds. */
     public void waitForHands() {
         record Hand(int entityId, ItemStack stack) {
         }
         List<Hand> hands = server.computeOnServer(_ -> bots.stream()
                 .map(GalleryBot::player)
+                .filter(player -> !player.isSpectator())
                 .map(player -> new Hand(player.getId(), player.getMainHandItem().copy()))
                 .toList());
         context.waitFor(client -> hands.stream().allMatch(hand ->

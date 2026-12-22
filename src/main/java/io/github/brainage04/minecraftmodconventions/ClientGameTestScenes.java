@@ -3,18 +3,24 @@ package io.github.brainage04.minecraftmodconventions;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.entity.projectile.arrow.Arrow;
+import net.minecraft.world.entity.projectile.arrow.SpectralArrow;
 import net.minecraft.world.food.FoodConstants;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
@@ -28,6 +34,7 @@ public final class ClientGameTestScenes {
     private static final int RENDER_IDLE_TICKS = 15;
     private static final int UNLOADED_EDGE_CHUNKS = 2;
     private static final double SHORTEST_NOTIFICATION = 0.5D;
+    private static final double ARROW_DROP = 0.04D;
     private static final double ARRIVAL_DISTANCE = 0.01D;
 
     private ClientGameTestScenes() {
@@ -124,10 +131,30 @@ public final class ClientGameTestScenes {
                 "the server breaks the mined block");
     }
 
+    /** The first free height of the column, which {@code Level.getHeight} only knows once the chunk is loaded. */
+    public static int topY(ServerLevel level, Heightmap.Types type, int x, int z) {
+        return level.getChunk(SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(z))
+                .getHeight(type, SectionPos.sectionRelative(x), SectionPos.sectionRelative(z)) + 1;
+    }
+
     public static void fill(ServerLevel level, BlockPos from, BlockPos to, BlockState state) {
         for (BlockPos pos : BlockPos.betweenClosed(from, to)) {
             level.setBlock(pos, state, Block.UPDATE_CLIENTS);
         }
+    }
+
+    /** Shoots a critical arrow that flies from one point towards another. */
+    public static void shootArrow(
+            ServerLevel level, ServerPlayer shooter, Vec3 from, Vec3 to, float speed, boolean spectral) {
+        ItemStack bow = new ItemStack(Items.BOW);
+        AbstractArrow arrow = spectral
+                ? new SpectralArrow(level, from.x, from.y, from.z, new ItemStack(Items.SPECTRAL_ARROW), bow)
+                : new Arrow(level, from.x, from.y, from.z, new ItemStack(Items.ARROW), bow);
+        Vec3 direction = to.subtract(from).normalize();
+        arrow.setOwner(shooter);
+        arrow.setCritArrow(true);
+        arrow.shoot(direction.x, direction.y + ARROW_DROP, direction.z, speed, 0.0F);
+        level.addFreshEntity(arrow);
     }
 
     public static ItemStack enchanted(ServerLevel level, Item item, ResourceKey<Enchantment> key, int enchantmentLevel) {

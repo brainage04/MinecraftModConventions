@@ -7,7 +7,6 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ItemLike;
 
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -34,8 +33,12 @@ public record GalleryKit(
     }
 
     public static GalleryKit wearing(ItemLike helmet, ItemLike chestplate, ItemLike leggings, ItemLike boots) {
+        return wearing(stack(helmet), stack(chestplate), stack(leggings), stack(boots));
+    }
+
+    public static GalleryKit wearing(ItemStack helmet, ItemStack chestplate, ItemStack leggings, ItemStack boots) {
         return new GalleryKit(
-                Arrays.asList(stack(helmet), stack(chestplate), stack(leggings), stack(boots)),
+                List.of(helmet, chestplate, leggings, boots),
                 ItemStack.EMPTY, List.of(), 0, List.of(), Vitals.FULL);
     }
 
@@ -44,11 +47,15 @@ public record GalleryKit(
     }
 
     public GalleryKit holding(ItemLike item) {
-        return hotbar(0, stack(item));
+        return hotbar(stack(item));
     }
 
-    public GalleryKit hotbar(int selected, ItemStack... stacks) {
-        return new GalleryKit(armour, offhand, List.of(stacks), selected, backpack, vitals);
+    public GalleryKit hotbar(ItemStack... stacks) {
+        return new GalleryKit(armour, offhand, List.of(stacks), selectedSlot, backpack, vitals);
+    }
+
+    public GalleryKit selected(int slot) {
+        return new GalleryKit(armour, offhand, hotbar, slot, backpack, vitals);
     }
 
     public GalleryKit backpack(ItemStack... stacks) {
