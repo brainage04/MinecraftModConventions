@@ -1,6 +1,12 @@
+import contextlib
+import io
+import json
 import math
+import tempfile
 import unittest
 from fractions import Fraction
+from pathlib import Path
+from unittest import mock
 
 import film_checks
 
@@ -228,12 +234,27 @@ class ServerTest(unittest.TestCase):
     def test_a_paused_server_has_no_reading_to_judge(self):
         paused = self.readings([None] * 180)
         self.assertEqual(self.failures(paused), [])
-        self.assertIsNone(film_checks.server_note(paused))
+        self.assertIsNone(film_checks.server_note(paused, self.STAGES, FPS))
 
     def test_a_server_that_cannot_be_measured_is_named_and_does_not_fail(self):
         remote = self.readings([None] * 180, tick_rate=None)
         self.assertEqual(self.failures(remote), [])
-        self.assertIn("not evaluated", film_checks.server_note(remote))
+        self.assertIn("not evaluated", film_checks.server_note(remote, self.STAGES, FPS))
+        cut_out = self.readings([20.0] * 180) + self.readings([None] * 60, tick_rate=None, start=4000.0)
+        self.assertIsNone(film_checks.server_note(cut_out, self.STAGES, FPS))
+
+    def test_the_summary_leaves_out_a_rule_that_was_not_judged(self):
+        with tempfile.TemporaryDirectory() as folder:
+            video = Path(folder) / "film.mp4"
+            video.with_suffix(".stages.json").write_text(json.dumps(self.STAGES))
+            for tick_rate, summary in ((20.0, "R11, R12, R14 and R16 pass."), (None, "R11, R12 and R14 pass.")):
+                log = Path(folder) / "film.events.jsonl"
+                log.write_text("\n".join(map(json.dumps, self.readings([tick_rate] * 180, tick_rate=tick_rate))))
+                with mock.patch.object(film_checks, "video_height_and_rate", return_value=(1080, FPS)), \
+                        mock.patch.object(film_checks, "film_failures", return_value=[]), \
+                        contextlib.redirect_stdout(io.StringIO()) as printed:
+                    self.assertEqual(film_checks.main([str(video), "--events", str(log)]), 0)
+                self.assertEqual(printed.getvalue().splitlines()[-1], summary)
 
     def test_footage_without_readings_does_not_pass(self):
         for elsewhere in ([], self.readings([20.0] * 60, start=4000.0)):

@@ -214,9 +214,10 @@ def server_failures(events: list[dict], stages: list[dict], fps: Fraction) -> li
     return failures
 
 
-def server_note(events: list[dict]) -> str | None:
+def server_note(events: list[dict], stages: list[dict], fps: Fraction) -> str | None:
     """Says so when the film ran on a server the recorder cannot measure. Its overlay shows no number either."""
-    if any(event["event"] == "server" and event["tick_rate"] is None for event in events):
+    if any(reading["tick_rate"] is None for start, end, _ in kept_footage(stages, fps)
+           for reading in in_footage(events, "server", start, end)):
         return "R16 not evaluated for a server outside the game's own process."
     return None
 
@@ -235,9 +236,11 @@ def main(argv: list[str] | None = None) -> int:
     events = [json.loads(line) for line in args.events.read_text().splitlines()]
     stages = json.loads(args.video.with_suffix(".stages.json").read_text())
     failures = film_failures(args.video, events, stages)
-    if note := server_note(events):
+    note = server_note(events, stages, video_height_and_rate(args.video)[1])
+    if note:
         print(note)
-    print("\n".join(failures) if failures else "R11, R12, R14 and R16 pass.")
+    passed = "R11, R12 and R14 pass." if note else "R11, R12, R14 and R16 pass."
+    print("\n".join(failures) if failures else passed)
     return 1 if failures else 0
 
 

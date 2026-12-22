@@ -596,7 +596,7 @@ def main(argv) -> int:
     failures += cut_failures(windows, source_end, video_end_seconds(out_path))
     failures += cut_frame_failures(merged, stages)
     failures += film_checks.film_failures(out_path, events, stages)
-    if note := film_checks.server_note(events):
+    if note := film_checks.server_note(events, stages, film_checks.video_height_and_rate(out_path)[1]):
         print(note)
     for failure in failures:
         print(failure)
