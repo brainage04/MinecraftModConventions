@@ -111,10 +111,22 @@ public final class InputOverlay {
         onKey(InputConstants.Type.MOUSE.getOrCreate(button), action);
     }
 
+    /** Draws the key caps while they are on, and the cursor in every recording. */
     public static void render(GuiGraphicsExtractor graphics, Minecraft client) {
-        if (!isEnabled()) {
+        if (!ClientGameTestRecordingSession.isEnabled()) {
             return;
         }
+        graphics.nextStratum();
+        if (enabled) {
+            renderKeys(graphics, client);
+        }
+        boolean pointing = cursorPointing(client);
+        if (pointing && hasFreeCursor(client)) {
+            RecordingCursor.render(graphics, client);
+        }
+    }
+
+    private static void renderKeys(GuiGraphicsExtractor graphics, Minecraft client) {
         long now = Util.getMillis();
         long nowNanos = System.nanoTime();
         int performanceTop = performancePanelTop(client);
@@ -126,12 +138,7 @@ public final class InputOverlay {
                 layoutHeight,
                 performanceTop,
                 chatColumnWidth(client));
-        graphics.nextStratum();
         renderCaps(graphics, client, caps, origin, now, nowNanos);
-        boolean pointing = cursorPointing(client);
-        if (pointing && hasFreeCursor(client)) {
-            RecordingCursor.render(graphics, client);
-        }
     }
 
     private static List<Cap> layout(Font font) {

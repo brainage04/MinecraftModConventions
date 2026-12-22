@@ -11,7 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CodeConventionsScannerTest {
-    private final CodeConventionsScanner scanner = new CodeConventionsScanner("magic-carpet");
+    private final CodeConventionsScanner scanner =
+            new CodeConventionsScanner("magic-carpet", ConfigKeys.read(List.of()));
 
     private List<Finding> scan(String source) {
         return scanner.scan(List.of(source.split("\n", -1)));

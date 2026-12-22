@@ -643,6 +643,29 @@ class FabricModConventionsPluginTest {
         BuildResult id = runGradleAndFail("checkCodeConventions");
         assertTrue(id.getOutput().contains("Ids.java:3: [STRING_ID]"), id.getOutput());
 
+        // A message and a language file that name a config key fail.
+        write("src/main/java/example/Ids.java", "package example;\nfinal class Ids {}\n");
+        write("src/main/java/example/FixtureConfig.java", """
+                package example;
+                final class FixtureConfig {
+                    @SerializedName("auto_accept") boolean autoAccept;
+                }
+                """);
+        write("src/main/java/example/Reply.java", """
+                package example;
+                final class Reply {
+                    void send() { source.sendFailure(Component.literal("No effect while auto_accept is off")); }
+                }
+                """);
+        write("src/main/resources/assets/fixture/lang/en_us.json", """
+                {
+                    "fixture.reply": "Turn on auto_accept first"
+                }
+                """);
+        BuildResult configKey = runGradleAndFail("checkCodeConventions");
+        assertTrue(configKey.getOutput().contains("Reply.java:3: [CONFIG_KEY_TEXT]"), configKey.getOutput());
+        assertTrue(configKey.getOutput().contains("en_us.json:2: [CONFIG_KEY_TEXT]"), configKey.getOutput());
+
         BuildResult optedOut = runGradle("checkCodeConventions", "-PstrictQuality=false");
         assertEquals(TaskOutcome.SKIPPED, optedOut.task(":checkCodeConventions").getOutcome(), optedOut.getOutput());
     }

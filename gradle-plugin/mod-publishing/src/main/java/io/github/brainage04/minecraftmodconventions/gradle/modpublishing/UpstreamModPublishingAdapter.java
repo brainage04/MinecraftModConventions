@@ -4,10 +4,12 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import me.modmuss50.mpp.ModPublishExtension;
 import me.modmuss50.mpp.platforms.curseforge.Curseforge;
+import me.modmuss50.mpp.platforms.curseforge.CurseforgeDependency;
 import me.modmuss50.mpp.platforms.github.Github;
 import me.modmuss50.mpp.platforms.modrinth.Modrinth;
 import me.modmuss50.mpp.platforms.modrinth.ModrinthDependency;
 import io.github.brainage04.minecraftmodconventions.gradle.modpublishing.modrinth.ModrinthDependencyInference;
+import org.gradle.api.GradleException;
 import org.gradle.api.JavaVersion;
 import org.gradle.api.NamedDomainObjectProvider;
 import org.gradle.api.Project;
@@ -40,16 +42,14 @@ final class UpstreamModPublishingAdapter {
     static void configureProjectMetadata(
             Project project,
             ModPublishingExtension extension,
-            NamedDomainObjectProvider<Modrinth> modrinth
+            NamedDomainObjectProvider<Modrinth> modrinth,
+            NamedDomainObjectProvider<Curseforge> curseforge
     ) {
-        if (!extension.getSourceFabricModJson().isPresent()
-                || !extension.getSourceFabricModJson().get().getAsFile().isFile()) {
-            return;
-        }
-        String sourceJson = project.getProviders()
-                .fileContents(extension.getSourceFabricModJson())
-                .getAsText()
-                .get();
+        // A NeoForge module without dependencies has no such file, but the shared project.json can still list some.
+        String sourceJson = extension.getSourceFabricModJson().isPresent()
+                && extension.getSourceFabricModJson().get().getAsFile().isFile()
+                ? project.getProviders().fileContents(extension.getSourceFabricModJson()).getAsText().get()
+                : "{}";
         String configJson = extension.getModrinth().getProjectConfig().isPresent()
                 ? project.getProviders().fileContents(extension.getModrinth().getProjectConfig()).getAsText().get()
                 : "{}";
@@ -82,6 +82,9 @@ final class UpstreamModPublishingAdapter {
                 destination.getDependencies().add(dependency);
             }
         });
+        if (extension.getCurseforge().getEnabled().get()) {
+            curseforge.configure(destination -> addDependencies(project, configuration, destination));
+        }
 
         if (!extension.getModrinth().getIconFile().isPresent()) {
             JsonObject mod = JsonParser.parseString(sourceJson).getAsJsonObject();
@@ -90,6 +93,23 @@ final class UpstreamModPublishingAdapter {
                 RegularFile iconFile = project.getLayout().getProjectDirectory().file("src/main/resources/" + icon);
                 extension.getModrinth().getIconFile().convention(iconFile);
             }
+        }
+    }
+
+    private static void addDependencies(
+            Project project, ModrinthDependencyInference.Configuration configuration, Curseforge destination
+    ) {
+        for (ModrinthDependencyInference.Dependency inferred : configuration.dependencies()) {
+            if (inferred.projectSlug().isBlank()) {
+                throw new GradleException(
+                        ".modrinth/project.json names the dependency " + inferred.projectId()
+                                + " only by its Modrinth id: add its project_slug, which CurseForge needs"
+                );
+            }
+            CurseforgeDependency dependency = project.getObjects().newInstance(CurseforgeDependency.class);
+            dependency.getType().set(inferred.type());
+            dependency.getSlug().set(inferred.projectSlug());
+            destination.getDependencies().add(dependency);
         }
     }
 

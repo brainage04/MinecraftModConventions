@@ -134,14 +134,7 @@
         }
       }
     },
-    "BuildTools": {
-      "exceptions": {
-        "release": {
-          "reason": "stays private, so it has no store release",
-          "decided": "2026-12-22"
-        }
-      }
-    },
+    "BuildTools": {},
     "ContainerExport": {},
     "DebugHudBackport": {
       "exceptions": {

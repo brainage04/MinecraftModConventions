@@ -3,8 +3,8 @@
 
 usage: conventions_check.py REPO [--name NAME] [--template TEMPLATE] [--private] [--github]
 
-With --github: use gh to check that the About description names the current repository
-and matches the description in each production mod manifest.
+With --github: use gh to check that the About description matches the description in each
+production mod manifest.
 
 Always: the repository root and docs/ hold no todo or notes file. Work is tracked in GitHub issues
 and pull requests, so a local list is deleted and its open items become issues.
@@ -145,13 +145,8 @@ def check(
     return problems
 
 
-def description_problems(repo: Path, name: str, description: str) -> list[str]:
+def description_problems(repo: Path, description: str) -> list[str]:
     problems = []
-    words = re.split(r"(?<=[a-z0-9])(?=[A-Z])|[-_ ]+", name)
-    pattern = r"\b" + r"[ _-]*".join(map(re.escape, words)) + r"\b"
-    if not re.search(pattern, description, re.IGNORECASE):
-        problems.append(f"GitHub description must name {name}: {description!r}")
-
     found = False
     for relative in (
         "src/main/resources/fabric.mod.json",
@@ -201,12 +196,12 @@ def main(argv: list[str]) -> int:
     exceptions = json.loads(EXCEPTIONS_FILE.read_text(encoding="utf-8"))
     problems = check(repo, name, template, exceptions, args.private)
     if args.github:
-        result = subprocess.run(["gh", "repo", "view", "--json", "name,description"], cwd=repo, capture_output=True, text=True)
+        result = subprocess.run(["gh", "repo", "view", "--json", "description"], cwd=repo, capture_output=True, text=True)
         if result.returncode:
             print(f"{name}: gh repo view failed: {result.stderr.strip()}", file=sys.stderr)
             return 2
         about = json.loads(result.stdout)
-        problems += description_problems(repo, about["name"], about["description"] or "")
+        problems += description_problems(repo, about["description"] or "")
     for problem in problems:
         print(f"{name}: {problem}")
     return 1 if problems else 0

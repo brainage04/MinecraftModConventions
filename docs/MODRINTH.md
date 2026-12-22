@@ -80,6 +80,8 @@ Valid values for `categories` and `additional_categories` are as follows:
 - `utility`
 - `worldgen`
 
+Every release sends both lists to Modrinth. Leave a key out to keep what the page has, or use an empty list for none.
+
 `additional_categories` uses the same values as `categories`. They are searchable but not shown as primary display categories.
 
 If you do not need any overrides, you can remove `.modrinth/project.json` entirely and the workflow will fall back to defaults.
@@ -88,16 +90,16 @@ Modrinth categories are separate from loaders. Do not use `fabric` in `categorie
 
 ## Version dependencies
 
-Version dependencies are inferred from `fabric/src/main/resources/fabric.mod.json`:
+Version dependencies are inferred from `fabric/src/main/resources/fabric.mod.json` and sent to both Modrinth and CurseForge:
 
-- `depends` becomes Modrinth `required`
-- `recommends` and `suggests` become Modrinth `optional`
-- `conflicts` and `breaks` become Modrinth `incompatible`
+- `depends` becomes `required`
+- `recommends` and `suggests` become `optional`
+- `conflicts` and `breaks` become `incompatible`
 - `minecraft`, `java`, and `fabricloader` are ignored
 
 The workflow first tries the Fabric mod ID as a Modrinth slug, then simple normalisations such as replacing `_` with `-`.
 
-If a dependency uses a different Modrinth slug, add an override in `.modrinth/project.json`:
+If a dependency uses a different slug, add an override in `.modrinth/project.json`:
 
 ```json
 {
@@ -109,13 +111,14 @@ If a dependency uses a different Modrinth slug, add an override in `.modrinth/pr
 }
 ```
 
-You can also override the dependency type, provide a project ID directly, or skip a dependency entirely:
+You can also override the dependency type, provide a Modrinth project ID, or skip a dependency entirely. CurseForge finds a dependency only by its slug, so a `project_id` needs a `project_slug` beside it when `ci_publish_curseforge` is true:
 
 ```json
 {
   "dependency_overrides": {
     "some_mod": {
       "project_id": "AABBCCDD",
+      "project_slug": "some-mod",
       "dependency_type": "optional"
     },
     "local_only_mod": {

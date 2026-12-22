@@ -16,6 +16,7 @@ public final class CodeConventionsScanner {
         INJECTOR_NAME(false),
         EXTENSION_MEMBER(false),
         STRING_ID(false),
+        CONFIG_KEY_TEXT(false),
         BOXED_COLLECTION(true);
 
         private final boolean hint;
@@ -58,9 +59,11 @@ public final class CodeConventionsScanner {
             "ConcurrentHashMap", "Collection", "Deque", "ArrayDeque", "Queue", "PriorityQueue");
 
     private final String memberPrefix;
+    private final ConfigKeys configKeys;
 
-    public CodeConventionsScanner(String modId) {
+    public CodeConventionsScanner(String modId, ConfigKeys configKeys) {
         this.memberPrefix = codePrefix(modId);
+        this.configKeys = configKeys;
     }
 
     public static String codePrefix(String modId) {
@@ -81,7 +84,17 @@ public final class CodeConventionsScanner {
         scanTypes(tokens, 0, tokens.size(), raw);
         scanStringIds(tokens, raw);
         scanBoxedCollections(tokens, raw);
+        configKeys.inPlayerText(tokens).forEach(mention -> raw.add(configKeyText(mention)));
         return applyOptOuts(raw, lexed.optOuts());
+    }
+
+    public List<Finding> scanLanguageFile(List<String> lines) {
+        return configKeys.inLanguageFile(String.join("\n", lines)).stream().map(CodeConventionsScanner::configKeyText).toList();
+    }
+
+    private static Finding configKeyText(ConfigKeys.Mention mention) {
+        return new Finding(mention.line(), Rule.CONFIG_KEY_TEXT, "Player text names the config key `" + mention.key()
+                + "`. Say what the setting does in plain words.", false);
     }
 
     private static List<Finding> applyOptOuts(List<Finding> raw, Map<Integer, String> optOuts) {

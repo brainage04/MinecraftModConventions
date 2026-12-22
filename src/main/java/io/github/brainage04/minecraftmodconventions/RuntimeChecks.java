@@ -87,7 +87,7 @@ public final class RuntimeChecks {
         checks = new StageChecks();
         RiddenModelCheck.allowPartsInGround(Set.of());
         RecordingFaults.clear();
-        FilmChunks.beginFilm();
+        FilmChunks.forgetFilm();
         explicitSeen = false;
         captionSpanOpen = false;
         failureAtWorldClear = null;
@@ -149,6 +149,7 @@ public final class RuntimeChecks {
         } finally {
             active = false;
             profileHeld = false;
+            FilmChunks.forgetFilm();
         }
     }
 
@@ -388,8 +389,12 @@ public final class RuntimeChecks {
             return;
         }
         ItemStack carried = menu.getCarried();
-        if (slot != null && slot.container instanceof CraftingContainer grid && !carried.isEmpty()
-                && (!slot.hasItem() || ItemStack.isSameItemSameComponents(slot.getItem(), carried))) {
+        if (slot == null || !(slot.container instanceof CraftingContainer grid) || carried.isEmpty()) {
+            return;
+        }
+        if (slot.hasItem() && !ItemStack.isSameItemSameComponents(slot.getItem(), carried)) {
+            CRAFTING_CLICKS.swapped(gridSlot(grid, slot.getContainerSlot()));
+        } else {
             RecordingFaults.note(RecordingFaults.Rule.R10, CRAFTING_CLICKS.place(input, button, carried.getItem(),
                     gridSlot(grid, slot.getContainerSlot()), filledSlots(menu)));
         }

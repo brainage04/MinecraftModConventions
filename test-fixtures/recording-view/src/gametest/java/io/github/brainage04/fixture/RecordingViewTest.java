@@ -1,10 +1,12 @@
 package io.github.brainage04.fixture;
 
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
+import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import io.github.brainage04.minecraftmodconventions.RecordingView;
 import java.util.Properties;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
@@ -13,7 +15,7 @@ import net.minecraft.core.SectionPos;
 
 /**
  * Runs with the mixins of the recording view applied (a recording) or not (a plain run) and checks
- * what the game does: the fog distances, the blindness fog and the chunk sections below a clip.
+ * what the game does: the fog distances, the blindness fog, the chunk sections below a clip and the cursor in a menu.
  */
 public final class RecordingViewTest implements FabricClientGameTest {
     private static final int CLIP_Y = 64;
@@ -23,6 +25,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int SPAWN_Y = 75;
     private static final int STRADDLE_LOW_Y = 66;
     private static final int STRADDLE_HIGH_Y = 70;
+    private static final int CURSOR_TICKS = 5;
+    private static final int CURSOR_PIXEL = 300;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
 
     private static FogData fog(ClientGameTestContext context) {
@@ -177,6 +181,22 @@ public final class RecordingViewTest implements FabricClientGameTest {
             FogData blind = fog(context);
             System.out.println("VIEW blindEnd=" + blind.environmentalEnd);
             check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
+            checkCursorWithoutKeyCaps(context, recording);
         });
+    }
+
+    private static void checkCursorWithoutKeyCaps(ClientGameTestContext context, boolean recording) {
+        InputOverlay.setEnabled(false);
+        try {
+            context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
+            context.waitTicks(CURSOR_TICKS);
+            CursorCount.DRAWN.set(0);
+            context.getInput().setCursorPos(CURSOR_PIXEL, CURSOR_PIXEL);
+            context.waitTicks(CURSOR_TICKS);
+            check(recording == (CursorCount.DRAWN.get() > 0), "a menu shows the cursor with the key caps off exactly in a recording");
+        } finally {
+            InputOverlay.setEnabled(true);
+            context.runOnClient(client -> client.gui.setScreen(null));
+        }
     }
 }

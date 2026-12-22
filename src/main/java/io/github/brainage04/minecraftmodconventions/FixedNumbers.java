@@ -8,7 +8,8 @@ import java.util.regex.Pattern;
 
 /** Splits a line at its numbers, so that each number keeps its own column and no label moves when a digit changes. */
 final class FixedNumbers {
-    private static final Pattern NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?");
+    // ">9999" is a reading too wide for its column.
+    private static final Pattern NUMBER = Pattern.compile(">?\\d+(?:\\.\\d+)?");
 
     private FixedNumbers() {
     }
@@ -51,6 +52,25 @@ final class FixedNumbers {
             placed.add(new Part(part.text(), column.x() + spare, part.number()));
         }
         return placed;
+    }
+
+    /** Each line with the widest numbers it has shown, or the lines themselves once their words change. */
+    static List<String> widest(List<String> before, List<String> lines, ToIntFunction<String> width) {
+        if (!before.stream().map(FixedNumbers::labels).toList().equals(lines.stream().map(FixedNumbers::labels).toList())) {
+            return lines;
+        }
+        List<String> widest = new ArrayList<>(lines.size());
+        for (int line = 0; line < lines.size(); line++) {
+            List<Part> old = parts(before.get(line), width);
+            StringBuilder text = new StringBuilder();
+            int index = 0;
+            for (Part part : parts(lines.get(line), width)) {
+                String shown = old.get(index++).text();
+                text.append(width.applyAsInt(shown) > width.applyAsInt(part.text()) ? shown : part.text());
+            }
+            widest.add(text.toString());
+        }
+        return widest;
     }
 
     /** The line with every number masked. Two lines with equal labels differ only in their numbers. */

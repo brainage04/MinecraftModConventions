@@ -24,7 +24,8 @@ public final class FilmChunks {
     private FilmChunks() {
     }
 
-    static void beginFilm() {
+    /** Before a film and after it, so that a world the film has left can be freed. */
+    static void forgetFilm() {
         filmed = null;
         stageBegan = false;
     }
@@ -61,7 +62,8 @@ public final class FilmChunks {
             return;
         }
         ChunkPos player = client.player.chunkPosition();
-        ChunkPos hole = hole((x, z) -> filmed.getChunkSource().getChunk(x, z, false) != null, player, cameraYaw(client),
+        ClientLevel level = client.level;
+        ChunkPos hole = hole((x, z) -> level.getChunkSource().getChunk(x, z, false) != null, player, cameraYaw(client),
                 client.options.getEffectiveRenderDistance());
         if (hole != null) {
             note(hole.x(), hole.z(), player, "is missing");
