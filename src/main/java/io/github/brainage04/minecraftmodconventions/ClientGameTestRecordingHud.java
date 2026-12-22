@@ -185,6 +185,15 @@ public final class ClientGameTestRecordingHud {
         }
     }
 
+    static void noteCutOff(String line, int lineWidth) {
+        if (line.endsWith(ELLIPSIS) || line.endsWith("...")) {
+            RecordingFaults.note(RecordingFaults.Rule.R8, "a panel line is cut off: \"" + line + "\"");
+        } else if (lineWidth > MAX_WIDTH) {
+            RecordingFaults.note(RecordingFaults.Rule.R8, String.format(Locale.ROOT,
+                    "a panel line is %d wide in a box of %d: \"%s\"", lineWidth, MAX_WIDTH, line));
+        }
+    }
+
     static String takeOverlap() {
         return overlap.getAndSet(null);
     }
@@ -256,7 +265,9 @@ public final class ClientGameTestRecordingHud {
         List<HudLine> wrapped = wrapped(lines, maxTextWidth(guiWidth), font::width);
         int width = 0;
         for (HudLine line : wrapped) {
-            width = Math.max(width, font.width(line.text()));
+            int lineWidth = font.width(line.text());
+            noteCutOff(line.text(), lineWidth);
+            width = Math.max(width, lineWidth);
         }
 
         int lineHeight = FONT_LINE_HEIGHT + LINE_GAP;
@@ -430,7 +441,9 @@ public final class ClientGameTestRecordingHud {
         List<String> lines = recording ? RecordingPerformance.sample(client) : List.of();
         int width = 0;
         for (String line : lines) {
-            width = Math.max(width, font.width(line));
+            int lineWidth = font.width(line);
+            noteCutOff(line, lineWidth);
+            width = Math.max(width, lineWidth);
         }
         int panelWidth = panelWidth(width);
         int panelHeight = panelHeight(lines.size());

@@ -1,6 +1,12 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.StringJoiner;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongConsumer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -8,14 +14,13 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Input;
-
-import java.util.Arrays;
-import java.util.Locale;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
-import java.util.function.LongConsumer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.CraftingContainer;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 
 public final class RuntimeChecks {
     static final long GUARD_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
@@ -57,6 +62,8 @@ public final class RuntimeChecks {
     enum Role {
         ATTACK, USE, MOVE, HOTBAR, DROP, SWAP, PICK, OTHER
     }
+
+    private static final CraftingClicks CRAFTING_CLICKS = new CraftingClicks();
 
     private RuntimeChecks() {
     }
@@ -171,6 +178,8 @@ public final class RuntimeChecks {
         Arrays.fill(nextHotbarConsumeTicks, 0);
         useClickOpen = false;
         profileHeld = false;
+        RecordingFaults.clear();
+        CRAFTING_CLICKS.reset();
     }
 
     static void setGuardTimeoutNanos(long nanos) {
@@ -234,6 +243,10 @@ public final class RuntimeChecks {
                 Thread.onSpinWait();
             }
         }
+        if (current.isOpen() && client != null && client.level != null
+                && !RecordingFaults.isNoted(RecordingFaults.Rule.R9)) {
+            RecordingFaults.note(RecordingFaults.Rule.R9, RiddenModelCheck.check(client));
+        }
         int server = serverTick;
         clientSeenServerTick = server;
         current.pairTick(tick, server);
@@ -291,7 +304,7 @@ public final class RuntimeChecks {
                 throw new AssertionError(drift);
             }
         }
-        ClientGameTestRecordingHud.takeOverlap();
+        beginPictureRules();
         clientSeenServerTick = serverTick;
         String failure = checks.open(id, options, clientTick);
         if (failure != null) {
@@ -310,11 +323,44 @@ public final class RuntimeChecks {
         RecordingEvents.ruleCheck(id, "R4", verdict.r4());
         RecordingEvents.ruleCheck(id, "R6", verdict.r6());
         RecordingEvents.ruleCheck(id, "R7", overlap);
-        System.out.println(verdictLine(id, verdict, overlap));
-        if (!verdict.ok() || overlap != null) {
-            throw new AssertionError(
-                    verdict.ok() ? overlap : overlap == null ? verdict.failures() : verdict.failures() + "\n" + overlap);
+        StringBuilder line = new StringBuilder(verdictLine(id, verdict, overlap));
+        StringJoiner failures = new StringJoiner("\n");
+        if (!verdict.ok()) {
+            failures.add(verdict.failures());
         }
+        if (overlap != null) {
+            failures.add(overlap);
+        }
+        for (RecordingFaults.Rule rule : RecordingFaults.RULES) {
+            String fault = RecordingFaults.take(rule);
+            RecordingEvents.ruleCheck(id, rule.name(), fault);
+            line.append(' ').append(rule).append(fault == null ? "=pass" : "=FAIL");
+            if (fault != null) {
+                failures.add(fault);
+            }
+        }
+        System.out.println(line);
+        if (failures.length() > 0) {
+            throw new AssertionError(failures.toString());
+        }
+    }
+
+    private static void beginPictureRules() {
+        ClientGameTestRecordingHud.takeOverlap();
+        RecordingFaults.clear();
+        CRAFTING_CLICKS.reset();
+    }
+
+    public static void containerClicked(AbstractContainerMenu menu, int slotIndex, int button, ContainerInput input) {
+        if (!isStageOpen()) {
+            return;
+        }
+        Slot slot = slotIndex >= 0 && slotIndex < menu.slots.size() ? menu.getSlot(slotIndex) : null;
+        ItemStack carried = menu.getCarried();
+        boolean takesOne = slot != null && slot.container instanceof CraftingContainer && !carried.isEmpty()
+                && (!slot.hasItem() || ItemStack.isSameItemSameComponents(slot.getItem(), carried));
+        RecordingFaults.note(RecordingFaults.Rule.R10, CRAFTING_CLICKS.click(input, button,
+                takesOne ? carried.getItem() : null, slot == null ? 0 : slot.x, slot == null ? 0 : slot.y));
     }
 
     static String verdictLine(String id, StageChecks.Verdict verdict) {
@@ -334,7 +380,7 @@ public final class RuntimeChecks {
         }
         if (!explicitSeen && !text.equals(checks.currentCaption())) {
             closeCaptionSpan();
-            ClientGameTestRecordingHud.takeOverlap();
+            beginPictureRules();
             clientSeenServerTick = serverTick;
             checks.open(id, StageOptions.DEFAULT, clientTick);
             captionSpanOpen = true;

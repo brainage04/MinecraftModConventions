@@ -19,6 +19,7 @@
     "RecordingSoundEngineExecutorMixin",
     "RecordingSoundEngineMixin",
     "RecordingSoundLibraryMixin",
+    "RuntimeChecksContainerInputMixin",
     "RuntimeChecksMinecraftMixin",
     "RuntimeChecksPacketSendMixin"
   ],
