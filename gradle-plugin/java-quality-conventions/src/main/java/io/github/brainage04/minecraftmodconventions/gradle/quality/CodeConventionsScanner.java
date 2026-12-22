@@ -89,7 +89,7 @@ public final class CodeConventionsScanner {
     }
 
     public List<Finding> scanLanguageFile(List<String> lines) {
-        return configKeys.inLanguageFile(lines).stream().map(CodeConventionsScanner::configKeyText).toList();
+        return configKeys.inLanguageFile(String.join("\n", lines)).stream().map(CodeConventionsScanner::configKeyText).toList();
     }
 
     private static Finding configKeyText(ConfigKeys.Mention mention) {

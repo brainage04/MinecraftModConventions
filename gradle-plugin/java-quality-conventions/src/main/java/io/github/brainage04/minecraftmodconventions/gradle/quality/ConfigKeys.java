@@ -15,32 +15,41 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/**
- * The keys of a mod's config file, read from its config classes, and the player text that names one of them.
- * Only a key that cannot be read as an English word counts: one with an underscore, a dot or an inner capital.
- */
+/** The keys of a mod's config file, read from its config classes, and the player text that names one of them. */
 public final class ConfigKeys {
     private static final Pattern CONFIG_TYPE = Pattern.compile(".*(?:Config|Settings)");
     private static final Pattern CONFIG_COMMAND_TYPE = Pattern.compile(".*Config.*Command.*|.*Command.*Config.*");
     private static final Pattern RAW_KEY = Pattern.compile(".*(?:[_.]|[a-z0-9][A-Z]).*");
-    private static final Pattern CONFIG_COMMAND_USAGE = Pattern.compile("/[\\w-]+(?: [\\w-]+)* config\\b");
-    private static final Pattern SENTENCE = Pattern.compile("\\S\\s+\\S|^\\s+\\S|\\S\\s+$");
+    private static final Pattern CONFIG_COMMAND_USAGE = Pattern.compile(
+            "/[\\w-]+(?: [\\w-]+)*? config\\b(?: [\\w.-]+(?: (?:<[^>]*>|\\[[^\\]]*\\]))*)?");
     private static final Pattern LOGGER = Pattern.compile("(?i)(?:.*_)?log(?:ger)?|getLogger");
     private static final Pattern LANG_ENTRY =
-            Pattern.compile("^\\s*\"((?:\\\\.|[^\"\\\\])+)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
+            Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
     private static final Pattern CONFIG_COMMAND_LANG_KEY = Pattern.compile("(?:.*\\.)?config\\..*");
     private static final Set<String> TYPE_KEYWORDS = Set.of("class", "record", "interface", "enum");
+    private static final Set<String> CONTROL_KEYWORDS =
+            Set.of("if", "for", "while", "switch", "catch", "synchronized", "try");
     private static final Set<String> UNSAVED_MODIFIERS = Set.of("static", "transient");
+    private static final Set<String> TEXT_TYPES = Set.of("String", "Component", "MutableComponent");
     private static final Set<String> COMPONENT_FACTORIES = Set.of("literal", "translatable");
     private static final Set<String> MESSAGE_METHODS = Set.of(
             "sendSystemMessage", "sendSuccess", "sendFailure", "sendOverlayMessage", "displayClientMessage");
+    private static final String HELP_LINE = "line";
+    /** Calls whose text argument is part of the text they return. The empty name is a pair of plain brackets. */
+    private static final Set<String> TEXT_BUILDERS =
+            Set.of("", "format", "formatted", "join", "concat", "append", "requireNonNullElse");
 
     private final Set<String> keys = new TreeSet<>();
     private final Map<String, String> constants = new HashMap<>();
+    /** Names of the variables, constants and methods whose text a message call shows. */
+    private final Set<String> shown = new HashSet<>();
+    /** Names of the methods that pass a text parameter on to a message call. */
+    private final Set<String> messageHelpers = new HashSet<>();
     private final Pattern mention;
 
     private ConfigKeys(Collection<List<Token>> files) {
@@ -50,10 +59,14 @@ public final class ConfigKeys {
         for (List<Token> tokens : files) {
             collectTypes(tokens, 0, tokens.size(), false);
         }
-        keys.removeIf(key -> !RAW_KEY.matcher(key).matches());
         constants.values().retainAll(keys);
-        mention = keys.isEmpty() ? null : Pattern.compile(keys.stream().map(Pattern::quote)
-                .collect(Collectors.joining("|", "(?<![\\w$.-])(?:", ")(?![\\w$-])")));
+        mention = keys.isEmpty() ? null : Pattern.compile(
+                keys.stream().map(ConfigKeys::mentionPattern).collect(Collectors.joining("|")));
+        int known;
+        do {
+            known = shown.size() + messageHelpers.size();
+            files.forEach(tokens -> walk(tokens, this::traceText));
+        } while (mention != null && shown.size() + messageHelpers.size() > known);
     }
 
     public static ConfigKeys read(Collection<String> sources) {
@@ -62,6 +75,14 @@ public final class ConfigKeys {
 
     public Set<String> keys() {
         return Set.copyOf(keys);
+    }
+
+    /** A key that is also ordinary English, such as {@code enabled}, counts only in quotes. */
+    private static String mentionPattern(String key) {
+        String quoted = Pattern.quote(key);
+        return RAW_KEY.matcher(key).matches()
+                ? "(?<![\\w$.-])" + quoted + "(?![\\w$-])"
+                : "(?<=['\"`])" + quoted + "(?=\\\\?['\"`])";
     }
 
     private record Type(String name, boolean record, int bodyOpen, int bodyClose, int nameIndex) {
@@ -124,19 +145,10 @@ public final class ConfigKeys {
         int open = type.nameIndex() + 1;
         int close = JavaTokens.matching(tokens, open);
         int start = open + 1;
-        int generics = 0;
-        for (int index = start; index <= close; index++) {
-            Token token = tokens.get(index);
-            if (token.is("(") && index < close) {
-                index = JavaTokens.matching(tokens, index);
-            } else if (token.is("<")) {
-                generics++;
-            } else if (token.is(">")) {
-                generics--;
-            } else if (index == close || token.is(",") && generics == 0) {
-                addKey(tokens, start, index, type.name());
-                start = index + 1;
-            }
+        while (start < close) {
+            int end = declaratorEnd(tokens, start, close);
+            addKey(tokens, start, end, type.name());
+            start = end + 1;
         }
     }
 
@@ -152,12 +164,7 @@ public final class ConfigKeys {
             } else if (token.is(">")) {
                 generics--;
             } else if (token.is("=") || token.is(";") || token.is(",") && generics == 0) {
-                boolean saved = tokens.subList(start, index).stream()
-                        .noneMatch(modifier -> UNSAVED_MODIFIERS.contains(modifier.text()));
-                if (saved) {
-                    addKey(tokens, start, index, type.name());
-                }
-                index = statementEnd(tokens, index, type.bodyClose());
+                index = collectDeclarators(tokens, start, index, type);
                 start = index + 1;
                 generics = 0;
             } else if (token.is("(")) {
@@ -170,21 +177,51 @@ public final class ConfigKeys {
         }
     }
 
+    /** Adds every field of the declaration that starts at {@code start} and returns the index of its semicolon. */
+    private int collectDeclarators(List<Token> tokens, int start, int firstNameEnd, Type type) {
+        boolean saved = tokens.subList(start, firstNameEnd).stream()
+                .noneMatch(modifier -> UNSAVED_MODIFIERS.contains(modifier.text()));
+        int from = start;
+        int nameEnd = firstNameEnd;
+        while (true) {
+            if (saved) {
+                addKey(tokens, from, nameEnd, type.name());
+            }
+            int end = declaratorEnd(tokens, nameEnd, type.bodyClose());
+            if (end >= type.bodyClose() || tokens.get(end).is(";")) {
+                return end;
+            }
+            from = end + 1;
+            nameEnd = from + 1;
+        }
+    }
+
+    /** The comma or semicolon that ends a declarator, outside brackets and type arguments. */
+    private static int declaratorEnd(List<Token> tokens, int from, int to) {
+        int generics = 0;
+        int index = from;
+        while (index < to) {
+            Token token = tokens.get(index);
+            if (token.is(";") || token.is(",") && generics == 0) {
+                return index;
+            }
+            if (token.is("<")) {
+                generics++;
+            } else if (token.is(">") && !tokens.get(index - 1).is("-")) {
+                generics = Math.max(0, generics - 1);
+            }
+            boolean opens = token.is("(") || token.is("{") || token.is("[");
+            index = opens ? JavaTokens.matching(tokens, index) + 1 : index + 1;
+        }
+        return to;
+    }
+
     private static int skipAnnotation(List<Token> tokens, int at) {
         int index = at + 1;
         while (tokens.get(index + 1).is(".") && tokens.get(index + 2).kind() == Kind.IDENT) {
             index += 2;
         }
         return tokens.get(index + 1).is("(") ? JavaTokens.matching(tokens, index + 1) : index;
-    }
-
-    private static int statementEnd(List<Token> tokens, int from, int to) {
-        int index = from;
-        while (index < to && !tokens.get(index).is(";")) {
-            boolean opens = tokens.get(index).is("(") || tokens.get(index).is("{") || tokens.get(index).is("[");
-            index = opens ? JavaTokens.matching(tokens, index) + 1 : index + 1;
-        }
-        return index;
     }
 
     private void addKey(List<Token> tokens, int from, int nameEnd, String typeName) {
@@ -220,41 +257,131 @@ public final class ConfigKeys {
         }
 
         boolean message() {
-            return MESSAGE_METHODS.contains(method) || receiver.toLowerCase(Locale.ROOT).endsWith("feedback")
+            return MESSAGE_METHODS.contains(method) || method.equals(HELP_LINE)
+                    || receiver.toLowerCase(Locale.ROOT).endsWith("feedback")
                     || receiver.equals("Component") && COMPONENT_FACTORIES.contains(method);
         }
     }
 
-    List<Mention> inPlayerText(List<Token> tokens) {
-        String type = firstType(tokens);
-        if (mention == null || CONFIG_COMMAND_TYPE.matcher(type).matches()) {
-            return List.of();
+    private record Method(String name, Set<String> textParameters) {
+        static final Method NONE = new Method("", Set.of());
+    }
+
+    /** A block and the variable or method that receives the text of a statement in it. */
+    private record Block(Method method, String owner, int callDepth) {
+    }
+
+    private record Visit(int index, Method method, boolean shown) {
+    }
+
+    /** Visits each token outside log calls, exceptions, annotations and the config command. */
+    private void walk(List<Token> tokens, BiConsumer<List<Token>, Visit> visitor) {
+        if (CONFIG_COMMAND_TYPE.matcher(firstType(tokens)).matches()) {
+            return;
         }
-        // The other text of a config class is file comments and log lines, such as the header of a properties file.
-        boolean configType = CONFIG_TYPE.matcher(type).matches();
-        List<Mention> mentions = new ArrayList<>();
         Deque<Call> calls = new ArrayDeque<>();
+        Deque<Block> blocks = new ArrayDeque<>();
+        blocks.push(new Block(Method.NONE, "", 0));
+        String owner = "";
         for (int index = 0; index < tokens.size(); index++) {
             Token token = tokens.get(index);
+            Block block = blocks.peek();
             if (token.is("(")) {
                 calls.push(callAt(tokens, index));
             } else if (token.is(")") && !calls.isEmpty()) {
                 calls.pop();
+            } else if (token.is("{")) {
+                Optional<Method> method = methodAt(tokens, index);
+                blocks.push(new Block(method.orElse(block.method()), method.isPresent() ? "" : owner, calls.size()));
+                owner = blocks.peek().owner();
+            } else if (token.is("}") && blocks.size() > 1) {
+                blocks.pop();
+                owner = blocks.peek().owner();
+            } else if (token.is(";")) {
+                owner = block.owner();
+            } else if (token.is("return")) {
+                owner = block.method().name();
+            } else if (token.is("=") && calls.size() == block.callDepth() && index > 0
+                    && tokens.get(index - 1).kind() == Kind.IDENT) {
+                owner = tokens.get(index - 1).text();
             } else if (calls.stream().noneMatch(Call::hidden)) {
-                boolean inMessage = calls.stream().anyMatch(Call::message);
-                if (token.kind() == Kind.STRING) {
-                    if (inMessage || !configType && SENTENCE.matcher(token.text()).find()) {
-                        mentionIn(token.text()).ifPresent(key -> mentions.add(new Mention(token.line(), key)));
-                    }
-                } else if (inMessage && index >= 2 && tokens.get(index - 1).is(".")) {
-                    String key = constants.get(tokens.get(index - 2).text() + "." + token.text());
-                    if (key != null) {
-                        mentions.add(new Mention(token.line(), key));
-                    }
-                }
+                visitor.accept(tokens, new Visit(index, block.method(), isShown(calls, block.callDepth(), owner)));
             }
         }
+    }
+
+    private boolean isShown(Deque<Call> calls, int statementDepth, String owner) {
+        int depth = calls.size();
+        for (Call call : calls) {
+            if (call.message() || messageHelpers.contains(call.method())) {
+                return true;
+            }
+            if (depth <= statementDepth) {
+                break;
+            }
+            if (!TEXT_BUILDERS.contains(call.method())) {
+                return false;
+            }
+            depth--;
+        }
+        return shown.contains(owner);
+    }
+
+    private void traceText(List<Token> tokens, Visit visit) {
+        Token token = tokens.get(visit.index());
+        if (!visit.shown() || token.kind() != Kind.IDENT || tokens.get(visit.index() + 1).is(".")) {
+            return;
+        }
+        shown.add(token.text());
+        if (visit.method().textParameters().contains(token.text())) {
+            messageHelpers.add(visit.method().name());
+        }
+    }
+
+    List<Mention> inPlayerText(List<Token> tokens) {
+        List<Mention> mentions = new ArrayList<>();
+        if (mention == null) {
+            return mentions;
+        }
+        walk(tokens, (_, visit) -> {
+            Token token = tokens.get(visit.index());
+            if (!visit.shown()) {
+                return;
+            }
+            if (token.kind() == Kind.STRING) {
+                mentionIn(token.text()).ifPresent(key -> mentions.add(new Mention(token.line(), key)));
+            } else if (visit.index() >= 2 && tokens.get(visit.index() - 1).is(".")) {
+                String key = constants.get(tokens.get(visit.index() - 2).text() + "." + token.text());
+                if (key != null && RAW_KEY.matcher(key).matches()) {
+                    mentions.add(new Mention(token.line(), key));
+                }
+            }
+        });
         return mentions;
+    }
+
+    private static Optional<Method> methodAt(List<Token> tokens, int bodyOpen) {
+        int close = bodyOpen - 1;
+        while (close > 0 && (tokens.get(close).kind() == Kind.IDENT || tokens.get(close).is(",")
+                || tokens.get(close).is("."))) {
+            close--;
+        }
+        if (close < 1 || !tokens.get(close).is(")")) {
+            return Optional.empty();
+        }
+        int open = openingOf(tokens, close);
+        if (open < 2 || tokens.get(open - 1).kind() != Kind.IDENT
+                || CONTROL_KEYWORDS.contains(tokens.get(open - 1).text()) || tokens.get(open - 2).is("new")
+                || tokens.get(open - 2).is(".")) {
+            return Optional.empty();
+        }
+        Set<String> textParameters = new HashSet<>();
+        for (int index = open + 1; index + 1 < close; index++) {
+            if (TEXT_TYPES.contains(tokens.get(index).text()) && tokens.get(index + 1).kind() == Kind.IDENT) {
+                textParameters.add(tokens.get(index + 1).text());
+            }
+        }
+        return Optional.of(new Method(tokens.get(open - 1).text(), textParameters));
     }
 
     private static String firstType(List<Token> tokens) {
@@ -268,10 +395,7 @@ public final class ConfigKeys {
     }
 
     private Optional<String> mentionIn(String text) {
-        if (CONFIG_COMMAND_USAGE.matcher(text).find()) {
-            return Optional.empty();
-        }
-        Matcher matcher = mention.matcher(text);
+        Matcher matcher = mention.matcher(CONFIG_COMMAND_USAGE.matcher(text).replaceAll(" "));
         return matcher.find() ? Optional.of(matcher.group()) : Optional.empty();
     }
 
@@ -332,13 +456,12 @@ public final class ConfigKeys {
         return -1;
     }
 
-    /** A language file holds one entry a line. The text of the config command may name keys. */
-    public List<Mention> inLanguageFile(List<String> lines) {
+    public List<Mention> inLanguageFile(String json) {
         List<Mention> mentions = new ArrayList<>();
-        for (int index = 0; mention != null && index < lines.size(); index++) {
-            Matcher entry = LANG_ENTRY.matcher(lines.get(index));
-            if (entry.find() && !CONFIG_COMMAND_LANG_KEY.matcher(entry.group(1)).matches()) {
-                int line = index + 1;
+        Matcher entry = LANG_ENTRY.matcher(json);
+        while (mention != null && entry.find()) {
+            if (!CONFIG_COMMAND_LANG_KEY.matcher(entry.group(1)).matches()) {
+                int line = 1 + (int) json.substring(0, entry.start(2)).chars().filter(symbol -> symbol == '\n').count();
                 mentionIn(entry.group(2)).ifPresent(key -> mentions.add(new Mention(line, key)));
             }
         }

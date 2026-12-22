@@ -19,7 +19,7 @@ class ConfigKeysTest {
             """;
 
     private static List<Integer> hits(String config, String source) {
-        List<Finding> findings = new CodeConventionsScanner("fixture", ConfigKeys.read(List.of(config)))
+        List<Finding> findings = new CodeConventionsScanner("fixture", ConfigKeys.read(List.of(config, source)))
                 .scan(List.of(source.split("\n", -1)));
         return findings.stream().filter(finding -> finding.rule() == Rule.CONFIG_KEY_TEXT).map(Finding::line).toList();
     }
@@ -31,6 +31,8 @@ class ConfigKeysTest {
                     @SerializedName("limit_ore") public int maxOre = Math.max(1, 2);
                     @ConfigEntry.Gui.Tooltip public Map<String, Integer> showDate = new HashMap<>();
                     public boolean enabled = true;
+                    boolean allowTeleport, warnFirst = check(1, 2), quiet;
+                    Supplier<Map<String, Integer>> perWarp = () -> new HashMap<String, Integer>(), perHome;
                     static int lastSave;
                     transient int dirtyCount;
                     void setShow(int newValue) { int localValue = newValue; }
@@ -38,7 +40,8 @@ class ConfigKeysTest {
                 }
                 """, "class Home { @SerializedName(\"home_name\") String homeName; }"));
 
-        assertEquals(Set.of("auto_accept", "limit_ore", "showDate", "maximumHomes", "perWorld"), keys.keys());
+        assertEquals(Set.of("auto_accept", "limit_ore", "showDate", "enabled", "allowTeleport", "warnFirst", "quiet",
+                "perWarp", "perHome", "maximumHomes", "perWorld"), keys.keys());
     }
 
     @Test
@@ -70,6 +73,69 @@ class ConfigKeysTest {
                         source.sendSuccess(() -> Component.literal(SimpleTPAConfig.AUTO_ACCEPT_KEY), false);
                         player.sendSystemMessage(Component.literal("auto_accept"));
                     }
+                    void tell(ServerPlayer player, String text) { player.sendSystemMessage(Component.literal(text)); }
+                }
+                """));
+    }
+
+    @Test
+    void reportsTextThatReachesAMessageThroughAVariableAConstantOrAMethod() {
+        assertEquals(List.of(2, 4, 9, 14), hits(CONFIG, """
+                class Replies {
+                    static final String HINT = "Turn on auto_accept first";
+                    void reply() {
+                        String text = "auto_accept is off";
+                        source.sendFailure(Component.literal(text + HINT + reason(state)));
+                    }
+                    String reason(State state) {
+                        return switch (state) {
+                            case OFF -> "auto_accept is off";
+                            case ON -> "on";
+                        };
+                    }
+                    void help() {
+                        page.line("Uses auto_accept");
+                    }
+                }
+                """));
+    }
+
+    @Test
+    void textThatNoMessageShowsMayNameKeys() {
+        assertEquals(List.of(), hits(CONFIG, """
+                class Store {
+                    void load() {
+                        String sql = "SELECT auto_accept FROM preferences";
+                        database.run(sql, "auto_accept = 1");
+                        boolean instant = properties.getProperty("auto_accept", "true").equals("true");
+                        FEEDBACK.success(player, "Instant: %s", instant);
+                        player.sendSystemMessage(Component.literal("Loaded"));
+                    }
+                }
+                """));
+    }
+
+    @Test
+    void aKeyThatIsAnEnglishWordCountsOnlyInQuotes() {
+        assertEquals(List.of(5), hits("class ModConfig { boolean enabled; }", """
+                class Replies {
+                    void reply() {
+                        FEEDBACK.success(source, "Teleports are enabled.");
+                        FEEDBACK.success(source, "enabled");
+                        FEEDBACK.success(source, "Set 'enabled' first");
+                    }
+                }
+                """));
+    }
+
+    @Test
+    void aSuggestionToRunTheConfigCommandDoesNotExcuseTheRestOfTheReply() {
+        assertEquals(List.of(3), hits(CONFIG, """
+                class Replies {
+                    void reply() {
+                        FEEDBACK.failure(source, "auto_accept is off. Ask an admin to use /simpletpa config");
+                        FEEDBACK.failure(source, "Ask an admin to use /simpletpa config auto_accept enable");
+                    }
                 }
                 """));
     }
@@ -97,11 +163,10 @@ class ConfigKeysTest {
 
     @Test
     void aConfigClassMayDescribeItsKeysButNotInAMessage() {
-        assertEquals(List.of(5), hits(CONFIG, """
-                class SimpleTPAConfig {
+        assertEquals(List.of(4), hits(CONFIG, """
+                class ReplyConfig {
                     void save() {
                         properties.store(writer, "auto_accept: accept at once");
-                        // The next line reaches a player.
                         player.sendSystemMessage(Component.literal("Set auto_accept first"));
                     }
                 }
@@ -114,8 +179,8 @@ class ConfigKeysTest {
                 class Replies {
                     void reply() {
                         // convention: the settings screen shows the key
-                        tell(player, "Turn on auto_accept first");
-                        tell(player, "Turn on auto_accept_all or options.auto_accept first");
+                        FEEDBACK.neutral(player, "Turn on auto_accept first");
+                        FEEDBACK.neutral(player, "Turn on auto_accept_all or options.auto_accept first");
                     }
                 }
                 """));
@@ -125,11 +190,14 @@ class ConfigKeysTest {
     void languageFileValuesAreReadAndConfigCommandEntriesPass() {
         ConfigKeys keys = ConfigKeys.read(List.of(CONFIG));
 
-        assertEquals(List.of(new ConfigKeys.Mention(3, "auto_accept")), keys.inLanguageFile(List.of(
-                "{",
-                "  \"simpletpa.auto_accept\": \"Accept at once\",",
-                "  \"simpletpa.no_effect\": \"No effect while \\\"auto_accept\\\" is off\",",
-                "  \"commands.simpletpa.config.changed\": \"auto_accept is now %s\"",
-                "}")));
+        assertEquals(List.of(new ConfigKeys.Mention(3, "auto_accept")), keys.inLanguageFile("""
+                {
+                  "simpletpa.auto_accept": "Accept at once",
+                  "simpletpa.no_effect": "No effect while \\"auto_accept\\" is off",
+                  "commands.simpletpa.config.changed": "auto_accept is now %s"
+                }
+                """));
+        assertEquals(List.of(new ConfigKeys.Mention(1, "auto_accept")), keys.inLanguageFile(
+                "{\"a\":\"Accept\",\"b\":\"Turn on auto_accept first\"}"));
     }
 }

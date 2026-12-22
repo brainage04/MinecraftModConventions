@@ -654,7 +654,7 @@ class FabricModConventionsPluginTest {
         write("src/main/java/example/Reply.java", """
                 package example;
                 final class Reply {
-                    String text() { return "No effect while auto_accept is off"; }
+                    void send() { source.sendFailure(Component.literal("No effect while auto_accept is off")); }
                 }
                 """);
         write("src/main/resources/assets/fixture/lang/en_us.json", """

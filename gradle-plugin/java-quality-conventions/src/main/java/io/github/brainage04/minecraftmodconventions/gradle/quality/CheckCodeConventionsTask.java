@@ -49,6 +49,8 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
     public abstract ConfigurableFileCollection getConfigSources();
 
     @InputFiles
+    @SkipWhenEmpty
+    @IgnoreEmptyDirectories
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getLanguageFiles();
 
