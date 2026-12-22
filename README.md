@@ -4,7 +4,11 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
-**3.9.0 checks films for cursor and caption faults, and publishes dependencies to both stores.** The film checks fail a cursor that jumps, stops halfway or changes speed abruptly. `scripts/trim_stages.py` draws a stopwatch at the top left of a film, and the performance overlay no longer shows the frame rate. `checkCodeConventions` fails when text for players names a key of the mod's own config. Modrinth and CurseForge both get the dependencies of each loader's own file, and `.modrinth/project.json` sets the Modrinth categories on every release: an absent key leaves them as they are, an empty list removes them. A CurseForge release fails if a dependency has no project slug. The release job retries build tool downloads that Maven refuses.
+**3.10.0 shares the gallery session and writes each loader's GameTest wiring.** A mod marks a server GameTest once with [`@ServerGameTest`](#multi-loader-mods), and the build generates the Fabric delegates, the NeoForge registration and the `test_instance` files. `neoForgeClientGameTest = true` adds a [NeoForge client GameTest](#neoforge-client-gametest) run. `NaturalGallery` holds the gallery session that each mod carried a copy of. Every workflow waits up to 4 minutes for a file that Maven Central refuses with 429, and the plugin no longer asks Central for Fabric, NeoForge and Architectury files.
+
+A mod with its own `prepareClientGameTestRun` task in `neoforge/build.gradle` can delete that block and set the option instead. The old GameTest wiring keeps working.
+
+**3.9.0 checks films for cursor and caption faults, and publishes dependencies to both stores.** The film checks fail a cursor that jumps, stops halfway or changes speed abruptly. `scripts/trim_stages.py` draws a stopwatch at the top left of a film, and the performance overlay no longer shows the frame rate. `checkCodeConventions` fails when text for players names a key of the mod's own config. Modrinth and CurseForge both get the dependencies of each loader's own file, and `.modrinth/project.json` sets the Modrinth categories on every release: an absent key leaves them as they are, an empty list removes them. A CurseForge release fails if a dependency has no project slug.
 
 To move a mod to 3.9.0, copy the template's `.gitattributes`, which marks `gradlew` as generated.
 
