@@ -4,6 +4,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
+**3.8.6 makes 60 frames a second on a graphics card the default recording rate.** A game capture on a card records at 60 fps by default, and the recorder's virtual display stays at 30 fps and rejects a higher explicit rate. `ShowcaseStandard.SHOWCASE_FPS` and `scripts/verify_recording.py` expect 60. On Linux, an unconfigured game capture starts `offscreen` on the card, with no window on any screen. `checkFilmSettings` fails the build on unexplained writes to locked film settings, and the gallery preset, `scripts/gallery_check.py` and `scripts/showcase_pregen.py` cover gallery captures. `NPCAddons` leaves the managed mod fleet.
+
 **3.8.5 unifies the showcase and delta films and trims the production source.** Showcase recordings share one standard (HUD scale, performance overlay, GPU diagnostics and an opt-in unique-FPS gate through `GTR_RECORDING_MIN_UNIQUE_FPS`), and `scripts/delta_film.py` reviews delta films with content-addressed approvals, a shared approval lock and OSError guards around lock setup and rollback. Production comments and duplicated quality source checks (the Fleet Bloat cleanup) are cut.
 
 **3.8.4 preserves repository-specific workflows and licenses.** `DebugHudBackport` keeps its Minecraft 1.16.1 Java 8 build and release workflows and its Mojang assets exclusion clause. `TwitchPlaysMinecraft` keeps its license's joint copyright notice.
