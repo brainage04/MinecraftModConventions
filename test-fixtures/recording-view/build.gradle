@@ -5,7 +5,13 @@ plugins {
 version = '1.0.0'
 group = 'io.github.brainage04.fixture'
 repositories {
-    mavenCentral { content { excludeGroupAndSubgroups 'net.fabricmc' } }
+    // Loom adds a second Central entry of its own.
+    withType(MavenArtifactRepository).configureEach { repository ->
+        if (repository.url == uri(RepositoryHandler.MAVEN_CENTRAL_URL)) {
+            repository.content { excludeGroupAndSubgroups 'net.fabricmc' }
+        }
+    }
+    mavenCentral()
     maven { url = 'https://maven.fabricmc.net/' }
 }
 def conventionsProperties = new Properties()

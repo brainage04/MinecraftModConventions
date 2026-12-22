@@ -75,8 +75,10 @@ gradle.projectsEvaluated {
         def pictures = world.galleries[rootProject.name]
         // A requested before picture brings its after picture along.
         def scene = { String name -> name.replaceFirst(/^\d+-/, '').replaceFirst(/-(before|after)$/, '') }
-        def expected = { String name -> name in requested || name.endsWith('-after') && requested.any { it.endsWith('-before') && scene(it) == scene(name) } }
-        if (names.empty || (requested ? !names.containsAll(requested) || !names.every(expected) : names.size() != pictures)) {
+        def broughtBy = { String before, String name -> before.endsWith('-before') && name.endsWith('-after') && scene(before) == scene(name) }
+        def unasked = names.findAll { name -> !(name in requested) && !requested.any { broughtBy(it, name) } }
+        def alone = requested.findAll { before -> before.endsWith('-before') && !names.any { broughtBy(before, it) } }
+        if (names.empty || (requested ? !names.containsAll(requested) || unasked || alone : names.size() != pictures)) {
             throw new GradleException("Expected ${requested ?: "the ${pictures} pictures that gallery-worlds.json lists for ${rootProject.name}"}, produced ${names}")
         }
         logger.lifecycle("Gallery captures: ${names}")

@@ -6,7 +6,7 @@ import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
 import java.net.URI;
 import java.util.List;
 
-/** Keeps the loaders' files off Maven Central, whose download limit counts every question. */
+/** Asks each loader's own Maven host, not Maven Central, for that loader's files. */
 public final class CentralRepositories {
     private static final URI CENTRAL = URI.create(RepositoryHandler.MAVEN_CENTRAL_URL);
     // Each of these has its own Maven host with every version.
