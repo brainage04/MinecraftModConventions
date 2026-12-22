@@ -268,13 +268,14 @@ public final class NaturalGallery {
                 "The camera moved from " + view + " to " + client.player.position()));
     }
 
-    /** Waits until the viewer sees what every bot in the scene holds. */
+    /** Sends every bot's gear to the viewer, and waits until the viewer sees what each holds. */
     public void waitForHands() {
         record Hand(int entityId, ItemStack stack) {
         }
         List<Hand> hands = server.computeOnServer(_ -> bots.stream()
+                .filter(bot -> !bot.player().isSpectator())
+                .peek(GalleryBot::sync)
                 .map(GalleryBot::player)
-                .filter(player -> !player.isSpectator())
                 .map(player -> new Hand(player.getId(), player.getMainHandItem().copy()))
                 .toList());
         context.waitFor(client -> hands.stream().allMatch(hand ->
