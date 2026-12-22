@@ -6,7 +6,9 @@
     "loaderVersion": "0.19.5",
     "fabricApiVersion": "0.165.0+26.3",
     "javaVersion": "25",
-    "conventionsVersion": "3.8.5"
+    "conventionsVersion": "3.8.5",
+    "neoforgeVersion": "26.3.0.99",
+    "brainagelibVersion": "3.0.0"
   },
   "ignoredRepositories": {
     "ToggleSprint": "Forge-only 1.8.9 mod",

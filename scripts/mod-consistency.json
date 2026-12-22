@@ -1,0 +1,134 @@
+{
+  "mods": {
+    "AcceleratedDamage": {
+      "curseforgeProject": 1866899
+    },
+    "ActionAssist": {
+      "exceptions": {
+        "version.minecraft": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
+        "version.fabric_api": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
+        "version.neoforge": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
+        "depends.fabric.fabricloader": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
+        "depends.fabric.minecraft": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
+        "depends.fabric.java": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
+        "depends.neoforge.neoforge": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
+        "depends.neoforge.minecraft": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
+        "reflection.src/client/java/io/github/brainage04/actionassist/client/KeyMappingFactory.java": "one source set covers Minecraft 1.21.1 to 26.3, where key mappings changed signature",
+        "reflection.src/client/java/io/github/brainage04/actionassist/client/MinecraftMacroOutput.java": "one source set covers Minecraft 1.21.1 to 26.3, where key mappings changed signature",
+        "reflection.src/fabric/java/io/github/brainage04/actionassist/fabric/ActionAssistFabric.java": "one source set covers Minecraft 1.21.1 to 26.3, where key mappings changed signature"
+      }
+    },
+    "AdminToolkit": {
+      "folder": "BrainageServerUtils"
+    },
+    "AutoSleep": {
+      "exceptions": {
+        "version.minecraft": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
+        "version.fabric_loader": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
+        "version.fabric_api": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
+        "depends.fabric.fabricloader": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
+        "depends.fabric.minecraft": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
+        "depends.fabric.java": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
+        "reflection.src/client/java/io/github/brainage04/autosleep/AutoSleepClient.java": "looks up the optional Baritone API"
+      }
+    },
+    "BrainageCombatCompanion": {
+      "exceptions": {
+        "release": "stays private, so it has no store release"
+      }
+    },
+    "BrainageHUD": {
+      "curseforgeProject": 1866892,
+      "exceptions": {
+        "reflection.fabric/src/main/java/io/github/brainage04/brainagehud/datagen/EnglishLangProvider.java": "data generation: names every config field for the language file"
+      }
+    },
+    "BrainageLib": {
+      "curseforgeProject": 1893534,
+      "exceptions": {
+        "release.first": "3.0.0 is already on Maven Central and in store review, and other mods need it",
+        "release.tag": "3.0.0 is already on Maven Central and in store review, and other mods need it",
+        "release.changelog": "3.0.0 is already on Maven Central and in store review, and other mods need it"
+      }
+    },
+    "BrainageReconnect": {
+      "exceptions": {
+        "version": "Velocity proxy plugin, not a Minecraft mod",
+        "manifest": "Velocity proxy plugin, not a Minecraft mod",
+        "license.text": "fork of Elytrium/LimboReconnect, which is GPL-3.0",
+        "release": "stays private, so it has no store release"
+      }
+    },
+    "BuildTools": {
+      "exceptions": {
+        "release": "stays private, so it has no store release",
+        "version.conventions": "does not use the conventions plugins"
+      }
+    },
+    "ContainerExport": {},
+    "DebugHudBackport": {
+      "exceptions": {
+        "version.minecraft": "runs on Minecraft 1.16.1",
+        "version.fabric_loader": "runs on Minecraft 1.16.1",
+        "version.fabric_api": "runs on Minecraft 1.16.1",
+        "version.java": "runs on Minecraft 1.16.1",
+        "depends.fabric": "runs on Minecraft 1.16.1",
+        "reflection.full/src/main/java/io/github/brainage04/debughudbackport/debug/render/RenderedSections.java": "reads the section graph of the optional Sodium mod"
+      }
+    },
+    "DimensionStructureVariants": {
+      "curseforgeProject": 1874668
+    },
+    "FloodedEnd": {},
+    "HudRendererLib": {
+      "curseforgeProject": 1609957,
+      "exceptions": {
+        "reflection.fabric/src/main/java/io/github/brainage04/hudrendererlib/datagen/EnglishLangProvider.java": "data generation: names every config field for the language file",
+        "reflection.common/src/main/java/io/github/brainage04/hudrendererlib/config/core/CoreSettingsIdAssigner.java": "walks the config classes of other mods, which it cannot know at compile time"
+      }
+    },
+    "IceSkates": {
+      "curseforgeProject": 1866896
+    },
+    "MagicCarpet": {
+      "curseforgeProject": 1866898
+    },
+    "MapComplete": {
+      "exceptions": {
+        "reflection.common/src/main/java/io/github/brainage04/mapcomplete/core/WdlCaptureSource.java": "reads the optional World Downloader mod"
+      }
+    },
+    "MinecraftModConventions": {
+      "exceptions": {
+        "version.conventions": "is the conventions project",
+        "reflection.src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestCommands.java": "GameTest helper that reaches client internals without a public method",
+        "reflection.src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestServers.java": "GameTest helper that reaches client internals without a public method",
+        "release": "is released on GitHub and Maven Central only"
+      }
+    },
+    "PlaySuggest": {
+      "exceptions": {
+        "reflection.legacy/src/main/java/io/github/brainage04/playsuggest/legacy/ChatInputFields.java": "Forge 1.8.9 edition: the chat field is private"
+      }
+    },
+    "ProceduralDungeon": {},
+    "RoboBuddy": {},
+    "SimpleHomes": {},
+    "SimpleTPA": {},
+    "SimpleTwitchChat": {},
+    "SmartTrades": {
+      "folder": "BetterVillagerTrades"
+    },
+    "SpawnCommands": {},
+    "Telekinesis": {},
+    "TextureAtlasGenerator": {},
+    "ToggleSprint": {
+      "exceptions": {
+        "version": "Forge mod for Minecraft 1.8.9",
+        "manifest": "Forge mod for Minecraft 1.8.9, described by mcmod.info",
+        "license.text": "config classes come from SkyHanni, which is LGPL-2.1: Thomas decides"
+      }
+    },
+    "VeinMiner": {}
+  }
+}

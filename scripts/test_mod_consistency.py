@@ -1,0 +1,212 @@
+from __future__ import annotations
+
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import mod_consistency
+from mod_consistency import Releases
+
+BASELINE = {
+    "minecraftVersion": "26.3",
+    "loaderVersion": "0.19.5",
+    "fabricApiVersion": "0.165.0+26.3",
+    "javaVersion": "25",
+    "conventionsVersion": "3.8.5",
+    "neoforgeVersion": "26.3.0.99",
+    "brainagelibVersion": "3.0.0",
+}
+LICENSE = "Copyright 2026 brainage04\n\nPermission is hereby granted"
+PROPERTIES = """minecraft_version=26.3
+loader_version=0.19.5
+java_version=25
+fabric_api_version=0.165.0+26.3
+minecraftmodconventions_version=3.8.5
+neoforge_version=26.3.0.99
+brainagelib_version=3.0.0
+mod_version=1.0.0
+"""
+FABRIC_PATH = "fabric/src/main/resources/fabric.mod.json"
+NEOFORGE_PATH = "neoforge/src/main/resources/META-INF/neoforge.mods.toml"
+JAVA_PATH = "common/src/main/java/Mod.java"
+FABRIC = json.dumps({
+    "license": "MIT",
+    "depends": {
+        "fabricloader": ">=${loader_version}",
+        "minecraft": "~${minecraft_version}",
+        "java": ">=${java_version}",
+        "fabric-api": "*",
+        "brainagelib": ">=${brainagelib_version} <4.0.0",
+    },
+})
+NEOFORGE = """license="MIT"
+[[dependencies.mod]]
+modId="neoforge"
+type="required"
+versionRange="[${neoforge_version},)"
+[[dependencies.mod]]
+modId="minecraft"
+type="required"
+versionRange="${minecraft_version_range}"
+[[dependencies.mod]]
+modId="brainagelib"
+type="required"
+versionRange="[${brainagelib_version},4.0.0)"
+"""
+FILES = {
+    "gradle.properties": PROPERTIES,
+    "LICENSE": LICENSE,
+    FABRIC_PATH: FABRIC,
+    NEOFORGE_PATH: NEOFORGE,
+    JAVA_PATH: "import io.github.brainage04.brainagelib.Text;",
+}
+
+
+def problems(changes: dict[str, str | None] = {}, exceptions: dict[str, str] = {}, releases: Releases | None = None) -> list[str]:
+    files = {path: text for path, text in {**FILES, **changes}.items() if text is not None}
+    result = mod_consistency.inspect("Mod", files, exceptions, BASELINE, LICENSE, releases)
+    return [problem["id"] for problem in result["problems"]]
+
+
+def releases(*github: str, tags: tuple[str, ...] | None = None, modrinth: tuple[str, ...] | None = None, curseforge: tuple[str, ...] | None = None) -> Releases:
+    stores = (None if versions is None else frozenset(versions) for versions in (modrinth, curseforge))
+    return Releases(frozenset(github if tags is None else tags), frozenset(github), *stores)
+
+
+def mod_version(version: str) -> dict[str, str]:
+    return {"gradle.properties": PROPERTIES.replace("mod_version=1.0.0", f"mod_version={version}")}
+
+
+class RepoTest(unittest.TestCase):
+    def test_a_mod_that_follows_everything_passes(self) -> None:
+        self.assertEqual([], problems())
+
+    def test_every_shared_version_is_compared(self) -> None:
+        for key, version in mod_consistency.VERSIONS.items():
+            with self.subTest(key):
+                name = version.names[0]
+                line = f"{name}={BASELINE[version.baseline]}"
+                self.assertIn(line, PROPERTIES)
+                self.assertIn(f"version.{key}", problems({"gradle.properties": PROPERTIES.replace(line, f"{name}=0.0.1")}))
+
+    def test_a_missing_version_fails(self) -> None:
+        for key in ("minecraft", "fabric_loader", "fabric_api", "conventions", "neoforge"):
+            with self.subTest(key):
+                name = mod_consistency.VERSIONS[key].names[0]
+                properties = "\n".join(line for line in PROPERTIES.splitlines() if not line.startswith(name + "="))
+                self.assertIn(f"version.{key}", problems({"gradle.properties": properties}))
+
+    def test_a_mod_without_neoforge_needs_no_neoforge_version(self) -> None:
+        properties = PROPERTIES.replace("neoforge_version=26.3.0.99\n", "")
+        self.assertEqual([], problems({"gradle.properties": properties, NEOFORGE_PATH: None}))
+
+    def test_buildtools_property_names_are_read(self) -> None:
+        properties = "mod.lib.minecraft=26.3\nmod.lib.fabric.loader=0.19.5\nmod.lib.fabric.api=0.165.0+26.3\nminecraftmodconventions_version=3.8.5\n"
+        fabric = json.dumps({"license": "MIT", "depends": {
+            "fabricloader": ">=${lib_fabric_loader}", "minecraft": "~${lib_minecraft}", "java": ">=25", "fabric-api": "*"}})
+        self.assertEqual([], problems({"gradle.properties": properties, FABRIC_PATH: fabric, NEOFORGE_PATH: None, JAVA_PATH: None}))
+
+    def test_every_missing_or_differing_dependency_fails(self) -> None:
+        for dependency in mod_consistency.expected_fabric(BASELINE, True):
+            with self.subTest(dependency):
+                manifest = json.loads(FABRIC)
+                manifest["depends"][dependency] = ">=0.0.1"
+                self.assertEqual([f"depends.fabric.{dependency}"], problems({FABRIC_PATH: json.dumps(manifest)}))
+                del manifest["depends"][dependency]
+                self.assertEqual([f"depends.fabric.{dependency}"], problems({FABRIC_PATH: json.dumps(manifest)}))
+        for dependency in mod_consistency.expected_neoforge(BASELINE, True):
+            with self.subTest(dependency):
+                before, entry = NEOFORGE.split(f'modId="{dependency}"\n')
+                optional = before + f'modId="{dependency}"\n' + entry.replace('type="required"', 'type="optional"', 1)
+                self.assertEqual([f"depends.neoforge.{dependency}"], problems({NEOFORGE_PATH: optional}))
+                other = NEOFORGE.replace(f'modId="{dependency}"', 'modId="other"')
+                self.assertEqual([f"depends.neoforge.{dependency}"], problems({NEOFORGE_PATH: other}))
+
+    def test_a_mod_without_a_manifest_fails(self) -> None:
+        self.assertEqual(["manifest"], problems({FABRIC_PATH: None, NEOFORGE_PATH: None}))
+
+    def test_a_missing_or_different_license_fails(self) -> None:
+        for text in (None, LICENSE.replace("2026", "2025"), LICENSE.replace("brainage04", "someone"), LICENSE + "\nMore terms"):
+            with self.subTest(text):
+                self.assertEqual(["license.text"], problems({"LICENSE": text}))
+
+    def test_a_manifest_with_another_license_fails(self) -> None:
+        self.assertEqual(["license.metadata"], problems({FABRIC_PATH: FABRIC.replace("MIT", "GPL-3.0")}))
+        self.assertEqual(["license.metadata"], problems({NEOFORGE_PATH: NEOFORGE.replace("MIT", "GPL-3.0")}))
+
+    def test_reflection_in_shipped_code_fails(self) -> None:
+        for call in ('Class.forName("a")', 'type.getDeclaredField("a")', "type.getMethods()", "field.setAccessible(true)",
+                     "import java.lang.reflect.Method;", "MethodHandles.lookup()"):
+            with self.subTest(call):
+                self.assertEqual(["reflection.src/client/java/A.java"], problems({"src/client/java/A.java": call}))
+
+    def test_gson_types_and_test_code_are_not_reflection(self) -> None:
+        self.assertEqual([], problems({"src/main/java/A.java": "import java.lang.reflect.Type;"}))
+        self.assertFalse(mod_consistency.is_shipped("testworld/src/main/java/A.java"))
+
+    def test_an_exception_covers_its_id_and_the_ids_below_it(self) -> None:
+        old = {"gradle.properties": PROPERTIES.replace("minecraft_version=26.3", "minecraft_version=1.16.1")}
+        self.assertEqual(["version.minecraft", "depends.fabric.minecraft"], problems(old))
+        self.assertEqual([], problems(old, {"version.minecraft": "old", "depends.fabric": "old"}))
+
+    def test_an_exception_that_matches_nothing_fails(self) -> None:
+        self.assertEqual(["license.text"], problems(exceptions={"license.text": "fork"}))
+
+    def test_release_exceptions_are_only_judged_with_the_stores(self) -> None:
+        self.assertEqual([], problems(exceptions={"release.first": "library"}))
+        self.assertEqual(["release.first"], problems(exceptions={"release.first": "library"}, releases=releases()))
+
+
+class ReleaseTest(unittest.TestCase):
+    def test_a_first_store_release_is_1_0_0(self) -> None:
+        self.assertEqual([], problems(releases=releases()))
+        self.assertEqual(["release.first"], problems(mod_version("1.1.0"), releases=releases()))
+
+    def test_an_existing_1_0_0_tag_collides_with_the_first_store_release(self) -> None:
+        self.assertEqual(["release.tag"], problems(releases=releases(tags=("1.0.0", "1.0.1"))))
+
+    def test_a_first_changelog_describes_one_version(self) -> None:
+        self.assertEqual([], problems({"CHANGELOG.md": "## 1.0.0\n- First release"}, releases=releases()))
+        self.assertEqual(["release.changelog"], problems({"CHANGELOG.md": "## [1.1.0]\n- Fix\n## 1.0.0"}, releases=releases()))
+
+    def test_a_published_mod_never_skips_a_number(self) -> None:
+        everywhere = releases("1.0.9", "1.1.0", modrinth=("1.0.9", "1.1.0"), curseforge=("1.0.9", "1.1.0"))
+        for version in ("1.1.0", "1.1.1", "1.2.0", "2.0.0"):
+            self.assertEqual([], problems(mod_version(version), releases=everywhere))
+        for version in ("1.0.0", "1.1.2", "1.3.0", "2.1.0", "3.0.0"):
+            self.assertEqual(["release.next"], problems(mod_version(version), releases=everywhere))
+
+    def test_numbers_are_compared_as_numbers(self) -> None:
+        self.assertEqual([], problems(mod_version("1.0.11"), releases=releases(
+            "1.0.9", "1.0.10", modrinth=("1.0.9", "1.0.10"), curseforge=("1.0.9", "1.0.10"))))
+
+    def test_every_place_has_the_same_versions(self) -> None:
+        both = ("1.0.0", "1.1.0")
+        self.assertEqual(["release.curseforge"], problems(mod_version("1.1.0"), releases=releases(*both, modrinth=both)))
+        self.assertEqual(["release.modrinth"], problems(mod_version("1.1.0"), releases=releases(*both, modrinth=("1.1.0",), curseforge=both)))
+        self.assertEqual(["release.github"], problems(mod_version("1.1.0"), releases=releases("1.0.0", modrinth=both, curseforge=both)))
+
+
+class ReadFilesTest(unittest.TestCase):
+    def test_reads_committed_shipped_files(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            clone = Path(directory)
+            for path in ("LICENSE", "src/main/java/A.java", "src/gametest/java/B.java", "gallery/src/main/java/C.java", FABRIC_PATH):
+                (clone / path).parent.mkdir(parents=True, exist_ok=True)
+                (clone / path).write_text("committed", encoding="utf-8")
+            git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+            for command in (["init", "-q"], ["add", "."], ["commit", "-q", "-m", "Add files"]):
+                subprocess.run([*git, *command], cwd=clone, check=True)
+            (clone / "LICENSE").write_text("changed", encoding="utf-8")
+            self.assertEqual(
+                {"LICENSE": "committed", "src/main/java/A.java": "committed", FABRIC_PATH: "committed"},
+                mod_consistency.read_files(clone, "HEAD"),
+            )
+            with self.assertRaises(ValueError):
+                mod_consistency.read_files(clone, "missing")
+
+
+if __name__ == "__main__":
+    unittest.main()

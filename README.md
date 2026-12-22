@@ -1045,6 +1045,16 @@ A build that clones a private brainage04 repository (SparringBots' `gitMod` of t
 
 Self-hosted runners keep their work tree between jobs, so every reusable workflow job deletes everything beside its checkout (`..`) right after checking out, before any `prepare_*` step; a stale `../MinecraftModConventions` would otherwise be picked up by `settings.gradle`'s `includeBuild` in place of the released plugin.
 
+## Mod consistency
+
+`scripts/mod_consistency.py` compares every published mod with the shared versions, dependency entries and license, and fails on reflection in shipped code. With `--stores` it also checks that the next version skips no number and that GitHub, Modrinth and CurseForge have the same releases.
+
+```shell
+./scripts/mod_consistency.py [--rev HEAD] [--stores] [--json report.json] [mod...]
+```
+
+It reads the committed files at `origin/HEAD` of the clones beside this one, so fetch them first. The shared versions are the `baseline` in `scripts/mod-fleet.json`. The mods and their known exceptions, each with a reason, are in `scripts/mod-consistency.json`. An exception that no longer matches anything fails too.
+
 ## Fleet audit
 
 `scripts/mod_fleet.py` checks every sibling mod against the versions, structure, workflows and recording policy in `scripts/mod-fleet.json`, and can record them all.
