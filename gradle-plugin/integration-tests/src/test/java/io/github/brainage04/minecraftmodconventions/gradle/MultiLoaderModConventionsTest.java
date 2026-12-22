@@ -549,6 +549,21 @@ class MultiLoaderModConventionsTest {
     }
 
     @Test
+    void theNeoForgeClientGameTestRunsAfterTheFabricOneWhenTheModHasOne() throws IOException {
+        writeFixture("client", """
+                multiLoaderModConventions {
+                    neoForgeClientGameTest = true
+                }
+                """);
+
+        assertEquals(
+                List.of(":neoforge:runGameTest", ":fabric:runProductionClientGameTest",
+                        ":neoforge:runClientGameTest", ":neoforge:runProductionServerGameTest"),
+                plannedGameTestRuns()
+        );
+    }
+
+    @Test
     void clientModWithoutNeoForgeGameTestsSkipsTheProductionServerRunWithoutInstallingAServer() throws IOException {
         writeFixture("client", """
                 multiLoaderModConventions {

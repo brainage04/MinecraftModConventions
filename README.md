@@ -146,10 +146,19 @@ multiLoaderModConventions {
     fabricClientGameTests = true
     fabricServerGameTests = true
     neoForgeGameTests = true
+    neoForgeClientGameTest = false  // true adds :neoforge:runClientGameTest
     publishing = true
     devAuth = true                  // default: true unless mod_side=server
 }
 ```
+
+### NeoForge client GameTest
+
+NeoForge has no client GameTest framework. With `neoForgeClientGameTest = true`, `:neoforge:runClientGameTest` starts a real NeoForge client under Xvfb with the `gametest` source set, and `runAllGameTests` includes it. The mod's own subscriber in `neoforge/src/gametest/java` drives the client:
+
+- It does nothing unless the system property `minecraftmodconventions.neoForgeClientGameTest` is `true`
+- It opens the world `<mod_id>-client-gametest`, which each run starts without
+- It logs `NEOFORGE_CLIENT_GAMETEST_PASS` after the last assertion and stops the client. A run without that line fails
 
 ### Integration GameTests
 

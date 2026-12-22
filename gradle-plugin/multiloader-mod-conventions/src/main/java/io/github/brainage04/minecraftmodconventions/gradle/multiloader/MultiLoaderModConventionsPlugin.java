@@ -15,6 +15,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaIdenti
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaTagIdentitiesCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.WorldHeightCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.recorder.ClientGameTestRecorderExtension;
+import io.github.brainage04.minecraftmodconventions.gradle.recorder.PrepareClientGameTestRunTask;
 import io.github.brainage04.minecraftmodconventions.gradle.recorder.RecordClientGameTestTask;
 import io.github.brainage04.minecraftmodconventions.gradle.workspace.WorkspaceDependenciesExtension;
 import net.fabricmc.loom.api.LoomGradleExtensionAPI;
@@ -47,6 +48,7 @@ import org.gradle.language.jvm.tasks.ProcessResources;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -54,6 +56,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
     public static final String PLUGIN_ID = "io.github.brainage04.multiloader-mod-conventions";
@@ -71,6 +74,9 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
     private static final String DEVAUTH_REPOSITORY =
             "https://pkgs.dev.azure.com/djtheredstoner/DevAuth/_packaging/public/maven/v1";
     private static final String DEVELOPMENT_GAMETEST_TASK = "runGameTest";
+    private static final String NEOFORGE_CLIENT_GAMETEST_TASK = "runClientGameTest";
+    private static final String NEOFORGE_CLIENT_GAMETEST_PROPERTY = "minecraftmodconventions.neoForgeClientGameTest";
+    private static final String NEOFORGE_CLIENT_GAMETEST_PASS = "NEOFORGE_CLIENT_GAMETEST_PASS";
     private static final String PRODUCTION_CLIENT_GAMETEST_TASK = "runProductionClientGameTest";
     private static final String PRODUCTION_SERVER_GAMETEST_TASK = "runProductionServerGameTest";
     private static final String PRODUCTION_GAMETEST_JAR_TASK = "productionGameTestJar";
@@ -517,6 +523,71 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 .named(suite.getRunTaskName())
                 .configure(task -> task.onlyIf(spec -> fleetExtension.getNeoForgeGameTests().get()))));
         configureNeoForgeProductionGameTests(root, neoForge, gameTest, fleetExtension);
+        // The root script, which sets the option, runs after this and before Loom reads the runs of :neoforge.
+        root.afterEvaluate(_ -> {
+            if (fleetExtension.getNeoForgeClientGameTest().get()) {
+                configureNeoForgeClientGameTest(root, fabric, neoForge, gameTest);
+            }
+        });
+    }
+
+    private static void configureNeoForgeClientGameTest(
+            Project root,
+            Project fabric,
+            Project neoForge,
+            SourceSet gameTest
+    ) {
+        File runDirectory = root.file("run/clientGameTest/neoforge");
+        File world = new File(runDirectory, "saves/" + requiredProperty(root, "mod_id") + "-client-gametest");
+        File log = new File(runDirectory, "logs/latest.log");
+        neoForge.getExtensions().getByType(LoomGradleExtensionAPI.class).getRuns().register("clientGameTest", run -> {
+            run.client();
+            run.name("NeoForge Client GameTest");
+            run.source(gameTest);
+            run.runDir(runDirectory.getAbsolutePath());
+            run.property(NEOFORGE_CLIENT_GAMETEST_PROPERTY, "true");
+            run.property("devauth.enabled", "false");
+        });
+        TaskProvider<PrepareClientGameTestRunTask> prepare = neoForge.getTasks().register(
+                "prepareClientGameTestRun",
+                PrepareClientGameTestRunTask.class,
+                task -> {
+                    task.getProfile().set("test");
+                    task.getRecordingAudioDevice().set("");
+                    task.getDisableSocialInteractionsToast().set(true);
+                    task.getOptionsFile().set(new File(runDirectory, "options.txt"));
+                }
+        );
+        neoForge.getTasks().withType(AbstractRunTask.class)
+                .matching(task -> task.getName().equals(NEOFORGE_CLIENT_GAMETEST_TASK))
+                .configureEach(task -> {
+                    task.dependsOn(prepare);
+                    task.getUseXvfb().set(true);
+                    task.doFirst("clearClientGameTestRun", _ -> {
+                        neoForge.delete(world, log);
+                    });
+                    task.doLast("requireClientGameTestPass", _ -> requirePass(log));
+                });
+        root.getGradle().projectsEvaluated(_ -> {
+            // Both downloads write the same asset folder, which a running client reads.
+            List<TaskProvider<Task>> assetDownloads = Stream.of(fabric, neoForge)
+                    .map(loader -> loader.getTasks().named("downloadAssets")).toList();
+            neoForge.getTasks().named(NEOFORGE_CLIENT_GAMETEST_TASK, task -> task.mustRunAfter(assetDownloads));
+            fabric.getTasks().withType(ClientGameTestProductionRunTask.class)
+                    .configureEach(task -> task.mustRunAfter(assetDownloads));
+        });
+    }
+
+    private static void requirePass(File log) {
+        try {
+            if (log.isFile() && Files.readString(log.toPath()).contains(NEOFORGE_CLIENT_GAMETEST_PASS)) {
+                return;
+            }
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+        throw new GradleException("The NeoForge client GameTest did not log " + NEOFORGE_CLIENT_GAMETEST_PASS
+                + ", so an assertion failed or the client stopped early. See " + log);
     }
 
     private static void configureNeoForgeProductionGameTests(
@@ -768,6 +839,9 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 .filter(name -> !name.equals(ProductionGameTestsPlugin.VANILLA_SERVER_CLIENT_GAMETEST_TASK))
                 .forEach(name -> runs.add(fabric.getTasks().named(name)));
         if (neoForge != null) {
+            if (fleetExtension.getNeoForgeClientGameTest().get()) {
+                runs.add(neoForge.getTasks().named(NEOFORGE_CLIENT_GAMETEST_TASK));
+            }
             runs.add(neoForge.getTasks().named(PRODUCTION_SERVER_GAMETEST_TASK));
         }
         fabricRuns.forEach(name -> runs.add(fabric.getTasks().named(name)));
