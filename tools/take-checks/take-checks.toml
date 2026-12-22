@@ -199,4 +199,4 @@ note = "An item goes into neighbouring crafting slots by a right-click drag, not
 [checks.R13]
 value = 1
 unit = "rule"
-note = "Once the first scene has started, no chunk arrives on the client nearer than three quarters of the view distance."
+note = "Once the first scene has started, no chunk arrives on the client within 6 chunks of the player, or in view and nearer than three quarters of the view distance."

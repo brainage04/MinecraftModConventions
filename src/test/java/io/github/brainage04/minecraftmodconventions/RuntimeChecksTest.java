@@ -1394,11 +1394,14 @@ class RuntimeChecksTest {
     }
 
     @Test
-    void onlyAChunkNearThePlayerCountsAsLoadingLate() {
-        assertNotNull(FilmChunks.fault(-25, 0, -25, 8, 12));
-        assertNull(FilmChunks.fault(-25, 9, -25, 0, 12));
-        assertNull(FilmChunks.fault(0, -32, 0, 0, 32));
-        assertNotNull(FilmChunks.fault(0, -23, 0, 0, 32));
+    void aChunkLoadsLateInViewOrAroundThePlayer() {
+        float north = 180.0F;
+        assertNotNull(FilmChunks.fault(0, -23, 0, 0, north, 32), "in view");
+        assertNull(FilmChunks.fault(0, -24, 0, 0, north, 32), "at the far edge");
+        assertNull(FilmChunks.fault(0, 17, 0, 0, north, 32), "behind the camera");
+        assertNotNull(FilmChunks.fault(0, 17, 0, 0, 0.0F, 32), "the same chunk with the camera turned to it");
+        assertNotNull(FilmChunks.fault(0, 6, 0, 0, north, 32), "around the player");
+        assertNotNull(FilmChunks.fault(5, 5, 5, 5, north, 32), "under the player");
     }
 
     @Test
