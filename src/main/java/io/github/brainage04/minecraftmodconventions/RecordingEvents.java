@@ -122,6 +122,13 @@ public final class RecordingEvents {
         }
     }
 
+    static void server(final double tps, final double tickRate) {
+        final RecordingEventLog active = log;
+        if (active != null) {
+            active.server(GameCapture.timeUs() / 1000L, (float) tps, (float) tickRate);
+        }
+    }
+
     /** The view of the frame about to be shown, blended between ticks as the renderer blends it. */
     public static void view(final Minecraft client) {
         final RecordingEventLog active = log;

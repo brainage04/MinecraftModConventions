@@ -199,5 +199,40 @@ class StopwatchTest(unittest.TestCase):
                              ["R11 FAIL the stopwatch is missing or wrong on 10 of 10 frames, first at 00:00.00"])
 
 
+class ServerTest(unittest.TestCase):
+    STAGES = [clip(0, 180, 0.0)]
+
+    @staticmethod
+    def readings(tps, tick_rate=20.0, start=0.0):
+        return [{"event": "server", "time_millis": int(start + frame * MILLIS), "tps": value, "tick_rate": tick_rate}
+                for frame, value in enumerate(tps)]
+
+    def failures(self, events):
+        return film_checks.server_failures(events, self.STAGES, FPS)
+
+    def test_a_server_that_falls_behind_fails_once_for_each_dip(self):
+        tps = [20.0] * 30 + [19.4] * 30 + [13.8] * 30 + [17.0] * 10 + [20.0] * 80
+        self.assertEqual(self.failures(self.readings(tps)),
+                         ["R16 FAIL the server falls to 13.8 of 20 ticks per second at 1.00 s"])
+
+    def test_the_limit_is_19_5_of_20(self):
+        self.assertEqual(self.failures(self.readings([19.5] * 180)), [])
+        self.assertEqual(len(self.failures(self.readings([19.4] * 180))), 1)
+
+    def test_a_planned_tick_rate_passes(self):
+        self.assertEqual(self.failures(self.readings([12.0] * 180, tick_rate=12.0)), [])
+
+    def test_a_dip_that_was_cut_out_passes(self):
+        self.assertEqual(self.failures(self.readings([20.0] * 180) + self.readings([5.0] * 60, start=4000.0)), [])
+
+    def test_a_paused_server_has_no_reading_to_judge(self):
+        self.assertEqual(self.failures(self.readings([None] * 180, tick_rate=None)), [])
+
+    def test_footage_without_readings_does_not_pass(self):
+        for elsewhere in ([], self.readings([20.0] * 60, start=4000.0)):
+            self.assertEqual(self.failures(elsewhere),
+                             ["R16 FAIL the event log has no server line for the footage at 0.00 s"])
+
+
 if __name__ == "__main__":
     unittest.main()
