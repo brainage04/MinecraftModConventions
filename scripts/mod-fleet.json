@@ -34,7 +34,7 @@
       "managed": false,
       "recording": {
         "enabled": false,
-        "reason": "Preserve upstream build structure; pathfinding is covered through TwitchPlaysMinecraft fixture scenarios"
+        "reason": "Preserve upstream build structure; pathfinding is covered by the fixture scenarios of the mod that bundles it"
       }
     },
     {
@@ -255,31 +255,6 @@
       "recording": {
         "enabled": true,
         "profile": "showcase"
-      }
-    },
-    {
-      "name": "TwitchPlaysMinecraft",
-      "visibility": "private",
-      "platform": "Fabric and NeoForge client",
-      "status": "active",
-      "managed": true,
-      "recording": {
-        "enabled": true,
-        "profile": "showcase",
-        "trace": true,
-        "prepare": [
-          {
-            "cwd": "TwitchPlaysMinecraft",
-            "command": [
-              "../baritone/gradlew",
-              "-p",
-              "../baritone",
-              "--no-daemon",
-              "-Pmaven_group=io.github.brainage04",
-              "publishAllPublicationsToLocalBaritoneRepository"
-            ]
-          }
-        ]
       }
     },
     {
