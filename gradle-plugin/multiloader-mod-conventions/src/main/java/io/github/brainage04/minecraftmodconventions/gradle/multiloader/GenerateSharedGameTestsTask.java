@@ -44,7 +44,6 @@ public abstract class GenerateSharedGameTestsTask extends DefaultTask {
     @Input
     public abstract Property<String> getModId();
 
-    /** The package the generated sources go under. */
     @Input
     public abstract Property<String> getModPackage();
 

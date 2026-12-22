@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -92,6 +93,9 @@ class GeneratedSourcesStyleTest {
 
         Files.writeString(tests, "class SharedTests {}");
         gradle("generateTests", "-Pgroup=my-mod").build();
+        try (Stream<Path> generated = Files.list(projectDir.resolve("build/generated/java"))) {
+            assertEquals(0, generated.count());
+        }
         Files.writeString(tests, "class SharedTests {" + mark.formatted("loadsNbt") + "}");
         String badPackage = gradle("generateTests", "-Pgroup=my-mod").buildAndFail().getOutput();
         Files.writeString(tests, "class SharedTests {" + mark.formatted("loadsNbt") + mark.formatted("loadsNBT") + "}");

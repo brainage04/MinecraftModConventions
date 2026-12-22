@@ -91,7 +91,6 @@ record SharedGameTest(String type, String method, Map<String, String> settings) 
         return start > 0 && tokens.get(start - 1).is("@");
     }
 
-    /** The full name of the top-level type whose body holds the mark. */
     private static String enclosingType(String file, List<Token> tokens, int mark) {
         String packageName = "";
         int start = 0;
