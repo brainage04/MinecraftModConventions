@@ -84,6 +84,15 @@ class CursorTest(unittest.TestCase):
                 shares = [min(1.0, max(0.0, (frame - early) / (3 * ticks))) for frame in range(3 * ticks + 2)]
                 self.assertEqual(jerks([(length * smoothstep(share), 0.0) for share in shares]), [], (length, early))
 
+    def test_the_same_glide_gets_the_same_verdict_at_30_fps(self):
+        for length, ticks, jerky in ((108, 7, 0), (324, 8, 0), (54, 3, 1), (150, 3, 1)):
+            for early in (0.0, 0.3, 0.7):
+                frames = 1.5 * ticks
+                cursors = [{"time_millis": frame * 100 / 3,
+                            "x": length * smoothstep(min(1.0, max(0.0, (frame - early) / frames))), "y": 0.0}
+                           for frame in range(int(frames) + 3)]
+                self.assertEqual(len(film_checks.cursor_jerks(cursors, 100 / 3)), jerky, (length, ticks, early))
+
     def test_the_hurried_glides_of_the_first_cut_fail(self):
         for length, ticks in ((54, 3), (150, 3), (324, 4), (480, 5)):
             points = [(length * smoothstep(frame / (3 * ticks)), 0.0) for frame in range(3 * ticks + 1)]

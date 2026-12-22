@@ -25,6 +25,9 @@ JUMP_DEGREES = 2.0
 SAME_JUMP_MILLIS = 500.0
 # The log rounds a frame's time down to a millisecond.
 LOG_ROUNDING_MILLIS = 1.0
+# The frame rate the two limits below are for. A longer frame gains more: the share grows with it, the pixels with its
+# square, so the same movement gets the same verdict at 30 fps.
+CURSOR_FPS = 60
 # The share of its top speed a cursor may gain or lose from one frame to the next. Thomas found a cursor at 0.23 to 0.36
 # less smooth than the camera, whose turn of 70 degrees reaches 0.10.
 CURSOR_JERK = 0.2
@@ -140,12 +143,14 @@ def cursor_jerks(cursors: list[dict], frame_millis: float) -> list[tuple[float, 
             moves.append([])
         elif moves[-1] or not still:
             moves[-1].append((after["time_millis"], x, y))
+    longer = frame_millis * CURSOR_FPS / 1000
     found = []
     for move in filter(None, moves):
         steps = [(0.0, 0.0), *((x, y) for _, x, y in move), (0.0, 0.0)]
         changes = [math.dist(first, second) for first, second in zip(steps, steps[1:])]
         jerk = max(changes)
-        if jerk > max(CURSOR_JERK_PIXELS, CURSOR_JERK * max(math.hypot(x, y) for x, y in steps)):
+        fastest = max(math.hypot(x, y) for x, y in steps)
+        if jerk > max(CURSOR_JERK_PIXELS * longer ** 2, CURSOR_JERK * longer * fastest):
             found.append((move[min(changes.index(jerk), len(move) - 1)][0], jerk))
     return found
 

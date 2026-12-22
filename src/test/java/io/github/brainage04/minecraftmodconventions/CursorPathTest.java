@@ -32,23 +32,7 @@ class CursorPathTest {
     @Test
     void aGlideGainsSpeedNoFasterThanACameraTurnWhereverTheVideoFramesFall() {
         for (int length = 1; length <= 300; length++) {
-            CursorPath glide = CursorPath.through(List.of(new Vec2(0, 0), new Vec2(length, 0)));
-            int frames = glide.ticks() * FRAMES_PER_TICK;
-            for (int tenth = 0; tenth < 10; tenth++) {
-                float most = 0.0F;
-                float fastest = 0.0F;
-                float last = 0.0F;
-                float speed = 0.0F;
-                for (int frame = 0; frame <= frames + 1; frame++) {
-                    float place = glide.at(Math.min(1.0F, (frame + tenth / 10.0F) / frames)).x;
-                    most = Math.max(most, Math.abs(place - last - speed));
-                    speed = place - last;
-                    fastest = Math.max(fastest, speed);
-                    last = place;
-                }
-                assertTrue(most <= 1.05D * CursorPath.MOST_CHANGE, length + " pixels gain " + most);
-                assertTrue(most <= Math.max(R14_UNSEEN, R14_SHARE * fastest), length + ": " + most + " of " + fastest);
-            }
+            assertSmooth(CursorPath.through(List.of(new Vec2(0, 0), new Vec2(length, 0))), length + " pixels");
         }
     }
 
@@ -80,6 +64,7 @@ class CursorPathTest {
 
     private static void assertEnters(CraftingPlan.Move move, List<Integer> own, int filled) {
         CursorPath drag = CursorPath.through(move.path().stream().map(CursorPathTest::centre).toList());
+        assertSmooth(drag, move.toString());
         Set<Integer> entered = new HashSet<>();
         for (int tick = 0; tick <= drag.ticks(); tick++) {
             entered.add(slotAt(drag.at((float) tick / drag.ticks())));
@@ -89,6 +74,26 @@ class CursorPathTest {
         for (int frame = 0; frame <= frames; frame++) {
             int slot = slotAt(drag.at((float) frame / frames));
             assertTrue(own.contains(slot) || (filled & CraftingPlan.bit(slot)) != 0, move + " also fills slot " + slot);
+        }
+    }
+
+    private static void assertSmooth(CursorPath path, String name) {
+        int frames = path.ticks() * FRAMES_PER_TICK;
+        for (int tenth = 0; tenth < 10; tenth++) {
+            float most = 0.0F;
+            float fastest = 0.0F;
+            Vec2 last = path.at(0.0F);
+            Vec2 lastStep = Vec2.ZERO;
+            for (int frame = 0; frame <= frames + 1; frame++) {
+                Vec2 next = path.at(Math.min(1.0F, (frame + tenth / 10.0F) / frames));
+                Vec2 step = next.add(last.negated());
+                most = Math.max(most, step.add(lastStep.negated()).length());
+                fastest = Math.max(fastest, step.length());
+                last = next;
+                lastStep = step;
+            }
+            assertTrue(most <= 1.05D * CursorPath.MOST_CHANGE, name + " gains " + most);
+            assertTrue(most <= Math.max(R14_UNSEEN, R14_SHARE * fastest), name + ": " + most + " of " + fastest);
         }
     }
 

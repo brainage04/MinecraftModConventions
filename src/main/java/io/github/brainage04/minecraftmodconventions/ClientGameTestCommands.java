@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
 import net.minecraft.client.gui.ActiveTextCollector;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -11,6 +12,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Style;
+import net.minecraft.world.phys.Vec2;
 
 import java.lang.reflect.Field;
 import java.util.List;
@@ -173,7 +175,9 @@ public final class ClientGameTestCommands {
                     + wrongScreen + ". Open it first with context.setScreen(() -> new ChatScreen(\"\", false)).");
         }
         double[] point = chatCommandScreenPoint(context, command);
-        context.getInput().setCursorPos(point[0], point[1]);
+        ClientGameTestMouse.glideTo(context, context.computeOnClient(client -> new Vec2(
+                (float) MouseHandler.getScaledXPos(client.getWindow(), point[0]),
+                (float) MouseHandler.getScaledYPos(client.getWindow(), point[1]))));
         context.waitTicks(settleTicks);
         context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
     }
