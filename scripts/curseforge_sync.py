@@ -1078,8 +1078,9 @@ class CurseForgeClient:
     def upload_avatar(self, project_id: int | None, icon_path: Path, content: bytes) -> str:
         validate_avatar_upload(content, icon_path)
         path = f"/_api/projects/{project_id or f'game/{GAME_ID}'}/upload-avatar"
+        fields = {"id": str(project_id)} if project_id else {}
         text = check_response(
-            self.session.upload(path, "file", [(icon_path.name, "image/png", content)]), f"POST {path}"
+            self.session.upload(path, "file", [(icon_path.name, "image/png", content)], fields), f"POST {path}"
         ).strip()
         url = text.strip('"')
         if not url.startswith("https://"):
@@ -1103,7 +1104,7 @@ class CurseForgeClient:
     def upload_gallery(self, project_id: int, items: list[DesiredGalleryItem]) -> None:
         path = f"/_api/image-attachments/image/{project_id}"
         files = [(item.path.name, IMAGE_CONTENT_TYPES[item.path.suffix.lower()], item.content) for item in items]
-        value = parse_json_response(self.session.upload(path, "files", files), f"POST {path}")
+        value = parse_json_response(self.session.upload(path, "files", files, {}), f"POST {path}")
         for entry in _expect_list(_expect_object(value, path, ("results",))["results"], path):
             if not entry.get("success"):
                 raise SyncError(f"CurseForge refused gallery image {entry.get('fileName')}: {entry.get('error')}")

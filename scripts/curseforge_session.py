@@ -183,9 +183,13 @@ class ChromeSession:
     def json_request(self, method: str, path: str, value: Any) -> dict[str, Any]:
         return self.request(method, path, json.dumps(value).encode(), "application/json")
 
-    def upload(self, path: str, field_name: str, files: list[tuple[str, str, bytes]]) -> dict[str, Any]:
+    def upload(
+        self, path: str, field_name: str, files: list[tuple[str, str, bytes]], fields: dict[str, str]
+    ) -> dict[str, Any]:
         boundary = uuid.uuid4().hex
         body = bytearray()
+        for name, value in fields.items():
+            body += f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
         for name, content_type, content in files:
             safe_name = urllib.parse.quote(name, safe=" ()+,;=@!'")
             body += (
