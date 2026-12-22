@@ -109,7 +109,8 @@ record SharedGameTest(String type, String method, Map<String, String> settings) 
                 depth++;
             } else if (token.is("}")) {
                 depth--;
-            } else if (depth == 0 && TYPE_KEYWORDS.contains(token.text()) && !tokens.get(index - 1).is(".")
+            } else if (depth == 0 && TYPE_KEYWORDS.contains(token.text())
+                    && (index == 0 || !tokens.get(index - 1).is("."))
                     && tokens.get(index + 1).kind() == Kind.IDENT) {
                 type = tokens.get(index + 1).text();
             }
