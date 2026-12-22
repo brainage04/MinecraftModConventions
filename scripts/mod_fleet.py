@@ -985,6 +985,11 @@ def baseline_overrides(args: argparse.Namespace) -> dict[str, str]:
 
 def add_shared_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
+    parser.add_argument(
+        "--private-manifest",
+        type=Path,
+        help="JSON file outside this public repository whose repositories are added to the manifest's",
+    )
     parser.add_argument("--workspace", type=Path, default=SCRIPT_DIR.parents[1])
     parser.add_argument("--minecraft-version")
     parser.add_argument("--loader-version")
@@ -1080,6 +1085,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     manifest = load_json(args.manifest.resolve())
+    if args.private_manifest:
+        manifest["repositories"] += load_json(args.private_manifest.expanduser().resolve())["repositories"]
     audit = audit_fleet(manifest, workspace, baseline_overrides(args), args.github)
 
     if args.command == "list":

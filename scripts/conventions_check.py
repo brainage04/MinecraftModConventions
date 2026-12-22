@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks that a mod repository follows the shared conventions.
 
-usage: conventions_check.py REPO [--name NAME] [--template TEMPLATE] [--github]
+usage: conventions_check.py REPO [--name NAME] [--template TEMPLATE] [--private] [--github]
 
 With --github: use gh to check that the About description names the current repository
 and matches the description in each production mod manifest.
@@ -19,6 +19,10 @@ CHANGELOG.md is exempt.
 With --template: the workflow files, the Gradle wrapper, LICENSE, .editorconfig, .gitattributes and
 .java-version are byte-identical to the template's. A repository that cannot follow one of them is
 listed with its reason in conventions-exceptions.json (next to this script) under NAME.
+
+With --private: the repository is private, so its exceptions come only from its own
+.github/conventions-exceptions.json, one {path: reason} object, and it has none without that file.
+A repository checked without --private may not hold that file.
 
 Exits 1 when any check fails, printing one line per failure; any bad argument exits 2.
 """
@@ -56,6 +60,7 @@ NOTICE_MAX_LINES = 3
 EXEMPT_DOCS = frozenset(("changelog.md",))
 MMC_REPO = "MinecraftModConventions"
 EXCEPTIONS_FILE = Path(__file__).with_name("conventions-exceptions.json")
+OWN_EXCEPTIONS = ".github/conventions-exceptions.json"
 
 
 def local_lists(repo: Path) -> list[str]:
@@ -115,9 +120,18 @@ def differences(repo: Path, template: Path) -> list[str]:
     return problems
 
 
-def check(repo: Path, name: str, template: Path | None, exceptions: dict[str, dict[str, str]]) -> list[str]:
-    allowed = exceptions.get(name, {})
-    problems = [
+def check(
+    repo: Path, name: str, template: Path | None, exceptions: dict[str, dict[str, str]], private: bool = False
+) -> list[str]:
+    problems = []
+    own = repo / OWN_EXCEPTIONS
+    if private:
+        allowed = json.loads(own.read_text(encoding="utf-8")) if own.is_file() else {}
+    else:
+        allowed = exceptions.get(name, {})
+        if own.is_file():
+            problems.append(f"{OWN_EXCEPTIONS} is only for private repositories")
+    problems += [
         f"{path} is a local to-do or notes file: open a GitHub issue for each open item and delete the file"
         for path in local_lists(repo)
     ]
@@ -174,6 +188,7 @@ def arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("repo")
     parser.add_argument("--name")
     parser.add_argument("--template")
+    parser.add_argument("--private", action="store_true")
     parser.add_argument("--github", action="store_true")
     return parser.parse_args(argv)
 
@@ -184,7 +199,7 @@ def main(argv: list[str]) -> int:
     name = args.name or repo.name
     template = Path(args.template).resolve() if args.template else None
     exceptions = json.loads(EXCEPTIONS_FILE.read_text(encoding="utf-8"))
-    problems = check(repo, name, template, exceptions)
+    problems = check(repo, name, template, exceptions, args.private)
     if args.github:
         result = subprocess.run(["gh", "repo", "view", "--json", "name,description"], cwd=repo, capture_output=True, text=True)
         if result.returncode:
