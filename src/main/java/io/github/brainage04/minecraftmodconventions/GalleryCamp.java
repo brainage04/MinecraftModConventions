@@ -12,6 +12,7 @@ import net.minecraft.world.level.block.FurnaceBlock;
 import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
 /** A small camp in front of a player, for a picture of a bed, a home or a base. */
 public final class GalleryCamp {
@@ -53,11 +54,13 @@ public final class GalleryCamp {
 
     /** Replaces the ground and clears the air of a square around the middle, up to 4 blocks away. */
     public static void levelGround(ServerLevel level, BlockPos middle, BlockState ground) {
+        boolean snowy = ground.getValueOrElse(BlockStateProperties.SNOWY, false);
+        BlockState floor = snowy ? Blocks.SNOW_BLOCK.defaultBlockState() : ground;
         for (BlockPos pos : BlockPos.betweenClosed(
                 middle.offset(-FLOOR_RADIUS, -1, -FLOOR_RADIUS),
                 middle.offset(FLOOR_RADIUS, HEADROOM, FLOOR_RADIUS))) {
             if (pos.getY() < middle.getY()) {
-                set(level, pos, ground);
+                set(level, pos, floor);
             } else {
                 set(level, pos, Blocks.AIR.defaultBlockState());
             }
