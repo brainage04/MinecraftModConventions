@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -112,7 +113,10 @@ public final class NaturalGallery {
                 ClientGameTestServers.connectToDedicatedServer(context, server, "Natural gallery");
                 ClientGameTestServers.assertClientWorldAndPlayerAvailable(context);
                 // Loading takes minutes, long enough to drown at a start on the open sea.
-                gallery.onServer(viewer -> viewer.setGameMode(GameType.SPECTATOR));
+                gallery.onServer(viewer -> {
+                    viewer.setGameMode(GameType.SPECTATOR);
+                    grantAdvancements(viewer);
+                });
                 importTerrain(context);
                 gallery.onServer(viewer -> {
                     LevelData.RespawnData start = viewer.level().getRespawnData();
@@ -337,10 +341,20 @@ public final class NaturalGallery {
         });
     }
 
+    /** An advancement earned during a shot adds experience to the level the shot asked for. */
+    private static void grantAdvancements(ServerPlayer player) {
+        for (AdvancementHolder advancement : player.level().getServer().getAdvancements().getAllAdvancements()) {
+            for (String criterion : advancement.value().criteria().keySet()) {
+                player.getAdvancements().award(advancement, criterion);
+            }
+        }
+    }
+
     private static void applyOptions(ClientGameTestContext context) {
         context.runOnClient(client -> {
             GalleryPreset.apply(client.options);
             client.options.autoSuggestions().set(false);
+            client.options.notificationDisplayTime().set(ClientGameTestScenes.SHORTEST_NOTIFICATION);
             client.options.particles().set(ParticleStatus.ALL);
             client.smartCull = false;
             if (client.getConnection() != null) {

@@ -33,7 +33,7 @@ public final class ClientGameTestScenes {
     private static final int SERVER_TIMEOUT_TICKS = 200;
     private static final int RENDER_IDLE_TICKS = 15;
     private static final int UNLOADED_EDGE_CHUNKS = 2;
-    private static final double SHORTEST_NOTIFICATION = 0.5D;
+    static final double SHORTEST_NOTIFICATION = 0.5D;
     private static final double ARROW_DROP = 0.04D;
     private static final double ARRIVAL_DISTANCE = 0.01D;
 
