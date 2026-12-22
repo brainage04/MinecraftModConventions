@@ -15,7 +15,7 @@ public final class CentralRepositories {
     private CentralRepositories() {
     }
 
-    /** Covers the Central repository that Loom adds later, too. */
+    /** Covers the Central entry that Loom adds later, too. */
     public static void leaveLoadersOut(RepositoryHandler repositories) {
         repositories.withType(MavenArtifactRepository.class).configureEach(repository -> {
             if (CENTRAL.equals(repository.getUrl())) {
