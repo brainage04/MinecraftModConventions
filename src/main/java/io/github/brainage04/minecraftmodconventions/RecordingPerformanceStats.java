@@ -15,12 +15,10 @@ final class RecordingPerformanceStats {
     private static final double MOST_TPS_SHOWN = 99.9;
     private static final double MOST_MSPT_SHOWN = 9999.9;
     static final String WIDEST_SERVER_LINE = serverLine(MOST_TPS_SHOWN, MOST_MSPT_SHOWN, MOST_MSPT_SHOWN);
-    static final int MAX_RENDERER_LABEL_CHARS = 44;
     private static final Pattern DRIVER_SUFFIX = Pattern.compile("\\s*/\\s*PCIe\\b");
 
     private static final String RENDERER_PREFIX = "GPU ";
     private static final String SOFTWARE_SUFFIX = " (SOFTWARE)";
-    private static final String ELLIPSIS = "\u2026";
     private static final Pattern SOFTWARE_RENDERER =
             Pattern.compile(
                     "(?i)llvmpipe|mesa offscreen|softpipe|swrast|software rasterizer|microsoft basic render");
@@ -155,31 +153,12 @@ final class RecordingPerformanceStats {
         if (suffix.find() && suffix.start() > 0) {
             cleaned = cleaned.substring(0, suffix.start());
         }
-        if (software) {
-            final int paren = cleaned.indexOf(" (");
-            if (paren > 0) {
-                cleaned = cleaned.substring(0, paren).strip();
-            }
-            final int maxName =
-                    Math.max(
-                            1,
-                            MAX_RENDERER_LABEL_CHARS
-                                    - RENDERER_PREFIX.length()
-                                    - SOFTWARE_SUFFIX.length());
-            return RENDERER_PREFIX + truncate(cleaned, maxName) + SOFTWARE_SUFFIX;
+        // Mesa adds its driver and versions: "AMD Radeon RX 6800 (radeonsi, navi21, LLVM 21.1.8)".
+        final int paren = cleaned.indexOf(" (");
+        if (paren > 0) {
+            cleaned = cleaned.substring(0, paren).strip();
         }
-        final int maxName = Math.max(1, MAX_RENDERER_LABEL_CHARS - RENDERER_PREFIX.length());
-        return RENDERER_PREFIX + truncate(cleaned, maxName);
-    }
-
-    private static String truncate(final String value, final int maxChars) {
-        if (value.length() <= maxChars) {
-            return value;
-        }
-        if (maxChars <= ELLIPSIS.length()) {
-            return value.substring(0, maxChars);
-        }
-        return value.substring(0, maxChars - ELLIPSIS.length()).stripTrailing() + ELLIPSIS;
+        return RENDERER_PREFIX + cleaned + (software ? SOFTWARE_SUFFIX : "");
     }
 
     /** A line and the same line with the widest numbers it can show. */
