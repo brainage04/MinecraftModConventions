@@ -111,7 +111,14 @@ public final class NaturalGallery {
             try {
                 ClientGameTestServers.connectToDedicatedServer(context, server, "Natural gallery");
                 ClientGameTestServers.assertClientWorldAndPlayerAvailable(context);
+                // Loading takes minutes, long enough to drown at a start on the open sea.
+                gallery.onServer(viewer -> viewer.setGameMode(GameType.SPECTATOR));
                 importTerrain(context);
+                gallery.onServer(viewer -> {
+                    LevelData.RespawnData start = viewer.level().getRespawnData();
+                    new GalleryView(Vec3.atBottomCenterOf(start.pos()), start.yaw(), start.pitch()).place(viewer);
+                    viewer.setGameMode(GameType.SURVIVAL);
+                });
                 applyOptions(context);
                 shots.accept(gallery);
             } finally {
@@ -236,8 +243,16 @@ public final class NaturalGallery {
     }
 
     public void waitForViewer(Vec3 position) {
-        context.waitFor(client -> client.player != null
-                && client.player.position().distanceTo(position) < ARRIVAL_DISTANCE, SYNC_TIMEOUT_TICKS);
+        for (int tick = 0; tick < SYNC_TIMEOUT_TICKS; tick++) {
+            if (context.computeOnClient(client -> client.player != null
+                    && client.player.position().distanceTo(position) < ARRIVAL_DISTANCE)) {
+                return;
+            }
+            context.waitTick();
+        }
+        throw new AssertionError("The viewer did not reach " + position + ": " + context.computeOnClient(client ->
+                client.player == null ? "no player" : client.player.position() + ", health " + client.player.getHealth()
+                        + ", screen " + client.gui.screen()));
     }
 
     /** Fails when the viewer has moved from this view, so a pair of pictures shares one camera. */
