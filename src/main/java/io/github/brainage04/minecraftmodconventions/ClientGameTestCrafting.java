@@ -39,11 +39,12 @@ public final class ClientGameTestCrafting {
                 carried = move.stack();
                 clickSlot(context, firstStackSlot + carried, InputConstants.MOUSE_BUTTON_LEFT);
             }
-            RecordingEvents.craft(move.targets(), move.drag());
             if (move.drag()) {
-                drag(context, move.path());
+                drag(context, move);
             } else {
-                clickSlot(context, move.targets().getFirst(), InputConstants.MOUSE_BUTTON_RIGHT);
+                glideTo(context, slotCentre(context, move.targets().getFirst()));
+                RecordingEvents.craft(move.targets(), false);
+                ClientGameTestPlayerActions.clickMouse(context, InputConstants.MOUSE_BUTTON_RIGHT);
             }
         }
     }
@@ -58,9 +59,11 @@ public final class ClientGameTestCrafting {
         ClientGameTestPlayerActions.clickMouse(context, button);
     }
 
-    private static void drag(ClientGameTestContext context, List<Integer> path) {
+    private static void drag(ClientGameTestContext context, CraftingPlan.Move move) {
+        List<Integer> path = move.path();
         Vec2 from = slotCentre(context, path.getFirst());
         glideTo(context, from.add(new Vec2(-DRAG_START_OFFSET, 0.0F)));
+        RecordingEvents.craft(move.targets(), true);
         context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_RIGHT);
         try {
             context.waitTick();

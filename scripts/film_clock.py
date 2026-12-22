@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import subprocess
+from fractions import Fraction
 from pathlib import Path
 
 # The stopwatch at the top left, in the recording HUD's look: its margin, padding and pixel size (GUI scale 3 at 1080p).
@@ -11,8 +12,6 @@ CLOCK_PADDING = 4
 CLOCK_BACKDROP = bytes((0, 0, 0, 144))
 CLOCK_COLOUR = bytes((255, 255, 255, 255))
 CLOCK_SHADOW = bytes((62, 62, 62, 255))
-# Keeps a frame that starts on a hundredth from showing the one before it.
-CLOCK_ROUNDING = 0.01
 CLOCK_GLYPH_HEIGHT = 7
 CLOCK_GLYPHS = {
     "0": (" ### ", "#   #", "#  ##", "# # #", "##  #", "#   #", " ### "),
@@ -30,19 +29,21 @@ CLOCK_GLYPHS = {
 }
 
 
-def video_height(path: Path) -> int:
-    return int(subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0",
-         str(path)], check=True, capture_output=True, text=True).stdout.strip().rstrip(","))
+def video_height_and_rate(path: Path) -> tuple:
+    """The video's height in pixels and its exact frame rate, as a fraction."""
+    height, rate = subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height,r_frame_rate",
+         "-of", "csv=p=0", str(path)], check=True, capture_output=True, text=True).stdout.strip().split(",")[:2]
+    return int(height), Fraction(rate)
 
 
-def clock_scale(video: Path) -> int:
-    return max(1, round(video_height(video) / CLOCK_ROWS))
+def clock_scale(height: int) -> int:
+    return max(1, round(height / CLOCK_ROWS))
 
 
-def clock_text(seconds: float) -> str:
+def clock_text(seconds: Fraction) -> str:
     """The film's own time as MM:SS.cc."""
-    hundredths = int(seconds * 100 + CLOCK_ROUNDING)
+    hundredths = int(seconds * 100)
     return f"{hundredths // 6000:02d}:{hundredths // 100 % 60:02d}.{hundredths % 100:02d}"
 
 
