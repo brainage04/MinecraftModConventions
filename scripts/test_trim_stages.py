@@ -10,8 +10,10 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from fractions import Fraction
 from unittest import mock
 
+import film_clock
 import trim_stages
 
 START_MS = 1_000_000
@@ -23,7 +25,7 @@ TICK_S = 0.05
 FILM_SECONDS = 8
 RECORD_MAGIC = b"MMCFCAP1"
 
-# Each frame's top-left corner has a grey level that steps by MARKER_STEP with the frame number, so a frame of the
+# Each frame's bottom-right corner has a grey level that steps by MARKER_STEP with the frame number, so a frame of the
 # source can be told from its neighbours after the encoder's noise. The rest of the picture is testsrc2, which changes
 # in every frame, as a world with moving mobs and sky does.
 MARKER_SIZE = 50
@@ -64,7 +66,7 @@ UNKNOWN_LAYOUT_CHANNELS = 9
 
 def marker_of(video, index):
     return subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vf",
-                           f"select=eq(n\\,{index}),crop={MARKER_SIZE}:{MARKER_SIZE}:0:0,scale=1:1",
+                           f"select=eq(n\\,{index}),crop={MARKER_SIZE}:{MARKER_SIZE}:{WIDTH - MARKER_SIZE}:{HEIGHT - MARKER_SIZE},scale=1:1",
                            "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
                           check=True, capture_output=True).stdout[0]
 
@@ -79,7 +81,7 @@ def make_video(path, fps, audio_seconds=0, static=False, audio_source=None, audi
         if audio_offset_s:
             command += ["-itsoffset", f"{audio_offset_s:.6f}"]
         command += ["-f", "lavfi", "-i", audio_input]
-    command += ["-vf", "null" if static else f"geq=lum='if(lt(X,{MARKER_SIZE})*lt(Y,{MARKER_SIZE}),mod(N*{MARKER_STEP},{MARKER_SPAN})"
+    command += ["-vf", "null" if static else f"geq=lum='if(gte(X,{WIDTH - MARKER_SIZE})*gte(Y,{HEIGHT - MARKER_SIZE}),mod(N*{MARKER_STEP},{MARKER_SPAN})"
                        f"+{MARKER_BASE},lum(X,Y))':cb='cb(X,Y)':cr='cr(X,Y)'",
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "10"]
     if audio_input:
@@ -163,6 +165,8 @@ class Fixture:
             if stage is not None:
                 line["stage_id"] = stage
             lines.append(line)
+        lines += [{"event": "view", "client_tick": 0, "time_millis": ms(frame / 30), "yaw": 0.0, "pitch": 0.0}
+                  for frame in range(FILM_SECONDS * 30)]
         lines.sort(key=lambda line: line["time_millis"])
         self.events.write_text("".join(json.dumps(line) + "\n" for line in lines))
 
@@ -192,6 +196,38 @@ class Fixture:
 
 def windows(begin_s=10.0, finish_s=20.0 + trim_stages.TRAIL, stage="first", first_frame=300, last_frame=603):
     return [[begin_s, finish_s, stage, first_frame, last_frame]]
+
+
+class StopwatchTest(unittest.TestCase):
+    def test_the_time_is_minutes_seconds_and_hundredths(self):
+        self.assertEqual("01:23.45", film_clock.clock_text(Fraction(5007, 60)))
+        self.assertEqual("00:00.01", film_clock.clock_text(Fraction(1, 60)))
+
+    def test_whole_seconds_are_exact_at_the_rate_read_from_a_recording(self):
+        for fps in (30, 60):
+            fixture = Fixture(self, fps=fps, static=True)
+            _, rate = film_clock.video_height_and_rate(fixture.video)
+            for second in range(600):
+                self.assertEqual(f"{second // 60:02d}:{second % 60:02d}.00", film_clock.clock_text(second * fps / rate))
+
+    def test_the_cut_shows_its_own_time_after_a_cut(self):
+        fixture = Fixture(self, stages=[("a", 1.0, 2.5, False), ("b", 3.5, 5.0, False)],
+                          captions=[(1, 1.005, "a"), (2, 3.505, "b")], shown=[(31, 1), (106, 2)],
+                          tick_from_s=0.5, static=True)
+        status, printed = fixture.trim()
+        self.assertEqual(0, status, printed)
+        margin = film_clock.CLOCK_MARGIN
+        for frame in (0, fixture.held_frames()[0] + 5):
+            width, height, picture = film_clock.clock_picture(film_clock.clock_text(Fraction(frame, 30)), 1)
+            shown = subprocess.run(
+                ["ffmpeg", "-v", "error", "-i", str(fixture.cut), "-vf",
+                 f"select=eq(n\\,{frame}),crop={width}:{height}:{margin}:{margin}", "-frames:v", "1",
+                 "-f", "rawvideo", "-pix_fmt", "gray", "-"], check=True, capture_output=True).stdout
+            for pixel in range(width * height):
+                if picture[pixel * 4:pixel * 4 + 4] == film_clock.CLOCK_COLOUR:
+                    self.assertGreater(shown[pixel], 180, f"frame {frame} misses a lit pixel of its time")
+                elif picture[pixel * 4:pixel * 4 + 4] == film_clock.CLOCK_BACKDROP:
+                    self.assertLess(shown[pixel], 150, f"frame {frame} lights a pixel outside its time")
 
 
 class CutKeepsEveryStageTest(unittest.TestCase):

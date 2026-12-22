@@ -34,6 +34,14 @@ public final class ClientGameTestWaits {
                 "The client did not load every chunk within " + radius + " chunks of the player");
     }
 
+    /** Waits until every chunk in view has loaded and is drawn. A film calls this once, before its first stage. */
+    public static void waitForWholeView(ClientGameTestContext context, int idleTicks, int timeoutTicks) {
+        Objects.requireNonNull(context, "context");
+        context.waitFor(client -> client.level != null && client.player != null && FilmChunks.isWholeViewLoaded(client),
+                timeoutTicks);
+        waitForRenderSettled(context, idleTicks, timeoutTicks);
+    }
+
     public static void waitForRenderSettled(ClientGameTestContext context, int idleTicks, int timeoutTicks) {
         Objects.requireNonNull(context, "context");
         requirePositive(idleTicks, "idleTicks");

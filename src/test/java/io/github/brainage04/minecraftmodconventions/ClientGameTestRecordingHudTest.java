@@ -187,7 +187,7 @@ class ClientGameTestRecordingHudTest {
         assertArrayEquals(new int[] {5, bottom}, panel(ClientGameTestRecordingHud.performanceOverlayPlacement(), false));
         assertArrayEquals(new int[] {SHOWCASE_GUI_WIDTH - OVERLAY_WIDTH - 5, bottom},
                 panel(PerformanceOverlayPlacement.BOTTOM_RIGHT, false));
-        assertArrayEquals(new int[] {5, 5}, panel(PerformanceOverlayPlacement.TOP_LEFT, false));
+        assertArrayEquals(new int[] {5, ClientGameTestRecordingHud.BELOW_STOPWATCH}, panel(PerformanceOverlayPlacement.TOP_LEFT, false));
 
         ClientGameTestRecorder.placePerformanceOverlay(context, PerformanceOverlayPlacement.HIDDEN);
         assertNull(panel(ClientGameTestRecordingHud.performanceOverlayPlacement(), false));

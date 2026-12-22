@@ -1,0 +1,74 @@
+package io.github.brainage04.minecraftmodconventions;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.function.ToIntFunction;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+final class OverlayStillnessTest {
+    private static final ToIntFunction<String> WIDTH = text -> 6 * text.length();
+    private static final String WIDEST = RecordingPerformanceStats.WIDEST_SERVER_LINE;
+    private static final List<String> READINGS = List.of("TPS 20.0, mspt 9.8, max 12.4", "TPS 6.0, mspt 23.7, max 445.0",
+            "TPS 20.0, mspt 101.2, max 1034.5");
+
+    @BeforeEach
+    @AfterEach
+    void clear() {
+        OverlayStillness.reset();
+        RecordingFaults.clear();
+    }
+
+    @Test
+    void numbersInTheirOwnColumnsMoveNoLabel() {
+        for (String reading : READINGS) {
+            show(FixedNumbers.placed(reading, WIDEST, WIDTH), WIDTH.applyAsInt(WIDEST));
+        }
+        assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
+    }
+
+    @Test
+    void thePanelOfTheFilmThomasSawFailsForItsBox() {
+        for (String reading : READINGS) {
+            show(FixedNumbers.parts(reading, WIDTH), WIDTH.applyAsInt(reading));
+        }
+        String fault = RecordingFaults.take(RecordingFaults.Rule.R15);
+        assertNotNull(fault);
+        assertTrue(fault.contains("the box of the panel"), fault);
+    }
+
+    @Test
+    void aLabelPushedByALongerNumberFailsInABoxOfOneWidth() {
+        show(FixedNumbers.parts("9 | 0 CPS", WIDTH), 100);
+        show(FixedNumbers.parts("10 | 0 CPS", WIDTH), 100);
+        assertEquals("R15 FAIL \"|\" in the panel moved 6 pixels while only the numbers changed",
+                RecordingFaults.take(RecordingFaults.Rule.R15));
+    }
+
+    @Test
+    void otherWordsMayTakeAnotherPlace() {
+        show(FixedNumbers.parts("TPS - (paused)", WIDTH), 84);
+        show(FixedNumbers.parts("TPS 20.0", WIDTH), 48);
+        assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
+    }
+
+    @Test
+    void numbersAreRightAlignedInTheirColumns() {
+        List<FixedNumbers.Part> parts = FixedNumbers.placed("7 | 12 CPS", "99 | 99 CPS", WIDTH);
+        assertEquals(List.of("7", " | ", "12", " CPS"), parts.stream().map(FixedNumbers.Part::text).toList());
+        assertEquals(List.of(6, 12, 30, 42), parts.stream().map(FixedNumbers.Part::x).toList());
+        assertThrows(IllegalArgumentException.class, () -> FixedNumbers.placed("7 | 12 CPS", "99 CPS", WIDTH));
+    }
+
+    private static void show(List<FixedNumbers.Part> parts, int width) {
+        OverlayStillness.Frame frame = new OverlayStillness.Frame("panel", "", 0, 0, width, 20);
+        frame.line(parts, 4, 4);
+        OverlayStillness.drawn(frame);
+    }
+}

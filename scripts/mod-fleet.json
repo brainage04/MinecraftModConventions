@@ -6,7 +6,7 @@
     "loaderVersion": "0.20.1",
     "fabricApiVersion": "0.170.0+26.3",
     "javaVersion": "25",
-    "conventionsVersion": "3.8.7"
+    "conventionsVersion": "3.9.0"
   },
   "ignoredRepositories": {
     "ToggleSprint": "Forge-only 1.8.9 mod",

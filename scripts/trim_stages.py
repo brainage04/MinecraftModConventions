@@ -23,7 +23,11 @@ import statistics
 import struct
 import subprocess
 import sys
+from fractions import Fraction
 from pathlib import Path
+
+import film_checks
+from film_clock import CLOCK_MARGIN, clock_picture, clock_scale, clock_text, video_height_and_rate
 
 MILLIS_PER_SECOND = 1000.0
 TRAIL = 0.12
@@ -448,7 +452,7 @@ def cut_clip(video, begin, finish, part):
     ], check=True)
 
 
-def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Path) -> None:
+def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Path, frames: int) -> None:
     """Joins cut video parts with the concat filter and source audio aligned to each part's video window.
 
     Video parts keep source timestamps (`-copyts`) so `endpoint_failures` can match frames to the source; here
@@ -457,6 +461,8 @@ def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Pa
     audio keeps its leading silence via `aresample=first_pts=0`, and padded at the tail with `apad` only where source
     audio ends before `v_end`. Parts whose window does not overlap source audio use `anullsrc` so `atrim` never runs on
     zero frames.
+
+    The stopwatch goes on here, because only the joined video knows its own time: one picture for each of its `frames`.
     """
     audio_info = audio_stream_info(source_video)
     with_audio = audio_info is not None
@@ -502,14 +508,25 @@ def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Pa
         else:
             concat_inputs.append(f"[v{index}]")
 
+    video_height, rate = video_height_and_rate(source_video)
+    scale = clock_scale(video_height)
+    width, height, _ = clock_picture(clock_text(Fraction(0)), scale)
+    margin = CLOCK_MARGIN * scale
+    command += ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width}x{height}", "-r", str(rate), "-i", "-"]
+    clock = f"[joined][{next_input}:v]overlay={margin}:{margin}:eof_action=repeat[v]"
     if with_audio:
-        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=1[v][a]")
-        command += ["-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]",
+        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=1[joined][a]")
+        command += ["-filter_complex", ";".join([*filters, clock]), "-map", "[v]", "-map", "[a]",
                     *VIDEO_CODEC_ARGS, *AUDIO_CODEC_ARGS, str(out_path)]
     else:
-        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=0[v]")
-        command += ["-filter_complex", ";".join(filters), "-map", "[v]", *VIDEO_CODEC_ARGS, str(out_path)]
-    subprocess.run(command, check=True)
+        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=0[joined]")
+        command += ["-filter_complex", ";".join([*filters, clock]), "-map", "[v]", *VIDEO_CODEC_ARGS, str(out_path)]
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
+        for frame in range(frames):
+            encoder.stdin.write(clock_picture(clock_text(frame / rate), scale)[2])
+        encoder.stdin.close()
+        if encoder.wait() != 0:
+            raise SystemExit(f"ffmpeg could not join the clips: exit {encoder.returncode}")
 
 
 def main(argv) -> int:
@@ -556,7 +573,7 @@ def main(argv) -> int:
 
     # The join reads the source's audio, so it cannot write over the source itself (OUT.mp4 may be VIDEO.mp4).
     joining = out_path.with_name(f"{out_path.stem}-joining{out_path.suffix}")
-    join_clips(video_path, parts, part_windows, joining)
+    join_clips(video_path, parts, part_windows, joining, sum(counts))
     stages = []
     frame = 0
     for held, (part_start, _), (_, _, stage, *_) in zip(counts, part_windows, merged):
@@ -578,6 +595,7 @@ def main(argv) -> int:
     print("wrote", out_path)
     failures += cut_failures(windows, source_end, video_end_seconds(out_path))
     failures += cut_frame_failures(merged, stages)
+    failures += film_checks.film_failures(out_path, events, stages)
     for failure in failures:
         print(failure)
     return RULE_FAILURE_STATUS if failures else 0

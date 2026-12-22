@@ -47,9 +47,6 @@ public final class InputOverlay {
 
     static final long TRANSITION_NANOS = 100_000_000L;
 
-    private static final int CURSOR_FILL_COLOUR = 0xFFFFFFFF;
-    private static final int CURSOR_OUTLINE_COLOUR = 0xFF000000;
-
     static final InputOverlayState STATE = new InputOverlayState();
     private static volatile boolean enabled = true;
 
@@ -110,6 +107,7 @@ public final class InputOverlay {
     }
 
     public static void onMouseButton(int button, int action) {
+        RuntimeChecks.mouseButton(button, action);
         onKey(InputConstants.Type.MOUSE.getOrCreate(button), action);
     }
 
@@ -132,7 +130,7 @@ public final class InputOverlay {
         renderCaps(graphics, client, caps, origin, now, nowNanos);
         boolean pointing = cursorPointing(client);
         if (pointing && hasFreeCursor(client)) {
-            renderCursor(graphics, client);
+            RecordingCursor.render(graphics, client);
         }
     }
 
@@ -276,6 +274,8 @@ public final class InputOverlay {
             KEY_NAMES[index] = cap.id().equals(CPS_ID) ? null : mapping(client, cap.id()).saveString();
         }
         framesFor(STATE, KEY_NAMES, caps.size(), PROGRESS, FRAMES);
+        OverlayStillness.Frame shown = new OverlayStillness.Frame(
+                "keystrokes overlay", origin[0] + "," + origin[1], origin[0], origin[1], layoutWidth, layoutHeight);
         for (int index = 0; index < caps.size(); index++) {
             Cap cap = caps.get(index);
             boolean counter = cap.id().equals(CPS_ID);
@@ -294,14 +294,15 @@ public final class InputOverlay {
             int x = origin[0] + cap.x();
             int y = origin[1] + cap.y();
             graphics.fill(x, y, x + cap.width(), y + cap.height(), backdropColour(progress));
-            graphics.text(
-                    font,
-                    label,
-                    x + labelX(cap.width(), font.width(label)),
-                    y + labelY(cap.height(), font.lineHeight),
-                    textColour(progress),
-                    textShadow(progress));
+            int labelLeft = x + labelX(cap.width(), font.width(counter ? WIDEST_CPS_LABEL : label));
+            int labelTop = y + labelY(cap.height(), font.lineHeight);
+            List<FixedNumbers.Part> parts = FixedNumbers.placed(label, counter ? WIDEST_CPS_LABEL : label, font::width);
+            for (FixedNumbers.Part part : parts) {
+                graphics.text(font, part.text(), labelLeft + part.x(), labelTop, textColour(progress), textShadow(progress));
+            }
+            shown.line(parts, labelLeft, labelTop);
         }
+        OverlayStillness.drawn(shown);
         countLitFrames(LIT_FRAMES, PROGRESS, caps.size());
     }
 
@@ -376,22 +377,6 @@ public final class InputOverlay {
         return progress < HELD_SHADOW_OFF_PROGRESS;
     }
 
-    private static void renderCursor(GuiGraphicsExtractor graphics, Minecraft client) {
-        int x = (int) client.mouseHandler.getScaledXPos(client.getWindow());
-        int y = (int) client.mouseHandler.getScaledYPos(client.getWindow());
-        for (int row = 0; row < CURSOR_HEIGHT; row++) {
-            int left = cursorRowLeft(row);
-            int right = left + cursorRowWidth(row);
-            graphics.fill(x + left, y + row, x + right, y + row + 1, CURSOR_FILL_COLOUR);
-            graphics.fill(x + left - 1, y + row, x + left, y + row + 1, CURSOR_OUTLINE_COLOUR);
-            graphics.fill(x + right, y + row, x + right + 1, y + row + 1, CURSOR_OUTLINE_COLOUR);
-        }
-        graphics.fill(x - 1, y - 1, x + cursorRowWidth(0) + 1, y, CURSOR_OUTLINE_COLOUR);
-        int tailLeft = cursorRowLeft(CURSOR_HEIGHT - 1);
-        graphics.fill(x + tailLeft - 1, y + CURSOR_HEIGHT, x + tailLeft + cursorRowWidth(CURSOR_HEIGHT - 1) + 1,
-                y + CURSOR_HEIGHT + 1, CURSOR_OUTLINE_COLOUR);
-    }
-
     public static void onScreenChanging(Minecraft client) {
         STATE.cursorScreenChanging(client.mouseHandler.xpos(), client.mouseHandler.ypos());
     }
@@ -406,23 +391,6 @@ public final class InputOverlay {
 
     private static boolean hasFreeCursor(Minecraft client) {
         return client.gui.screen() != null && !client.mouseHandler.isMouseGrabbed();
-    }
-
-    static final int CURSOR_HEIGHT = 12;
-    static final int CURSOR_HEAD_ROWS = 9;
-
-    static int cursorRowWidth(int row) {
-        if (row < 0 || row >= CURSOR_HEIGHT) {
-            return 0;
-        }
-        return row < CURSOR_HEAD_ROWS ? row / 2 + 1 : 2;
-    }
-
-    static int cursorRowLeft(int row) {
-        if (row < 0 || row >= CURSOR_HEIGHT) {
-            return 0;
-        }
-        return row < CURSOR_HEAD_ROWS ? 0 : row - CURSOR_HEAD_ROWS + 3;
     }
 
     static int[] panelOrigin(

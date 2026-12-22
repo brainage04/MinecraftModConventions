@@ -8,6 +8,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.resources.Identifier;
 
+import io.github.brainage04.minecraftmodconventions.RecordingPerformanceStats.OverlayLine;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +30,8 @@ public final class ClientGameTestRecordingHud {
     static final int MIN_COLUMN_GAP = 8;
     static final int NO_TABLE = 0;
     private static final int MAX_WIDTH = 360;
+    // scripts/film_clock.py draws the stopwatch in the top left corner of the cut film: 16 pixels of panel.
+    static final int BELOW_STOPWATCH = SCREEN_MARGIN + 16 + LINE_GAP;
     static final int MAX_BLOCK_LINES = 4;
     private static final String ELLIPSIS = "…";
     private static final int MAX_LOG_LINES = 6;
@@ -46,6 +49,8 @@ public final class ClientGameTestRecordingHud {
     private static volatile Step currentStep;
     private static volatile HudTable currentTable;
     private static int[] tableColumnX = new int[0];
+    private static String tableShape;
+    private static int[] tableWidths;
     private static int[] tableRect;
     private static int[] captionRect;
     private static volatile String caption = "";
@@ -185,6 +190,20 @@ public final class ClientGameTestRecordingHud {
         }
     }
 
+    static void noteCutOff(String line, int lineWidth) {
+        noteEllipsis(line);
+        if (lineWidth > MAX_WIDTH) {
+            RecordingFaults.note(RecordingFaults.Rule.R8, String.format(Locale.ROOT,
+                    "a panel line is %d wide in a box of %d: \"%s\"", lineWidth, MAX_WIDTH, line));
+        }
+    }
+
+    static void noteEllipsis(String text) {
+        if (text.endsWith(ELLIPSIS) || text.endsWith("...")) {
+            RecordingFaults.note(RecordingFaults.Rule.R8, "a panel line is cut off: \"" + text + "\"");
+        }
+    }
+
     static String takeOverlap() {
         return overlap.getAndSet(null);
     }
@@ -206,6 +225,7 @@ public final class ClientGameTestRecordingHud {
     public static void clear() {
         currentStep = null;
         currentTable = null;
+        tableShape = null;
         tableRect = null;
         captionRect = null;
         overlap.set(null);
@@ -256,7 +276,9 @@ public final class ClientGameTestRecordingHud {
         List<HudLine> wrapped = wrapped(lines, maxTextWidth(guiWidth), font::width);
         int width = 0;
         for (HudLine line : wrapped) {
-            width = Math.max(width, font.width(line.text()));
+            int lineWidth = font.width(line.text());
+            noteCutOff(line.text(), lineWidth);
+            width = Math.max(width, lineWidth);
         }
 
         int lineHeight = FONT_LINE_HEIGHT + LINE_GAP;
@@ -268,10 +290,14 @@ public final class ClientGameTestRecordingHud {
                 panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
 
         int textY = panelY + PANEL_PADDING;
+        OverlayStillness.Frame shown =
+                new OverlayStillness.Frame("caption panel", "", panelX, panelY, panelWidth, panelHeight);
         for (HudLine line : wrapped) {
             graphics.text(font, line.text(), panelX + PANEL_PADDING, textY, line.color(), true);
+            shown.line(FixedNumbers.parts(line.text(), font::width), panelX + PANEL_PADDING, textY);
             textY += lineHeight;
         }
+        OverlayStillness.drawn(shown);
         captionRect = new int[] {panelX, panelY, panelWidth, panelHeight};
         int tableBottom = renderTable(graphics, font);
         noteOverlap(SHOWCASE_PROFILE, overlapOf("caption", captionRect, "table", tableRect));
@@ -294,26 +320,38 @@ public final class ClientGameTestRecordingHud {
             tableColumnX = new int[columns.size()];
         }
         int[] columnX = tableColumnX;
-        int innerWidth = tableLayout(table.header(), columns, table.rows(), table.status(), font::width, columnX);
+        String shape = FixedNumbers.labels(table.header()) + columns;
+        if (!shape.equals(tableShape)) {
+            tableShape = shape;
+            tableWidths = new int[columns.size() + 1];
+        }
+        int innerWidth = tableLayout(
+                table.header(), columns, table.rows(), table.status(), font::width, columnX, tableWidths);
 
         int lineCount = tableLineCount(table);
         int panelWidth = innerWidth + PANEL_PADDING * 2;
         int panelHeight = panelHeight(lineCount);
         int panelX = SCREEN_MARGIN;
-        int panelY = SCREEN_MARGIN;
+        int panelY = BELOW_STOPWATCH;
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
         tableRect = new int[] {panelX, panelY, panelWidth, panelHeight};
+        OverlayStillness.Frame shown =
+                new OverlayStillness.Frame("table panel", "", panelX, panelY, panelWidth, panelHeight);
 
         int textX = panelX + PANEL_PADDING;
         int textY = panelY + PANEL_PADDING;
         int lineHeight = FONT_LINE_HEIGHT + LINE_GAP;
         if (!table.header().isBlank()) {
+            noteEllipsis(table.header());
+            shown.line(FixedNumbers.parts(table.header(), font::width), textX, textY);
             graphics.text(font, table.header(), textX, textY, HEADER_COLOR, true);
             textY += lineHeight;
         }
         for (int col = 0; col < columns.size(); col++) {
             String heading = columns.get(col);
             if (!heading.isEmpty()) {
+                noteEllipsis(heading);
+                shown.line(FixedNumbers.parts(heading, font::width), textX + columnX[col], textY);
                 graphics.text(font, heading, textX + columnX[col], textY, LABEL_COLOR, true);
             }
         }
@@ -324,6 +362,8 @@ public final class ClientGameTestRecordingHud {
             for (int col = 0; col < row.size(); col++) {
                 String cell = row.get(col);
                 if (!cell.isEmpty()) {
+                    noteEllipsis(cell);
+                    shown.line(FixedNumbers.parts(cell, font::width), textX + columnX[col], textY);
                     graphics.text(font, cell, textX + columnX[col], textY, TITLE_COLOR, true);
                 }
             }
@@ -331,8 +371,11 @@ public final class ClientGameTestRecordingHud {
         }
         if (!table.status().isBlank()) {
             int statusColor = table.statusGood() ? SUBTITLE_COLOR : STATUS_BAD_COLOR;
+            noteEllipsis(table.status());
+            shown.line(FixedNumbers.parts(table.status(), font::width), textX, textY);
             graphics.text(font, table.status(), textX, textY, statusColor, true);
         }
+        OverlayStillness.drawn(shown);
         return panelY + panelHeight;
     }
 
@@ -350,6 +393,18 @@ public final class ClientGameTestRecordingHud {
             String status,
             ToIntFunction<String> textWidth,
             int[] columnX) {
+        return tableLayout(header, columns, rows, status, textWidth, columnX, new int[columns.size() + 1]);
+    }
+
+    /** Never narrower than {@code widest}, which keeps each column's largest width so far and the panel's last. */
+    static int tableLayout(
+            String header,
+            List<String> columns,
+            List<List<String>> rows,
+            String status,
+            ToIntFunction<String> textWidth,
+            int[] columnX,
+            int[] widest) {
         Objects.requireNonNull(columns, "columns");
         Objects.requireNonNull(rows, "rows");
         Objects.requireNonNull(textWidth, "textWidth");
@@ -374,13 +429,16 @@ public final class ClientGameTestRecordingHud {
 
         int totalColumnWidth = 0;
         for (int col = 0; col < columnCount; col++) {
+            widest[col] = Math.max(widest[col], columnX[col]);
+            columnX[col] = widest[col];
             totalColumnWidth += columnX[col];
         }
         int gapCount = columnCount - 1;
         int naturalWidth = totalColumnWidth + gapCount * MIN_COLUMN_GAP;
         int headerWidth = widthOf(header, textWidth);
         int statusWidth = widthOf(status, textWidth);
-        int innerWidth = Math.max(naturalWidth, Math.max(headerWidth, statusWidth));
+        int innerWidth = Math.max(widest[columnCount], Math.max(naturalWidth, Math.max(headerWidth, statusWidth)));
+        widest[columnCount] = innerWidth;
 
         int spareWidth = innerWidth - naturalWidth;
         int extraGap = gapCount > 0 ? spareWidth / gapCount : 0;
@@ -427,10 +485,12 @@ public final class ClientGameTestRecordingHud {
     private static void renderPerformance(
             GuiGraphicsExtractor graphics, Font font, Minecraft client, int captionBottom, int tableBottom) {
         boolean recording = ClientGameTestRecordingSession.isEnabled();
-        List<String> lines = recording ? RecordingPerformance.sample(client) : List.of();
-        int width = 0;
-        for (String line : lines) {
-            width = Math.max(width, font.width(line));
+        List<OverlayLine> lines = recording ? RecordingPerformance.sample(client) : List.of();
+        int width = font.width(RecordingPerformanceStats.WIDEST_SERVER_LINE);
+        for (OverlayLine line : lines) {
+            int lineWidth = font.width(line.widest());
+            noteCutOff(line.text(), lineWidth);
+            width = Math.max(width, lineWidth);
         }
         int panelWidth = panelWidth(width);
         int panelHeight = panelHeight(lines.size());
@@ -449,11 +509,19 @@ public final class ClientGameTestRecordingHud {
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
         int textY = panelY + PANEL_PADDING;
         boolean softwareRenderer = RecordingPerformance.isSoftwareRenderer();
-        for (String line : lines) {
-            int color = softwareRenderer && line.startsWith("GPU ") ? STATUS_BAD_COLOR : LABEL_COLOR;
-            graphics.text(font, line, panelX + PANEL_PADDING, textY, color, true);
+        OverlayStillness.Frame shown = new OverlayStillness.Frame("performance overlay",
+                List.of(overlayPlacement, captionBottom, tableBottom, client.gui.screen() instanceof ChatScreen),
+                panelX, panelY, panelWidth, panelHeight);
+        for (OverlayLine line : lines) {
+            int color = softwareRenderer && line.text().startsWith("GPU ") ? STATUS_BAD_COLOR : LABEL_COLOR;
+            List<FixedNumbers.Part> parts = FixedNumbers.placed(line.text(), line.widest(), font::width);
+            for (FixedNumbers.Part part : parts) {
+                graphics.text(font, part.text(), panelX + PANEL_PADDING + part.x(), textY, color, true);
+            }
+            shown.line(parts, panelX + PANEL_PADDING, textY);
             textY += FONT_LINE_HEIGHT + LINE_GAP;
         }
+        OverlayStillness.drawn(shown);
     }
 
     static int[] performancePanel(boolean recording, PerformanceOverlayPlacement placement, int guiWidth,
@@ -463,7 +531,7 @@ public final class ClientGameTestRecordingHud {
         }
         int left = SCREEN_MARGIN;
         int right = guiWidth - panelWidth - SCREEN_MARGIN;
-        int topLeft = tableBottom > NO_TABLE ? tableBottom + LINE_GAP : SCREEN_MARGIN;
+        int topLeft = tableBottom > NO_TABLE ? tableBottom + LINE_GAP : BELOW_STOPWATCH;
         int bottom = guiHeight - panelHeight - SCREEN_MARGIN - (chatOpen ? CHAT_INPUT_HEIGHT : 0);
         return switch (placement) {
             case TOP_RIGHT -> new int[] {right, captionBottom + LINE_GAP};

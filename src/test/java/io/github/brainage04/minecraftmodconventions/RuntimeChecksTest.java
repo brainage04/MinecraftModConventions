@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -108,9 +110,9 @@ class RuntimeChecksTest {
 
     @Test
     void aStagesVerdictIsOneLineInTheRunsLogWhetherItPassedOrFailed() {
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass R6=pass R7=pass presses=3",
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass R6=pass R7=pass presses=3 R8=pass R9=pass R10=pass R13=pass R15=pass",
                 RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict(null, null, null, null, 3)));
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL R6=FAIL R7=pass presses=0",
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL R6=FAIL R7=pass presses=0 R8=pass R9=pass R10=pass R13=pass R15=pass",
                 RuntimeChecks.verdictLine(STAGE,
                         new StageChecks.Verdict("R1 FAIL", null, "R4 FAIL", "R6 FAIL", 0)));
     }
@@ -1363,6 +1365,77 @@ class RuntimeChecksTest {
     }
 
     private static final String OVERLAP = "R7 FAIL HUD elements overlap: test";
+
+    @Test
+    void eachPictureRuleFailsItsStageAndNotTheNext() {
+        for (RecordingFaults.Rule rule : RecordingFaults.RULES) {
+            RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+            RecordingFaults.note(rule, "first");
+            RecordingFaults.note(rule, "second");
+
+            AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+            assertEquals(rule + " FAIL first", failure.getMessage());
+            RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+            RuntimeChecks.close(STAGE);
+        }
+    }
+
+    @Test
+    void aChunkThatLoadedBetweenTwoScenesFailsTheNextOne() {
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.close(STAGE);
+        RecordingFaults.note(RecordingFaults.Rule.R13, "between");
+        RecordingFaults.note(RecordingFaults.Rule.R8, "between");
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertEquals("R13 FAIL between", failure.getMessage());
+    }
+
+    @Test
+    void aChunkThatNeverArrivesIsAHoleInTheScene() {
+        ChunkPos player = new ChunkPos(3, -4);
+        assertNull(FilmChunks.hole((x, z) -> true, player, 180.0F, 32));
+        assertEquals(new ChunkPos(3, -20), FilmChunks.hole((x, z) -> x != 3 || z != -20, player, 180.0F, 32));
+        assertNull(FilmChunks.hole((x, z) -> z < 13, player, 180.0F, 32), "only chunks behind the camera are missing");
+        assertNotNull(FilmChunks.hole((x, z) -> z < 13, player, 0.0F, 32), "the camera turned to them");
+    }
+
+    @Test
+    void aChunkCountsInViewOrAroundThePlayer() {
+        float north = 180.0F;
+        assertTrue(FilmChunks.counts(0, -23, north, 32), "in view");
+        assertFalse(FilmChunks.counts(0, -24, north, 32), "at the far edge");
+        assertFalse(FilmChunks.counts(0, 17, north, 32), "behind the camera");
+        assertTrue(FilmChunks.counts(0, 17, 0.0F, 32), "the same chunk with the camera turned to it");
+        assertTrue(FilmChunks.counts(0, 6, north, 32), "around the player");
+        assertFalse(FilmChunks.counts(-23, -23, north, 32), "the corner of the square, 32 chunks away");
+        assertTrue(FilmChunks.counts(0, 0, north, 32), "under the player");
+    }
+
+    @Test
+    void aCutOffPanelLineFailsItsStageNamingR8() {
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        String line = "GPU NVIDIA GeForce GTX 1070/PCIe/SS…";
+        ClientGameTestRecordingHud.noteCutOff(line, 1);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertEquals("R8 FAIL a panel line is cut off: \"" + line + "\"", failure.getMessage());
+    }
+
+    @Test
+    void aPanelLineWiderThanItsBoxFailsAndOneThatFitsPasses() {
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", 1);
+        RuntimeChecks.close(STAGE);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", Integer.MAX_VALUE);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
 
     @Test
     void aStageWhoseHudOverlappedFailsAtItsEndMarkerNamingR7() {

@@ -5,12 +5,15 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
 
 public final class RecordingEvents {
     private static volatile RecordingEventLog log;
+    private static Vec3 cameraPosition;
 
     private RecordingEvents() {}
 
@@ -30,6 +33,7 @@ public final class RecordingEvents {
     static void close() {
         final RecordingEventLog closing = log;
         log = null;
+        cameraPosition = null;
         if (closing != null) {
             closing.close((GameCapture.timeUs() / 1000L));
         }
@@ -59,7 +63,14 @@ public final class RecordingEvents {
                 GameCapture.timeUs() / 1000L,
                 camera == null ? Float.NaN : camera.getYRot(),
                 camera == null ? Float.NaN : camera.getXRot(),
+                moved(camera),
                 RecordingHooks.caption());
+    }
+
+    private static float moved(final Entity camera) {
+        final Vec3 before = cameraPosition;
+        cameraPosition = camera == null ? null : camera.position();
+        return before == null || camera == null ? Float.NaN : (float) before.distanceTo(cameraPosition);
     }
 
     public static void chat(final Component message) {
@@ -101,6 +112,30 @@ public final class RecordingEvents {
         final RecordingEventLog active = log;
         if (active != null) {
             active.hold((GameCapture.timeUs() / 1000L), start, ticks);
+        }
+    }
+
+    static void cursor(final float x, final float y) {
+        final RecordingEventLog active = log;
+        if (active != null) {
+            active.cursor(GameCapture.timeUs() / 1000L, x, y);
+        }
+    }
+
+    /** The view of the frame about to be shown, blended between ticks as the renderer blends it. */
+    public static void view(final Minecraft client) {
+        final RecordingEventLog active = log;
+        final Entity camera = client.getCameraEntity();
+        if (active != null && client.level != null && camera != null) {
+            final float partialTick = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+            active.view(GameCapture.timeUs() / 1000L, camera.getViewYRot(partialTick), camera.getViewXRot(partialTick));
+        }
+    }
+
+    static void craft(final List<Integer> cells, final boolean drag) {
+        final RecordingEventLog active = log;
+        if (active != null) {
+            active.craft((GameCapture.timeUs() / 1000L), cells, drag);
         }
     }
 

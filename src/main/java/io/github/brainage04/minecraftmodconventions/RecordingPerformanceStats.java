@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class RecordingPerformanceStats {
@@ -11,7 +12,11 @@ final class RecordingPerformanceStats {
 
     private static final int FRAME_TIME_BUCKETS = 250;
 
-    static final int MAX_RENDERER_LABEL_CHARS = 36;
+    private static final double MOST_TPS_SHOWN = 99.9;
+    private static final double MOST_MSPT_SHOWN = 9999.9;
+    static final String WIDEST_SERVER_LINE = serverLine(MOST_TPS_SHOWN, MOST_MSPT_SHOWN, MOST_MSPT_SHOWN);
+    static final int MAX_RENDERER_LABEL_CHARS = 44;
+    private static final Pattern DRIVER_SUFFIX = Pattern.compile("\\s*/\\s*PCIe\\b");
 
     private static final String RENDERER_PREFIX = "GPU ";
     private static final String SOFTWARE_SUFFIX = " (SOFTWARE)";
@@ -145,9 +150,10 @@ final class RecordingPerformanceStats {
         if (cleaned.isEmpty()) {
             return software ? RENDERER_PREFIX + "CPU" + SOFTWARE_SUFFIX : null;
         }
-        final int slash = cleaned.indexOf(" / ");
-        if (slash > 0) {
-            cleaned = cleaned.substring(0, slash).strip();
+        // OpenGL drivers add the bus and the CPU's instruction set: "GeForce GTX 1070/PCIe/SSE2".
+        final Matcher suffix = DRIVER_SUFFIX.matcher(cleaned);
+        if (suffix.find() && suffix.start() > 0) {
+            cleaned = cleaned.substring(0, suffix.start());
         }
         if (software) {
             final int paren = cleaned.indexOf(" (");
@@ -176,37 +182,49 @@ final class RecordingPerformanceStats {
         return value.substring(0, maxChars - ELLIPSIS.length()).stripTrailing() + ELLIPSIS;
     }
 
-    static List<String> overlayLines(
-            final int fps,
-            final double frameTimeMs,
+    /** A line and the same line with the widest numbers it can show. */
+    record OverlayLine(String text, String widest) {
+        static OverlayLine fixed(final String text) {
+            return new OverlayLine(text, text);
+        }
+    }
+
+    /**
+     * The panel's lines. The client's frame rate is only in the log and the summary: a recording renders as fast as its
+     * machine can, so that number says nothing about the film.
+     */
+    static List<OverlayLine> overlayLines(
             final ServerTickWindow.Reading server,
             final boolean serverPaused,
             final long usedBytes,
             final long maxBytes,
             final String rendererLine) {
-        final String serverLine;
+        final List<OverlayLine> lines = new ArrayList<>();
         if (server != null) {
-            serverLine =
-                    String.format(
-                            Locale.ROOT,
-                            "TPS %.1f, mspt %.1f, max %.1f",
-                            server.tps(),
-                            server.mspt(),
-                            server.msptMax());
+            lines.add(
+                    new OverlayLine(
+                            serverLine(server.tps(), server.mspt(), server.msptMax()), WIDEST_SERVER_LINE));
         } else {
-            serverLine = serverPaused ? "TPS - (paused)" : "TPS -";
+            lines.add(OverlayLine.fixed(serverPaused ? "TPS - (paused)" : "TPS -"));
         }
-        final String fpsLine = String.format(Locale.ROOT, "%d fps, frame %.1f ms", fps, frameTimeMs);
-        final String heapLine =
-                String.format(
-                        Locale.ROOT,
-                        "heap %.0f/%.0f MB",
-                        usedBytes / MEBIBYTE,
-                        maxBytes / MEBIBYTE);
+        final String limit = String.format(Locale.ROOT, "%.0f", maxBytes / MEBIBYTE);
+        lines.add(
+                new OverlayLine(
+                        String.format(Locale.ROOT, "heap %.0f/%s MB", usedBytes / MEBIBYTE, limit),
+                        "heap " + limit + "/" + limit + " MB"));
         if (rendererLine != null && !rendererLine.isBlank()) {
-            return List.of(fpsLine, serverLine, heapLine, rendererLine);
+            lines.add(OverlayLine.fixed(rendererLine));
         }
-        return List.of(fpsLine, serverLine, heapLine);
+        return lines;
+    }
+
+    private static String serverLine(final double tps, final double mspt, final double msptMax) {
+        return String.format(
+                Locale.ROOT,
+                "TPS %.1f, mspt %.1f, max %.1f",
+                Math.min(tps, MOST_TPS_SHOWN),
+                Math.min(mspt, MOST_MSPT_SHOWN),
+                Math.min(msptMax, MOST_MSPT_SHOWN));
     }
 
     synchronized Properties summary() {

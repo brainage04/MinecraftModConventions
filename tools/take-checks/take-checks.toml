@@ -180,3 +180,28 @@ note = "A-3499: every film holds one client-settings profile. The harness compar
 value = 1
 unit = "rule"
 note = "A-4872: the caption and the table panels never share a pixel in a showcase recording. The harness compares their rectangles, and the performance overlay against both, every frame the HUD draws and writes a rule_check line at each stage end."
+
+[checks.R8]
+value = 1
+unit = "rule"
+note = "No HUD panel line ends in an ellipsis or is wider than its box."
+
+[checks.R9]
+value = 1
+unit = "rule"
+note = "No vertex of a ridden entity's drawn model is more than 1/16 block inside the ground under it. Measured every client tick, because a renderer can bend the model while the hitbox stays level."
+
+[checks.R10]
+value = 1
+unit = "rule"
+note = "An item goes into neighbouring crafting slots by a right-click drag, not by single right clicks."
+
+[checks.R13]
+value = 1
+unit = "rule"
+note = "Once the first scene has started, no chunk arrives on the client within 6 chunks of the player, or in view and nearer than three quarters of the view distance."
+
+[checks.R15]
+value = 1
+unit = "rule"
+note = "An overlay's box and labels do not move while only its numbers change."

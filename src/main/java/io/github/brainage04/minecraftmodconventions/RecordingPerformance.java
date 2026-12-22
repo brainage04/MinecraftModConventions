@@ -61,7 +61,7 @@ public final class RecordingPerformance {
         deviceResolved = true;
     }
 
-    static List<String> sample(final Minecraft client) {
+    static List<RecordingPerformanceStats.OverlayLine> sample(final Minecraft client) {
         resolveDeviceIfNeeded();
         final IntegratedServer singleplayer = client.getSingleplayerServer();
         final MinecraftServer server = singleplayer != null ? singleplayer : dedicatedServer;
@@ -94,8 +94,6 @@ public final class RecordingPerformance {
                 client.options.fov().get(),
                 client.options.fovEffectScale().get());
         return RecordingPerformanceStats.overlayLines(
-                client.getFps(),
-                frameTimeMs,
                 ticks,
                 paused,
                 used,
