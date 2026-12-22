@@ -679,7 +679,7 @@ class TakeChecksTest(unittest.TestCase):
         self.assert_verdict(default, "P1", "FAIL")
         self.assert_verdict(relaxed, "P1", "PASS")
 
-    def test_legacy_tpm_boundaries_and_millis_clock_are_accepted(self):
+    def test_legacy_recorder_boundaries_and_millis_clock_are_accepted(self):
         rows = steady_rows()
         for row in rows:
             row["time_millis"] = 1_000_000 + round(float(row.pop("seconds")) * 1000)

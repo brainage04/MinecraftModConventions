@@ -76,24 +76,24 @@ Rectangles use `[x, y, width, height]`. A screen rectangle uses `[0, 0, width, h
 
 A marker is a deliberate pause, not a caption. Its `reason` is required, and P4 prints every marked pause in its verdict. Overlapping pause intervals count once.
 
-### TPM mapping
+### Recording mod mapping
 
-TPM's `LevelTraceRecorder` already writes `samples.csv` with the columns this checker reads. Its header lists position, velocity, rotation and deltas, input keys, attack/use, sneaking, on-ground, fall distance, health, selected inventory, nearby blocks, fluid and crosshair target (`LevelTraceRecorder.java:31-91`). The recorder writes those values once per client tick (`LevelTraceRecorder.java:224-313`).
+The recording mod's `LevelTraceRecorder` already writes `samples.csv` with the columns this checker reads. Its header lists position, velocity, rotation and deltas, input keys, attack/use, sneaking, on-ground, fall distance, health, selected inventory, nearby blocks, fluid and crosshair target (`LevelTraceRecorder.java:31-91`). The recorder writes those values once per client tick (`LevelTraceRecorder.java:224-313`).
 
-The checker accepts TPM's current event aliases:
+The checker accepts the recording mod's current event aliases:
 
-| TPM event | Checker event |
+| Recording mod event | Checker event |
 | --- | --- |
 | `event` | `type` |
 | `time_millis` | `seconds`, relative to the first event |
 | `start` | `stage_start`, with the trace label as `stage_id` |
 | `finish` | `stage_end`, with the trace label as `stage_id` |
 
-TPM's current events contain only those boundaries (`LevelTraceRecorder.java:316-355`). They carry no manifest, chat, typed commands, block changes, HUD samples or scenario markers, so the checks that need those streams print `NOT EVALUATED`.
+The recording mod's current events contain only those boundaries (`LevelTraceRecorder.java:316-355`). They carry no manifest, chat, typed commands, block changes, HUD samples or scenario markers, so the checks that need those streams print `NOT EVALUATED`.
 
 ### Per-tick input
 
-The checker requires these TPM columns:
+The checker requires these columns from the recording mod:
 
 - `tick` and one clock column: `seconds`, `time_seconds` or `time_millis`.
 - `pos_x`, `pos_y`, `pos_z`, `vel_x`, `vel_y`, `vel_z`, `yaw`, `pitch`.
@@ -105,7 +105,7 @@ The checker requires these TPM columns:
 
 `yaw_delta`, `pitch_delta`, `selected_item_damage`, `in_water`, `swimming` and `on_climbable` are optional. The checker computes missing rotation deltas and defaults the other optional values.
 
-M2 and M3 need four additional columns from TPM instrumentation step 2 or Baritone step 3:
+M2 and M3 need four additional columns from the recording mod's instrumentation step 2 or Baritone step 3:
 
 | Column | Meaning |
 | --- | --- |
@@ -172,4 +172,4 @@ Before the capture-clock handshake, the sound executor advances loopback sound b
 python3 -m unittest discover -s tools/take-checks/tests -v
 ```
 
-Every implemented check has a synthetic failing trace and a passing trace. The suite also covers missing streams, a config edit that changes a verdict, TPM's legacy clock and boundary aliases, marked pauses, the rec4 dead time, the Path M look and the far portal scaffold.
+Every implemented check has a synthetic failing trace and a passing trace. The suite also covers missing streams, a config edit that changes a verdict, the recording mod's legacy clock and boundary aliases, marked pauses, the rec4 dead time, the Path M look and the far portal scaffold.
