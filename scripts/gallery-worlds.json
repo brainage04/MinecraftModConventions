@@ -66,7 +66,9 @@
         "BrainageHUD",
         "SpawnCommands",
         "SimpleHomes",
-        "SmartTrades"
+        "SmartTrades",
+        "FloodedEnd",
+        "Telekinesis"
       ],
       "biome_anchor": {
         "x": 0,
