@@ -362,7 +362,7 @@ public final class RuntimeChecks {
         RecordingFaults.beginStage();
         CRAFTING_CLICKS.reset();
         RiddenModelCheck.beginStage();
-        FilmChunks.beginStage(Minecraft.getInstance());
+        FilmChunks.beginStage();
     }
 
     public static void containerClicked(AbstractContainerMenu menu, int slotIndex, int button, ContainerInput input) {

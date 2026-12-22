@@ -19,21 +19,34 @@ public final class FilmChunks {
     private static final double HALF_VIEW_DEGREES = 80.0D;
 
     private static ClientLevel filmed;
+    private static volatile boolean stageBegan;
 
     private FilmChunks() {
     }
 
     static void beginFilm() {
         filmed = null;
+        stageBegan = false;
     }
 
-    /** The client holds one dimension at a time, so a film that changes it may load until its next stage starts. */
-    static void beginStage(Minecraft client) {
-        filmed = client == null ? null : client.level;
+    /**
+     * The client holds one dimension at a time, so a film that changes it may load until its next stage starts. The test
+     * thread calls this, and only the client thread may read the client.
+     */
+    static void beginStage() {
+        stageBegan = true;
+    }
+
+    private static boolean isFilmed(Minecraft client) {
+        if (stageBegan) {
+            stageBegan = false;
+            filmed = client.level;
+        }
+        return filmed != null && client.level == filmed && client.player != null;
     }
 
     public static void arrived(Minecraft client, int chunkX, int chunkZ) {
-        if (!RuntimeChecks.isFilmActive() || filmed == null || client.level != filmed || client.player == null) {
+        if (!RuntimeChecks.isFilmActive() || !isFilmed(client)) {
             return;
         }
         ChunkPos player = client.player.chunkPosition();
@@ -44,7 +57,7 @@ public final class FilmChunks {
     }
 
     static void checkPresent(Minecraft client) {
-        if (client.level != filmed || client.player == null || RecordingFaults.isNoted(RecordingFaults.Rule.R13)) {
+        if (!isFilmed(client) || RecordingFaults.isNoted(RecordingFaults.Rule.R13)) {
             return;
         }
         ChunkPos player = client.player.chunkPosition();
@@ -53,6 +66,21 @@ public final class FilmChunks {
         if (hole != null) {
             note(hole.x(), hole.z(), player, "is missing");
         }
+    }
+
+    /** Whether the client holds every chunk the server sends to this place, a circle as in ChunkTrackingView. */
+    static boolean isWholeViewLoaded(Minecraft client) {
+        ChunkPos player = client.player.chunkPosition();
+        int radius = client.options.getEffectiveRenderDistance() - 1;
+        for (int x = -radius; x <= radius; x++) {
+            for (int z = -radius; z <= radius; z++) {
+                if (Math.hypot(x, z) <= radius
+                        && client.level.getChunkSource().getChunk(player.x() + x, player.z() + z, false) == null) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     interface Loaded {
@@ -79,11 +107,11 @@ public final class FilmChunks {
         RecordingFaults.note(RecordingFaults.Rule.R13, String.format(Locale.ROOT, "chunk %d, %d %s %d chunks from the"
                 + " player after the first scene had started; load the film's whole area before it and keep it within"
                 + " the view distance", chunkX, chunkZ, what,
-                Math.max(Math.abs(chunkX - player.x()), Math.abs(chunkZ - player.z()))));
+                Math.round(Math.hypot(chunkX - player.x(), chunkZ - player.z()))));
     }
 
     static boolean counts(int x, int z, float yaw, int viewDistance) {
-        int away = Math.max(Math.abs(x), Math.abs(z));
+        double away = Math.hypot(x, z);
         if (away <= AROUND_PLAYER) {
             return true;
         }

@@ -25,16 +25,14 @@ JUMP_DEGREES = 2.0
 SAME_JUMP_MILLIS = 500.0
 # The log rounds a frame's time down to a millisecond.
 LOG_ROUNDING_MILLIS = 1.0
-# A cursor's speed change between two frames, in video pixels a frame, may pass neither limit alone. The first follows
-# the move: its length over its frames squared. A smoothstep glide of 2 or 3 ticks reaches 4.4 to 5.0 of that, and one
-# drawn in straight lines from tick to tick 6.0 to 7.0. The second allows for the corners of a drag.
-CURSOR_JERK = 5.5
+# The share of its top speed a cursor may gain or lose from one frame to the next. Recorded on 22 Dec 2026, eased moves
+# reach 0.23 to 0.36, moves drawn in straight lines from tick to tick 0.39 to 0.71, and one that jumps once a tick 1.
+CURSOR_JERK = 0.4
+# A smaller change, in video pixels a frame, is not seen.
 CURSOR_JERK_PIXELS = 8.5
 CURSOR_REST_PIXELS = 0.01
 # A cursor moved only on game ticks stands still in between, for 2 frames at 60 fps. That is one move, not many.
 CURSOR_REST_MILLIS = 50.0
-# No move of the shared code is shorter, so a jump within a frame or two gets no higher limit.
-FEWEST_MOVE_FRAMES = 4
 # The fastest ride in a film, the legendary Magic Carpet, covers 2.4 blocks a tick.
 TELEPORT_BLOCKS = 4.0
 # The clock's digits are white and the box behind them darkens even a white sky to 111 of 255.
@@ -144,14 +142,10 @@ def cursor_jerks(cursors: list[dict], frame_millis: float) -> list[tuple[float, 
             moves[-1].append((after["time_millis"], x, y))
     found = []
     for move in filter(None, moves):
-        while math.hypot(*move[-1][1:]) <= CURSOR_REST_PIXELS:
-            move.pop()
         steps = [(0.0, 0.0), *((x, y) for _, x, y in move), (0.0, 0.0)]
         changes = [math.dist(first, second) for first, second in zip(steps, steps[1:])]
         jerk = max(changes)
-        frames = max(FEWEST_MOVE_FRAMES, len(move))
-        length = sum(math.hypot(x, y) for x, y in steps)
-        if jerk > max(CURSOR_JERK_PIXELS, CURSOR_JERK * length / frames ** 2):
+        if jerk > max(CURSOR_JERK_PIXELS, CURSOR_JERK * max(math.hypot(x, y) for x, y in steps)):
             found.append((move[min(changes.index(jerk), len(move) - 1)][0], jerk))
     return found
 
