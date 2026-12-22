@@ -15,7 +15,7 @@ gradle.projectsEvaluated {
     def pack = new File(assets, 'shaderpacks/' + fabric.providers.environmentVariable('GALLERY_SHADER').get())
     def roster = new File(fabric.providers.environmentVariable('GALLERY_ROSTER').get())
     def catalog = new JsonSlurper().parse(new File(scripts, 'gallery-worlds.json'))
-    def world = catalog.worlds.find { rootProject.name in it.galleries }
+    def world = catalog.worlds.find { it.galleries.containsKey(rootProject.name) }
     if (!world || !pack.isFile()) throw new GradleException("Missing gallery world for ${rootProject.name} or pack ${pack}")
     def radius = world.pregen.radius_chunks
     def worlds = fabric.providers.environmentVariable('GALLERY_WORLDS').get()
@@ -72,8 +72,9 @@ gradle.projectsEvaluated {
         if (log.lastModified() < started || !log.readLines().any {
             it.contains('Gallery: imported ') && it.endsWith("Voxy=${radius} Iris=${pack.name}")
         }) throw new GradleException("No successful GalleryTerrain import in ${log}")
-        if (names.empty || requested && !names.containsAll(requested)) {
-            throw new GradleException("Missing gallery captures: requested ${requested ?: 'every shot'}, produced ${names}")
+        def pictures = world.galleries[rootProject.name]
+        if (requested ? names != requested as Set : names.size() != pictures) {
+            throw new GradleException("Expected ${requested ?: "the ${pictures} pictures that gallery-worlds.json lists for ${rootProject.name}"}, produced ${names}")
         }
         logger.lifecycle("Gallery captures: ${names}")
     }

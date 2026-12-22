@@ -788,7 +788,7 @@ Then run this from the mod checkout on a headless gamescope display:
 ./gradlew -I ../MinecraftModConventions/scripts/gallery.init.gradle :fabric:captureGallery
 ```
 
-`-PgalleryShots` takes comma-separated shot names without `.png`. Without it the task takes every store picture. The task checks the seed, active pack, render distances, chat width, import log and fresh screenshots before reporting success.
+`-PgalleryShots` takes comma-separated shot names without `.png`, and a before picture brings its after picture along. Without it the task takes every store picture. The task checks the seed, active pack, render distances, chat width, import log and fresh screenshots before reporting success.
 
 ### Standard nine-slot hotbar
 

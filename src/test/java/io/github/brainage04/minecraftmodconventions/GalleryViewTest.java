@@ -7,8 +7,8 @@ import org.junit.jupiter.api.Test;
 
 final class GalleryViewTest {
     private static final double TOLERANCE = 1.0E-4D;
-    // Mth.sin reads a table of 65536 steps, 0.0055 degrees each (Mth.java:31-51).
-    private static final double TABLE_TOLERANCE = 0.01D;
+    // Mth.sin reads a table with 65536 steps to a turn.
+    private static final double SINE_STEP_DEGREES = 360.0D / 65536.0D;
 
     @Test
     void offsetsFollowTheWayTheViewFaces() {
@@ -20,7 +20,7 @@ final class GalleryViewTest {
     void turningTowardsAPointAheadOfAViewGivesItsYaw() {
         for (float yaw : new float[] {-90.0F, -45.0F, 0.0F, 45.0F, 90.0F}) {
             GalleryView view = new GalleryView(12.5D, 70.0D, -8.5D, yaw, 0.0F);
-            assertEquals(yaw, GalleryView.yawTowards(view.position(), view.at(10.0D, 0.0D, 0.0D)), TABLE_TOLERANCE);
+            assertEquals(yaw, GalleryView.yawTowards(view.position(), view.at(10.0D, 0.0D, 0.0D)), SINE_STEP_DEGREES);
         }
     }
 

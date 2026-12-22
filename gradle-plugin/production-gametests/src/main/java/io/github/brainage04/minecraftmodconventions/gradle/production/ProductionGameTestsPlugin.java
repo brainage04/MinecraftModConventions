@@ -70,7 +70,8 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
         if (gameTest != null) {
             registerRecordingSourceSet(project, gameTest);
         }
-        if (!extension.getIncludeClient().get() && !extension.getIncludeServer().get()) {
+        if (!extension.getIncludeClient().get() && !extension.getIncludeServer().get()
+                && project.findProperty(GALLERY_ENTRYPOINT_PROPERTY) == null) {
             return;
         }
 

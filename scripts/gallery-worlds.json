@@ -7,9 +7,7 @@
       "id": "frozen-icy-cliff-falls",
       "archetype": "1-frozen",
       "seed": "-6754240583840597428",
-      "galleries": [
-        "IceSkates"
-      ],
+      "galleries": {"IceSkates": 5},
       "biome_anchor": {
         "x": 16,
         "z": 80,
@@ -60,16 +58,7 @@
       "id": "clearing-frozen-peak-ring",
       "archetype": "2-clearing",
       "seed": "975447",
-      "galleries": [
-        "MagicCarpet",
-        "SimpleTPA",
-        "BrainageHUD",
-        "SpawnCommands",
-        "SimpleHomes",
-        "SmartTrades",
-        "FloodedEnd",
-        "Telekinesis"
-      ],
+      "galleries": {"MagicCarpet": 6, "SimpleTPA": 5, "BrainageHUD": 5, "SpawnCommands": 0, "SimpleHomes": 0, "SmartTrades": 0, "FloodedEnd": 0, "Telekinesis": 0},
       "biome_anchor": {
         "x": 0,
         "z": 0,
@@ -120,9 +109,7 @@
       "id": "cliff-open-lush-arc",
       "archetype": "3-cliff-ore",
       "seed": "-1940305225479694039",
-      "galleries": [
-        "VeinMiner"
-      ],
+      "galleries": {"VeinMiner": 4},
       "biome_anchor": {
         "x": 55,
         "z": 64,
@@ -206,9 +193,7 @@
       "id": "valley-range-around-ocean",
       "archetype": "4-mountain-coast",
       "seed": "-7800234554605696708",
-      "galleries": [
-        "AcceleratedDamage"
-      ],
+      "galleries": {"AcceleratedDamage": 4},
       "biome_anchor": {
         "x": 164,
         "z": -9,
