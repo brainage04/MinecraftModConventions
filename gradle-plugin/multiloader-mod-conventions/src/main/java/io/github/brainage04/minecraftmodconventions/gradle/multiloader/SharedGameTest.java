@@ -73,6 +73,10 @@ record SharedGameTest(String type, String method, Map<String, String> settings) 
         if (!tokens.get(index).is("void") || !modifiers.contains("public") || !modifiers.contains("static")) {
             throw fault(file, tokens.get(index), "must be the last annotation of a public static void method");
         }
+        int parameter = index + (tokens.get(index + 3).is("final") ? 4 : 3);
+        if (!tokens.get(parameter).is("GameTestHelper") || !tokens.get(parameter + 2).is(")")) {
+            throw fault(file, tokens.get(index + 1), "needs a method that takes only a GameTestHelper");
+        }
         return new SharedGameTest(enclosingType(file, tokens, mark), tokens.get(index + 1).text(), settings);
     }
 

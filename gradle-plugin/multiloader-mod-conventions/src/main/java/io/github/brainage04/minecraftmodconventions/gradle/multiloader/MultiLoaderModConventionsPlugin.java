@@ -27,9 +27,11 @@ import org.gradle.api.JavaVersion;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
+import org.gradle.api.artifacts.ArtifactRepositoryContainer;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ProjectDependency;
 import org.gradle.api.artifacts.dsl.RepositoryHandler;
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.plugins.BasePluginExtension;
 import org.gradle.api.plugins.JavaPluginExtension;
@@ -151,9 +153,15 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
 
     private static void configureRepositories(Project project) {
         RepositoryHandler repositories = project.getRepositories();
-        // The Maven hosts below have all of these. Asking Central too counts towards its download limit.
-        repositories.mavenCentral(repository -> repository.content(content ->
-                List.of("net.fabricmc", "net.neoforged", "dev.architectury").forEach(content::excludeGroupAndSubgroups)));
+        // The Maven hosts below have all of these. Asking Central too counts towards its download limit. Loom adds a
+        // Central of its own, which Gradle names MavenRepo2.
+        repositories.withType(MavenArtifactRepository.class).configureEach(repository -> {
+            if (repository.getName().startsWith(ArtifactRepositoryContainer.DEFAULT_MAVEN_CENTRAL_REPO_NAME)) {
+                repository.content(content -> List.of("net.fabricmc", "net.neoforged", "dev.architectury")
+                        .forEach(content::excludeGroupAndSubgroups));
+            }
+        });
+        repositories.mavenCentral();
         repositories.maven(repository -> {
             repository.setName("FabricMC");
             repository.setUrl("https://maven.fabricmc.net/");

@@ -56,6 +56,8 @@ class SharedGameTestTest {
                 "@ServerGameTest public void instance(GameTestHelper helper) {}",
                 "@ServerGameTest(maxTicks = LIMIT) public static void constant(GameTestHelper helper) {}",
                 "class Nested { @ServerGameTest public static void nested(GameTestHelper helper) {} }",
+                "@ServerGameTest public static void bare() {} static void bare(GameTestHelper helper) {}",
+                "@ServerGameTest public static void two(GameTestHelper helper, int size) {}",
                 "@ServerGameTest(ticks = 20) public static void misspelt(GameTestHelper helper) {}")) {
             GradleException fault = assertThrows(GradleException.class,
                     () -> SharedGameTest.read("Tests.java", "class Tests {\n" + test + "\n}"));
