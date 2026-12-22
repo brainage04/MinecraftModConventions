@@ -33,6 +33,8 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
               - an injection callback is named `target$purpose`, such as `update$head`
               - a method of a `...Extension` interface starts with `modid$`; an ordinary utility interface keeps plain names
               - an internal id is lowercase with underscores between words, as vanilla's are
+            Text shown to players says what a setting does and never names its config key. Only the config command, its \
+            help lines, log lines and exceptions may name keys.
             `// convention: <reason>` on the line, or on the line above it, silences it; a marker without a reason still reports. \
             Fastutil candidates only warn.""";
 
@@ -41,6 +43,14 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
     @IgnoreEmptyDirectories
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getSources();
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getConfigSources();
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getLanguageFiles();
 
     @Input
     public abstract Property<String> getModId();
@@ -53,15 +63,23 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
 
     @TaskAction
     public void check() throws IOException {
-        CodeConventionsScanner scanner = new CodeConventionsScanner(getModId().get());
+        List<String> configSources = new ArrayList<>();
+        for (File file : SourceCheckSupport.sortedJavaFiles(getConfigSources())) {
+            configSources.add(Files.readString(file.toPath(), StandardCharsets.UTF_8));
+        }
+        CodeConventionsScanner scanner =
+                new CodeConventionsScanner(getModId().get(), ConfigKeys.read(configSources));
         Path projectDir = Path.of(getProjectDirectory().get());
-        List<File> files = SourceCheckSupport.sortedJavaFiles(getSources());
+        List<File> files = new ArrayList<>(SourceCheckSupport.sortedJavaFiles(getSources()));
+        List<File> languageFiles = getLanguageFiles().getFiles().stream().sorted().toList();
+        files.addAll(languageFiles);
         List<String> failures = new ArrayList<>();
         List<String> hints = new ArrayList<>();
         for (File file : files) {
             String path = projectDir.relativize(file.toPath().toAbsolutePath()).toString();
+            List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
             for (CodeConventionsScanner.Finding finding
-                    : scanner.scan(Files.readAllLines(file.toPath(), StandardCharsets.UTF_8))) {
+                    : languageFiles.contains(file) ? scanner.scanLanguageFile(lines) : scanner.scan(lines)) {
                 String hit = "  " + path + ":" + finding.line() + ": [" + finding.rule() + "] " + finding.message()
                         + (finding.missingReason() ? "  (the convention opt-out needs a reason)" : "");
                 (finding.rule().isHint() ? hints : failures).add(hit);
