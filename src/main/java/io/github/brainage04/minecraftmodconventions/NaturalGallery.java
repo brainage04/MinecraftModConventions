@@ -18,6 +18,8 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ParticleStatus;
@@ -30,6 +32,7 @@ import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
@@ -294,17 +297,24 @@ public final class NaturalGallery {
     }
 
     public void waitForHands() {
-        record Hand(int entityId, ItemStack stack) {
+        record Hand(int entityId, Tag item) {
         }
         List<Hand> hands = server.computeOnServer(_ -> bots.stream()
                 .filter(bot -> !bot.player().isSpectator())
                 .peek(GalleryBot::sync)
                 .map(GalleryBot::player)
-                .map(player -> new Hand(player.getId(), player.getMainHandItem().copy()))
+                .map(player -> new Hand(player.getId(), saved(player)))
                 .toList());
         context.waitFor(client -> hands.stream().allMatch(hand ->
                 client.level.getEntity(hand.entityId()) instanceof AbstractClientPlayer player
-                        && ItemStack.matches(player.getMainHandItem(), hand.stack())), SYNC_TIMEOUT_TICKS);
+                        && saved(player).equals(hand.item())), SYNC_TIMEOUT_TICKS);
+    }
+
+    /** Server and client have their own enchantment registries, so only the saved form of an item compares. */
+    private static Tag saved(Player player) {
+        return ItemStack.OPTIONAL_CODEC.encodeStart(
+                player.registryAccess().createSerializationContext(NbtOps.INSTANCE), player.getMainHandItem())
+                .getOrThrow();
     }
 
     public void settle() {
