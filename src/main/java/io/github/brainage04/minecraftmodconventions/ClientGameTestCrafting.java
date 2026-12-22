@@ -75,7 +75,7 @@ public final class ClientGameTestCrafting {
         context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_RIGHT);
         try {
             context.waitTick();
-            follow(context, new CursorPath(centres, TICKS_PER_CELL * centres.size()));
+            follow(context, CursorPath.smooth(centres, TICKS_PER_CELL * centres.size()));
         } finally {
             context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_RIGHT);
         }
