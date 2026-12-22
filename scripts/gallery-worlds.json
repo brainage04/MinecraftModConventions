@@ -65,7 +65,8 @@
         "SimpleTPA",
         "BrainageHUD",
         "SpawnCommands",
-        "SimpleHomes"
+        "SimpleHomes",
+        "SmartTrades"
       ],
       "biome_anchor": {
         "x": 0,

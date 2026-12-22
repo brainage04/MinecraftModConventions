@@ -51,7 +51,8 @@ public final class GalleryCamp {
         return pillow;
     }
 
-    private static void levelGround(ServerLevel level, BlockPos middle, BlockState ground) {
+    /** Replaces the ground and clears the air of a square around the middle, up to 4 blocks away. */
+    public static void levelGround(ServerLevel level, BlockPos middle, BlockState ground) {
         for (BlockPos pos : BlockPos.betweenClosed(
                 middle.offset(-FLOOR_RADIUS, -1, -FLOOR_RADIUS),
                 middle.offset(FLOOR_RADIUS, HEADROOM, FLOOR_RADIUS))) {
