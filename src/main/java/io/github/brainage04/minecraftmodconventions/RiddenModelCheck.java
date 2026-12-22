@@ -4,9 +4,12 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.function.Function;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.model.Model;
+import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.block.MovingBlockRenderState;
@@ -33,8 +36,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.joml.Quaternionf;
 
 /**
- * R9: draws every ridden entity's model into nothing and finds the vertex deepest under the ground below the entity.
- * The hitbox can't show this, because a renderer may bend or tilt the model.
+ * R9: draws the model of every ridden entity and every rider into nothing and finds the vertex deepest under the ground
+ * below it. The hitbox can't show this, because a renderer may bend or tilt the model.
  */
 final class RiddenModelCheck implements SubmitNodeCollector, VertexConsumer {
     private static final double DEEPEST_ALLOWED = 1.0D / 16.0D;
@@ -44,6 +47,7 @@ final class RiddenModelCheck implements SubmitNodeCollector, VertexConsumer {
     private static final int NO_OVERLAY = 0;
     private static final int WHITE = -1;
 
+    private static Set<String> partsInGround = Set.of();
     private static double stageDepth;
     private static String stageDeepest;
 
@@ -57,18 +61,24 @@ final class RiddenModelCheck implements SubmitNodeCollector, VertexConsumer {
     static void measure(Minecraft client) {
         RiddenModelCheck check = null;
         for (Entity entity : client.level.entitiesForRendering()) {
-            if (!entity.isVehicle() || entity.isInvisible()) {
+            if (!entity.isVehicle() && !entity.isPassenger() || entity.isInvisible()) {
                 continue;
             }
             check = check == null ? new RiddenModelCheck() : check;
             double depth = check.depthOf(client.getEntityRenderDispatcher(), entity);
             if (depth > stageDepth) {
                 stageDepth = depth;
-                stageDeepest = String.format(Locale.ROOT, "the model of the ridden %s goes %.2f blocks into the ground"
-                        + " at (%.2f, %.2f, %.2f)", entity.getType().toShortString(), depth, entity.getX(),
+                stageDeepest = String.format(Locale.ROOT, "the model of the %s %s goes %.2f blocks into the ground"
+                        + " at (%.2f, %.2f, %.2f)", entity.isVehicle() ? "ridden" : "riding",
+                        entity.getType().toShortString(), depth, entity.getX(),
                         entity.getY(), entity.getZ());
             }
         }
+    }
+
+    /** The named model parts may touch the ground for the rest of the take. Everything else still counts. */
+    static void allowPartsInGround(Set<String> names) {
+        partsInGround = Set.copyOf(names);
     }
 
     static String stageFault() {
@@ -120,7 +130,14 @@ final class RiddenModelCheck implements SubmitNodeCollector, VertexConsumer {
     public <S> void submitModel(Model<? super S> model, S state, PoseStack poseStack, RenderType renderType,
             int lightCoords, int overlayCoords, int tintedColor, UvMapping uvMapping, int outlineColor) {
         model.setupAnim(state);
-        model.renderToBuffer(poseStack, this, FULL_LIGHT, NO_OVERLAY, WHITE);
+        Function<String, ModelPart> parts = model.root().createPartLookup();
+        List<ModelPart> hidden = partsInGround.stream().map(parts).filter(part -> part != null && part.visible).toList();
+        hidden.forEach(part -> part.visible = false);
+        try {
+            model.renderToBuffer(poseStack, this, FULL_LIGHT, NO_OVERLAY, WHITE);
+        } finally {
+            hidden.forEach(part -> part.visible = true);
+        }
     }
 
     @Override

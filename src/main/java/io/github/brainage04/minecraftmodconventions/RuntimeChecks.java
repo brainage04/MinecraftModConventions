@@ -3,7 +3,9 @@ package io.github.brainage04.minecraftmodconventions;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Set;
 import java.util.StringJoiner;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongConsumer;
@@ -80,6 +82,7 @@ public final class RuntimeChecks {
 
     static void beginFilm() {
         checks = new StageChecks();
+        RiddenModelCheck.allowPartsInGround(Set.of());
         explicitSeen = false;
         captionSpanOpen = false;
         failureAtWorldClear = null;
@@ -288,6 +291,13 @@ public final class RuntimeChecks {
         }
         checks.allowSetting(setting, forTake);
         RecordingEvents.settingOptOut(forTake ? null : checks.stage(), setting.id(), reason);
+    }
+
+    static void allowPartsInGround(Set<String> parts, String reason) {
+        if (active) {
+            RiddenModelCheck.allowPartsInGround(parts);
+            RecordingEvents.settingOptOut(null, "R9 " + String.join(" ", new TreeSet<>(parts)), reason);
+        }
     }
 
     static void open(String id, StageOptions options) {
