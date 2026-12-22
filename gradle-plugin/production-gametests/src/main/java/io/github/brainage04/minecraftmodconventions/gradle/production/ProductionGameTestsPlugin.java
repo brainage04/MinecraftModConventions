@@ -76,6 +76,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
 
         addProductionFabricApiDependency(project, extension);
         Configuration runtimeLibraries = createProductionRuntimeLibraries(project, extension);
+        registerGallery(project, runtimeLibraries);
         TaskProvider<Jar> gameTestJar = registerProductionGameTestJar(project);
         TaskProvider<PrepareProductionGameTestRunsTask> prepareRuns =
                 registerPrepareProductionGameTestRuns(project, extension);
@@ -98,7 +99,6 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     runtimeLibraries
             );
             productionTasks.add(clientRun);
-            registerGallery(project, runtimeLibraries);
             registerVanillaServerClientGameTest(project, extension, gameTestJar, prepareRuns, runtimeLibraries, clientRun);
         }
 

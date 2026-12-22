@@ -260,6 +260,7 @@ public final class NaturalGallery {
     /** Turns the viewer to the entity where the client draws it, this far above its feet. */
     public void aimAt(Entity target, double height) {
         int id = target.getId();
+        context.waitFor(client -> client.level.getEntity(id) != null, SYNC_TIMEOUT_TICKS);
         GalleryView aim = context.computeOnClient(client -> {
             Vec3 eye = client.player.getEyePosition();
             Vec3 point = client.level.getEntity(id).position().add(0.0D, height, 0.0D);
