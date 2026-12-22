@@ -22,7 +22,7 @@ public record GalleryView(Vec3 position, float yaw, float pitch) {
     }
 
     public static float yawTowards(Vec3 from, Vec3 to) {
-        return (float) Math.toDegrees(Math.atan2(to.z - from.z, to.x - from.x)) - QUARTER_TURN;
+        return Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(to.z - from.z, to.x - from.x)) - QUARTER_TURN);
     }
 
     public static float pitchTowards(Vec3 from, Vec3 to) {
