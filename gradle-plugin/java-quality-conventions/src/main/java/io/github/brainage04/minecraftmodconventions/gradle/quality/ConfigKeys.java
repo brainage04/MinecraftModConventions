@@ -395,7 +395,7 @@ public final class ConfigKeys {
         if (!visit.shown() || token.kind() != Kind.IDENT || tokens.get(index + 1).is(".")) {
             return;
         }
-        boolean local = visit.method().locals.contains(token.text()) && !tokens.get(index + 1).is("(");
+        boolean local = isLocal(tokens, visit) && !tokens.get(index + 1).is("(");
         Optional<String> scope = local ? Optional.of(visit.names().scope())
                 : receiverScope(tokens, index, visit.names());
         if (scope.isEmpty()) {
@@ -405,12 +405,17 @@ public final class ConfigKeys {
             shown.add(methodKey(scope.get(), token.text()));
             return;
         }
-        shown.add(variableKey(visit.method(), scope.get(), token.text()));
+        shown.add(local ? variableKey(visit.method(), scope.get(), token.text()) : scope.get() + "." + token.text());
         Integer parameter = visit.method().textParameters.get(token.text());
-        if (parameter != null) {
+        if (local && parameter != null) {
             shownArguments.computeIfAbsent(methodKey(visit.names().scope(), visit.method().name), _ -> new HashSet<>())
                     .add(parameter);
         }
+    }
+
+    private static boolean isLocal(List<Token> tokens, Visit visit) {
+        return visit.method().locals.contains(tokens.get(visit.index()).text())
+                && !tokens.get(visit.index() - 1).is(".");
     }
 
     private Optional<String> receiverScope(List<Token> tokens, int index, Names names) {
@@ -433,7 +438,7 @@ public final class ConfigKeys {
             }
             if (token.kind() == Kind.STRING) {
                 mentionIn(token.text()).ifPresent(key -> mentions.add(new Mention(token.line(), key)));
-            } else if (visit.index() >= 2 && !visit.method().locals.contains(token.text())) {
+            } else if (visit.index() >= 2 && !isLocal(tokens, visit)) {
                 String type = tokens.get(visit.index() - 1).is(".") ? tokens.get(visit.index() - 2).text()
                         : visit.names().staticImports().get(token.text());
                 String key = constants.get(type + "." + token.text());

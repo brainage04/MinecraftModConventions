@@ -180,6 +180,29 @@ class ConfigKeysTest {
         assertEquals(List.of(), lines(keys, unrelated));
     }
 
+    @Test
+    void aLocalHidesOnlyTheUnqualifiedName() {
+        String keyNames = """
+                class Keys {
+                    static final String autoAccept = "auto_accept";
+                    static final String hint = "Turn on auto_accept first";
+                }
+                """;
+        String caller = """
+                class Caller {
+                    void reply(boolean autoAccept, String hint) {
+                        FEEDBACK.success(source, "Instant: %s", autoAccept);
+                        FEEDBACK.success(source, Keys.autoAccept);
+                        FEEDBACK.success(source, Keys.hint);
+                    }
+                }
+                """;
+        ConfigKeys keys = ConfigKeys.read(List.of(CONFIG, keyNames, caller));
+
+        assertEquals(List.of(4), lines(keys, caller));
+        assertEquals(List.of(2, 3), lines(keys, keyNames));
+    }
+
     private static List<Integer> lines(ConfigKeys keys, String source) {
         return keys.inPlayerText(JavaTokens.lex(source).tokens()).stream().map(ConfigKeys.Mention::line).toList();
     }
