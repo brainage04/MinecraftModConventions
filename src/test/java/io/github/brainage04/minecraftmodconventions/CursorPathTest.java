@@ -56,9 +56,9 @@ class CursorPathTest {
     }
 
     @Test
-    void aDragThatTurnsBackTakesLongerThanAStraightOneOfTheSameLength() {
-        List<Vec2> turning = List.of(1, 2, 3, 2, 5).stream().map(CursorPathTest::centre).toList();
-        assertTrue(CursorPath.smooth(turning, 10).ticks() > 10);
+    void aDragThatTurnsBackOverTheCentreGetsMoreTicksAndAStraightOneDoesNot() {
+        List<Vec2> turning = List.of(2, 5, 4, 5, 8, 5, 6).stream().map(CursorPathTest::centre).toList();
+        assertEquals(15, CursorPath.smooth(turning, 14).ticks());
         List<Vec2> straight = List.of(1, 2, 3).stream().map(CursorPathTest::centre).toList();
         assertEquals(6, CursorPath.smooth(straight, 6).ticks());
     }
