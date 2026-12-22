@@ -965,6 +965,39 @@ ClientGameTestServers.withDedicatedServer(context, "Example GameTest",
 
 The harness starts the server, connects the client, and always disconnects, finishes the recording and stops the server, even when the callback fails. The optional `beforeJoin` callback (also with a `Properties` argument) runs after the server has started and before the client connects; a recording is trimmed to start 0.5 s (`GTR_RECORDING_PRE_PADDING_SECONDS`) before the first world tick, so setup done there (blocks, entities, game rules, teams) never shows. To place the client player, set the world spawn there: `minecraftServer.setRespawnData(LevelData.RespawnData.of(Level.OVERWORLD, pos, yaw, pitch))` plus `GameRules.RESPAWN_RADIUS` set to `0` puts a new player on that block, facing that way. A player that joins in `beforeJoin` (a Carpet fake player) takes a slot, so raise `max-players` in the properties for it. Java helpers live in `io.github.brainage04.minecraftmodconventions`.
 
+### UI checks
+
+`UiChecks` opens a mod's screens and HUD elements at every GUI scale that fits a 1920x1080 window and in the game's default 854x480 window. It reads the bounds of the widgets and the drawn text, and reports:
+
+- rows that do not start and end where the other rows do
+- gaps between neighbours that differ
+- right-hand buttons of different widths
+- text that is cut off, overlaps something or leaves the screen
+- a HUD element that moves or resizes when only its numbers change
+- a screen that moves by itself in the first second and has no setting that turns motion off
+
+A mod registers its screens and HUD elements once, in a client GameTest that is already in a world:
+
+```java
+UiChecks.forMod("example")
+        .screen("Waypoints", () -> new WaypointsScreen(null))
+        // a screen that only the server or a key can open
+        .screenOpenedBy("Shop", context -> openShop(context, server))
+        // widgets the mod adds to one of the game's screens: only these are judged
+        .vanillaScreen("Trading", context -> openTrades(context, server), widget -> isMine(widget))
+        // each step changes numbers and leaves the words alone
+        .hud("Position", graphics -> hud.render(graphics), context -> server.runCommand("tp @a 1234 64 1234"))
+        // sets the mod's own option, where false turns motion off
+        .motionSetting(on -> config.animations = on)
+        .run(context);
+```
+
+Findings are warnings: the log names each one with its size in GUI units, and `ui-checks/<mod id>/report.md` in the client's run directory lists them with a marked screenshot each. The report ends with what the check saw on each screen, so a HUD element that drew nothing stands out. `.failOnFindings()` turns the findings into a failed test.
+
+The game's own look is never a finding. Its screens, its option lists and screens built by Cloth Config or YACL are skipped, and centred buttons of the game's standard widths (120, 150 and 200) or square icon buttons may be narrower than the rows above them. A gap of 12 or more counts as the space between two sections and may differ.
+
+`./gradlew uiChecksFixture` runs the checks on one bad and one good case each (it needs `xvfb-run`).
+
 ### Vanilla-server checks
 
 A client mod that registers items must still let its players join servers without it: a creative player who takes one of its items there sends an item id the server cannot decode, and the server drops them (`Failed to decode packet 'serverbound/minecraft:set_creative_mode_slot'`). `:fabric:runVanillaServerClientGameTest` runs the production client GameTests against a real vanilla server, and `VanillaServerClientGameTests` gives them the checks. To opt in, add a client GameTest and its entrypoint (`fabric/src/gametest`):

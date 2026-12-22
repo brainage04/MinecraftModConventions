@@ -43,12 +43,16 @@ final class OverlayStillness {
 
     static void drawn(Frame frame) {
         Frame before = LAST.put(frame.overlay, frame);
-        if (before != null && before.shown.compareTo(frame.shown) == 0) {
+        if (before != null) {
             RecordingFaults.note(RecordingFaults.Rule.R15, movement(before, frame));
         }
     }
 
-    private static String movement(Frame before, Frame after) {
+    /** What moved between two frames that differ in nothing but numbers, or null. */
+    static String movement(Frame before, Frame after) {
+        if (before.shown.compareTo(after.shown) != 0) {
+            return null;
+        }
         if (!Arrays.equals(before.box, after.box)) {
             return String.format(Locale.ROOT, "the box of the %s went from %s to %s (x, y, width, height) while only its"
                     + " numbers changed", after.overlay, Arrays.toString(before.box), Arrays.toString(after.box));

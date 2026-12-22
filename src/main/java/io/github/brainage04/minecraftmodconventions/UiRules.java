@@ -1,0 +1,365 @@
+package io.github.brainage04.minecraftmodconventions;
+
+import io.github.brainage04.minecraftmodconventions.UiLayout.Box;
+import io.github.brainage04.minecraftmodconventions.UiLayout.Group;
+import io.github.brainage04.minecraftmodconventions.UiLayout.Kind;
+import io.github.brainage04.minecraftmodconventions.UiLayout.Shape;
+import io.github.brainage04.minecraftmodconventions.UiLayout.Text;
+import io.github.brainage04.minecraftmodconventions.UiLayout.Widget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.network.chat.CommonComponents;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
+
+/** The layout rules, on bounds alone. Every number in a message is in GUI units. */
+final class UiRules {
+    /** A gap from this size on separates two blocks, so it need not match the gaps inside a block. */
+    static final int SECTION_GAP = 12;
+    /** A text's bounds include its shadow, which is one unit to the right and below. */
+    private static final int SHADOW = 1;
+    private static final Set<Integer> VANILLA_WIDTHS = Set.of(Button.SMALL_WIDTH, Button.DEFAULT_WIDTH, Button.BIG_WIDTH);
+
+    private UiRules() {
+    }
+
+    enum Rule {
+        ROW_EDGES("rows with different edges"),
+        GAPS("uneven gaps"),
+        RIGHT_BUTTONS("right-hand buttons of different widths"),
+        TEXT("text cut off, overlapping or off the screen"),
+        NUMBERS("moves when only its numbers change"),
+        MOTION("moves with no setting to turn it off");
+
+        final String title;
+
+        Rule(String title) {
+            this.title = title;
+        }
+    }
+
+    /** {@code subject} names what is wrong without any measurement, so that one fault at five GUI scales stays one fault. */
+    record Finding(Rule rule, String subject, String message, List<Box> boxes) {
+    }
+
+    private record Row(List<Widget> widgets, List<Text> labels) {
+        Box box() {
+            return widgets.stream().map(Widget::box).reduce(Box::and).orElseThrow();
+        }
+
+        int left() {
+            return Math.min(box().x(), labels.stream().mapToInt(label -> label.whole().x()).min().orElse(Integer.MAX_VALUE));
+        }
+
+        /** A text ends where its words end, so only a widget can miss the right edge. */
+        boolean endsInText() {
+            return labels.stream().anyMatch(label -> label.whole().right() > box().right());
+        }
+
+        boolean hasLabelBetween(Widget left, Widget right) {
+            return labels.stream().anyMatch(label -> label.whole().x() >= left.box().x() && label.whole().x() < right.box().x());
+        }
+
+        String name() {
+            return "\"" + widgets.stream().map(Widget::label).collect(Collectors.joining(" | ")) + "\"";
+        }
+    }
+
+    static List<Finding> judge(UiLayout layout) {
+        List<Finding> findings = new ArrayList<>();
+        for (Group group : layout.groups()) {
+            if (!group.vanilla()) {
+                List<Row> rows = rows(group, layout);
+                edges(rows, layout.width(), findings);
+                gaps(rows, layout, findings);
+                rightButtons(rows, findings);
+            }
+        }
+        texts(layout, findings);
+        return findings;
+    }
+
+    private static List<Row> rows(Group group, UiLayout layout) {
+        List<Row> rows = new ArrayList<>();
+        group.widgets().stream()
+                .filter(widget -> widget.fromMod() && widget.kind() != Kind.TEXT)
+                .sorted(Comparator.comparingInt((Widget widget) -> widget.box().y()).thenComparingInt(widget -> widget.box().x()))
+                .forEach(widget -> {
+                    Row last = rows.isEmpty() ? null : rows.getLast();
+                    if (last == null || widget.box().middleY() >= last.box().bottom()) {
+                        last = new Row(new ArrayList<>(), new ArrayList<>());
+                        rows.add(last);
+                    }
+                    last.widgets().add(widget);
+                });
+        for (Row row : rows) {
+            row.widgets().sort(Comparator.comparingInt(widget -> widget.box().x()));
+            for (Text text : layout.texts()) {
+                int middle = text.whole().middleY();
+                if (text.fromMod() && text.isFree() && middle >= row.box().y() && middle < row.box().bottom()
+                        && group.box().holdsMiddleOf(text.shown())) {
+                    row.labels().add(text);
+                }
+            }
+        }
+        return rows;
+    }
+
+    private static void edges(List<Row> allRows, int screenWidth, List<Finding> findings) {
+        List<Row> rows = allRows.stream().filter(row -> !isVanillaCentred(row, screenWidth)).toList();
+        if (rows.size() < 2) {
+            return;
+        }
+        int left = mostCommon(rows.stream().map(Row::left).toList(), Comparator.reverseOrder());
+        List<Integer> ends = rows.stream().filter(row -> !row.endsInText()).map(row -> row.box().right()).toList();
+        int right = ends.isEmpty() ? 0 : mostCommon(ends, Comparator.naturalOrder());
+        for (Row row : rows) {
+            int off = row.left() - left;
+            int offRight = row.endsInText() ? 0 : row.box().right() - right;
+            if (off != 0 || offRight != 0) {
+                findings.add(new Finding(Rule.ROW_EDGES, row.name(), "row %s spans x %d to %d, the other rows %d to %d (off by %d and %d)"
+                        .formatted(row.name(), row.left(), row.box().right(), left, right, off, offRight), List.of(row.box())));
+            }
+        }
+    }
+
+    /** The game centres buttons of its standard widths, and rows of square icon buttons, under a column of any width. */
+    private static boolean isVanillaCentred(Row row, int screenWidth) {
+        Box box = row.box();
+        return Math.abs(box.x() + box.right() - screenWidth) <= 1 && row.labels().isEmpty()
+                && row.widgets().stream().allMatch(widget -> widget.kind() == Kind.BUTTON
+                        && (VANILLA_WIDTHS.contains(widget.box().width()) || widget.box().width() == widget.box().height()));
+    }
+
+    private record Gap(int size, String between, Box box) {
+    }
+
+    private static void gaps(List<Row> rows, UiLayout layout, List<Finding> findings) {
+        List<Gap> down = new ArrayList<>();
+        for (int index = 0; index < rows.size(); index++) {
+            Row row = rows.get(index);
+            List<Gap> across = new ArrayList<>();
+            for (int next = 1; next < row.widgets().size(); next++) {
+                Widget left = row.widgets().get(next - 1);
+                Widget right = row.widgets().get(next);
+                if (!row.hasLabelBetween(left, right)) {
+                    across.add(new Gap(right.box().x() - left.box().right(),
+                            "\"%s\" and \"%s\"".formatted(left.label(), right.label()), left.box().and(right.box())));
+                }
+            }
+            uneven("side by side", across, findings);
+            // The game pins the last buttons to the bottom of the screen, however far the rows above reach.
+            boolean pinned = index == rows.size() - 1 && isVanillaCentred(row, layout.width());
+            if (index > 0 && !pinned) {
+                Row above = rows.get(index - 1);
+                int top = above.box().bottom();
+                int bottom = row.box().y();
+                boolean textBetween = layout.texts().stream()
+                        .anyMatch(text -> text.isFree() && text.whole().middleY() >= top && text.whole().middleY() < bottom);
+                if (!textBetween) {
+                    down.add(new Gap(bottom - top, above.name() + " and " + row.name(), above.box().and(row.box())));
+                }
+            }
+        }
+        uneven("above each other", down, findings);
+    }
+
+    private static void uneven(String direction, List<Gap> all, List<Finding> findings) {
+        List<Gap> gaps = all.stream().filter(gap -> gap.size() < SECTION_GAP).toList();
+        if (gaps.size() < 2) {
+            return;
+        }
+        int usual = mostCommon(gaps.stream().map(Gap::size).toList(), Comparator.reverseOrder());
+        for (Gap gap : gaps) {
+            if (gap.size() != usual) {
+                findings.add(new Finding(Rule.GAPS, gap.between(), "the gap between %s is %d, the other gaps %s are %d"
+                        .formatted(gap.between(), gap.size(), direction, usual), List.of(gap.box())));
+            }
+        }
+    }
+
+    private static void rightButtons(List<Row> rows, List<Finding> findings) {
+        Map<Integer, List<Widget>> byWidth = new TreeMap<>();
+        for (Row row : rows) {
+            Widget last = row.widgets().getLast();
+            Widget before = row.widgets().size() > 1 ? row.widgets().get(row.widgets().size() - 2) : null;
+            boolean standsApart = before == null
+                    ? row.labels().stream().anyMatch(label -> label.whole().x() < last.box().x())
+                    : row.hasLabelBetween(before, last) || last.box().x() - before.box().right() >= SECTION_GAP;
+            if (last.kind() == Kind.BUTTON && standsApart && !row.endsInText()) {
+                byWidth.computeIfAbsent(last.box().width(), _ -> new ArrayList<>()).add(last);
+            }
+        }
+        if (byWidth.size() > 1) {
+            String widths = byWidth.entrySet().stream()
+                    .map(entry -> "%d (%s)".formatted(entry.getKey(), names(entry.getValue())))
+                    .collect(Collectors.joining(", "));
+            List<Widget> buttons = byWidth.values().stream().flatMap(List::stream).toList();
+            findings.add(new Finding(Rule.RIGHT_BUTTONS, names(buttons), "the right-hand buttons have the widths " + widths,
+                    buttons.stream().map(Widget::box).toList()));
+        }
+    }
+
+    private static String names(List<Widget> widgets) {
+        return widgets.stream().map(widget -> "\"" + widget.label() + "\"").distinct().collect(Collectors.joining(", "));
+    }
+
+    private static void texts(UiLayout layout, List<Finding> findings) {
+        Box screen = new Box(0, 0, layout.width(), layout.height());
+        for (Text text : layout.texts()) {
+            if (text.fromMod() && !text.isTyped()) {
+                String fault = fault(text, screen);
+                if (fault != null) {
+                    String name = quoted(text);
+                    findings.add(new Finding(Rule.TEXT, name + " " + fault.replaceAll("\\d+", "#"), name + " " + fault, List.of(text.shown())));
+                }
+            }
+        }
+        overlaps(layout, findings);
+    }
+
+    private static String fault(Text text, Box screen) {
+        Box whole = text.whole();
+        Box shown = text.shown();
+        Widget owner = text.owner();
+        if (text.isCutAcross()) {
+            return "is cut off: it needs %d and has %d".formatted(whole.width(), shown.width());
+        }
+        if (!text.scrolls() && shown.height() < whole.height()) {
+            return "is cut off: it is %d high and %d shows".formatted(whole.height(), shown.height());
+        }
+        if (!text.scrolls() && !screen.holds(whole)) {
+            return "leaves the screen: it spans %d,%d to %d,%d on a screen of %d by %d".formatted(
+                    whole.x(), whole.y(), whole.right(), whole.bottom(), screen.width(), screen.height());
+        }
+        String ellipsis = CommonComponents.ELLIPSIS.getString();
+        if (owner != null && text.text().endsWith(ellipsis) && !owner.label().endsWith(ellipsis)
+                && owner.label().startsWith(text.text().substring(0, text.text().length() - ellipsis.length()).strip())) {
+            return "is cut off: the whole text is \"" + owner.label() + "\"";
+        }
+        if (owner != null && !text.isFree()) {
+            int over = Math.max(owner.box().x() - whole.x(), whole.right() - SHADOW - owner.box().right());
+            if (over > 0) {
+                return "is %d wider than its widget, which is %d wide".formatted(over, owner.box().width());
+            }
+        }
+        return null;
+    }
+
+    private static void overlaps(UiLayout layout, List<Finding> findings) {
+        List<Text> texts = layout.texts();
+        Set<String> hudPairs = new HashSet<>();
+        for (int index = 0; index < texts.size(); index++) {
+            Text text = texts.get(index);
+            for (Text other : texts.subList(index + 1, texts.size())) {
+                boolean isCaret = text.isTyped() && text.owner() == other.owner();
+                // An outline draws the same words again one unit away.
+                if (!isCaret && (text.fromMod() || other.fromMod()) && !text.text().equals(other.text()) && overlap(text.shown(), other.shown(), SHADOW)
+                        && (text.hud().equals(other.hud()) || hudPairs.add(text.hud() + "\n" + other.hud()))) {
+                    String subject = text.hud().equals(other.hud())
+                            ? quoted(text) + " overlaps " + quoted(other)
+                            : text.hud() + " overlaps " + other.hud();
+                    findings.add(overlap(subject, quoted(text) + " overlaps " + quoted(other), text.shown(), other.shown()));
+                }
+            }
+            if (!text.isTyped()) {
+                layout.groups().stream().flatMap(group -> group.widgets().stream())
+                        .filter(widget -> widget != text.owner() && widget.kind() != Kind.TEXT && (text.fromMod() || widget.fromMod())
+                                && overlap(text.shown(), widget.box(), SHADOW))
+                        .forEach(widget -> {
+                            String fault = quoted(text) + " overlaps the widget \"" + widget.label() + "\"";
+                            findings.add(overlap(fault, fault, text.shown(), widget.box()));
+                        });
+            }
+        }
+    }
+
+    private static boolean overlap(Box one, Box other, int allowed) {
+        return one.sharedWidth(other) > allowed && one.sharedHeight(other) > allowed;
+    }
+
+    private static Finding overlap(String subject, String fault, Box one, Box other) {
+        return new Finding(Rule.TEXT, subject, "%s by %d by %d".formatted(fault, one.sharedWidth(other), one.sharedHeight(other)),
+                List.of(one, other));
+    }
+
+    private static String quoted(Text text) {
+        return "\"" + text.text().strip() + "\"" + (text.hud().isEmpty() ? "" : " in " + text.hud());
+    }
+
+    /** The first thing that is somewhere else or has another colour in {@code after}, or null. */
+    static Finding movement(UiLayout before, UiLayout after) {
+        List<Widget> widgets = widgets(before);
+        List<Widget> widgetsAfter = widgets(after);
+        if (widgets.size() == widgetsAfter.size()) {
+            for (int index = 0; index < widgets.size(); index++) {
+                Widget from = widgets.get(index);
+                Widget to = widgetsAfter.get(index);
+                if (from.label().equals(to.label()) && !from.box().equals(to.box())) {
+                    return moved("\"" + to.label() + "\"", from.box(), to.box());
+                }
+            }
+        }
+        if (before.texts().size() == after.texts().size()) {
+            for (int index = 0; index < before.texts().size(); index++) {
+                Text from = before.texts().get(index);
+                Text to = after.texts().get(index);
+                // The game scrolls a label that does not fit, which is a finding of the text rule.
+                if (to.fromMod() && !to.isTyped() && !to.isCutAcross() && from.text().equals(to.text())) {
+                    if (!from.whole().equals(to.whole())) {
+                        return moved(quoted(to), from.whole(), to.whole());
+                    }
+                    if (from.colour() != to.colour()) {
+                        return faded(quoted(to), from.colour(), to.colour(), to.whole());
+                    }
+                }
+            }
+        }
+        if (before.shapes().size() == after.shapes().size()) {
+            for (int index = 0; index < before.shapes().size(); index++) {
+                Shape from = before.shapes().get(index);
+                Shape to = after.shapes().get(index);
+                if (!from.isSameSprite(to)) {
+                    continue;
+                }
+                if (!from.box().equals(to.box())) {
+                    return moved("a drawn shape", from.box(), to.box());
+                }
+                if (from.colour() != to.colour()) {
+                    return faded("a drawn shape", from.colour(), to.colour(), to.box());
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<Widget> widgets(UiLayout layout) {
+        return layout.groups().stream().flatMap(group -> group.widgets().stream()).filter(Widget::fromMod).toList();
+    }
+
+    private static Finding moved(String what, Box from, Box to) {
+        return new Finding(Rule.MOTION, what, "%s goes from %s to %s".formatted(what, place(from), place(to)), List.of(from, to));
+    }
+
+    private static Finding faded(String what, int from, int to, Box box) {
+        return new Finding(Rule.MOTION, what, "%s changes colour from %08X to %08X".formatted(what, from, to), List.of(box));
+    }
+
+    private static String place(Box box) {
+        return "%d,%d (%d by %d)".formatted(box.x(), box.y(), box.width(), box.height());
+    }
+
+    private static <T extends Comparable<T>> T mostCommon(List<T> values, Comparator<T> tieBreak) {
+        Map<T, Long> counts = values.stream().collect(Collectors.groupingBy(value -> value, LinkedHashMap::new, Collectors.counting()));
+        return counts.entrySet().stream()
+                .max(Map.Entry.<T, Long>comparingByValue().thenComparing(Map.Entry.comparingByKey(tieBreak)))
+                .orElseThrow().getKey();
+    }
+}
