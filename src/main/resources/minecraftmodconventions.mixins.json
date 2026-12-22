@@ -9,6 +9,7 @@
     "ClientAdvancementsMixin",
     "ClientGameTestInputMixin",
     "ClientPacketListenerMixin",
+    "ContainerScreenAccessor",
     "RecordingChatComponentMixin",
     "RecordingGuiGraphicsMixin",
     "RecordingGuiMixin",

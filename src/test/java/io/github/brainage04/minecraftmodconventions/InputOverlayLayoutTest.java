@@ -444,23 +444,20 @@ class InputOverlayLayoutTest {
     }
 
     @Test
-    void theCursorIsTallerThanItIsWide() {
-        int widest = 0;
-        for (int row = 0; row < InputOverlay.CURSOR_HEIGHT; row++) {
-            widest = Math.max(widest, InputOverlay.cursorRowWidth(row));
-        }
-
-        assertTrue(widest < InputOverlay.CURSOR_HEIGHT, "widest row " + widest);
-        assertEquals(1, InputOverlay.cursorRowWidth(0));
-        assertEquals(2, InputOverlay.cursorRowWidth(InputOverlay.CURSOR_HEIGHT - 1));
-        assertEquals(0, InputOverlay.cursorRowWidth(-1));
-        assertEquals(0, InputOverlay.cursorRowWidth(InputOverlay.CURSOR_HEIGHT));
+    void theCursorIsABlackArrowInAWhiteLineOnATransparentCorner() {
+        assertEquals(0xFF000000, RecordingCursor.colour(4, 14));
+        assertEquals(0xFFFFFFFF, RecordingCursor.colour(-2, 14));
+        assertEquals(0, RecordingCursor.colour(20, 2));
     }
 
     @Test
-    void theCursorTailLeansRightOfItsTip() {
-        assertEquals(0, InputOverlay.cursorRowLeft(0));
-        assertTrue(InputOverlay.cursorRowLeft(InputOverlay.CURSOR_HEIGHT - 1) > 0);
-        assertEquals(0, InputOverlay.cursorRowLeft(-1));
+    void theCursorTextureHoldsTheWholeArrow() {
+        int last = RecordingCursor.SIZE - RecordingCursor.MARGIN - 1;
+        for (int along = -RecordingCursor.MARGIN; along <= last; along++) {
+            assertEquals(0, RecordingCursor.colour(-RecordingCursor.MARGIN, along));
+            assertEquals(0, RecordingCursor.colour(last, along));
+            assertEquals(0, RecordingCursor.colour(along, -RecordingCursor.MARGIN));
+            assertEquals(0, RecordingCursor.colour(along, last));
+        }
     }
 }

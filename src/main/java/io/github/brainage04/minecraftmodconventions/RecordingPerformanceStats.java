@@ -145,7 +145,8 @@ final class RecordingPerformanceStats {
         if (cleaned.isEmpty()) {
             return software ? RENDERER_PREFIX + "CPU" + SOFTWARE_SUFFIX : null;
         }
-        final int slash = cleaned.indexOf(" / ");
+        // OpenGL drivers add the bus and the CPU's instruction set: "GeForce GTX 1070/PCIe/SSE2".
+        final int slash = cleaned.indexOf('/');
         if (slash > 0) {
             cleaned = cleaned.substring(0, slash).strip();
         }

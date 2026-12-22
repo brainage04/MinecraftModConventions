@@ -5,6 +5,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
@@ -111,6 +112,13 @@ public final class RecordingEvents {
         final RecordingEventLog active = log;
         if (active != null) {
             active.hold((GameCapture.timeUs() / 1000L), start, ticks);
+        }
+    }
+
+    static void craft(final List<Integer> cells, final boolean drag) {
+        final RecordingEventLog active = log;
+        if (active != null) {
+            active.craft((GameCapture.timeUs() / 1000L), cells, drag);
         }
     }
 

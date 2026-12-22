@@ -38,6 +38,30 @@ CUT_MARGIN_FRAMES = 0.25
 CUT_TOLERANCE_S = 0.1
 RULE_FAILURE_STATUS = 3
 EVENTS_SUFFIX = ".events.jsonl"
+# The stopwatch at the top left, in the recording HUD's look: its margin, padding and pixel size (GUI scale 3 at 1080p).
+CLOCK_ROWS = 360
+CLOCK_MARGIN = 5
+CLOCK_PADDING = 4
+CLOCK_BACKDROP = bytes((0, 0, 0, 144))
+CLOCK_COLOUR = bytes((255, 255, 255, 255))
+CLOCK_SHADOW = bytes((62, 62, 62, 255))
+# Keeps a frame that starts on a hundredth from showing the one before it.
+CLOCK_ROUNDING = 0.01
+CLOCK_GLYPH_HEIGHT = 7
+CLOCK_GLYPHS = {
+    "0": (" ### ", "#   #", "#  ##", "# # #", "##  #", "#   #", " ### "),
+    "1": ("  #  ", " ##  ", "  #  ", "  #  ", "  #  ", "  #  ", "#####"),
+    "2": (" ### ", "#   #", "    #", "  ## ", " #   ", "#   #", "#####"),
+    "3": (" ### ", "#   #", "    #", "  ## ", "    #", "#   #", " ### "),
+    "4": ("   ##", "  # #", " #  #", "#   #", "#####", "    #", "    #"),
+    "5": ("#####", "#    ", "#### ", "    #", "    #", "#   #", " ### "),
+    "6": ("  ## ", " #   ", "#    ", "#### ", "#   #", "#   #", " ### "),
+    "7": ("#####", "#   #", "    #", "   # ", "  #  ", "  #  ", "  #  "),
+    "8": (" ### ", "#   #", "#   #", " ### ", "#   #", "#   #", " ### "),
+    "9": (" ### ", "#   #", "#   #", " ####", "    #", "   # ", " ##  "),
+    ":": (" ", "#", " ", " ", " ", "#", " "),
+    ".": (" ", " ", " ", " ", " ", " ", "#"),
+}
 RECORD_SUFFIX = ".captions.bin"
 RECORD_MAGIC = b"MMCFCAP1"
 RECORD_COUNT_BYTES = 4
@@ -440,6 +464,12 @@ def audio_overlaps(spans: list, start_s: float, end_s: float, min_overlap_s: flo
     return False
 
 
+def video_height(path: Path) -> int:
+    return int(subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0",
+         str(path)], check=True, capture_output=True, text=True).stdout.strip().rstrip(","))
+
+
 def cut_clip(video, begin, finish, part):
     subprocess.run([
         "ffmpeg", "-v", "error", "-y",
@@ -448,7 +478,32 @@ def cut_clip(video, begin, finish, part):
     ], check=True)
 
 
-def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Path) -> None:
+def clock_text(seconds: float) -> str:
+    """The film's own time as MM:SS.cc."""
+    hundredths = int(seconds * 100 + CLOCK_ROUNDING)
+    return f"{hundredths // 6000:02d}:{hundredths // 100 % 60:02d}.{hundredths % 100:02d}"
+
+
+def clock_picture(text: str, scale: int) -> tuple:
+    """The clock panel as (width, height, RGBA bytes): white pixel digits with a shadow on the overlay's backdrop."""
+    columns = sum(len(CLOCK_GLYPHS[character][0]) + 1 for character in text)
+    width, height = columns + 2 * CLOCK_PADDING, CLOCK_GLYPH_HEIGHT + 1 + 2 * CLOCK_PADDING
+    cells = [[CLOCK_BACKDROP] * width for _ in range(height)]
+    for offset, colour in ((1, CLOCK_SHADOW), (0, CLOCK_COLOUR)):
+        left = CLOCK_PADDING + offset
+        for character in text:
+            glyph = CLOCK_GLYPHS[character]
+            for row, line in enumerate(glyph):
+                for column, mark in enumerate(line):
+                    if mark == "#":
+                        cells[CLOCK_PADDING + offset + row][left + column] = colour
+            left += len(glyph[0]) + 1
+    picture = b"".join(b"".join(cell * scale for cell in row) * scale for row in cells)
+    return width * scale, height * scale, picture
+
+
+def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Path, frames: int,
+               interval: float) -> None:
     """Joins cut video parts with the concat filter and source audio aligned to each part's video window.
 
     Video parts keep source timestamps (`-copyts`) so `endpoint_failures` can match frames to the source; here
@@ -457,6 +512,8 @@ def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Pa
     audio keeps its leading silence via `aresample=first_pts=0`, and padded at the tail with `apad` only where source
     audio ends before `v_end`. Parts whose window does not overlap source audio use `anullsrc` so `atrim` never runs on
     zero frames.
+
+    The stopwatch goes on here, because only the joined video knows its own time: one picture for each of its `frames`.
     """
     audio_info = audio_stream_info(source_video)
     with_audio = audio_info is not None
@@ -502,14 +559,24 @@ def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Pa
         else:
             concat_inputs.append(f"[v{index}]")
 
+    scale = max(1, round(video_height(source_video) / CLOCK_ROWS))
+    width, height, _ = clock_picture(clock_text(0.0), scale)
+    margin = CLOCK_MARGIN * scale
+    command += ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width}x{height}", "-r", f"{1 / interval:.6f}", "-i", "-"]
+    clock = f"[joined][{next_input}:v]overlay={margin}:{margin}:eof_action=repeat[v]"
     if with_audio:
-        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=1[v][a]")
-        command += ["-filter_complex", ";".join(filters), "-map", "[v]", "-map", "[a]",
+        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=1[joined][a]")
+        command += ["-filter_complex", ";".join([*filters, clock]), "-map", "[v]", "-map", "[a]",
                     *VIDEO_CODEC_ARGS, *AUDIO_CODEC_ARGS, str(out_path)]
     else:
-        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=0[v]")
-        command += ["-filter_complex", ";".join(filters), "-map", "[v]", *VIDEO_CODEC_ARGS, str(out_path)]
-    subprocess.run(command, check=True)
+        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=0[joined]")
+        command += ["-filter_complex", ";".join([*filters, clock]), "-map", "[v]", *VIDEO_CODEC_ARGS, str(out_path)]
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
+        for frame in range(frames):
+            encoder.stdin.write(clock_picture(clock_text(frame * interval), scale)[2])
+        encoder.stdin.close()
+        if encoder.wait() != 0:
+            raise SystemExit(f"ffmpeg could not join the clips: exit {encoder.returncode}")
 
 
 def main(argv) -> int:
@@ -556,7 +623,7 @@ def main(argv) -> int:
 
     # The join reads the source's audio, so it cannot write over the source itself (OUT.mp4 may be VIDEO.mp4).
     joining = out_path.with_name(f"{out_path.stem}-joining{out_path.suffix}")
-    join_clips(video_path, parts, part_windows, joining)
+    join_clips(video_path, parts, part_windows, joining, sum(counts), interval)
     stages = []
     frame = 0
     for held, (part_start, _), (_, _, stage, *_) in zip(counts, part_windows, merged):
