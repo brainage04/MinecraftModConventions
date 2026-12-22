@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import mod_consistency
 from mod_consistency import Releases
@@ -187,6 +188,30 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(["release.curseforge"], problems(mod_version("1.1.0"), releases=releases(*both, modrinth=both)))
         self.assertEqual(["release.modrinth"], problems(mod_version("1.1.0"), releases=releases(*both, modrinth=("1.1.0",), curseforge=both)))
         self.assertEqual(["release.github"], problems(mod_version("1.1.0"), releases=releases("1.0.0", modrinth=both, curseforge=both)))
+
+
+class StoreTest(unittest.TestCase):
+    def test_modrinth_loader_uploads_are_one_version_and_betas_are_not_released(self) -> None:
+        project = {"id": "a", "slug": "mod", "source_url": "https://github.com/brainage04/Mod/"}
+        versions = [
+            {"version_number": number, "version_type": kind}
+            for number, kind in (("1.0.0", "release"), ("1.0.0-neoforge", "release"), ("1.1.0-neoforge", "release"), ("1.2.0-beta", "beta"))
+        ]
+        with mock.patch.object(mod_consistency, "fetch", side_effect=[[project], versions]):
+            self.assertEqual({"https://github.com/brainage04/mod": {"1.0.0", "1.1.0"}}, mod_consistency.modrinth_releases("brainage04"))
+
+    def test_curseforge_counts_approved_releases_on_every_page(self) -> None:
+        def file(name: str, status: int = 4, kind: int = 1) -> dict[str, object]:
+            return {"fileName": name, "status": status, "releaseType": kind}
+
+        first = [file("mod-neoforge-1.0.0.jar")] * mod_consistency.CURSEFORGE_PAGE_SIZE
+        second = [file("mod-1.1.0+26.3.jar"), file("mod-1.2.0.jar", status=1), file("mod-2.0.0-beta.jar", kind=2)]
+        with mock.patch.object(mod_consistency, "fetch", side_effect=[{"data": first}, {"data": second}]):
+            self.assertEqual({"1.0.0", "1.1.0"}, mod_consistency.curseforge_releases(1))
+
+    def test_curseforge_without_an_approved_file_is_not_public(self) -> None:
+        with mock.patch.object(mod_consistency, "fetch", return_value={"data": []}):
+            self.assertIsNone(mod_consistency.curseforge_releases(1))
 
 
 class ReadFilesTest(unittest.TestCase):

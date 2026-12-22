@@ -52,6 +52,7 @@ REQUEST_TIMEOUT_SECONDS = 30
 USER_AGENT = "brainage04/MinecraftModConventions"
 CURSEFORGE_PAGE_SIZE = 50
 CURSEFORGE_APPROVED = 4  # FileStatus in https://docs.curseforge.com/rest-api/#tocS_FileStatus
+CURSEFORGE_RELEASE = 1  # FileReleaseType in https://docs.curseforge.com/rest-api/#tocS_FileReleaseType
 
 
 class Version(NamedTuple):
@@ -90,7 +91,9 @@ REFLECTION = re.compile(
 )
 PLACEHOLDER = re.compile(r"\$\{(\w+)\}")
 RELEASE_NUMBER = re.compile(r"v?(\d+\.\d+\.\d+)")
-CURSEFORGE_FILE = re.compile(r"-(\d+\.\d+\.\d+)\.jar$")
+# Both stores hold one file per loader or Minecraft version, such as 1.0.0-neoforge.
+MODRINTH_NUMBER = re.compile(r"(\d+\.\d+\.\d+)(?:[-+].*)?")
+CURSEFORGE_FILE = re.compile(r"-(\d+\.\d+\.\d+)(?:[-+].*)?\.jar$")
 CHANGELOG_VERSION = re.compile(r"^#+\s*\[?v?(\d+\.\d+\.\d+)\b", re.MULTILINE)
 
 
@@ -185,7 +188,7 @@ def expected_neoforge(baseline: Mapping[str, str], uses_library: bool) -> dict[s
 def neoforge_depends(manifest: Mapping[str, Any]) -> dict[str, str]:
     """The required dependencies by mod id. An optional one is left out, so it counts as missing."""
     return {
-        entry["modId"]: entry["versionRange"]
+        entry["modId"]: entry.get("versionRange")
         for entries in manifest.get("dependencies", {}).values()
         for entry in entries
         if entry.get("type") == "required"
@@ -359,27 +362,34 @@ def github_list(path: str, jq: str) -> frozenset[str]:
 
 
 def modrinth_releases(owner: str) -> dict[str, frozenset[str]]:
-    """The versions of each public Modrinth project, by the lower-case URL of its GitHub repo."""
-    return {
-        (project["source_url"] or "").rstrip("/").lower(): release_numbers(
-            [version["version_number"] for version in fetch(f"https://api.modrinth.com/v2/project/{project['id']}/version")]
-        )
-        for project in fetch(f"https://api.modrinth.com/v2/user/{owner}/projects")
-    }
+    """The released versions of each public Modrinth project, by the lower-case URL of its GitHub repo."""
+    projects = {}
+    for project in fetch(f"https://api.modrinth.com/v2/user/{owner}/projects"):
+        versions = set()
+        for version in fetch(f"https://api.modrinth.com/v2/project/{project['id']}/version"):
+            if version["version_type"] != "release":
+                continue
+            match = MODRINTH_NUMBER.fullmatch(version["version_number"])
+            if match is None:
+                raise ValueError(f"Modrinth version {version['version_number']} of {project['slug']} does not start with a number")
+            versions.add(match[1])
+        projects[(project["source_url"] or "").rstrip("/").lower()] = frozenset(versions)
+    return projects
 
 
 def curseforge_releases(project: int) -> frozenset[str] | None:
-    """The versions of the approved files. None before the first one is approved: CurseForge then lists no files."""
+    """The versions of the approved release files. None before the first one is approved: CurseForge then lists no files."""
     versions = set()
     page = 0
     while True:
         files = fetch(f"https://www.curseforge.com/api/v1/mods/{project}/files?pageIndex={page}&pageSize={CURSEFORGE_PAGE_SIZE}")["data"]
         for file in files:
+            if file["status"] != CURSEFORGE_APPROVED or file["releaseType"] != CURSEFORGE_RELEASE:
+                continue
             match = CURSEFORGE_FILE.search(file["fileName"])
             if match is None:
-                raise ValueError(f"CurseForge file {file['fileName']} of project {project} has no version before .jar")
-            if file["status"] == CURSEFORGE_APPROVED:
-                versions.add(match[1])
+                raise ValueError(f"CurseForge file {file['fileName']} of project {project} has no version in its name")
+            versions.add(match[1])
         if len(files) < CURSEFORGE_PAGE_SIZE:
             return frozenset(versions) or None
         page += 1
@@ -417,13 +427,13 @@ def main(argv: list[str]) -> int:
                     None if project is None else curseforge_releases(project),
                 )
             results.append(inspect(name, files, mod.get("exceptions", {}), fleet["baseline"], shared_license, releases))
+        if args.json:
+            report = {"generatedAt": datetime.now(UTC).isoformat(timespec="seconds"), "rev": args.rev, "baseline": fleet["baseline"], "mods": results}
+            args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError) as failure:
         print(f"mod_consistency: {failure}", file=sys.stderr)
         return 2
 
-    if args.json:
-        report = {"generatedAt": datetime.now(UTC).isoformat(timespec="seconds"), "rev": args.rev, "baseline": fleet["baseline"], "mods": results}
-        args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     failed = False
     for result in results:
         for problem in result["problems"]:
