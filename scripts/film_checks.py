@@ -33,6 +33,9 @@ CURSOR_FPS = 60
 CURSOR_JERK = 0.2
 # A smaller change, in video pixels a frame, is not seen.
 CURSOR_JERK_PIXELS = 2.0
+# A start or a stop at full speed gains all of it in one frame, at any frame rate. An eased move of 3 ticks, the shortest
+# there is, reaches 0.83 at 20 fps.
+CURSOR_ABRUPT = 0.85
 CURSOR_REST_PIXELS = 0.01
 # A cursor moved only on game ticks stands still in between, for 2 frames at 60 fps. That is one move, not many.
 CURSOR_REST_MILLIS = 50.0
@@ -149,17 +152,10 @@ def cursor_jerks(cursors: list[dict], frame_millis: float) -> list[tuple[float, 
         steps = [(0.0, 0.0), *((x, y) for _, x, y in move), (0.0, 0.0)]
         changes = [math.dist(first, second) for first, second in zip(steps, steps[1:])]
         jerk = max(changes)
-        speeds = [math.hypot(x, y) for x, y in steps]
-        fastest = max(speeds)
-        if jerk > max(CURSOR_JERK_PIXELS * longer ** 2, CURSOR_JERK * longer * fastest):
+        fastest = max(math.hypot(x, y) for x, y in steps)
+        smooth = jerk <= max(CURSOR_JERK_PIXELS * longer ** 2, CURSOR_JERK * longer * fastest)
+        if jerk > CURSOR_JERK_PIXELS and (not smooth or jerk > CURSOR_ABRUPT * fastest):
             found.append((move[min(changes.index(jerk), len(move) - 1)][0], jerk))
-            continue
-        # A hand never stands still halfway, so a stop there is one of a cursor moved only on game ticks.
-        moving = [index for index, speed in enumerate(speeds) if speed > CURSOR_REST_PIXELS]
-        stops = [index for index in range(moving[0], moving[-1]) if speeds[index] <= CURSOR_REST_PIXELS
-                 and max(changes[index - 1], changes[index]) > CURSOR_JERK_PIXELS]
-        if stops:
-            found.append((move[stops[0] - 1][0], max(changes[stops[0] - 1], changes[stops[0]])))
     return found
 
 
