@@ -67,6 +67,17 @@ final class OverlayStillnessTest {
     }
 
     @Test
+    void aCoordinateThatCrossesZeroIsStillOnlyANumber() {
+        show(FixedNumbers.parts("X: 9", WIDTH), 24);
+        show(FixedNumbers.parts("X: -10", WIDTH), 24);
+        assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
+        show(FixedNumbers.parts("X: 9", WIDTH), 36);
+        assertNotNull(RecordingFaults.take(RecordingFaults.Rule.R15));
+        assertEquals(List.of("5", "-", "10"),
+                FixedNumbers.parts("5-10", WIDTH).stream().map(FixedNumbers.Part::text).toList());
+    }
+
+    @Test
     void otherWordsMayTakeAnotherPlace() {
         show(FixedNumbers.parts("TPS - (paused)", WIDTH), 84);
         show(FixedNumbers.parts("TPS 20.0", WIDTH), 48);

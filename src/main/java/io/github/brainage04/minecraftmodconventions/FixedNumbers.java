@@ -9,7 +9,8 @@ import java.util.regex.Pattern;
 /** Splits a line at its numbers, so that each number keeps its own column and no label moves when a digit changes. */
 final class FixedNumbers {
     // ">9999" is a reading too wide for its column.
-    private static final Pattern NUMBER = Pattern.compile(">?\\d+(?:\\.\\d+)?");
+    // A minus after a letter, a digit or a bracket is a dash.
+    private static final Pattern NUMBER = Pattern.compile("(?:(?<![\\w)])-)?>?\\d+(?:\\.\\d+)?");
 
     private FixedNumbers() {
     }

@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions.gradle.fabric;
 
+import io.github.brainage04.minecraftmodconventions.gradle.quality.CentralRepositories;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.CodeConventionsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.DeprecatedGameTestApiCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.FilmSettingsCheck;
@@ -154,6 +155,7 @@ public final class FabricModConventionsPlugin implements Plugin<Project> {
 
     private static void configureRepositories(Project project) {
         RepositoryHandler repositories = project.getRepositories();
+        CentralRepositories.leaveLoadersOut(repositories);
         if (repositories.findByName(ArtifactRepositoryContainer.DEFAULT_MAVEN_CENTRAL_REPO_NAME) == null) {
             repositories.mavenCentral();
         }
