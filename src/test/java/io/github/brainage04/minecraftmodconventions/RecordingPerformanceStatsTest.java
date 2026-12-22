@@ -23,8 +23,8 @@ class RecordingPerformanceStatsTest {
     }
 
     @Test
-    void aStallTooLongForItsColumnShowsTheMostTheColumnHolds() {
-        assertEquals("TPS 0.1, mspt 9999.9, max 9999.9",
+    void aStallTooLongForItsColumnShowsThatItIsLonger() {
+        assertEquals("TPS 0.1, mspt >9999, max >9999",
                 text(new ServerTickWindow.Reading(0.1, 34_271.0, 34_271.0), false, null).get(0));
     }
 

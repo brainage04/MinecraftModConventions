@@ -148,6 +148,62 @@ class ConfigKeysTest {
     }
 
     @Test
+    void anOverloadThatShowsNothingIsNotPlayerText() {
+        assertEquals(List.of(4), hits(CONFIG, """
+                class Replies {
+                    void reply() {
+                        tell("auto_accept", true);
+                        tell("auto_accept is off");
+                    }
+                    static void tell(String text) { player.sendSystemMessage(Component.literal(text)); }
+                    static void tell(String key, boolean on) { saved.put(key, on); }
+                }
+                """));
+    }
+
+    @Test
+    void theSameVariableNameInAnOverloadIsNotPlayerText() {
+        assertEquals(List.of(3), hits(CONFIG, """
+                class Store {
+                    void reply(int homes) {
+                        String text = "auto_accept is off";
+                        FEEDBACK.success(player, text);
+                    }
+                    void reply(String home) {
+                        String text = "SELECT auto_accept FROM preferences";
+                        database.run(text);
+                    }
+                }
+                """));
+    }
+
+    @Test
+    void aHelperWithVariableArgumentsShowsItsText() {
+        assertEquals(List.of(3, 4), hits(CONFIG, """
+                class Replies {
+                    void reply() {
+                        tell("auto_accept is off");
+                        tell("auto_accept is %s for %s", "off", name);
+                    }
+                    static void tell(String text, Object... values) {
+                        player.sendSystemMessage(Component.literal(text.formatted(values)));
+                        player.sendSystemMessage(Component.literal(text));
+                    }
+                }
+                """));
+    }
+
+    @Test
+    void aStaticallyImportedSerializedNameIsAKey() {
+        ConfigKeys keys = ConfigKeys.read(List.of("""
+                import static example.Keys.AUTO;
+                class ModConfig { @SerializedName(AUTO) boolean autoAccept; }
+                """, "class Keys { static final String AUTO = \"auto_accept\"; }"));
+
+        assertEquals(Set.of("auto_accept"), keys.keys());
+    }
+
+    @Test
     void staticImportsOfAHelperATextAndAKeyArePlayerText() {
         String replies = """
                 class Replies {
