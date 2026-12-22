@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -46,10 +46,9 @@ public final class ConfigKeys {
 
     private final Set<String> keys = new TreeSet<>();
     private final Map<String, String> constants = new HashMap<>();
-    /** Names of the variables, constants and methods whose text a message call shows. */
+    private final Map<String, String> topLevelTypes = new HashMap<>();
     private final Set<String> shown = new HashSet<>();
-    /** Names of the methods that pass a text parameter on to a message call. */
-    private final Set<String> messageHelpers = new HashSet<>();
+    private final Map<String, Set<Integer>> shownArguments = new HashMap<>();
     private final Pattern mention;
 
     private ConfigKeys(Collection<List<Token>> files) {
@@ -57,6 +56,10 @@ public final class ConfigKeys {
             collectConstants(tokens);
         }
         for (List<Token> tokens : files) {
+            String topLevel = firstType(tokens);
+            for (int index = 0; index < tokens.size(); index++) {
+                typeAt(tokens, index).ifPresent(type -> topLevelTypes.put(type.name(), topLevel));
+            }
             collectTypes(tokens, 0, tokens.size(), false);
         }
         constants.values().retainAll(keys);
@@ -64,9 +67,9 @@ public final class ConfigKeys {
                 keys.stream().map(ConfigKeys::mentionPattern).collect(Collectors.joining("|")));
         int known;
         do {
-            known = shown.size() + messageHelpers.size();
-            files.forEach(tokens -> walk(tokens, this::traceText));
-        } while (mention != null && shown.size() + messageHelpers.size() > known);
+            known = shown.size();
+            files.forEach(tokens -> walk(tokens, visit -> traceText(tokens, visit)));
+        } while (mention != null && shown.size() > known);
     }
 
     public static ConfigKeys read(Collection<String> sources) {
@@ -196,7 +199,6 @@ public final class ConfigKeys {
         }
     }
 
-    /** The comma or semicolon that ends a declarator, outside brackets and type arguments. */
     private static int declaratorEnd(List<Token> tokens, int from, int to) {
         int generics = 0;
         int index = from;
@@ -250,92 +252,156 @@ public final class ConfigKeys {
     public record Mention(int line, String key) {
     }
 
-    private record Call(String method, String receiver, boolean annotation, boolean constructor, boolean config) {
-        boolean hidden() {
-            return annotation || config || LOGGER.matcher(receiver).matches()
-                    || constructor && (method.endsWith("Exception") || method.endsWith("Error"));
+    private static final class Call {
+        final String method;
+        final String receiver;
+        final boolean hidden;
+        final Set<Integer> shownArguments;
+        int argument;
+
+        Call(String method, String receiver, boolean hidden, Set<Integer> shownArguments) {
+            this.method = method;
+            this.receiver = receiver;
+            this.hidden = hidden;
+            this.shownArguments = shownArguments;
         }
 
         boolean message() {
             return MESSAGE_METHODS.contains(method) || method.equals(HELP_LINE)
                     || receiver.toLowerCase(Locale.ROOT).endsWith("feedback")
-                    || receiver.equals("Component") && COMPONENT_FACTORIES.contains(method);
+                    || receiver.equals("Component") && COMPONENT_FACTORIES.contains(method)
+                    || shownArguments.contains(argument);
         }
     }
 
-    private record Method(String name, Set<String> textParameters) {
-        static final Method NONE = new Method("", Set.of());
+    private static final class Method {
+        final String scope;
+        final String name;
+        final Map<String, Integer> textParameters = new HashMap<>();
+        final Set<String> locals = new HashSet<>();
+
+        Method(String scope, String name) {
+            this.scope = scope;
+            this.name = name;
+        }
     }
 
-    /** A block and the variable or method that receives the text of a statement in it. */
-    private record Block(Method method, String owner, int callDepth) {
+    private record Block(Method method, Set<String> owners, int callDepth) {
     }
 
-    private record Visit(int index, Method method, boolean shown) {
+    private record Visit(int index, Method method, String scope, boolean shown) {
     }
 
     /** Visits each token outside log calls, exceptions, annotations and the config command. */
-    private void walk(List<Token> tokens, BiConsumer<List<Token>, Visit> visitor) {
-        if (CONFIG_COMMAND_TYPE.matcher(firstType(tokens)).matches()) {
+    private void walk(List<Token> tokens, Consumer<Visit> visitor) {
+        String scope = firstType(tokens);
+        if (CONFIG_COMMAND_TYPE.matcher(scope).matches()) {
             return;
         }
         Deque<Call> calls = new ArrayDeque<>();
         Deque<Block> blocks = new ArrayDeque<>();
-        blocks.push(new Block(Method.NONE, "", 0));
-        String owner = "";
+        blocks.push(new Block(new Method(scope, ""), Set.of(), 0));
+        Set<String> owners = Set.of();
         for (int index = 0; index < tokens.size(); index++) {
             Token token = tokens.get(index);
             Block block = blocks.peek();
+            boolean statementLevel = calls.size() == block.callDepth();
             if (token.is("(")) {
-                calls.push(callAt(tokens, index));
+                calls.push(callAt(tokens, index, scope));
             } else if (token.is(")") && !calls.isEmpty()) {
                 calls.pop();
+            } else if (token.is(",") && !statementLevel) {
+                calls.peek().argument++;
             } else if (token.is("{")) {
-                Optional<Method> method = methodAt(tokens, index);
-                blocks.push(new Block(method.orElse(block.method()), method.isPresent() ? "" : owner, calls.size()));
-                owner = blocks.peek().owner();
+                Optional<Method> method = methodAt(tokens, index, scope);
+                blocks.push(new Block(method.orElse(block.method()), method.isPresent() ? Set.of() : owners,
+                        calls.size()));
+                owners = blocks.peek().owners();
             } else if (token.is("}") && blocks.size() > 1) {
                 blocks.pop();
-                owner = blocks.peek().owner();
+                owners = blocks.peek().owners();
             } else if (token.is(";")) {
-                owner = block.owner();
+                owners = block.owners();
             } else if (token.is("return")) {
-                owner = block.method().name();
-            } else if (token.is("=") && calls.size() == block.callDepth() && index > 0
-                    && tokens.get(index - 1).kind() == Kind.IDENT) {
-                owner = tokens.get(index - 1).text();
-            } else if (calls.stream().noneMatch(Call::hidden)) {
-                visitor.accept(tokens, new Visit(index, block.method(), isShown(calls, block.callDepth(), owner)));
+                owners = Set.of(methodKey(scope, block.method().name));
+            } else if (token.is("=") && statementLevel && !tokens.get(index + 1).is("=")) {
+                int name = tokens.get(index - 1).is("+") ? index - 2 : index - 1;
+                if (tokens.get(name).kind() == Kind.IDENT) {
+                    if (!block.method().name.isEmpty() && isDeclaration(tokens, name)) {
+                        block.method().locals.add(tokens.get(name).text());
+                    }
+                    owners = Set.of(variableKey(block.method(), scope, tokens.get(name).text()));
+                }
+            } else if (calls.stream().noneMatch(call -> call.hidden)) {
+                if (token.kind() == Kind.IDENT && tokens.get(index + 1).is(";") && isDeclaration(tokens, index)
+                        && !block.method().name.isEmpty()) {
+                    block.method().locals.add(token.text());
+                }
+                visitor.accept(new Visit(index, block.method(), scope, isShown(calls, block.callDepth(), owners)));
             }
         }
     }
 
-    private boolean isShown(Deque<Call> calls, int statementDepth, String owner) {
+    private static boolean isDeclaration(List<Token> tokens, int name) {
+        Token type = tokens.get(name - 1);
+        return type.kind() == Kind.IDENT && !type.is("return") || type.is(">") || type.is("]");
+    }
+
+    private static String methodKey(String scope, String method) {
+        return scope + "." + method + "()";
+    }
+
+    private static String variableKey(Method method, String scope, String variable) {
+        return method.locals.contains(variable) || method.textParameters.containsKey(variable)
+                ? scope + "." + method.name + "()." + variable
+                : scope + "." + variable;
+    }
+
+    private boolean isShown(Deque<Call> calls, int statementDepth, Set<String> owners) {
         int depth = calls.size();
         for (Call call : calls) {
-            if (call.message() || messageHelpers.contains(call.method())) {
+            if (call.message()) {
                 return true;
             }
             if (depth <= statementDepth) {
                 break;
             }
-            if (!TEXT_BUILDERS.contains(call.method())) {
+            if (!TEXT_BUILDERS.contains(call.method)) {
                 return false;
             }
             depth--;
         }
-        return shown.contains(owner);
+        return owners.stream().anyMatch(shown::contains);
     }
 
     private void traceText(List<Token> tokens, Visit visit) {
-        Token token = tokens.get(visit.index());
-        if (!visit.shown() || token.kind() != Kind.IDENT || tokens.get(visit.index() + 1).is(".")) {
+        int index = visit.index();
+        Token token = tokens.get(index);
+        if (!visit.shown() || token.kind() != Kind.IDENT || tokens.get(index + 1).is(".")) {
             return;
         }
-        shown.add(token.text());
-        if (visit.method().textParameters().contains(token.text())) {
-            messageHelpers.add(visit.method().name());
+        Optional<String> scope = receiverScope(tokens, index, visit.scope());
+        if (scope.isEmpty()) {
+            return;
         }
+        if (tokens.get(index + 1).is("(")) {
+            shown.add(methodKey(scope.get(), token.text()));
+            return;
+        }
+        shown.add(variableKey(visit.method(), scope.get(), token.text()));
+        Integer parameter = visit.method().textParameters.get(token.text());
+        if (parameter != null) {
+            shownArguments.computeIfAbsent(methodKey(visit.scope(), visit.method().name), _ -> new HashSet<>())
+                    .add(parameter);
+        }
+    }
+
+    /** The class that declares the name at {@code index}, or nothing when it is a member of some object. */
+    private Optional<String> receiverScope(List<Token> tokens, int index, String scope) {
+        if (index < 2 || !tokens.get(index - 1).is(".") || tokens.get(index - 2).is("this")) {
+            return Optional.of(scope);
+        }
+        return Optional.ofNullable(topLevelTypes.get(tokens.get(index - 2).text()));
     }
 
     List<Mention> inPlayerText(List<Token> tokens) {
@@ -343,7 +409,7 @@ public final class ConfigKeys {
         if (mention == null) {
             return mentions;
         }
-        walk(tokens, (_, visit) -> {
+        walk(tokens, visit -> {
             Token token = tokens.get(visit.index());
             if (!visit.shown()) {
                 return;
@@ -360,7 +426,7 @@ public final class ConfigKeys {
         return mentions;
     }
 
-    private static Optional<Method> methodAt(List<Token> tokens, int bodyOpen) {
+    private static Optional<Method> methodAt(List<Token> tokens, int bodyOpen, String scope) {
         int close = bodyOpen - 1;
         while (close > 0 && (tokens.get(close).kind() == Kind.IDENT || tokens.get(close).is(",")
                 || tokens.get(close).is("."))) {
@@ -375,13 +441,18 @@ public final class ConfigKeys {
                 || tokens.get(open - 2).is(".")) {
             return Optional.empty();
         }
-        Set<String> textParameters = new HashSet<>();
-        for (int index = open + 1; index + 1 < close; index++) {
-            if (TEXT_TYPES.contains(tokens.get(index).text()) && tokens.get(index + 1).kind() == Kind.IDENT) {
-                textParameters.add(tokens.get(index + 1).text());
+        Method method = new Method(scope, tokens.get(open - 1).text());
+        int start = open + 1;
+        for (int position = 0; start < close; position++) {
+            int end = declaratorEnd(tokens, start, close);
+            String name = tokens.get(end - 1).text();
+            method.locals.add(name);
+            if (end - 2 >= start && TEXT_TYPES.contains(tokens.get(end - 2).text())) {
+                method.textParameters.put(name, position);
             }
+            start = end + 1;
         }
-        return Optional.of(new Method(tokens.get(open - 1).text(), textParameters));
+        return Optional.of(method);
     }
 
     private static String firstType(List<Token> tokens) {
@@ -399,9 +470,9 @@ public final class ConfigKeys {
         return matcher.find() ? Optional.of(matcher.group()) : Optional.empty();
     }
 
-    private static Call callAt(List<Token> tokens, int open) {
+    private Call callAt(List<Token> tokens, int open, String scope) {
         if (open == 0 || tokens.get(open - 1).kind() != Kind.IDENT) {
-            return new Call("", "", false, false, false);
+            return new Call("", "", false, Set.of());
         }
         int name = open - 1;
         String receiver = "";
@@ -420,8 +491,14 @@ public final class ConfigKeys {
         while (before >= 1 && tokens.get(before).is(".") && tokens.get(before - 1).kind() == Kind.IDENT) {
             before -= 2;
         }
-        return new Call(tokens.get(name).text(), receiver, before >= 0 && tokens.get(before).is("@"),
-                before >= 0 && tokens.get(before).is("new"), config);
+        String method = tokens.get(name).text();
+        boolean annotation = before >= 0 && tokens.get(before).is("@");
+        boolean exception = before >= 0 && tokens.get(before).is("new")
+                && (method.endsWith("Exception") || method.endsWith("Error"));
+        Set<Integer> arguments = receiverScope(tokens, name, scope)
+                .map(owner -> shownArguments.getOrDefault(methodKey(owner, method), Set.of())).orElse(Set.of());
+        return new Call(method, receiver, annotation || exception || config || LOGGER.matcher(receiver).matches(),
+                arguments);
     }
 
     /** Whether the call chain that ends at {@code close} starts with the command node {@code literal("config")}. */

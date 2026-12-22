@@ -116,6 +116,53 @@ class ConfigKeysTest {
     }
 
     @Test
+    void theSameVariableNameInAnotherMethodIsNotPlayerText() {
+        assertEquals(List.of(3), hits(CONFIG, """
+                class Store {
+                    void reply() {
+                        String text = "auto_accept is off";
+                        FEEDBACK.success(player, text);
+                    }
+                    void load() {
+                        String text = "SELECT auto_accept FROM preferences";
+                        database.run(text);
+                    }
+                }
+                """));
+    }
+
+    @Test
+    void onlyTheArgumentThatAHelperShowsIsPlayerText() {
+        assertEquals(List.of(4), hits(CONFIG, """
+                class Replies {
+                    void reply() {
+                        tell("auto_accept", "Instant requests are off");
+                        Replies.tell("instant", "auto_accept is off");
+                    }
+                    static void tell(String key, String text) {
+                        lastKey = key;
+                        player.sendSystemMessage(Component.literal(text));
+                    }
+                }
+                """));
+    }
+
+    @Test
+    void textChosenByAComparisonOrAppendedIsPlayerText() {
+        assertEquals(List.of(3, 5), hits(CONFIG, """
+                class Replies {
+                    void reply() {
+                        String text = mode == OFF ? "auto_accept is off" : "Ready";
+                        if (warn) {
+                            text += " Turn on auto_accept";
+                        }
+                        FEEDBACK.success(source, text);
+                    }
+                }
+                """));
+    }
+
+    @Test
     void aKeyThatIsAnEnglishWordCountsOnlyInQuotes() {
         assertEquals(List.of(5), hits("class ModConfig { boolean enabled; }", """
                 class Replies {
