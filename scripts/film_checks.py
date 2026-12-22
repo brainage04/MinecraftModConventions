@@ -18,8 +18,9 @@ from pathlib import Path
 
 from film_clock import CLOCK_COLOUR, CLOCK_MARGIN, clock_picture, clock_scale, clock_text, video_height_and_rate
 
-# Degrees per frame gained or lost from one frame to the next. An eased turn of the shared code stays under 1 at 60 fps.
-JUMP_DEGREES = 3.0
+# Degrees per frame gained or lost from one frame to the next. At 60 fps Magic Carpet's eased turns reach 1.2, and
+# take 5's pitch turns, which moved once a tick, 3.3.
+JUMP_DEGREES = 2.0
 # One jump is felt as one, however many frames it takes to come to rest.
 SAME_JUMP_MILLIS = 500.0
 # The log rounds a frame's time down to a millisecond.
