@@ -18,7 +18,8 @@ CHANGELOG.md is exempt.
 
 With --template: the workflow files, the Gradle wrapper, LICENSE, .editorconfig, .gitattributes and
 .java-version are byte-identical to the template's. A repository that cannot follow one of them is
-listed with its reason in conventions-exceptions.json (next to this script) under NAME.
+listed with its reason in conventions-exceptions.json (next to this script) under NAME. A private
+repository lists its own in .github/conventions-exceptions.json instead, as one {path: reason} object.
 
 Exits 1 when any check fails, printing one line per failure; any bad argument exits 2.
 """
@@ -56,6 +57,7 @@ NOTICE_MAX_LINES = 3
 EXEMPT_DOCS = frozenset(("changelog.md",))
 MMC_REPO = "MinecraftModConventions"
 EXCEPTIONS_FILE = Path(__file__).with_name("conventions-exceptions.json")
+OWN_EXCEPTIONS = ".github/conventions-exceptions.json"
 
 
 def local_lists(repo: Path) -> list[str]:
@@ -116,7 +118,8 @@ def differences(repo: Path, template: Path) -> list[str]:
 
 
 def check(repo: Path, name: str, template: Path | None, exceptions: dict[str, dict[str, str]]) -> list[str]:
-    allowed = exceptions.get(name, {})
+    own = repo / OWN_EXCEPTIONS
+    allowed = json.loads(own.read_text(encoding="utf-8")) if own.is_file() else exceptions.get(name, {})
     problems = [
         f"{path} is a local to-do or notes file: open a GitHub issue for each open item and delete the file"
         for path in local_lists(repo)

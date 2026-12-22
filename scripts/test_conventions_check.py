@@ -141,13 +141,13 @@ class HistoryDocsTest(unittest.TestCase):
             self.assertEqual([problem.split(" ", 1)[0] for problem in problems], ["docs/RELEASE.md"])
 
 
-    def test_the_shipped_exceptions_keep_twitchplaysminecraft_modrinth_page(self) -> None:
-        exceptions = json.loads(conventions_check.EXCEPTIONS_FILE.read_text(encoding="utf-8"))
+    def test_a_repository_lists_its_own_exceptions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write(root, {"docs/MODRINTH.md": "# Modrinth publishing\nOwn page."})
-            self.assertEqual(conventions_check.check(root, "TwitchPlaysMinecraft", None, exceptions), [])
-            self.assertEqual(len(conventions_check.check(root, "OtherMod", None, exceptions)), 1)
+            self.assertEqual(len(conventions_check.check(root, "Mod", None, {})), 1)
+            write(root, {conventions_check.OWN_EXCEPTIONS: json.dumps({"docs/MODRINTH.md": "own page"})})
+            self.assertEqual(conventions_check.check(root, "Mod", None, {}), [])
 
 
 class DifferencesTest(unittest.TestCase):
