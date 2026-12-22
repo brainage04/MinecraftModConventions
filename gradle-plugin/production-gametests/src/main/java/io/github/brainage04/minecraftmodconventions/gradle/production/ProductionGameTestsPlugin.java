@@ -6,7 +6,9 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.file.Directory;
 import org.gradle.api.plugins.JavaPluginExtension;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
@@ -23,9 +25,12 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
     public static final String GAMETEST_SOURCE_SET = "gametest";
     public static final String RECORDING_SOURCE_SET = "recording";
     private static final String RUNTIME_LIBRARIES_CONFIGURATION = "productionGameTestRuntimeLibraries";
+    private static final String GALLERY_TERRAIN_PROPERTY = "galleryTerrain";
     private static final String CLIENT_GAMETEST_ENABLED_PROPERTY = "minecraftmodconventions.clientGameTest";
     public static final String DEVELOPMENT_CLIENT_GAMETEST_RUN_PROPERTY =
             "minecraftmodconventions.developmentClientGameTestRun";
+    public static final String GALLERY_TASK = "captureGallery";
+    public static final String GALLERY_ENTRYPOINT_PROPERTY = "gallery_entrypoint";
     public static final String AGGREGATE_TASK_PROPERTY = "minecraftmodconventions.productionGameTestsAggregate";
 
     @Override
@@ -93,6 +98,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     runtimeLibraries
             );
             productionTasks.add(clientRun);
+            registerGallery(project, runtimeLibraries);
             registerVanillaServerClientGameTest(project, extension, gameTestJar, prepareRuns, runtimeLibraries, clientRun);
         }
 
@@ -177,10 +183,53 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
         );
     }
 
+    private static void registerGallery(Project project, Configuration runtimeLibraries) {
+        Object entrypoint = project.findProperty(GALLERY_ENTRYPOINT_PROPERTY);
+        if (entrypoint == null) {
+            return;
+        }
+        Provider<Directory> build = project.getLayout().getBuildDirectory();
+        TaskProvider<PrepareGalleryTask> prepare =
+                project.getTasks().register("prepareGallery", PrepareGalleryTask.class, task -> {
+                    task.getModId().set(requiredProperty(project, "mod_id"));
+                    task.getEntrypoint().set(entrypoint.toString().strip());
+                    task.getModJson().set(build.map(directory -> directory.file("gallery-mod/fabric.mod.json")));
+                    task.getRunDir().set(build.map(directory -> directory.dir("run/gallery")));
+                });
+        TaskProvider<Jar> jar = project.getTasks().register("galleryJar", Jar.class, task -> {
+            task.getArchiveClassifier().set("gallery");
+            task.from(sourceSets(project).getByName(RECORDING_SOURCE_SET).getOutput());
+            task.from(prepare.flatMap(PrepareGalleryTask::getModJson));
+        });
+        project.getTasks().register(GALLERY_TASK, GalleryCaptureTask.class, task -> {
+            task.setGroup("verification");
+            task.setDescription("Takes the store pictures. Needs MinecraftModConventions/scripts/gallery.init.gradle.");
+            task.dependsOn(prepare);
+            task.doFirst("requireGalleryInit", _ -> {
+                if (!project.getExtensions().getExtraProperties().has(GALLERY_TERRAIN_PROPERTY)) {
+                    throw new GradleException(GALLERY_TASK
+                            + " needs -I ../MinecraftModConventions/scripts/gallery.init.gradle");
+                }
+            });
+            task.getRunDir().set(prepare.flatMap(PrepareGalleryTask::getRunDir));
+            task.getMods().from(jar.flatMap(Jar::getArchiveFile));
+            task.getRuntimeLibraries().from(runtimeLibraries);
+            task.includeRuntimeLibrariesInClasspath();
+            task.getUseXVFB().set(false);
+            task.getProgramArgs().addAll("--width", "1920", "--height", "1080");
+            task.getJvmArgs().addAll(
+                    "-Dfabric.client.gametest",
+                    "-Dfabric.client.gametest.disableNetworkSynchronizer=true",
+                    "-D" + CLIENT_GAMETEST_ENABLED_PROPERTY + "=true",
+                    "-Dminecraftmodconventions.clientGameTestRecorder.inputOverlay=false",
+                    "-Dgallery.outputDir=" + build.get().dir("gallery").getAsFile().getAbsolutePath());
+        });
+    }
+
     private static String requiredProperty(Project project, String name) {
         Object value = project.findProperty(name);
         if (value == null || value.toString().isBlank()) {
-            throw new GradleException(VANILLA_SERVER_CLIENT_GAMETEST_TASK + " requires project property '" + name + "'.");
+            throw new GradleException(PLUGIN_ID + " requires project property '" + name + "'.");
         }
         return value.toString().strip();
     }
