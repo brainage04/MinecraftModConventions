@@ -276,8 +276,7 @@ final class UiRules {
                 }
             }
             for (Shape shape : layout.shapes()) {
-                boolean backdrop = shape.box().width() >= layout.width() && shape.box().height() >= layout.height();
-                if (!backdrop && !shape.hud().equals(text.hud()) && overlap(text.shown(), shape.box(), SHADOW)
+                if (!isBackdrop(shape, layout) && !shape.hud().equals(text.hud()) && overlap(text.shown(), shape.box(), SHADOW)
                         && hudPairs.add(Set.of(text.hud(), shape.hud()))) {
                     findings.add(overlap(hudPair(text.hud(), shape.hud()), quoted(text) + " overlaps " + shape.hud(),
                             text.shown(), shape.box()));
@@ -291,6 +290,26 @@ final class UiRules {
                         findings.add(overlap(fault, fault, text.shown(), widget.box()));
                     });
         }
+    }
+
+    /** A screen that switches the blur off leaves the HUD readable behind its own text, unless a panel covers it. */
+    static List<Finding> overHud(UiLayout screen, UiLayout hud) {
+        List<Finding> findings = new ArrayList<>();
+        Set<String> found = new HashSet<>();
+        for (Text text : screen.texts()) {
+            boolean onPanel = screen.shapes().stream().anyMatch(shape -> !isBackdrop(shape, screen) && shape.box().holds(text.shown()));
+            for (Text behind : hud.texts()) {
+                if (!onPanel && overlap(text.shown(), behind.shown(), SHADOW) && found.add(behind.hud())) {
+                    findings.add(overlap("over " + behind.hud(), quoted(text) + " overlaps " + quoted(behind) + ", which the screen does not blur",
+                            text.shown(), behind.shown()));
+                }
+            }
+        }
+        return findings;
+    }
+
+    private static boolean isBackdrop(Shape shape, UiLayout layout) {
+        return shape.box().width() >= layout.width() && shape.box().height() >= layout.height();
     }
 
     private static String hudPair(String one, String other) {

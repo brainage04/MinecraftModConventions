@@ -11,6 +11,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(GuiRenderState.class)
 abstract class UiTraceStateMixin {
+    @Inject(method = "blurBeforeThisStratum", at = @At("HEAD"))
+    private void uiTraceBlur(CallbackInfo callback) {
+        UiTrace.blurred();
+    }
+
     @Inject(method = "addText", at = @At("HEAD"))
     private void uiTraceText(GuiTextRenderState text, CallbackInfo callback) {
         UiTrace.drew(text);

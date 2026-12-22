@@ -31,7 +31,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 /** The bounds of what a screen or a HUD element draws, in GUI units, read from the frame the game would render. */
-record UiLayout(int width, int height, List<Group> groups, List<Text> texts, List<Shape> shapes) {
+record UiLayout(int width, int height, boolean blursHud, List<Group> groups, List<Text> texts, List<Shape> shapes) {
     private static final int NO_MOUSE = -1;
     private static final float WHOLE_TICK = 1.0F;
     private static final String VANILLA_PACKAGE = "net.minecraft.";
@@ -113,16 +113,16 @@ record UiLayout(int width, int height, List<Group> groups, List<Text> texts, Lis
     /** @param added the widgets a mod put into one of the game's own screens, or null when the whole screen is the mod's */
     static UiLayout of(Minecraft client, Screen screen, Predicate<AbstractWidget> added) {
         GuiRenderState state = new GuiRenderState();
-        Map<Object, AbstractWidget> drawnBy = UiTrace.read(() -> screen.extractRenderStateWithTooltipAndSubtitles(
+        UiTrace.Frame frame = UiTrace.read(() -> screen.extractRenderStateWithTooltipAndSubtitles(
                 new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE), NO_MOUSE, NO_MOUSE, WHOLE_TICK));
         List<Group> groups = new ArrayList<>();
         Group root = new Group(new Box(0, 0, screen.width, screen.height), false, false, new ArrayList<>());
         groups.add(root);
         Map<AbstractWidget, Widget> known = new IdentityHashMap<>();
         collect(screen, root, groups, added, known);
-        UiLayout layout = new UiLayout(screen.width, screen.height, groups, new ArrayList<>(), new ArrayList<>());
+        UiLayout layout = new UiLayout(screen.width, screen.height, frame.blurs(), groups, new ArrayList<>(), new ArrayList<>());
         layout.read(client.font, state, added == null, "", part -> {
-            AbstractWidget drawer = drawnBy.get(part);
+            AbstractWidget drawer = frame.drawnBy().get(part);
             // What a list or a scroll area draws itself belongs to no single widget.
             return drawer == null || drawer instanceof ContainerEventHandler ? null
                     : known.computeIfAbsent(drawer, widget -> widgetOf(widget, added));
@@ -132,7 +132,7 @@ record UiLayout(int width, int height, List<Group> groups, List<Text> texts, Lis
 
     static UiLayout ofHuds(Minecraft client, Map<String, Consumer<GuiGraphicsExtractor>> huds) {
         UiLayout layout = new UiLayout(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
-                List.of(), new ArrayList<>(), new ArrayList<>());
+                false, List.of(), new ArrayList<>(), new ArrayList<>());
         huds.forEach((name, hud) -> {
             GuiRenderState state = new GuiRenderState();
             hud.accept(new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE));
@@ -142,7 +142,7 @@ record UiLayout(int width, int height, List<Group> groups, List<Text> texts, Lis
     }
 
     UiLayout onlyHud(String name) {
-        return new UiLayout(width, height, groups, texts.stream().filter(text -> text.hud.equals(name)).toList(),
+        return new UiLayout(width, height, blursHud, groups, texts.stream().filter(text -> text.hud.equals(name)).toList(),
                 shapes.stream().filter(shape -> shape.hud.equals(name)).toList());
     }
 

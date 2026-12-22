@@ -13,6 +13,7 @@ import java.util.function.Consumer;
 final class FixtureScreen extends Screen {
     private final Consumer<FixtureScreen> layout;
     private final BiConsumer<FixtureScreen, GuiGraphicsExtractor> drawing;
+    private boolean blurs = true;
 
     FixtureScreen(Consumer<FixtureScreen> layout, BiConsumer<FixtureScreen, GuiGraphicsExtractor> drawing) {
         super(Component.literal("Fixture"));
@@ -22,6 +23,18 @@ final class FixtureScreen extends Screen {
 
     FixtureScreen(Consumer<FixtureScreen> layout) {
         this(layout, (_, _) -> { });
+    }
+
+    FixtureScreen withoutBlur() {
+        blurs = false;
+        return this;
+    }
+
+    @Override
+    protected void extractBlurredBackground(GuiGraphicsExtractor graphics) {
+        if (blurs) {
+            super.extractBlurredBackground(graphics);
+        }
     }
 
     @Override

@@ -15,18 +15,23 @@ import java.util.function.Consumer;
 public final class UiTrace {
     private static final Deque<AbstractWidget> DRAWING = new ArrayDeque<>();
     private static Map<Object, AbstractWidget> drawnBy;
+    private static boolean blurs;
     private static volatile Collection<Consumer<GuiGraphicsExtractor>> picturedHuds = List.of();
     private static volatile boolean checking;
 
     private UiTrace() {
     }
 
-    static Map<Object, AbstractWidget> read(Runnable draw) {
-        Map<Object, AbstractWidget> result = new IdentityHashMap<>();
-        drawnBy = result;
+    /** {@code blurs} says that the frame blurs the world and the HUD behind a screen. */
+    record Frame(Map<Object, AbstractWidget> drawnBy, boolean blurs) {
+    }
+
+    static Frame read(Runnable draw) {
+        drawnBy = new IdentityHashMap<>();
+        blurs = false;
         try {
             draw.run();
-            return result;
+            return new Frame(drawnBy, blurs);
         } finally {
             drawnBy = null;
             DRAWING.clear();
@@ -49,6 +54,10 @@ public final class UiTrace {
         if (drawnBy != null && !DRAWING.isEmpty()) {
             drawnBy.put(part, DRAWING.peek());
         }
+    }
+
+    public static void blurred() {
+        blurs = true;
     }
 
     static void setChecking(boolean value) {

@@ -196,6 +196,10 @@ public final class UiChecksTest implements FabricClientGameTest {
         });
         expected.put("Small window", NUMBERS + ": the box of the Small window went from");
         checks.hud("Small window", graphics -> hudText(graphics, (isSmallWindow() ? number : 9) + " only there", 200, 150));
+        BiConsumer<FixtureScreen, GuiGraphicsExtractor> overSpeed = (screen, graphics) -> screen.text(graphics, "Click to move", LEFT, 152);
+        expected.put("Over the HUD without blur", TEXT + ": \"Click to move\" overlaps \"9 blocks\" in Speed");
+        checks.screen("Over the HUD without blur", () -> new FixtureScreen(_ -> { }, overSpeed).withoutBlur());
+        passes("Over the HUD with blur", _ -> { }, overSpeed);
         expected.put("HUD", TEXT + ": \"100\" in Left overlaps \"100\" in Right");
         checks.hud("Left", graphics -> hudText(graphics, "100", 200, 180));
         checks.hud("Right", graphics -> hudText(graphics, "100", 200, 182));

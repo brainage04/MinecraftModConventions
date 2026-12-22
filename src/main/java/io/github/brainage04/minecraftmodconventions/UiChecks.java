@@ -33,6 +33,8 @@ public final class UiChecks {
     private static final int SMALL_HEIGHT = 480;
     private static final int LARGEST_SCALE = 0;
     private static final int SETTLE_TICKS = 2;
+    /** Options.java:296. The client GameTest API may have turned it off. */
+    private static final int DEFAULT_BLUR = 5;
     private static final int MOTION_MILLIS = 1000;
     /** A state change swaps a sprite once, and swaps it back at most once more. */
     private static final int ANIMATED_SPRITE_CHANGES = 3;
@@ -111,8 +113,10 @@ public final class UiChecks {
         UiReport report = new UiReport(modId);
         View before = context.computeOnClient(client -> new View(
                 client.getWindow().getWidth(), client.getWindow().getHeight(), client.options.guiScale().get()));
+        int blur = context.computeOnClient(client -> client.options.menuBackgroundBlurriness().get());
         UiTrace.setChecking(true);
         try {
+            context.runOnClient(client -> client.options.menuBackgroundBlurriness().set(DEFAULT_BLUR));
             for (View view : views(context)) {
                 show(context, view);
                 for (ScreenCase screen : screens) {
@@ -125,6 +129,7 @@ public final class UiChecks {
         } finally {
             UiTrace.setChecking(false);
             closeScreen(context);
+            context.runOnClient(client -> client.options.menuBackgroundBlurriness().set(blur));
             show(context, before);
         }
         report.write();
@@ -180,6 +185,10 @@ public final class UiChecks {
         UiLayout layout = read(context, screen);
         report.saw(screen.name, layout.groups().stream().mapToLong(group -> group.widgets().size()).sum(), layout.texts().size());
         report.add(context, screen.name, view.toString(), UiRules.judge(layout));
+        if (screen.added == null && !layout.blursHud()) {
+            report.add(context, screen.name, view.toString(),
+                    UiRules.overHud(layout, context.computeOnClient(client -> UiLayout.ofHuds(client, huds))));
+        }
     }
 
     private static String skipReason(Screen screen, ScreenCase expected) {
