@@ -1365,6 +1365,43 @@ class RuntimeChecksTest {
     private static final String OVERLAP = "R7 FAIL HUD elements overlap: test";
 
     @Test
+    void eachPictureRuleFailsItsStageAndNotTheNext() {
+        for (RecordingFaults.Rule rule : RecordingFaults.RULES) {
+            RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+            RecordingFaults.note(rule, "first");
+            RecordingFaults.note(rule, "second");
+
+            AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+            assertEquals(rule + " FAIL first", failure.getMessage());
+            RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+            RuntimeChecks.close(STAGE);
+        }
+    }
+
+    @Test
+    void aCutOffPanelLineFailsItsStageNamingR8() {
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        String line = RecordingPerformanceStats.formatRendererLine("NVIDIA GeForce GTX 1070/PCIe/SSE2 with a longer name", false);
+        ClientGameTestRecordingHud.noteCutOff(line, 1);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertEquals("R8 FAIL a panel line is cut off: \"" + line + "\"", failure.getMessage());
+    }
+
+    @Test
+    void aPanelLineWiderThanItsBoxFailsAndOneThatFitsPasses() {
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", 1);
+        RuntimeChecks.close(STAGE);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", Integer.MAX_VALUE);
+
+        assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
     void aStageWhoseHudOverlappedFailsAtItsEndMarkerNamingR7() {
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
         ClientGameTestRecordingHud.noteOverlap(true, OVERLAP);
