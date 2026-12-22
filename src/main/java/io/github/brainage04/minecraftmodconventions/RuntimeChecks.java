@@ -323,7 +323,7 @@ public final class RuntimeChecks {
         RecordingEvents.ruleCheck(id, "R4", verdict.r4());
         RecordingEvents.ruleCheck(id, "R6", verdict.r6());
         RecordingEvents.ruleCheck(id, "R7", overlap);
-        StringBuilder line = new StringBuilder(verdictLine(id, verdict, overlap));
+        System.out.println(verdictLine(id, verdict, overlap));
         StringJoiner failures = new StringJoiner("\n");
         if (!verdict.ok()) {
             failures.add(verdict.failures());
@@ -334,12 +334,10 @@ public final class RuntimeChecks {
         for (RecordingFaults.Rule rule : RecordingFaults.RULES) {
             String fault = RecordingFaults.take(rule);
             RecordingEvents.ruleCheck(id, rule.name(), fault);
-            line.append(' ').append(rule).append(fault == null ? "=pass" : "=FAIL");
             if (fault != null) {
                 failures.add(fault);
             }
         }
-        System.out.println(line);
         if (failures.length() > 0) {
             throw new AssertionError(failures.toString());
         }
@@ -368,10 +366,14 @@ public final class RuntimeChecks {
     }
 
     static String verdictLine(String id, StageChecks.Verdict verdict, String overlap) {
-        return String.format(Locale.ROOT, "[RUNTIME_CHECKS] stage=%s R1=%s R2=%s R4=%s R6=%s R7=%s presses=%d", id,
+        String line = String.format(Locale.ROOT, "[RUNTIME_CHECKS] stage=%s R1=%s R2=%s R4=%s R6=%s R7=%s presses=%d", id,
                 verdict.r1() == null ? "pass" : "FAIL", verdict.r2() == null ? "pass" : "FAIL",
                 verdict.r4() == null ? "pass" : "FAIL", verdict.r6() == null ? "pass" : "FAIL",
                 overlap == null ? "pass" : "FAIL", verdict.presses());
+        for (RecordingFaults.Rule rule : RecordingFaults.RULES) {
+            line += " " + rule + (RecordingFaults.isNoted(rule) ? "=FAIL" : "=pass");
+        }
+        return line;
     }
 
     static void caption(String id, String text) {
