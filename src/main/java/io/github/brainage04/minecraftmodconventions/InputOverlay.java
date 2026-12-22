@@ -275,6 +275,8 @@ public final class InputOverlay {
             KEY_NAMES[index] = cap.id().equals(CPS_ID) ? null : mapping(client, cap.id()).saveString();
         }
         framesFor(STATE, KEY_NAMES, caps.size(), PROGRESS, FRAMES);
+        OverlayStillness.Frame shown = new OverlayStillness.Frame(
+                "keystrokes overlay", origin[0] + "," + origin[1], origin[0], origin[1], layoutWidth, layoutHeight);
         for (int index = 0; index < caps.size(); index++) {
             Cap cap = caps.get(index);
             boolean counter = cap.id().equals(CPS_ID);
@@ -293,14 +295,15 @@ public final class InputOverlay {
             int x = origin[0] + cap.x();
             int y = origin[1] + cap.y();
             graphics.fill(x, y, x + cap.width(), y + cap.height(), backdropColour(progress));
-            graphics.text(
-                    font,
-                    label,
-                    x + labelX(cap.width(), font.width(label)),
-                    y + labelY(cap.height(), font.lineHeight),
-                    textColour(progress),
-                    textShadow(progress));
+            int labelLeft = x + labelX(cap.width(), font.width(counter ? WIDEST_CPS_LABEL : label));
+            int labelTop = y + labelY(cap.height(), font.lineHeight);
+            List<FixedNumbers.Part> parts = FixedNumbers.placed(label, counter ? WIDEST_CPS_LABEL : label, font::width);
+            for (FixedNumbers.Part part : parts) {
+                graphics.text(font, part.text(), labelLeft + part.x(), labelTop, textColour(progress), textShadow(progress));
+            }
+            shown.line(parts, labelLeft, labelTop);
         }
+        OverlayStillness.drawn(shown);
         countLitFrames(LIT_FRAMES, PROGRESS, caps.size());
     }
 

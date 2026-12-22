@@ -1,0 +1,69 @@
+package io.github.brainage04.minecraftmodconventions;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/** R15: an overlay's box and its labels may not move while only its numbers change. */
+final class OverlayStillness {
+    private static final Map<String, Frame> LAST = new HashMap<>();
+
+    private OverlayStillness() {
+    }
+
+    /** What one frame of an overlay shows. The anchor names whatever may move the overlay as a whole. */
+    static final class Frame {
+        private final String overlay;
+        private final StringBuilder shown;
+        private final int[] box;
+        private final List<String> labels = new ArrayList<>();
+        private final List<Integer> places = new ArrayList<>();
+
+        Frame(String overlay, Object anchor, int x, int y, int width, int height) {
+            this.overlay = overlay;
+            this.shown = new StringBuilder(String.valueOf(anchor));
+            this.box = new int[] {x, y, width, height};
+        }
+
+        void line(List<FixedNumbers.Part> parts, int x, int y) {
+            shown.append('\n');
+            for (FixedNumbers.Part part : parts) {
+                shown.append(part.number() ? "#" : part.text());
+                if (!part.number()) {
+                    labels.add(part.text().strip());
+                    places.add(x + part.x());
+                    places.add(y);
+                }
+            }
+        }
+    }
+
+    static void drawn(Frame frame) {
+        Frame before = LAST.put(frame.overlay, frame);
+        if (before != null && before.shown.compareTo(frame.shown) == 0) {
+            RecordingFaults.note(RecordingFaults.Rule.R15, movement(before, frame));
+        }
+    }
+
+    private static String movement(Frame before, Frame after) {
+        if (!Arrays.equals(before.box, after.box)) {
+            return String.format(Locale.ROOT, "the box of the %s went from %s to %s (x, y, width, height) while only its"
+                    + " numbers changed", after.overlay, Arrays.toString(before.box), Arrays.toString(after.box));
+        }
+        for (int label = 0; label < after.labels.size(); label++) {
+            int by = after.places.get(2 * label) - before.places.get(2 * label);
+            if (by != 0 || !after.places.get(2 * label + 1).equals(before.places.get(2 * label + 1))) {
+                return String.format(Locale.ROOT, "\"%s\" in the %s moved %d pixels while only the numbers changed",
+                        after.labels.get(label), after.overlay, by);
+            }
+        }
+        return null;
+    }
+
+    static void reset() {
+        LAST.clear();
+    }
+}

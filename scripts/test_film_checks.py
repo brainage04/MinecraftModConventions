@@ -79,10 +79,15 @@ def jerks(points):
 
 class CursorTest(unittest.TestCase):
     def test_a_glide_eased_on_every_frame_passes_wherever_in_a_frame_it_starts(self):
-        for length, ticks in ((54, 3), (216, 3), (324, 4), (480, 6)):
+        for length, ticks in ((54, 8), (216, 8), (324, 8), (480, 10)):
             for early in (0.0, 0.07, 0.4, 0.7):
                 shares = [min(1.0, max(0.0, (frame - early) / (3 * ticks))) for frame in range(3 * ticks + 2)]
                 self.assertEqual(jerks([(length * smoothstep(share), 0.0) for share in shares]), [], (length, early))
+
+    def test_the_hurried_glides_of_the_first_cut_fail(self):
+        for length, ticks in ((54, 3), (150, 3), (324, 4), (480, 5)):
+            points = [(length * smoothstep(frame / (3 * ticks)), 0.0) for frame in range(3 * ticks + 1)]
+            self.assertEqual(len(jerks(points)), 1, length)
 
     def test_a_glide_drawn_in_straight_lines_between_ticks_fails(self):
         for length, ticks in ((54, 2), (216, 2), (324, 3), (480, 3)):
@@ -101,7 +106,7 @@ class CursorTest(unittest.TestCase):
             self.assertEqual(len(jerks(points)), 1, ticks)
 
     def test_two_eased_moves_with_a_click_between_are_two_moves(self):
-        glide = [54 * smoothstep(frame / 9) for frame in range(10)]
+        glide = [54 * smoothstep(frame / 24) for frame in range(25)]
         points = [(x, 0.0) for x in glide] + [(54.0, 0.0)] * 6 + [(54.0 + x, 0.0) for x in glide]
         self.assertEqual(jerks(points), [])
 

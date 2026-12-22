@@ -25,11 +25,11 @@ JUMP_DEGREES = 2.0
 SAME_JUMP_MILLIS = 500.0
 # The log rounds a frame's time down to a millisecond.
 LOG_ROUNDING_MILLIS = 1.0
-# The share of its top speed a cursor may gain or lose from one frame to the next. Recorded on 22 Dec 2026, eased moves
-# reach 0.23 to 0.36, moves drawn in straight lines from tick to tick 0.39 to 0.71, and one that jumps once a tick 1.
-CURSOR_JERK = 0.4
+# The share of its top speed a cursor may gain or lose from one frame to the next. Thomas found a cursor at 0.23 to 0.36
+# less smooth than the camera, whose turn of 70 degrees reaches 0.10.
+CURSOR_JERK = 0.2
 # A smaller change, in video pixels a frame, is not seen.
-CURSOR_JERK_PIXELS = 8.5
+CURSOR_JERK_PIXELS = 2.0
 CURSOR_REST_PIXELS = 0.01
 # A cursor moved only on game ticks stands still in between, for 2 frames at 60 fps. That is one move, not many.
 CURSOR_REST_MILLIS = 50.0

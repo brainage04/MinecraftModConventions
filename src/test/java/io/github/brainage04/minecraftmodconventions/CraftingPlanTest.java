@@ -7,7 +7,6 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,7 +25,10 @@ class CraftingPlanTest {
         List<List<Integer>> cells = List.of(List.of(1, 9), List.of(2, 4, 6, 8), List.of(3, 7), List.of(5));
         List<CraftingPlan.Move> moves = CraftingPlan.of(cells);
         assertEquals(4, moves.size());
-        assertFalse(moves.getFirst().drag());
+        assertTrue(moves.stream().map(CraftingPlan.Move::path).toList().containsAll(
+                List.of(List.of(1, 5, 9), List.of(3, 5, 7))), "straight over the centre: " + moves);
+        CraftingPlan.Move edges = moves.stream().filter(move -> move.stack() == 1).findFirst().orElseThrow();
+        assertEquals(3 * Math.sqrt(2.0D), edges.length(), 1.0E-9D, "diagonally from edge to edge");
         assertFills(cells, moves);
     }
 
@@ -45,7 +47,7 @@ class CraftingPlanTest {
         assertThrows(IllegalArgumentException.class, () -> CraftingPlan.of(List.of(List.of(1), List.of(1))));
     }
 
-    /** Plays the moves: the cursor crosses only neighbours, and never an empty slot that another item needs. */
+    /** Plays the moves: the cursor goes only to neighbours, diagonals included, and never an empty slot that another item needs. */
     private static void assertFills(List<List<Integer>> cells, List<CraftingPlan.Move> moves) {
         Set<Integer> filled = new TreeSet<>();
         for (CraftingPlan.Move move : moves) {
@@ -58,7 +60,7 @@ class CraftingPlanTest {
                     int before = path.get(step - 1);
                     int rows = Math.abs((cell - 1) / 3 - (before - 1) / 3);
                     int columns = Math.abs((cell - 1) % 3 - (before - 1) % 3);
-                    assertEquals(1, rows + columns, before + " and " + cell + " do not touch");
+                    assertEquals(1, Math.max(rows, columns), before + " and " + cell + " do not touch");
                 }
             }
             assertTrue(path.containsAll(move.targets()));
