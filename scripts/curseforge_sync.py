@@ -72,8 +72,8 @@ PRESERVED_DETAILS = (
     "is2FARequired",
 )
 SAMPLE_SIZE = 32
-# CurseForge rescales an avatar to 400x400. On 2026-12-22 the mean channel difference over the seven projects was at
-# most 0.66 against the mod's own icon and at least 27.9 against another mod's.
+# CurseForge re-encodes images. On 2026-12-22 the mean channel difference between a local image and its live copy was at
+# most 0.66 over seven icons and five screenshots. The two most alike of twenty different screenshots differed by 1.29.
 SAMPLE_THRESHOLD = 1.0
 
 # What --only accepts. The other rows in the diff are reported and never written to an existing project.
@@ -445,14 +445,6 @@ def _gallery_items(repo: Path, config: dict[str, Any]) -> list[DesiredGalleryIte
 
 def _gallery_from_config(repo: Path, config: dict[str, Any]) -> list[DesiredGalleryItem]:
     items = _gallery_items(repo, config)
-    if len(items) > GALLERY_MAX_FILES:
-        raise SyncError(f"CurseForge takes at most {GALLERY_MAX_FILES} gallery images, the repo has {len(items)}")
-    for item in items:
-        if len(item.content) > GALLERY_MAX_BYTES:
-            raise SyncError(
-                f"CurseForge takes gallery images of at most {GALLERY_MAX_BYTES} bytes; "
-                f"{item.path.relative_to(repo.resolve())} is {len(item.content)}"
-            )
     names = [item.path.name for item in items]
     if len(set(names)) != len(names):
         raise SyncError("gallery images need different file names, because CurseForge titles an upload with its file name")
@@ -631,7 +623,7 @@ def _sample_image(content: bytes) -> bytes:
     if ffmpeg is None:
         raise SyncError("ffmpeg is required to compare the icon and gallery images")
     result = subprocess.run(
-        [ffmpeg, "-v", "error", "-i", "pipe:0", "-vf", f"scale={SAMPLE_SIZE}:{SAMPLE_SIZE}", "-frames:v", "1",
+        [ffmpeg, "-v", "error", "-i", "pipe:0", "-vf", f"format=rgba,scale={SAMPLE_SIZE}:{SAMPLE_SIZE}", "-frames:v", "1",
          "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1"],
         input=content, capture_output=True, timeout=30, check=False,
     )
@@ -787,21 +779,31 @@ class GalleryPlan:
         )
 
 
+def _file_key(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.lower())
+
+
 def plan_gallery(desired: DesiredProject, live: LiveProject, live_images: dict[int, bytes]) -> GalleryPlan:
+    """Pairs images by file name: CurseForge serves pic.jpg as .../pic-jpg.jpg. Looks alone never pair two images."""
     remaining = list(live.gallery)
     plan = GalleryPlan([], [], [])
     for item in desired.gallery:
-        same_image = [entry for entry in remaining if images_match(item.content, live_images[int(entry["id"])])]
-        same_text = [
-            entry for entry in same_image if (entry["title"], entry.get("description")) == (item.title, item.description)
-        ]
-        if same_text:
-            remaining.remove(same_text[0])
-        elif same_image:
-            remaining.remove(same_image[0])
-            plan.retitled.append((item, same_image[0]))
-        else:
+        name = _file_key(item.path.name)
+        match = next(
+            (
+                entry
+                for entry in remaining
+                if name in (_file_key(Path(entry["url"]).stem), _file_key(Path(entry["url"]).name))
+                and images_match(item.content, live_images[int(entry["id"])])
+            ),
+            None,
+        )
+        if match is None:
             plan.missing.append(item)
+            continue
+        remaining.remove(match)
+        if (match["title"], match.get("description")) != (item.title, item.description):
+            plan.retitled.append((item, match))
     plan.extra = [str(entry["title"]) for entry in remaining]
     return plan
 
@@ -981,10 +983,10 @@ def find_project_id(
     by_slug = {int(project["id"]) for project in projects if project["slug"] == desired.slug}
     by_name = {int(project["id"]) for project in projects if key(desired.name) in (key(project["name"]), key(project["slug"]))}
     matches = by_slug | by_name
-    if len(matches) > 1:
+    if len(matches) > 1 or by_slug - by_name:
         raise SyncError(
-            f"CurseForge projects {', '.join(map(str, sorted(matches)))} match the slug {desired.slug} or the name "
-            f"{desired.name}; set project_id in .curseforge/project.json"
+            f"CurseForge projects {', '.join(map(str, sorted(matches)))} use the slug {desired.slug} or the name "
+            f"{desired.name}, and they do not agree; set project_id in .curseforge/project.json"
         )
     return matches.pop() if matches else None
 
@@ -1154,19 +1156,27 @@ def _unsaved(sent: dict[str, Any], live: LiveProject, avatar_checked_as_image: b
     ]
 
 
-def _changed_outside_save(before: LiveProject, live: LiveProject, sent: dict[str, Any]) -> list[str]:
-    names = ["license_id", "license_body", "allow_distribution", "source"]
-    if "details" not in sent:
-        names += ["name", "slug", "summary", "primary_category_id", "sub_category_ids", "links", "wiki_url", "avatar_url"]
-    if "description" not in sent:
-        names += ["description", "description_type"]
-    changed = [
-        f"{name}: has {_short(getattr(live, name))}, was {_short(getattr(before, name))}"
-        for name in names
-        if getattr(live, name) != getattr(before, name)
+def _changed_outside_save(before: LiveProject, live: LiveProject, sent: dict[str, Any], retitled: set[int]) -> list[str]:
+    def snapshot(page: LiveProject) -> dict[str, Any]:
+        values: dict[str, Any] = {
+            name: getattr(page, name) for name in ("license_id", "license_body", "allow_distribution", "source")
+        }
+        if "description" not in sent:
+            values |= {"description": page.description, "description_type": page.description_type}
+        if "details" not in sent:
+            values |= save_project_body(page, page, {"summary"}, page.avatar_url)["details"]
+        values |= {
+            f"gallery image {item['id']}": (item["title"], item.get("description"))
+            for item in page.gallery
+            if item["id"] in known and item["id"] not in retitled
+        }
+        return values
+
+    known = {item["id"] for item in before.gallery}
+    old, new = snapshot(before), snapshot(live)
+    return [
+        f"{name}: has {_short(new.get(name))}, was {_short(value)}" for name, value in old.items() if new.get(name) != value
     ]
-    gone = {item["id"] for item in before.gallery} - {item["id"] for item in live.gallery}
-    return changed + ([f"gallery: images {sorted(gone)} are gone"] if gone else [])
 
 
 def verify_saved(
@@ -1175,13 +1185,16 @@ def verify_saved(
     desired: DesiredProject,
     fields: set[str],
     sent: dict[str, Any],
+    retitled: set[int],
 ) -> None:
     """Rereads until one read shows what the save sent and leaves the rest alone. isSaved: true does not prove a save."""
     project_id = before.project_id
     deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
     while True:
         live, rows = load_page(client, project_id, desired)
-        wrong = _unsaved(sent, live, "icon" in fields) + _changed_outside_save(before, live, sent)
+        wrong = _unsaved(sent, live, "icon" in fields) + _changed_outside_save(before, live, sent, retitled)
+        if "gallery" not in fields and len(live.gallery) != len(before.gallery):
+            wrong.append(f"gallery: has {len(live.gallery)} images, had {len(before.gallery)}")
         wrong += [f"{row.field}: {row.note}" for row in rows if row.field in fields & IMAGE_FIELDS and row.changed]
         if not wrong:
             return
@@ -1213,7 +1226,20 @@ def set_gallery_text(
             client.edit_gallery_text(project_id, {**attachment, "title": item.title, "description": item.description})
 
 
+def check_gallery_limits(desired: DesiredProject) -> None:
+    if len(desired.gallery) > GALLERY_MAX_FILES:
+        raise SyncError(f"CurseForge takes at most {GALLERY_MAX_FILES} gallery images, the repo has {len(desired.gallery)}")
+    for item in desired.gallery:
+        if len(item.content) > GALLERY_MAX_BYTES:
+            raise SyncError(
+                f"CurseForge takes gallery images of at most {GALLERY_MAX_BYTES} bytes; "
+                f"{item.path.relative_to(desired.repo)} is {len(item.content)}"
+            )
+
+
 def update_project(client: CurseForgeClient, project_id: int, desired: DesiredProject, fields: set[str]) -> None:
+    if "gallery" in fields:
+        check_gallery_limits(desired)
     live = load_settled_project(client, project_id, fields)
     avatar_url = live.avatar_url
     if "icon" in fields:
@@ -1221,30 +1247,33 @@ def update_project(client: CurseForgeClient, project_id: int, desired: DesiredPr
     body = save_project_body(desired, live, fields, avatar_url)
     if body:
         client.save_project(project_id, body)
+    retitled: set[int] = set()
     if "gallery" in fields:
         images = {int(item["id"]): fetch_public_bytes(item["url"]) for item in live.gallery}
         plan = plan_gallery(desired, live, images)
+        retitled = {attachment["id"] for _item, attachment in plan.retitled}
         for item, attachment in plan.retitled:
             client.edit_gallery_text(project_id, {**attachment, "title": item.title, "description": item.description})
         if plan.missing:
             client.upload_gallery(project_id, plan.missing)
             set_gallery_text(client, project_id, plan.missing, set(images))
-    verify_saved(client, live, desired, fields, body)
+    verify_saved(client, live, desired, fields, body, retitled)
 
 
 def create_project(client: CurseForgeClient, desired: DesiredProject) -> int:
+    check_gallery_limits(desired)
     avatar_url = client.upload_avatar(None, desired.icon_path, desired.icon_content)
     project_id = client.create_project(create_project_body(desired, avatar_url))
     update_project(client, project_id, desired, set(WRITABLE_FIELDS))
     live = client.load_project(project_id)
     sent = {
         "license_id": desired.license_id, "license_body": desired.license_body,
-        "allow_distribution": desired.allow_distribution, "game": GAME_ID, "class": CLASS_ID, "experimental": False,
+        "allow_distribution": desired.allow_distribution, "game": GAME_ID, "class": CLASS_ID,
     }
     held = {
         "license_id": live.license_id, "license_body": live.license_body,
         "allow_distribution": live.allow_distribution, "game": live.raw_project.get("gameId"),
-        "class": live.raw_project.get("classId"), "experimental": live.raw_project.get("isExperimental", False),
+        "class": live.raw_project.get("classId"),
     }
     if held != sent:
         raise SyncError(f"CurseForge project {project_id} was created with {_short(held)}, sent {_short(sent)}")
@@ -1329,6 +1358,7 @@ def run(args: argparse.Namespace, client: CurseForgeClient, out: Any) -> None:
         if project_id is not None:
             raise SyncError(f"CurseForge project {project_id} already exists for {desired.name}")
         print(f"Created CurseForge project {create_project(client, desired)}", file=out)
+        print("Not checked: isExperimental, sent as false. CurseForge does not return it", file=out)
         return
     if project_id is None:
         raise SyncError(f"No CurseForge project matches {desired.name}; rerun with --create to make one")
@@ -1346,9 +1376,14 @@ def run(args: argparse.Namespace, client: CurseForgeClient, out: Any) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     try:
-        run(args, CurseForgeClient(ChromeSession()), sys.stdout)
+        session = ChromeSession()
     except SyncError as exc:
         print(f"curseforge_sync: {exc}", file=sys.stderr)
+        return 1
+    try:
+        run(args, CurseForgeClient(session), sys.stdout)
+    except SyncError as exc:
+        print(f"curseforge_sync: {session.redact(str(exc))}", file=sys.stderr)
         return 1
     return 0
 

@@ -26,8 +26,6 @@ COOKIE_HOSTS = (AUTHOR_HOST, "." + AUTHOR_HOST, ".curseforge.com")
 CHROME_PROFILE = Path.home() / ".config/google-chrome/Default"
 USER_AGENT = "brainage04-curseforge-sync"
 REQUEST_TIMEOUT_SECONDS = 60
-# Shorter cookie values are flags such as "1" or "true", which also occur in ordinary JSON.
-MIN_SECRET_LENGTH = 12
 
 # Chrome's Linux cookie encryption: components/os_crypt/sync/os_crypt_linux.cc (key and IV) and
 # net/extras/sqlite/sqlite_persistent_cookie_store.cc (host digest, from database version 24).
@@ -147,10 +145,10 @@ class ChromeSession:
     def __repr__(self) -> str:
         return "ChromeSession()"
 
-    def _without_cookies(self, text: str) -> str:
-        """Error messages quote responses, so a reflected cookie must not reach them."""
-        for _name, value in self._cookies:
-            if len(value) >= MIN_SECRET_LENGTH:
+    def redact(self, text: str) -> str:
+        """For error messages, which quote responses: a server may repeat a cookie back."""
+        for _name, value in sorted(self._cookies, key=lambda cookie: -len(cookie[1])):
+            if value:
                 text = text.replace(value, "[cookie]")
         return text
 
@@ -179,7 +177,7 @@ class ChromeSession:
                 "url": response.headers.get("Location") or AUTHOR_ORIGIN + path,
                 "contentType": response.headers.get("Content-Type", ""),
                 "mitigated": response.headers.get("cf-mitigated", ""),
-                "text": self._without_cookies(response.read().decode("utf-8", errors="replace")),
+                "text": response.read().decode("utf-8", errors="replace"),
             }
 
     def json_request(self, method: str, path: str, value: Any) -> dict[str, Any]:

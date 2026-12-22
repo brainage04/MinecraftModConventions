@@ -323,9 +323,15 @@ class CurseForgeSyncTest(unittest.TestCase):
 
     def test_gallery_image_over_the_upload_limit_is_refused(self) -> None:
         repo = make_repo(self.tmp / "mod")
-        write(repo / "gallery/pic.png", b"\x00" * (curseforge_sync.GALLERY_MAX_BYTES + 1))
-        with self.assertRaisesRegex(curseforge_sync.SyncError, "gallery/pic.png is 2097153"):
-            curseforge_sync.desired_project_from_repo(repo)
+        image = repo / "gallery/pic.png"
+        image.write_bytes(image.read_bytes() + b"\x00" * curseforge_sync.GALLERY_MAX_BYTES)
+        site = FakeCurseForge()
+        self.run_command(site, str(repo), "--dry-run")
+        self.run_command(site, str(repo), "--only", "summary")
+        writes = len(site.writes)
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "at most 2097152 bytes; gallery/pic.png"):
+            self.run_command(site, str(repo), "--only", "summary,gallery")
+        self.assertEqual(len(site.writes), writes)
 
     def test_category_overrides_go_together(self) -> None:
         repo = make_repo(self.tmp / "mod", curseforge_config={"sub_category_ids": [414]})
@@ -385,14 +391,52 @@ class CurseForgeSyncTest(unittest.TestCase):
         repo = make_repo(self.tmp / "mod")
         properties = repo / "gradle.properties"
         properties.write_text(properties.read_text().replace("project_slug=sample-mod", "project_slug=other-mod"))
-        with self.assertRaisesRegex(curseforge_sync.SyncError, "123456, 654321 match"):
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "123456, 654321 use the slug"):
+            self.run_command(site, str(repo))
+        site.projects = [project for project in site.projects if project["id"] == 654321]
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "projects 654321 use the slug other-mod"):
             self.run_command(site, str(repo))
         self.assertEqual(site.writes, [])
+
+    def test_an_error_never_prints_a_cookie_the_server_repeats(self) -> None:
+        session = mock.Mock()
+        session.request.return_value = FakeCurseForge.answer("reflected abc", 500)
+        session.redact = lambda text: text.replace("abc", "[cookie]")
+        stderr = io.StringIO()
+        with mock.patch.object(curseforge_sync, "ChromeSession", return_value=session), mock.patch("sys.stderr", stderr):
+            self.assertEqual(curseforge_sync.main(["--export-json"]), 1)
+        self.assertIn("reflected [cookie]", stderr.getvalue())
+        self.assertNotIn("abc", stderr.getvalue())
+
+    def test_a_similar_image_with_another_file_name_is_uploaded_not_retitled(self) -> None:
+        site = FakeCurseForge()
+        repo = make_repo(self.tmp / "mod")
+        site.images[site.page["gallery"][0]["url"]] = (repo / "gallery/pic.png").read_bytes()
+        self.run_command(site, str(repo), "--only", "gallery")
+        self.assertEqual([item["title"] for item in site.page["gallery"]], ["old.png", "pic.png"])
+
+    def test_a_description_save_that_resets_another_setting_fails(self) -> None:
+        for change, message in (
+            (lambda page: page["project"].update(unlisted=False), "unlisted: has false, was true"),
+            (lambda page: page["gallery"][0].update(title="reset"), "gallery image 77: has"),
+        ):
+            with self.subTest(message):
+                site = FakeCurseForge()
+                original = site.json_request
+
+                def save(method: str, path: str, value: dict) -> dict:
+                    change(site.page)
+                    return original(method, path, value)
+
+                site.json_request = save
+                with self.assertRaisesRegex(curseforge_sync.SyncError, message):
+                    self.run_command(site, str(make_repo(self.tmp / message[:4])), "--only", "description")
 
     def test_a_changed_caption_edits_the_image_instead_of_uploading_it_again(self) -> None:
         site = FakeCurseForge()
         config = {"gallery": [{"path": "gallery/pic.png", "title": "New title", "description": "New text"}]}
         repo = make_repo(self.tmp / "mod", curseforge_config=config)
+        site.page["gallery"][0]["url"] = "https://media.forgecdn.net/attachments/0/0/pic-png.jpg"
         site.images[site.page["gallery"][0]["url"]] = (repo / "gallery/pic.png").read_bytes()
         self.run_command(site, str(repo), "--only", "gallery")
         ((method, path, value),) = site.writes
@@ -481,7 +525,6 @@ class ChromeSessionTest(unittest.TestCase):
                 self.send_response(302)
                 self.send_header("Location", "/elsewhere")
                 self.end_headers()
-                self.wfile.write(b"echo long-enough-secret")
 
             def log_message(self, *_args: object) -> None:
                 pass
@@ -495,10 +538,11 @@ class ChromeSessionTest(unittest.TestCase):
              ("sso.curseforge.com", "c", b"three"), (".example.com", "d", b"four")]
         )
         with mock.patch.object(curseforge_session, "AUTHOR_ORIGIN", f"http://127.0.0.1:{server.server_port}"):
-            result = curseforge_session.ChromeSession(self.profile).request("GET", "/_api/projects")
+            session = curseforge_session.ChromeSession(self.profile)
+            result = session.request("GET", "/_api/projects")
+        self.assertEqual(session.redact("sent long-enough-secret and one"), "sent [cookie] and [cookie]")
         self.assertEqual(seen, [("/_api/projects", "a=one; b=long-enough-secret")])
         self.assertEqual((result["status"], result["url"]), (302, "/elsewhere"))
-        self.assertEqual(result["text"], "echo [cookie]")
 
     def test_errors_never_contain_the_cookie(self) -> None:
         for rows, password, expected in (
