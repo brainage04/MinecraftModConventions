@@ -252,6 +252,9 @@ public final class RuntimeChecks {
         if (current.isOpen() && client != null && client.level != null) {
             RiddenModelCheck.measure(client);
             FilmChunks.checkPresent(client);
+            CRAFTING_CLICKS.moved(client.gui.screen() != null && client.mouseHandler.isRightPressed(),
+                    client.mouseHandler.getScaledXPos(client.getWindow()),
+                    client.mouseHandler.getScaledYPos(client.getWindow()));
         }
         int server = serverTick;
         clientSeenServerTick = server;
@@ -363,6 +366,7 @@ public final class RuntimeChecks {
         CRAFTING_CLICKS.reset();
         RiddenModelCheck.beginStage();
         FilmChunks.beginStage();
+        OverlayStillness.reset();
     }
 
     public static void containerClicked(AbstractContainerMenu menu, int slotIndex, int button, ContainerInput input) {
@@ -370,16 +374,32 @@ public final class RuntimeChecks {
             return;
         }
         Slot slot = slotIndex >= 0 && slotIndex < menu.slots.size() ? menu.getSlot(slotIndex) : null;
+        if (input == ContainerInput.QUICK_CRAFT) {
+            int phase = AbstractContainerMenu.getQuickcraftHeader(button);
+            if (phase == AbstractContainerMenu.QUICKCRAFT_HEADER_CONTINUE && slot != null
+                    && slot.container instanceof CraftingContainer grid) {
+                CRAFTING_CLICKS.draggedOver(gridSlot(grid, slot.getContainerSlot()));
+            } else if (phase == AbstractContainerMenu.QUICKCRAFT_HEADER_END) {
+                RecordingFaults.note(RecordingFaults.Rule.R10, CRAFTING_CLICKS.dragEnded(filledSlots(menu)));
+            }
+            return;
+        }
         ItemStack carried = menu.getCarried();
         if (slot != null && slot.container instanceof CraftingContainer grid && !carried.isEmpty()
                 && (!slot.hasItem() || ItemStack.isSameItemSameComponents(slot.getItem(), carried))) {
-            int filled = 0;
-            for (int cell = 0; cell < grid.getContainerSize(); cell++) {
-                filled |= grid.getItem(cell).isEmpty() ? 0 : CraftingPlan.bit(gridSlot(grid, cell));
-            }
-            RecordingFaults.note(RecordingFaults.Rule.R10, CRAFTING_CLICKS.place(
-                    input, button, carried.getItem(), gridSlot(grid, slot.getContainerSlot()), filled));
+            RecordingFaults.note(RecordingFaults.Rule.R10, CRAFTING_CLICKS.place(input, button, carried.getItem(),
+                    gridSlot(grid, slot.getContainerSlot()), filledSlots(menu)));
         }
+    }
+
+    private static int filledSlots(AbstractContainerMenu menu) {
+        int filled = 0;
+        for (Slot slot : menu.slots) {
+            if (slot.container instanceof CraftingContainer grid && slot.hasItem()) {
+                filled |= CraftingPlan.bit(gridSlot(grid, slot.getContainerSlot()));
+            }
+        }
+        return filled;
     }
 
     /** The slot's number, 1 to 9, in a crafting table's grid. The inventory's grid is its top left corner. */
