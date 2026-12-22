@@ -63,7 +63,9 @@
       "galleries": [
         "MagicCarpet",
         "SimpleTPA",
-        "BrainageHUD"
+        "BrainageHUD",
+        "SpawnCommands",
+        "SimpleHomes"
       ],
       "biome_anchor": {
         "x": 0,
