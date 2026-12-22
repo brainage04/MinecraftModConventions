@@ -65,11 +65,11 @@ python3 scripts/curseforge_sync.py --export-json           # print every project
 | `primary_category_id`, `sub_category_ids` | `categories` and `additional_categories` in `.modrinth/project.json`, mapped to CurseForge's ids |
 | `links`, `wiki_url` | `source_url`, `discord_url` and `wiki_url` in `.modrinth/project.json` |
 | `icon` | `docs/icon/icon.png`. CurseForge takes a PNG of at most 102400 bytes |
-| `gallery` | the images in `gallery/` |
+| `gallery` | the PNG, JPEG and WebP images in `gallery/` |
 
-The licence, distribution setting and source host are written only when the project is created. For an existing project the diff shows them as `differs, not written by this command`.
+The licence and distribution setting are written only when the project is created. Set the source host by hand on the site. For an existing project the diff shows a difference in any of these as `differs, not written by this command`.
 
-An optional `.curseforge/project.json` holds what Modrinth has no field for: `project_id`, `primary_category_id`, `sub_category_ids`, `license_id`, `license_body`, `allow_distribution`, `links`, `wiki_url`, `gallery` (objects with `path`, `title` and `description`) and `icon`. Any other key is an error.
+An optional `.curseforge/project.json` holds what Modrinth has no field for: `project_id`, `primary_category_id`, `sub_category_ids`, `license_id`, `license_body`, `allow_distribution`, `links`, `wiki_url`, `gallery` (objects with `path`, `title` and `description`) and `icon`. The two category keys go together. Any other key is an error.
 
 ### Session
 
@@ -79,7 +79,7 @@ The command reads the CurseForge session from the `Default` profile of Google Ch
 
 CurseForge's servers keep separate copies of a page. After a slug change on 22 December 2026, reads alternated between the old and new slug for at least 14 minutes. The command therefore:
 
-- reads the page six times before a save, because a save carries every field and a stale read would undo a recent change. Where the reads differ it keeps the repo's value if CurseForge has it, and otherwise stops
-- rereads for up to five minutes after a save and fails unless one read shows every written value
+- reads the page six times before a save, because a save carries every field and a stale read would undo a recent change. It stops if the reads differ in a field it is not about to replace
+- rereads for up to five minutes after a save and fails unless one read shows every value the save sent
 
 It never deletes an image, uploads a mod file or submits a project for review.

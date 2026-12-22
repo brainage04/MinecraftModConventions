@@ -263,12 +263,66 @@ class CurseForgeSyncTest(unittest.TestCase):
         self.assertIn("Wrote and reread: slug", text)
         self.assertEqual(site.stale_reads, 0)
 
-    def test_a_stale_copy_does_not_undo_a_recent_change(self) -> None:
-        site = FakeCurseForge()
-        site.page["project"]["slug"] = "sample-mod"
-        site.stale_reads = 3
-        self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "summary")
+    def test_a_stale_copy_never_decides_a_field_outside_the_save(self) -> None:
+        for old, new in (("samplemod", "sample-mod"), ("sample-mod", "renamed-by-hand")):
+            with self.subTest(new=new):
+                site = FakeCurseForge(stale_reads=4)
+                site.old["project"]["slug"], site.page["project"]["slug"] = old, new
+                with self.assertRaisesRegex(curseforge_sync.SyncError, "different copies .*slug.*nothing was written"):
+                    self.run_command(site, str(make_repo(self.tmp / new)), "--only", "summary")
+                self.assertEqual(site.writes, [])
+
+    def test_a_field_about_to_be_replaced_may_have_stale_copies(self) -> None:
+        site = FakeCurseForge(stale_reads=4)
+        site.page["project"]["slug"] = "half-saved"
+        self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "slug")
         self.assertEqual(site.page["project"]["slug"], "sample-mod")
+
+    def test_a_save_that_resets_an_untouched_field_fails(self) -> None:
+        site = FakeCurseForge()
+        original = site.json_request
+
+        def save(method: str, path: str, value: dict) -> dict:
+            answer = original(method, path, value)
+            site.page["project"]["unlisted"] = False
+            return answer
+
+        site.json_request = save
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "unlisted: has false, sent true"):
+            self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "summary")
+
+    def test_an_icon_curseforge_did_not_keep_fails(self) -> None:
+        site = FakeCurseForge(dropped=("avatarUrl",))
+        repo = make_repo(self.tmp / "mod", icon=png_bytes(16, 16, (255, 0, 0, 40)))
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "icon: .*differs from live avatar"):
+            self.run_command(site, str(repo), "--only", "icon")
+
+    def test_a_project_of_another_class_is_never_selected(self) -> None:
+        projects = recorded_live()["projects"]
+        for project in projects:
+            project["classId"] = 12
+        desired = curseforge_sync.desired_project_from_repo(make_repo(self.tmp / "mod"))
+        self.assertIsNone(curseforge_sync.find_project_id(projects, desired))
+        desired.project_id = 123456
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "not a Minecraft mod"):
+            curseforge_sync.find_project_id(projects, desired)
+
+    def test_gallery_refuses_files_outside_the_repo_and_repeated_names(self) -> None:
+        write(self.tmp / "private.png", png_bytes(8, 8, (1, 2, 3, 255)))
+        linked = make_repo(self.tmp / "linked")
+        (linked / "gallery/private.png").symlink_to(self.tmp / "private.png")
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "not a file in the repository: gallery/private.png"):
+            curseforge_sync.desired_project_from_repo(linked)
+        config = {"gallery": [{"path": "gallery/pic.png"}, {"path": "gallery/other/pic.png"}]}
+        repeated = make_repo(self.tmp / "repeated", curseforge_config=config)
+        write(repeated / "gallery/other/pic.png", png_bytes(8, 8, (1, 2, 3, 255)))
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "different file names"):
+            curseforge_sync.desired_project_from_repo(repeated)
+
+    def test_category_overrides_go_together(self) -> None:
+        repo = make_repo(self.tmp / "mod", curseforge_config={"sub_category_ids": [414]})
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "together"):
+            curseforge_sync.desired_project_from_repo(repo)
 
     def test_an_origin_error_is_retried_for_reads_only(self) -> None:
         site = FakeCurseForge()
@@ -281,13 +335,6 @@ class CurseForgeSyncTest(unittest.TestCase):
             with self.assertRaisesRegex(curseforge_sync.SyncError, "HTTP 502"):
                 client.save_project(123456, {"details": {}})
         self.assertEqual(site.json_request.call_count, 1)
-
-    def test_unresolvable_copies_stop_the_save(self) -> None:
-        site = FakeCurseForge(stale_reads=4)
-        site.page["project"]["slug"] = "renamed-by-hand"
-        with self.assertRaisesRegex(curseforge_sync.SyncError, "different copies .* slug"):
-            self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "summary")
-        self.assertEqual(site.writes, [])
 
     def test_a_missing_project_needs_the_create_flag(self) -> None:
         repo = str(make_repo(self.tmp / "mod"))
