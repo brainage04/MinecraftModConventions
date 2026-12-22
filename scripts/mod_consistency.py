@@ -79,6 +79,7 @@ TEST_PARTS = frozenset((
     "test", "tests", "gametest", "clientChecks", "recording", "gallery", "testworld", "testSupport", "test-fixtures",
     "gradle-plugin", "buildSrc", "build", "run",
 ))
+SOURCE_ROOT = re.compile(r"/(?:java|kotlin|resources)/")
 SHIPPED_SOURCE = re.compile(r"(?:^|/)src/(?:main|client|server|shared|fabric|neoforge)/(?:java|kotlin)/.*\.(?:java|kt)$")
 FABRIC_MANIFEST = re.compile(r"(?:^|/)src/(?:main|fabric)/resources/fabric\.mod\.json$")
 NEOFORGE_MANIFEST = re.compile(r"(?:^|/)src/(?:main|neoforge)/resources/META-INF/neoforge\.mods\.toml$")
@@ -112,7 +113,8 @@ class Releases(NamedTuple):
 
 
 def is_shipped(path: str) -> bool:
-    return TEST_PARTS.isdisjoint(path.split("/"))
+    source_set = SOURCE_ROOT.split(path, maxsplit=1)[0]
+    return TEST_PARTS.isdisjoint(source_set.split("/"))
 
 
 def read_files(clone: Path, rev: str) -> dict[str, str]:

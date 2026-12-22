@@ -146,6 +146,8 @@ class RepoTest(unittest.TestCase):
     def test_gson_types_and_test_code_are_not_reflection(self) -> None:
         self.assertEqual([], problems({"src/main/java/A.java": "import java.lang.reflect.Type;"}))
         self.assertFalse(mod_consistency.is_shipped("testworld/src/main/java/A.java"))
+        self.assertFalse(mod_consistency.is_shipped("src/gametest/java/A.java"))
+        self.assertTrue(mod_consistency.is_shipped("src/main/java/mod/recording/A.java"))
 
     def test_an_exception_covers_its_id_and_the_ids_below_it(self) -> None:
         old = {"gradle.properties": PROPERTIES.replace("minecraft_version=26.3", "minecraft_version=1.16.1")}
