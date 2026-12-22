@@ -25,11 +25,6 @@ on:
         description: CurseForge numeric project id
         required: true
         type: string
-      project_slug:
-        description: CurseForge project slug
-        required: false
-        default: ''
-        type: string
       gradle_task:
         description: Gradle task that publishes this artifact to CurseForge
         required: false
@@ -235,7 +230,6 @@ jobs:
           ./gradlew "${GRADLE_TASK}"
           -PpublishCurseforge=true
           -PcurseforgeProjectId=${{ inputs.project_id }}
-          -PcurseforgeProjectSlug=${{ inputs.project_slug }}
 
       - name: remove git SSH key
         if: always()

@@ -90,7 +90,6 @@ jobs:
       prepare_siblings: ${{ steps.props.outputs.prepare_siblings }}
       publish_modrinth: ${{ steps.props.outputs.publish_modrinth }}
       publish_curseforge: ${{ steps.props.outputs.publish_curseforge }}
-      curseforge_project_slug: ${{ steps.props.outputs.curseforge_project_slug }}
       additional_artifact_pattern: ${{ steps.props.outputs.additional_artifact_pattern }}
       release_name: ${{ steps.props.outputs.release_name }}
     steps:
@@ -127,9 +126,8 @@ jobs:
           # Publishing to a site is opt-in: a mod that sets nothing releases to GitHub only.
           publish_modrinth="$(flag ci_publish_modrinth false)"
           publish_curseforge="$(flag ci_publish_curseforge false)"
-          slug="$(get curseforge_project_slug)"
-          if [ "${publish_curseforge}" = true ] && [ -z "${slug}" ]; then
-            echo "gradle.properties: curseforge_project_slug is required while ci_publish_curseforge is true" >&2
+          if { [ "${publish_modrinth}" = true ] || [ "${publish_curseforge}" = true ]; } && [ -z "$(get project_slug)" ]; then
+            echo "gradle.properties: project_slug is required while ci_publish_modrinth or ci_publish_curseforge is true" >&2
             exit 1
           fi
           mod_name="$(get mod_name)"
@@ -148,7 +146,6 @@ jobs:
             echo "prepare_siblings=$(get ci_prepare_siblings)"
             echo "publish_modrinth=${publish_modrinth}"
             echo "publish_curseforge=${publish_curseforge}"
-            echo "curseforge_project_slug=${slug}"
             echo "additional_artifact_pattern=${pattern}"
             echo "release_name=${mod_name} ${GITHUB_REF_NAME}"
           } >> "${GITHUB_OUTPUT}"
@@ -157,7 +154,7 @@ jobs:
     needs: config
     permissions:
       contents: write
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-release-prepare.yml@v3.8.6
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-release-prepare.yml@v3.8.7
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
@@ -176,7 +173,7 @@ jobs:
       - prepare
     permissions:
       contents: write
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-github.yml@v3.8.6
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-github.yml@v3.8.7
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
@@ -196,7 +193,7 @@ jobs:
     if: needs.config.outputs.publish_modrinth == 'true'
     permissions:
       contents: read
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-modrinth.yml@v3.8.6
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-modrinth.yml@v3.8.7
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
@@ -221,7 +218,7 @@ jobs:
     if: needs.config.outputs.publish_modrinth == 'true' && needs.config.outputs.additional_artifact_pattern != ''
     permissions:
       contents: read
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-modrinth.yml@v3.8.6
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-modrinth.yml@v3.8.7
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
@@ -244,7 +241,7 @@ jobs:
     if: needs.config.outputs.publish_curseforge == 'true'
     permissions:
       contents: read
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v3.8.6
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v3.8.7
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
@@ -254,7 +251,6 @@ jobs:
       prepare_siblings: ${{ needs.config.outputs.prepare_siblings }}
       git_ssh_repositories: ${{ inputs.git_ssh_repositories }}
       project_id: ${{ inputs.curseforge_project_id }}
-      project_slug: ${{ needs.config.outputs.curseforge_project_slug }}
       gradle_task: ${{ inputs.fabric_curseforge_task }}
     secrets:
       curseforge_token: ${{ secrets.curseforge_token }}
@@ -268,7 +264,7 @@ jobs:
     if: needs.config.outputs.publish_curseforge == 'true' && needs.config.outputs.additional_artifact_pattern != ''
     permissions:
       contents: read
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v3.8.6
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v3.8.7
     with:
       runner: ${{ needs.config.outputs.runner }}
       prepare_baritone: ${{ fromJSON(needs.config.outputs.prepare_baritone) }}
@@ -278,7 +274,6 @@ jobs:
       prepare_siblings: ${{ needs.config.outputs.prepare_siblings }}
       git_ssh_repositories: ${{ inputs.git_ssh_repositories }}
       project_id: ${{ inputs.curseforge_project_id }}
-      project_slug: ${{ needs.config.outputs.curseforge_project_slug }}
       gradle_task: ${{ inputs.neoforge_curseforge_task }}
     secrets:
       curseforge_token: ${{ secrets.curseforge_token }}

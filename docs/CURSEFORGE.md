@@ -16,10 +16,10 @@ Turn publishing on in `gradle.properties`:
 
 ```properties
 ci_publish_curseforge=true
-curseforge_project_slug=<slug from the project URL>
+project_slug=<slug from the project URL, the same on Modrinth>
 ```
 
-The release run fails with a message naming `curseforge_project_slug` when `ci_publish_curseforge` is true and the slug is empty. A PR or push build reads neither property.
+The release run fails with a message naming `project_slug` when `ci_publish_curseforge` or `ci_publish_modrinth` is true and the slug is empty. A PR or push build reads none of these.
 
 Add these to the GitHub repo:
 
@@ -40,4 +40,4 @@ Add these to the GitHub repo:
 
 ## Run it locally
 
-`./gradlew :fabric:publishCurseforge -PpublishCurseforge=true -PcurseforgeProjectId=<id> -PcurseforgeProjectSlug=<slug>` with `CURSEFORGE_TOKEN` in the environment uploads the Fabric jar. Add `-PmodPublishingDryRun=true` to check the settings without a token.
+`./gradlew :fabric:publishCurseforge -PpublishCurseforge=true -PcurseforgeProjectId=<id>` with `CURSEFORGE_TOKEN` in the environment uploads the Fabric jar. Add `-PmodPublishingDryRun=true` to check the settings without a token.

@@ -44,6 +44,7 @@ class ModPublishingPluginTest {
         Files.writeString(projectDirectory.resolve("gradle.properties"), """
                 java_version=25
                 minecraft_version=26.1.2
+                project_slug=publisher-fixture
                 """);
         Files.writeString(projectDirectory.resolve("payload.txt"), "exact release payload\n");
         Files.writeString(projectDirectory.resolve("README.md"), "# Publisher fixture\n\nProject body.\n");
@@ -80,7 +81,6 @@ class ModPublishingPluginTest {
                 projectDirectory.resolve(".modrinth/project.json"),
                 """
                         {
-                          "slug": "publisher-fixture",
                           "categories": ["library"],
                           "dependency_overrides": {
                             "fzzy_config": { "project_slug": "fzzy-config" },
@@ -123,6 +123,30 @@ class ModPublishingPluginTest {
         BuildResult result = runGradle("verifyPublisherIsolation");
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":verifyPublisherIsolation").getOutcome());
+    }
+
+    @Test
+    void rejectsASlugOutsideGradleProperties() throws IOException {
+        writeBuildFile("", "");
+        Files.writeString(projectDirectory.resolve(".modrinth/project.json"), "{ \"slug\": \"other\" }");
+
+        BuildResult result = runGradleAndFail("help");
+
+        assertTrue(result.getOutput().contains("has a slug: set project_slug in gradle.properties instead"));
+    }
+
+    @Test
+    void bothStoresUseTheProjectSlug() throws IOException {
+        writeBuildFile("", """
+                tasks.register('checkSlugs') {
+                    doLast {
+                        assert modPublishing.modrinth.projectSlug.get() == 'publisher-fixture'
+                        assert modPublishing.curseforge.projectSlug.get() == 'publisher-fixture'
+                    }
+                }
+                """);
+
+        runGradle("checkSlugs");
     }
 
     @Test
