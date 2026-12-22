@@ -151,7 +151,9 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
 
     private static void configureRepositories(Project project) {
         RepositoryHandler repositories = project.getRepositories();
-        repositories.mavenCentral();
+        // These come from their own repositories below. Asking Central too counts towards its download limit.
+        repositories.mavenCentral(repository -> repository.content(content ->
+                List.of("net.fabricmc", "net.neoforged", "dev.architectury").forEach(content::excludeGroupAndSubgroups)));
         repositories.maven(repository -> {
             repository.setName("FabricMC");
             repository.setUrl("https://maven.fabricmc.net/");
