@@ -56,7 +56,7 @@ import org.apache.commons.io.FileUtils;
  * Takes a mod's store pictures in the generated world and with the player skins that
  * {@code scripts/gallery.init.gradle} passes in. The mod supplies its places and its scenes.
  */
-@SuppressWarnings("UnstableApiUsage")
+@SuppressWarnings("UnstableApiUsage") // Fabric marks its client GameTest API experimental
 public final class NaturalGallery {
     private static final String TERRAIN_IMPORT = "io.github.brainage04.gallery.GalleryTerrain";
     // Its texture is drawn for slim arms, but its Mojang profile says wide, which leaves black seams.
