@@ -25,7 +25,8 @@ final class RecordingEventLog {
                     "hold",
                     "span",
                     "caption",
-                    "setting_opt_out");
+                    "setting_opt_out",
+                    "craft");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";
@@ -38,6 +39,7 @@ final class RecordingEventLog {
     static final String EVENT_SPAN_START = "span_start";
     static final String EVENT_CAPTION = "caption";
     static final String EVENT_SETTING_OPT_OUT = "setting_opt_out";
+    static final String EVENT_CRAFT = "craft";
     static final String SCOPE_STAGE = "stage";
     static final String SCOPE_TAKE = "take";
     static final String EVENT_HOLD_START = "hold_start";
@@ -261,6 +263,15 @@ final class RecordingEventLog {
         if (ticks != NO_TICKS) {
             this.line.append(",\"ticks\":").append(ticks);
         }
+        this.end(timeMillis, true);
+    }
+
+    synchronized void craft(final long timeMillis, final List<Integer> cells, final boolean drag) {
+        if (this.closed) {
+            return;
+        }
+        this.begin(EVENT_CRAFT, this.clientTicks + 1, timeMillis);
+        this.line.append(",\"cells\":").append(cells).append(",\"drag\":").append(drag);
         this.end(timeMillis, true);
     }
 

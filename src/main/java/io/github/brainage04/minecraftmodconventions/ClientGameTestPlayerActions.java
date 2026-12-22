@@ -80,6 +80,31 @@ public final class ClientGameTestPlayerActions {
         context.waitTicks(AIM_SETTLE_TICKS);
     }
 
+    public static void turnTowards(ClientGameTestContext context, Vec3 point, int ticks) {
+        Objects.requireNonNull(point, "point");
+        context.runOnClient(client -> {
+            Vec3 eye = client.player.getEyePosition();
+            double dx = point.x - eye.x;
+            double dy = point.y - eye.y;
+            double dz = point.z - eye.z;
+            CameraTurn.start(
+                    client,
+                    (float) PlayerActionGeometry.yawTo(dx, dz),
+                    (float) PlayerActionGeometry.pitchTo(dy, dx, dz),
+                    ticks);
+        });
+        context.waitTicks(ticks + AIM_SETTLE_TICKS);
+    }
+
+    public static void turnPitch(ClientGameTestContext context, float pitch, int ticks) {
+        startPitchTurn(context, pitch, ticks);
+        context.waitTicks(ticks + AIM_SETTLE_TICKS);
+    }
+
+    public static void startPitchTurn(ClientGameTestContext context, float pitch, int ticks) {
+        context.runOnClient(client -> CameraTurn.start(client, client.player.getYRot(), pitch, ticks));
+    }
+
     public static void walkTo(ClientGameTestContext context, Vec3 point, double stopWithin) {
         Objects.requireNonNull(point, "point");
         if (context.computeOnClient(client -> PlayerActionGeometry.withinReach(horizontalDistance(client.player.position(), point), stopWithin))) {
