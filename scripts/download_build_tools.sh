@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Builds everything a release uploads, without uploading it, so that Gradle has every build tool before the upload starts.
-# Retries only when a Maven server answers 429 Too Many Requests.
+# Builds what a release uploads, so that Gradle has every build tool before the upload starts.
 set -euo pipefail
 
 log="$(mktemp)"
