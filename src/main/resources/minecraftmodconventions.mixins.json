@@ -6,6 +6,7 @@
     "ServerGamePacketListenerImplMixin"
   ],
   "client": [
+    "ChatComponentAccessor",
     "ClientAdvancementsMixin",
     "ClientGameTestInputMixin",
     "ClientPacketListenerMixin",
