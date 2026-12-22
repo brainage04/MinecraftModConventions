@@ -49,12 +49,12 @@ class RecordingEventLogTest {
     private void tick(RecordingEventLog log) {
         now += TICK_MILLIS;
         worldTicks++;
-        log.tick(worldTicks, now, 12.5F, -3.0F, "");
+        log.tick(worldTicks, now, 12.5F, -3.0F, 0.25F, "");
     }
 
     private void pausedTick(RecordingEventLog log) {
         now += TICK_MILLIS;
-        log.tick(worldTicks, now, 12.5F, -3.0F, "");
+        log.tick(worldTicks, now, 12.5F, -3.0F, 0.25F, "");
     }
 
     private List<JsonObject> lines() {
@@ -93,7 +93,7 @@ class RecordingEventLogTest {
         assertEquals(START_MILLIS, manifest.get("time_millis").getAsLong());
         assertEquals("example", manifest.get("take_id").getAsString());
         assertEquals(List.of("ticks", "stage_start", "stage_end", "chat", "rule_check", "hold", "span", "caption",
-                "setting_opt_out"), names(manifest, "streams"));
+                "setting_opt_out", "craft", "view", "cursor"), names(manifest, "streams"));
     }
 
     @Test
@@ -271,6 +271,7 @@ class RecordingEventLogTest {
             assertEquals(START_MILLIS + (index + 1) * TICK_MILLIS, line.get("time_millis").getAsLong());
             assertEquals(12.5, line.get("yaw").getAsDouble(), 0.0);
             assertEquals(-3.0, line.get("pitch").getAsDouble(), 0.0);
+            assertEquals(0.25, line.get("moved").getAsDouble(), 0.0);
             assertEquals(List.of(), names(line, "down"));
         }
         assertEquals(6, lines().size(), "the manifest and one line per tick, nothing else");
@@ -423,9 +424,9 @@ class RecordingEventLogTest {
     @Test
     void theCaptionOnScreenIsOnEveryTickItShowsAndAbsentWhenThereIsNone() {
         RecordingEventLog log = open();
-        log.tick(1, now + TICK_MILLIS, 0.0F, 0.0F, "");
-        log.tick(2, now + 2 * TICK_MILLIS, 0.0F, 0.0F, UNICODE_CAPTION);
-        log.tick(3, now + 3 * TICK_MILLIS, 0.0F, 0.0F, UNICODE_CAPTION);
+        log.tick(1, now + TICK_MILLIS, 0.0F, 0.0F, 0.0F, "");
+        log.tick(2, now + 2 * TICK_MILLIS, 0.0F, 0.0F, 0.0F, UNICODE_CAPTION);
+        log.tick(3, now + 3 * TICK_MILLIS, 0.0F, 0.0F, 0.0F, UNICODE_CAPTION);
         log.close(now);
 
         List<JsonObject> ticks = ticks();
@@ -437,12 +438,13 @@ class RecordingEventLogTest {
     @Test
     void aTickWithNoCameraWritesNullAngles() {
         RecordingEventLog log = open();
-        log.tick(1, now + TICK_MILLIS, Float.NaN, Float.NaN, "");
+        log.tick(1, now + TICK_MILLIS, Float.NaN, Float.NaN, Float.NaN, "");
         log.close(now);
 
         JsonObject line = ticks().getFirst();
         assertTrue(line.get("yaw").isJsonNull());
         assertTrue(line.get("pitch").isJsonNull());
+        assertTrue(line.get("moved").isJsonNull());
     }
 
     @Test
@@ -509,7 +511,7 @@ class RecordingEventLogTest {
         long millis = START_MILLIS;
         for (int index = 0; index < MEASURED_TICKS; index++) {
             log.key(LMB, index % 2 == 0);
-            log.tick(index + 1, millis += TICK_MILLIS, 10.0F + index, 5.0F, UNICODE_CAPTION);
+            log.tick(index + 1, millis += TICK_MILLIS, 10.0F + index, 5.0F, 0.5F, UNICODE_CAPTION);
         }
         log.close(millis);
 
@@ -603,14 +605,14 @@ class RecordingEventLogTest {
         long world = 0;
         for (int index = 0; index < WARM_UP_TICKS; index++) {
             log.key(LMB, index % 2 == 0);
-            log.tick(++world, millis += TICK_MILLIS, 10.0F + index, 5.0F, UNICODE_CAPTION);
+            log.tick(++world, millis += TICK_MILLIS, 10.0F + index, 5.0F, 0.5F, UNICODE_CAPTION);
         }
         long baseline = threads.getThreadAllocatedBytes(thread);
         baseline = threads.getThreadAllocatedBytes(thread) - baseline;
         long before = threads.getThreadAllocatedBytes(thread);
         for (int index = 0; index < MEASURED_TICKS; index++) {
             log.key(LMB, index % 2 == 0);
-            log.tick(++world, millis += TICK_MILLIS, 10.0F + index, 5.0F, UNICODE_CAPTION);
+            log.tick(++world, millis += TICK_MILLIS, 10.0F + index, 5.0F, 0.5F, UNICODE_CAPTION);
         }
         long allocated = threads.getThreadAllocatedBytes(thread) - before - baseline;
         log.close(millis);

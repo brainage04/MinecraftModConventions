@@ -29,6 +29,8 @@ public final class ClientGameTestRecordingHud {
     static final int MIN_COLUMN_GAP = 8;
     static final int NO_TABLE = 0;
     private static final int MAX_WIDTH = 360;
+    // scripts/film_clock.py draws the stopwatch in the top left corner of the cut film: 16 pixels of panel.
+    static final int BELOW_STOPWATCH = SCREEN_MARGIN + 16 + LINE_GAP;
     static final int MAX_BLOCK_LINES = 4;
     private static final String ELLIPSIS = "…";
     private static final int MAX_LOG_LINES = 6;
@@ -185,6 +187,20 @@ public final class ClientGameTestRecordingHud {
         }
     }
 
+    static void noteCutOff(String line, int lineWidth) {
+        noteEllipsis(line);
+        if (lineWidth > MAX_WIDTH) {
+            RecordingFaults.note(RecordingFaults.Rule.R8, String.format(Locale.ROOT,
+                    "a panel line is %d wide in a box of %d: \"%s\"", lineWidth, MAX_WIDTH, line));
+        }
+    }
+
+    static void noteEllipsis(String text) {
+        if (text.endsWith(ELLIPSIS) || text.endsWith("...")) {
+            RecordingFaults.note(RecordingFaults.Rule.R8, "a panel line is cut off: \"" + text + "\"");
+        }
+    }
+
     static String takeOverlap() {
         return overlap.getAndSet(null);
     }
@@ -256,7 +272,9 @@ public final class ClientGameTestRecordingHud {
         List<HudLine> wrapped = wrapped(lines, maxTextWidth(guiWidth), font::width);
         int width = 0;
         for (HudLine line : wrapped) {
-            width = Math.max(width, font.width(line.text()));
+            int lineWidth = font.width(line.text());
+            noteCutOff(line.text(), lineWidth);
+            width = Math.max(width, lineWidth);
         }
 
         int lineHeight = FONT_LINE_HEIGHT + LINE_GAP;
@@ -300,7 +318,7 @@ public final class ClientGameTestRecordingHud {
         int panelWidth = innerWidth + PANEL_PADDING * 2;
         int panelHeight = panelHeight(lineCount);
         int panelX = SCREEN_MARGIN;
-        int panelY = SCREEN_MARGIN;
+        int panelY = BELOW_STOPWATCH;
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
         tableRect = new int[] {panelX, panelY, panelWidth, panelHeight};
 
@@ -308,12 +326,14 @@ public final class ClientGameTestRecordingHud {
         int textY = panelY + PANEL_PADDING;
         int lineHeight = FONT_LINE_HEIGHT + LINE_GAP;
         if (!table.header().isBlank()) {
+            noteEllipsis(table.header());
             graphics.text(font, table.header(), textX, textY, HEADER_COLOR, true);
             textY += lineHeight;
         }
         for (int col = 0; col < columns.size(); col++) {
             String heading = columns.get(col);
             if (!heading.isEmpty()) {
+                noteEllipsis(heading);
                 graphics.text(font, heading, textX + columnX[col], textY, LABEL_COLOR, true);
             }
         }
@@ -324,6 +344,7 @@ public final class ClientGameTestRecordingHud {
             for (int col = 0; col < row.size(); col++) {
                 String cell = row.get(col);
                 if (!cell.isEmpty()) {
+                    noteEllipsis(cell);
                     graphics.text(font, cell, textX + columnX[col], textY, TITLE_COLOR, true);
                 }
             }
@@ -331,6 +352,7 @@ public final class ClientGameTestRecordingHud {
         }
         if (!table.status().isBlank()) {
             int statusColor = table.statusGood() ? SUBTITLE_COLOR : STATUS_BAD_COLOR;
+            noteEllipsis(table.status());
             graphics.text(font, table.status(), textX, textY, statusColor, true);
         }
         return panelY + panelHeight;
@@ -430,7 +452,9 @@ public final class ClientGameTestRecordingHud {
         List<String> lines = recording ? RecordingPerformance.sample(client) : List.of();
         int width = 0;
         for (String line : lines) {
-            width = Math.max(width, font.width(line));
+            int lineWidth = font.width(line);
+            noteCutOff(line, lineWidth);
+            width = Math.max(width, lineWidth);
         }
         int panelWidth = panelWidth(width);
         int panelHeight = panelHeight(lines.size());
@@ -463,7 +487,7 @@ public final class ClientGameTestRecordingHud {
         }
         int left = SCREEN_MARGIN;
         int right = guiWidth - panelWidth - SCREEN_MARGIN;
-        int topLeft = tableBottom > NO_TABLE ? tableBottom + LINE_GAP : SCREEN_MARGIN;
+        int topLeft = tableBottom > NO_TABLE ? tableBottom + LINE_GAP : BELOW_STOPWATCH;
         int bottom = guiHeight - panelHeight - SCREEN_MARGIN - (chatOpen ? CHAT_INPUT_HEIGHT : 0);
         return switch (placement) {
             case TOP_RIGHT -> new int[] {right, captionBottom + LINE_GAP};

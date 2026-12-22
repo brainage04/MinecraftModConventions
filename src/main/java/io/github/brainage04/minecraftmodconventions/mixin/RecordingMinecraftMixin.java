@@ -76,6 +76,7 @@ public abstract class RecordingMinecraftMixin {
                             target = "Lcom/mojang/renderpearl/api/device/GpuSurface;present()V"))
     private void recordingBeforePresent(final CallbackInfo ci) {
         final Minecraft minecraft = (Minecraft) (Object) this;
+        RecordingEvents.view(minecraft);
         GameCapture.beforePresent(minecraft.gameRenderer.mainRenderTarget());
         ClientGameTestRecordingSession.beforePresent(minecraft.level != null);
     }

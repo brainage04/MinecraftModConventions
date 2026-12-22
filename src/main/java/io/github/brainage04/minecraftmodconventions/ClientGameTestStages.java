@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Function;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.SharedConstants;
@@ -61,6 +62,19 @@ public final class ClientGameTestStages {
     public static void allowSettingForTake(
             final ClientGameTestContext context, final String setting, final String reason) {
         allow(context, setting, reason, true);
+    }
+
+    /**
+     * Lets the named parts of ridden models, such as tassels, touch the ground for the whole take. R9 leaves out only
+     * these parts and still measures the rest of the model and its riders.
+     */
+    public static void allowPartsInGround(
+            final ClientGameTestContext context, final Set<String> parts, final String reason) {
+        Objects.requireNonNull(context, "context");
+        if (parts.isEmpty() || reason.isBlank()) {
+            throw new IllegalArgumentException("Name the parts and the reason they may touch the ground");
+        }
+        context.runOnClient(_ -> RuntimeChecks.allowPartsInGround(parts, reason.strip()));
     }
 
     private static void allow(

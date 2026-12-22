@@ -1,12 +1,15 @@
 package io.github.brainage04.minecraftmodconventions.mixin;
 
+import io.github.brainage04.minecraftmodconventions.FilmChunks;
 import io.github.brainage04.minecraftmodconventions.GameTestRecorderEnvironment;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.RecipeToast;
 import net.minecraft.client.gui.components.toasts.Toast;
 import net.minecraft.client.gui.components.toasts.ToastManager;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.world.item.crafting.display.RecipeDisplay;
 import org.spongepowered.asm.mixin.Mixin;
@@ -52,6 +55,18 @@ abstract class ClientPacketListenerMixin {
                 && isAdvancementAnnouncement(packet.content())) {
             callback.cancel();
         }
+    }
+
+    @Inject(
+            method = "handleLevelChunkWithLight",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/multiplayer/ClientChunkCache;replaceWithPacketData(IILnet/minecraft/network/protocol/game/ClientboundLevelChunkPacketData;)Lnet/minecraft/world/level/chunk/LevelChunk;"
+            )
+    )
+    private void minecraftModConventions$chunkArrived(
+            ClientboundLevelChunkWithLightPacket packet, CallbackInfo callback) {
+        FilmChunks.arrived(Minecraft.getInstance(), packet.x(), packet.z());
     }
 
     private static boolean isAdvancementAnnouncement(Component component) {

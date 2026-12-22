@@ -1,6 +1,14 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import java.util.Arrays;
+import java.util.Locale;
+import java.util.Set;
+import java.util.StringJoiner;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import java.util.function.LongConsumer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -8,14 +16,13 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Input;
-
-import java.util.Arrays;
-import java.util.Locale;
-import java.util.UUID;
-import java.util.concurrent.TimeUnit;
-import java.util.function.LongConsumer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ContainerInput;
+import net.minecraft.world.inventory.CraftingContainer;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 
 public final class RuntimeChecks {
     static final long GUARD_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(5);
@@ -58,6 +65,8 @@ public final class RuntimeChecks {
         ATTACK, USE, MOVE, HOTBAR, DROP, SWAP, PICK, OTHER
     }
 
+    private static final CraftingClicks CRAFTING_CLICKS = new CraftingClicks();
+
     private RuntimeChecks() {
     }
 
@@ -73,6 +82,9 @@ public final class RuntimeChecks {
 
     static void beginFilm() {
         checks = new StageChecks();
+        RiddenModelCheck.allowPartsInGround(Set.of());
+        RecordingFaults.clear();
+        FilmChunks.beginFilm();
         explicitSeen = false;
         captionSpanOpen = false;
         failureAtWorldClear = null;
@@ -171,6 +183,9 @@ public final class RuntimeChecks {
         Arrays.fill(nextHotbarConsumeTicks, 0);
         useClickOpen = false;
         profileHeld = false;
+        RecordingFaults.clear();
+        CRAFTING_CLICKS.reset();
+        RiddenModelCheck.beginStage();
     }
 
     static void setGuardTimeoutNanos(long nanos) {
@@ -234,6 +249,10 @@ public final class RuntimeChecks {
                 Thread.onSpinWait();
             }
         }
+        if (current.isOpen() && client != null && client.level != null) {
+            RiddenModelCheck.measure(client);
+            FilmChunks.checkPresent(client);
+        }
         int server = serverTick;
         clientSeenServerTick = server;
         current.pairTick(tick, server);
@@ -277,6 +296,13 @@ public final class RuntimeChecks {
         RecordingEvents.settingOptOut(forTake ? null : checks.stage(), setting.id(), reason);
     }
 
+    static void allowPartsInGround(Set<String> parts, String reason) {
+        if (active) {
+            RiddenModelCheck.allowPartsInGround(parts);
+            RecordingEvents.settingOptOut(null, "R9 " + String.join(" ", new TreeSet<>(parts)), reason);
+        }
+    }
+
     static void open(String id, StageOptions options) {
         if (!active) {
             return;
@@ -291,7 +317,7 @@ public final class RuntimeChecks {
                 throw new AssertionError(drift);
             }
         }
-        ClientGameTestRecordingHud.takeOverlap();
+        beginPictureRules();
         clientSeenServerTick = serverTick;
         String failure = checks.open(id, options, clientTick);
         if (failure != null) {
@@ -310,11 +336,55 @@ public final class RuntimeChecks {
         RecordingEvents.ruleCheck(id, "R4", verdict.r4());
         RecordingEvents.ruleCheck(id, "R6", verdict.r6());
         RecordingEvents.ruleCheck(id, "R7", overlap);
+        RecordingFaults.note(RecordingFaults.Rule.R9, RiddenModelCheck.stageFault());
         System.out.println(verdictLine(id, verdict, overlap));
-        if (!verdict.ok() || overlap != null) {
-            throw new AssertionError(
-                    verdict.ok() ? overlap : overlap == null ? verdict.failures() : verdict.failures() + "\n" + overlap);
+        StringJoiner failures = new StringJoiner("\n");
+        if (!verdict.ok()) {
+            failures.add(verdict.failures());
         }
+        if (overlap != null) {
+            failures.add(overlap);
+        }
+        for (RecordingFaults.Rule rule : RecordingFaults.RULES) {
+            String fault = RecordingFaults.take(rule);
+            RecordingEvents.ruleCheck(id, rule.name(), fault);
+            if (fault != null) {
+                failures.add(fault);
+            }
+        }
+        if (failures.length() > 0) {
+            throw new AssertionError(failures.toString());
+        }
+    }
+
+    private static void beginPictureRules() {
+        ClientGameTestRecordingHud.takeOverlap();
+        RecordingFaults.beginStage();
+        CRAFTING_CLICKS.reset();
+        RiddenModelCheck.beginStage();
+        FilmChunks.beginStage(Minecraft.getInstance());
+    }
+
+    public static void containerClicked(AbstractContainerMenu menu, int slotIndex, int button, ContainerInput input) {
+        if (!isStageOpen()) {
+            return;
+        }
+        Slot slot = slotIndex >= 0 && slotIndex < menu.slots.size() ? menu.getSlot(slotIndex) : null;
+        ItemStack carried = menu.getCarried();
+        if (slot != null && slot.container instanceof CraftingContainer grid && !carried.isEmpty()
+                && (!slot.hasItem() || ItemStack.isSameItemSameComponents(slot.getItem(), carried))) {
+            int filled = 0;
+            for (int cell = 0; cell < grid.getContainerSize(); cell++) {
+                filled |= grid.getItem(cell).isEmpty() ? 0 : CraftingPlan.bit(gridSlot(grid, cell));
+            }
+            RecordingFaults.note(RecordingFaults.Rule.R10, CRAFTING_CLICKS.place(
+                    input, button, carried.getItem(), gridSlot(grid, slot.getContainerSlot()), filled));
+        }
+    }
+
+    /** The slot's number, 1 to 9, in a crafting table's grid. The inventory's grid is its top left corner. */
+    private static int gridSlot(CraftingContainer grid, int cell) {
+        return cell / grid.getWidth() * CraftingPlan.WIDTH + cell % grid.getWidth() + 1;
     }
 
     static String verdictLine(String id, StageChecks.Verdict verdict) {
@@ -322,10 +392,14 @@ public final class RuntimeChecks {
     }
 
     static String verdictLine(String id, StageChecks.Verdict verdict, String overlap) {
-        return String.format(Locale.ROOT, "[RUNTIME_CHECKS] stage=%s R1=%s R2=%s R4=%s R6=%s R7=%s presses=%d", id,
+        String line = String.format(Locale.ROOT, "[RUNTIME_CHECKS] stage=%s R1=%s R2=%s R4=%s R6=%s R7=%s presses=%d", id,
                 verdict.r1() == null ? "pass" : "FAIL", verdict.r2() == null ? "pass" : "FAIL",
                 verdict.r4() == null ? "pass" : "FAIL", verdict.r6() == null ? "pass" : "FAIL",
                 overlap == null ? "pass" : "FAIL", verdict.presses());
+        for (RecordingFaults.Rule rule : RecordingFaults.RULES) {
+            line += " " + rule + (RecordingFaults.isNoted(rule) ? "=FAIL" : "=pass");
+        }
+        return line;
     }
 
     static void caption(String id, String text) {
@@ -334,7 +408,7 @@ public final class RuntimeChecks {
         }
         if (!explicitSeen && !text.equals(checks.currentCaption())) {
             closeCaptionSpan();
-            ClientGameTestRecordingHud.takeOverlap();
+            beginPictureRules();
             clientSeenServerTick = serverTick;
             checks.open(id, StageOptions.DEFAULT, clientTick);
             captionSpanOpen = true;

@@ -1,0 +1,135 @@
+import math
+import unittest
+from fractions import Fraction
+
+import film_checks
+
+FPS = Fraction(60)
+
+
+MILLIS = 1000 / 60
+
+
+def views(yaws, start=0.0):
+    return [{"event": "view", "client_tick": 100 + frame // 3, "time_millis": int(start + frame * MILLIS), "yaw": yaw,
+             "pitch": 0.0} for frame, yaw in enumerate(yaws)]
+
+
+def clip(first, last, source):
+    return {"stage": "ride", "startFrame": first, "endFrameExclusive": last, "sourceStartMillis": source}
+
+
+def eased(degrees, ticks):
+    """A turn as the game shows it: eased from tick to tick and blended evenly over the frames between."""
+    at = [degrees * (tick / ticks) ** 2 * (3 - 2 * tick / ticks) for tick in range(ticks + 1)]
+    return [at[tick] + (at[tick + 1] - at[tick]) * frame / 3 for tick in range(ticks) for frame in range(3)]
+
+
+def failures(events, *clips):
+    return film_checks.turn_failures(events, list(clips), FPS)
+
+
+class CameraTest(unittest.TestCase):
+    def test_a_turn_made_at_once_fails_with_its_film_time(self):
+        self.assertEqual(failures(views([0.0] * 60 + [68.0] * 60), clip(120, 240, 0.0)),
+                         ["R12 FAIL the camera jumps at 3.00 s: its turn changes by 68 degrees from one frame to the next"])
+
+    def test_a_turn_blended_over_one_tick_or_stepped_once_a_tick_fails(self):
+        blended = [0.0] * 30 + [22.7, 45.3] + [68.0] * 30
+        stepped = [0.0] * 30 + [7.0 * (frame // 3) for frame in range(30)]
+        for yaws in (blended, stepped):
+            self.assertEqual(len(failures(views(yaws), clip(0, len(yaws), 0.0))), 1)
+
+    def test_eased_turns_of_the_shared_length_pass(self):
+        for degrees in (5.0, 30.0, 68.0, 120.0, 180.0):
+            ticks = math.ceil(math.sqrt(6 * degrees / 2.5))
+            yaws = [0.0] * 30 + eased(degrees, ticks) + [degrees] * 30
+            self.assertEqual(failures(views(yaws), clip(0, len(yaws), 0.0)), [], degrees)
+
+    def test_a_new_view_after_a_cut_passes_and_the_same_one_in_running_footage_fails(self):
+        events = views([0.0] * 60 + [90.0] * 60)
+        first = clip(0, 60, 0.0)
+        self.assertEqual(len(failures(events, first, clip(60, 120, 1000.0))), 1)
+        late = views([90.0] * 60, start=5000.0)
+        self.assertEqual(failures(events[:60] + late, first, clip(60, 120, 5000.0)), [])
+
+    def test_a_teleport_may_turn_the_view(self):
+        events = views([0.0] * 60 + [180.0] * 60)
+        teleport = {"event": "tick", "client_tick": 119, "moved": 40.0}
+        self.assertEqual(failures([*events, teleport], clip(0, 120, 0.0)), [])
+        self.assertEqual(len(failures([*events, {**teleport, "moved": 2.4}], clip(0, 120, 0.0))), 1)
+
+    def test_a_log_without_views_fails(self):
+        self.assertEqual(failures([], clip(0, 60, 0.0)),
+                         ["R12 FAIL the event log has no view for the footage at 0.00 s"])
+
+
+def smoothstep(share):
+    return share * share * (3 - 2 * share)
+
+
+def cursor_log(points):
+    return [{"event": "cursor", "time_millis": int(frame * MILLIS), "x": x, "y": y}
+            for frame, (x, y) in enumerate([points[0]] * 5 + points + [points[-1]] * 5)]
+
+
+def jerks(points):
+    return film_checks.cursor_failures(cursor_log(points), [clip(0, 600, 0.0)], FPS)
+
+
+class CursorTest(unittest.TestCase):
+    def test_a_glide_eased_on_every_frame_passes(self):
+        for length, ticks in ((54, 2), (216, 2), (324, 3), (480, 3)):
+            points = [(length * smoothstep(frame / (3 * ticks)), 0.0) for frame in range(3 * ticks + 1)]
+            self.assertEqual(jerks(points), [], length)
+
+    def test_a_glide_drawn_in_straight_lines_between_ticks_fails(self):
+        for length, ticks in ((54, 2), (216, 2), (324, 3), (480, 3)):
+            at = [length * smoothstep(tick / ticks) for tick in range(ticks + 1)]
+            points = [(at[tick] + (at[tick + 1] - at[tick]) * frame / 3, 0.0)
+                      for tick in range(ticks) for frame in range(3)] + [(at[-1], 0.0)]
+            self.assertEqual(len(jerks(points)), 1, length)
+
+    def test_a_drag_that_starts_at_full_speed_fails(self):
+        self.assertEqual(jerks([(9.0 * frame, 0.0) for frame in range(13)]),
+                         ["R14 FAIL the cursor jerks at 0.10 s: its speed changes by 9 pixels a frame"])
+
+    def test_a_cursor_that_jumps_once_a_tick_fails(self):
+        for ticks in (1, 2, 3, 8):
+            points = [(54.0 * (frame // 3), 0.0) for frame in range(3 * ticks + 1)]
+            self.assertEqual(len(jerks(points)), 1, ticks)
+
+    def test_two_eased_moves_with_a_click_between_are_two_moves(self):
+        glide = [54 * smoothstep(frame / 6) for frame in range(7)]
+        points = [(x, 0.0) for x in glide] + [(54.0, 0.0)] * 6 + [(54.0 + x, 0.0) for x in glide]
+        self.assertEqual(jerks(points), [])
+
+    def test_a_new_menu_may_start_the_cursor_elsewhere(self):
+        later = [{**event, "time_millis": event["time_millis"] + 4000, "x": 900.0} for event in cursor_log([(0.0, 0.0)])]
+        self.assertEqual(film_checks.cursor_failures(cursor_log([(0.0, 0.0)]) + later, [clip(0, 600, 0.0)], FPS), [])
+
+
+class StopwatchTest(unittest.TestCase):
+    def shown(self, times):
+        return [film_checks.drawn_clock(frame, FPS) for frame in times]
+
+    def test_the_films_own_time_passes_and_one_frame_late_does_too(self):
+        self.assertEqual(film_checks.clock_failures(self.shown(range(400)), FPS), [])
+        self.assertEqual(film_checks.clock_failures(self.shown(range(1, 401)), FPS), [])
+
+    def test_a_clock_that_keeps_the_source_time_after_a_cut_fails_from_the_cut(self):
+        shown = self.shown([*range(120), *range(300, 420)])
+        self.assertEqual(film_checks.clock_failures(shown, FPS),
+                         ["R11 FAIL the stopwatch is missing or wrong on 120 of 240 frames, first at 00:02.00"])
+
+    def test_two_frames_late_fails(self):
+        self.assertEqual(len(film_checks.clock_failures(self.shown(range(2, 402)), FPS)), 1)
+
+    def test_a_film_with_no_clock_fails_on_a_dark_and_a_bright_picture(self):
+        for mask in (0, (1 << 800) - 1):
+            self.assertEqual(film_checks.clock_failures([mask] * 10, FPS),
+                             ["R11 FAIL the stopwatch is missing or wrong on 10 of 10 frames, first at 00:00.00"])
+
+
+if __name__ == "__main__":
+    unittest.main()

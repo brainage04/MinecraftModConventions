@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class RecordingPerformanceStats {
@@ -11,7 +12,8 @@ final class RecordingPerformanceStats {
 
     private static final int FRAME_TIME_BUCKETS = 250;
 
-    static final int MAX_RENDERER_LABEL_CHARS = 36;
+    static final int MAX_RENDERER_LABEL_CHARS = 44;
+    private static final Pattern DRIVER_SUFFIX = Pattern.compile("\\s*/\\s*PCIe\\b");
 
     private static final String RENDERER_PREFIX = "GPU ";
     private static final String SOFTWARE_SUFFIX = " (SOFTWARE)";
@@ -145,9 +147,10 @@ final class RecordingPerformanceStats {
         if (cleaned.isEmpty()) {
             return software ? RENDERER_PREFIX + "CPU" + SOFTWARE_SUFFIX : null;
         }
-        final int slash = cleaned.indexOf(" / ");
-        if (slash > 0) {
-            cleaned = cleaned.substring(0, slash).strip();
+        // OpenGL drivers add the bus and the CPU's instruction set: "GeForce GTX 1070/PCIe/SSE2".
+        final Matcher suffix = DRIVER_SUFFIX.matcher(cleaned);
+        if (suffix.find() && suffix.start() > 0) {
+            cleaned = cleaned.substring(0, suffix.start());
         }
         if (software) {
             final int paren = cleaned.indexOf(" (");

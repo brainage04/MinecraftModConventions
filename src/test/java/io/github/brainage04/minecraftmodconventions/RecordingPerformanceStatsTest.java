@@ -27,6 +27,12 @@ class RecordingPerformanceStatsTest {
     void theOverlayAddsAGpuRendererLineAndTagsSoftwareRasterizers() {
         String nvidiaLine = RecordingPerformanceStats.formatRendererLine("NVIDIA GeForce RTX 3080 / PCIe / SSE2", false);
         assertEquals("GPU NVIDIA GeForce RTX 3080", nvidiaLine);
+        assertEquals("GPU NVIDIA GeForce GTX 1070",
+                RecordingPerformanceStats.formatRendererLine("NVIDIA GeForce GTX 1070/PCIe/SSE2", false));
+        assertEquals("GPU NVIDIA GeForce RTX 4090 Laptop GPU",
+                RecordingPerformanceStats.formatRendererLine("NVIDIA GeForce RTX 4090 Laptop GPU/PCIe/SSE2", false));
+        assertEquals("GPU AMD Radeon R7/R9 Graphics",
+                RecordingPerformanceStats.formatRendererLine("AMD Radeon R7/R9 Graphics", false));
 
         String llvmpipeLine = RecordingPerformanceStats.formatRendererLine("llvmpipe (LLVM 21.1.8, 256 bits)", true);
         assertEquals("GPU llvmpipe (SOFTWARE)", llvmpipeLine);

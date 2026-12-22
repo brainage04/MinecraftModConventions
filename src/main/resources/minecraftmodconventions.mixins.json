@@ -9,6 +9,7 @@
     "ClientAdvancementsMixin",
     "ClientGameTestInputMixin",
     "ClientPacketListenerMixin",
+    "ContainerScreenAccessor",
     "PlayerInfoAccessor",
     "RecordingChatComponentMixin",
     "RecordingGuiGraphicsMixin",
@@ -20,6 +21,7 @@
     "RecordingSoundEngineExecutorMixin",
     "RecordingSoundEngineMixin",
     "RecordingSoundLibraryMixin",
+    "RuntimeChecksContainerInputMixin",
     "RuntimeChecksMinecraftMixin",
     "RuntimeChecksPacketSendMixin"
   ],
