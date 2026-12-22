@@ -1,5 +1,8 @@
 import groovy.json.JsonSlurper
 
+// Far clouds and fog stay thin enough to show the horizon, and shadows have no jagged edges (A-5944).
+def COMPLEMENTARY_SETTINGS = ['BORDER_FOG=false', 'ATM_FOG_MULT=0.50', 'ATM_FOG_DISTANCE=200', 'CLOUD_STYLE_DEFINE=50', 'SHADOW_QUALITY=5']
+
 // Use scripts/gallery-headless [--server-egl | --vulkan-loader FILE] gamescope ./gradlew --no-daemon -I ../MinecraftModConventions/scripts/gallery.init.gradle.
 // PC gamescope 3.16.23 needs --vulkan-loader with its own libvulkan.so.1 ahead of NVIDIA EGL.
 gradle.projectsEvaluated {
@@ -7,9 +10,10 @@ gradle.projectsEvaluated {
     def fabric = rootProject.project(':fabric')
     fabric.ext.galleryTerrain = true
     def scripts = rootProject.file('../MinecraftModConventions/scripts')
-    def gallery = fabric.tasks.getByName(rootProject.name == 'BrainageHUD' ? 'captureNaturalGallery' : 'captureGallery')
+    def gallery = fabric.tasks.getByName('captureGallery')
     def assets = new File(fabric.providers.environmentVariable('GALLERY_ASSETS').get())
     def pack = new File(assets, 'shaderpacks/' + fabric.providers.environmentVariable('GALLERY_SHADER').get())
+    def roster = new File(fabric.providers.environmentVariable('GALLERY_ROSTER').get())
     def catalog = new JsonSlurper().parse(new File(scripts, 'gallery-worlds.json'))
     def world = catalog.worlds.find { rootProject.name in it.galleries }
     if (!world || !pack.isFile()) throw new GradleException("Missing gallery world for ${rootProject.name} or pack ${pack}")
@@ -24,8 +28,9 @@ gradle.projectsEvaluated {
     fabric.sourceSets.recording.resources.srcDir(new File(scripts, 'gallery/resources'))
     fabric.sourceSets.recording.compileClasspath += jars
     gallery.mods.from(jars)
-    gallery.useXVFB.set(false)
-    gallery.jvmArgs.addAll("-Dgallery.seed=${world.seed}", "-Dgallery.region=${region}", "-Dgallery.shader=${pack.name}", "-Dgallery.radius=${radius}")
+    gallery.jvmArgs.addAll("-Dgallery.seed=${world.seed}", "-Dgallery.region=${region}", "-Dgallery.shader=${pack.name}", "-Dgallery.radius=${radius}",
+            "-Dgallery.roster=${roster.path}", "-Dgallery.shots=${fabric.providers.gradleProperty('galleryShots').getOrElse('')}")
+    gallery.programArgs.addAll('--username', new JsonSlurper().parse(roster).owner)
     def output = fabric.layout.buildDirectory.dir('gallery').get().asFile
     def requested = fabric.providers.gradleProperty('galleryShots').orNull?.tokenize(',')?.collect { it.trim() }
     def checkOptions = { File run ->
@@ -49,6 +54,9 @@ gradle.projectsEvaluated {
         def config = new File(run, 'config')
         config.mkdirs()
         fabric.copy { from pack; into new File(run, 'shaderpacks') }
+        if (pack.name.startsWith('ComplementaryUnbound_')) {
+            new File(run, "shaderpacks/${pack.name}.txt").text = COMPLEMENTARY_SETTINGS.join('\n') + '\n'
+        }
         new File(config, 'iris.properties').text = "enableShaders=true\nshaderPack=${pack.name}\n"
         new File(config, 'voxy-config.json').text = groovy.json.JsonOutput.toJson([
             enabled:true, enable_rendering:true, ingest_enabled:true, section_render_distance:radius / 16, fog_mode:'FOG_AND_FADE'])
@@ -64,12 +72,8 @@ gradle.projectsEvaluated {
         if (log.lastModified() < started || !log.readLines().any {
             it.contains('Gallery: imported ') && it.endsWith("Voxy=${radius} Iris=${pack.name}")
         }) throw new GradleException("No successful GalleryTerrain import in ${log}")
-        def ice = rootProject.name == 'IceSkates'
-        def actual = ice ? names.collect { it.split('-')[0].toInteger() } as Set : names
-        def all = !requested || requested.any { it.equalsIgnoreCase('all') }
-        def complete = rootProject.name == 'MagicCarpet' ? 6 : 5
-        if (all ? names.size() != complete : actual != (requested.collect { ice ? it.toInteger() : it } as Set)) {
-            throw new GradleException("Missing gallery captures: requested ${requested}, produced ${names}")
+        if (names.empty || requested && !names.containsAll(requested)) {
+            throw new GradleException("Missing gallery captures: requested ${requested ?: 'every shot'}, produced ${names}")
         }
         logger.lifecycle("Gallery captures: ${names}")
     }

@@ -764,13 +764,27 @@ The game refuses more than 32 chunks: `renderDistance` in `options.txt` outside 
 
 IceSkates, BrainageHUD, MagicCarpet and SimpleTPA use the catalog seed for the dedicated server and import the pregenerated region into Voxy. This covers the square around the catalog centre, not every biome the server can find outside it.
 
-For these four galleries, check out MinecraftModConventions beside the mod. Set `GALLERY_ASSETS` to a directory containing `mods/` (Iris, Sodium and Voxy) and `shaderpacks/`, `GALLERY_SHADER` to the pack filename and `GALLERY_WORLDS` to the pregeneration output directory. From the mod checkout on a headless gamescope display, run:
+### Taking a mod's gallery
+
+`NaturalGallery` runs the session every gallery shares: the dedicated server on the catalog seed, the viewer and the roster players, the LOD terrain, settling, HUD clearing and the captures. `GalleryView` holds a place and a camera angle, and `GalleryKit` holds what a player wears and carries. A mod's gallery class holds only its places, kits and scenes.
+
+1. Put the class in the `recording` source set and have `runTest` call `NaturalGallery.run`.
+2. Set `gallery_entrypoint` in `gradle.properties` to its full class name. The production GameTest plugin then registers `:fabric:captureGallery` and writes the gallery's `fabric.mod.json`.
+
+To take the pictures, check out MinecraftModConventions beside the mod and set:
+
+- `GALLERY_ASSETS`: a directory with `mods/` (Iris, Sodium and Voxy) and `shaderpacks/`.
+- `GALLERY_SHADER`: the shader pack's filename.
+- `GALLERY_WORLDS`: the pregeneration output directory. The server starts from a copy of that world, so every run has the same trees and caves.
+- `GALLERY_ROSTER`: the absolute path of the roster JSON with the owner's and friends' names, UUIDs and signed skins.
+
+Then run this from the mod checkout on a headless gamescope display:
 
 ```sh
 ./gradlew -I ../MinecraftModConventions/scripts/gallery.init.gradle :fabric:captureGallery
 ```
 
-Use `:fabric:captureNaturalGallery` for BrainageHUD. Pass `-PgalleryRosterFile=/absolute/path/to/gallery-roster.json` for IceSkates and MagicCarpet. `-PgalleryShots` accepts comma-separated numbers in IceSkates and comma-separated shot names without `.png` in MagicCarpet. The gallery entrypoint loads `GalleryTerrain` through Java's `ServiceLoader` after connecting. The task checks the seed, active pack, render distances, chat width, import log and fresh screenshots before reporting success.
+`-PgalleryShots` takes comma-separated shot names without `.png`. Without it the task takes every store picture. The task checks the seed, active pack, render distances, chat width, import log and fresh screenshots before reporting success.
 
 ### Standard nine-slot hotbar
 
