@@ -585,7 +585,11 @@ class MultiLoaderModConventionsTest {
 
     @Test
     void aMarkedMethodInCommonRunsAsAServerGameTestOnBothLoaders() throws IOException {
-        writeFixture("server", "");
+        writeFixture("server", """
+                subprojects {
+                    repositories { maven { url = uri('%s') } }
+                }
+                """.formatted(Path.of(System.getProperty("pluginTestRepository")).toUri()));
         writeNeoForgeModFiles();
         write("fabric/src/main/resources/fabric.mod.json", """
                 { "schemaVersion": 1, "id": "fixturemod", "version": "1.2.3" }
