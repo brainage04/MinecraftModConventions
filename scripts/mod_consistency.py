@@ -85,7 +85,13 @@ SHIPPED_SOURCE_SETS = frozenset(("main", "client", "server", "shared", "fabric",
 SOURCE_FILE = re.compile(r"(?:^|/)src/([^/]+)/(?:java|kotlin)/.*\.(?:java|kt)$")
 FABRIC_MANIFEST = re.compile(r"(?:^|/)src/(?:main|fabric)/resources/fabric\.mod\.json$")
 NEOFORGE_MANIFEST = re.compile(r"(?:^|/)src/(?:main|neoforge)/resources/META-INF/neoforge\.mods\.toml$")
-CLASS_NAME = re.compile(r"\bClass(?:<[^;(=]*>)?\s+(\w+)|(\w+)\s*:\s*Class<")
+# A variable or parameter declared as a Class, in Java or Kotlin, or inferred from a value that is one.
+CLASS_NAME = re.compile(
+    r"\bClass(?:<(?:[^<>]|<[^<>]*>)*>)?\s+(\w+)"
+    r"|(\w+)\s*:\s*Class<"
+    r"|\b(?:var|val)\s+(\w+)\s*=[^;\n]*(?:getClass\(\)|\.class|\.javaClass|::class\.java)\s*(?:;|$)",
+    re.MULTILINE,
+)
 REFLECTION = re.compile(
     r"Class\.forName"
     r"|\.getDeclared(?:Fields?|Methods?|Constructors?)\("

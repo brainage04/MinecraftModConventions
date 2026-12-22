@@ -71,9 +71,10 @@ FILES = {
 }
 
 
-def problems(changes: dict[str, str | None] = {}, exceptions: dict[str, dict[str, str]] = {}, releases: Releases | None = None) -> list[str]:
+def problems(changes: dict[str, str | None] = {}, exceptions: dict[str, dict[str, str]] = {}, releases: Releases | None = None,
+             source_sets: frozenset[str] = frozenset()) -> list[str]:
     files = {path: text for path, text in {**FILES, **changes}.items() if text is not None}
-    result = mod_consistency.inspect("Mod", files, exceptions, SHARED, LICENSE, releases)
+    result = mod_consistency.inspect("Mod", files, exceptions, SHARED, LICENSE, releases, source_sets)
     return [problem["id"] for problem in result["problems"]]
 
 
@@ -185,11 +186,20 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(["license.metadata"], problems({NEOFORGE_PATH: NEOFORGE.replace("MIT", "GPL-3.0")}))
 
     def test_reflection_in_shipped_code_fails(self) -> None:
-        for call in ('Class.forName("a")', 'type.getDeclaredField("a")', "type.getClass().getMethods()", "void a(Class<?> type) { type.getMethods(); }",
+        for call in ('Class.forName("a")', 'type.getDeclaredField("a")', "type.getClass().getMethods()", 'var type = object.getClass(); type.getMethod("run");',
+                     'var type = Mod.class;\ntype.getField("a");', "val type = mod.javaClass\ntype.getMethods()", "void a(Class<?> type) { type.getMethods(); }",
                      "void a(Class<? extends B> type) { type.getMethod(name); }", "field.setAccessible(true)",
                      "import java.lang.reflect.Method;", "MethodHandles.lookup()"):
             with self.subTest(call):
                 self.assertEqual(["reflection.src/client/java/A.java"], problems({"src/client/java/A.java": call}))
+
+    def test_reflection_in_every_actionassist_source_set_fails(self) -> None:
+        mods = json.loads(mod_consistency.CONFIG.read_text(encoding="utf-8"))["mods"]
+        source_sets = frozenset(mods["ActionAssist"]["sourceSets"])
+        for source_set in ("core", "client-1.21", "client-26", "screen-gui", "screen-minecraft"):
+            path = f"src/{source_set}/java/A.java"
+            with self.subTest(source_set):
+                self.assertEqual([f"reflection.{path}"], problems({path: 'Class.forName("a");'}, source_sets=source_sets))
 
     def test_a_mods_own_source_sets_are_shipped_and_others_are_not(self) -> None:
         for path, shipped in (
@@ -200,7 +210,7 @@ class RepoTest(unittest.TestCase):
                 self.assertEqual(shipped, mod_consistency.is_shipped_source(path, frozenset({"client-26"})))
 
     def test_ordinary_getters_are_not_reflection(self) -> None:
-        self.assertEqual([], problems({"src/main/java/A.java": 'request.getMethod(); form.getField(name); table.getFields(); // Class.forName\nlog("Class.forName");'}))
+        self.assertEqual([], problems({"src/main/java/A.java": 'void a(Class<?> type, Table<Row> table) {} request.getMethod(); form.getField("name"); table.getFields(); // Class.forName\nlog("Class.forName");'}))
 
     def test_gson_types_and_test_code_are_not_reflection(self) -> None:
         self.assertEqual([], problems({"src/main/java/A.java": "import java.lang.reflect.Type;"}))
