@@ -261,7 +261,7 @@ public final class ClientGameTestRecordingHud {
 
     private static void render(GuiGraphicsExtractor graphics, net.minecraft.client.DeltaTracker deltaTracker) {
         Minecraft client = Minecraft.getInstance();
-        if (client.player == null || !isEnabledForEnvironment()) {
+        if (client.player == null || !isEnabledForEnvironment() || UiTrace.isChecking()) {
             return;
         }
 

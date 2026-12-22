@@ -1,0 +1,263 @@
+package io.github.brainage04.minecraftmodconventions;
+
+import io.github.brainage04.minecraftmodconventions.mixin.GuiTextAccessor;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.components.AbstractSelectionList;
+import net.minecraft.client.gui.components.AbstractStringWidget;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.MultiLineEditBox;
+import net.minecraft.client.gui.components.ScrollableLayout;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.renderer.state.gui.BlitRenderState;
+import net.minecraft.client.renderer.state.gui.ColoredRectangleRenderState;
+import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
+import net.minecraft.client.renderer.state.gui.GuiRenderState;
+import net.minecraft.client.renderer.state.gui.TiledBlitRenderState;
+import net.minecraft.util.ARGB;
+import net.minecraft.util.FormattedCharSequence;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+/** The bounds of what a screen or a HUD element draws, in GUI units, read from the frame the game would render. */
+record UiLayout(int width, int height, boolean blursHud, List<Group> groups, List<Text> texts, List<Shape> shapes) {
+    private static final int NO_MOUSE = -1;
+    private static final float WHOLE_TICK = 1.0F;
+    private static final int OPAQUE = 255;
+    private static final String VANILLA_PACKAGE = "net.minecraft.";
+
+    record Box(int x, int y, int width, int height) {
+        static Box of(ScreenRectangle area) {
+            return new Box(area.left(), area.top(), area.width(), area.height());
+        }
+
+        int right() {
+            return x + width;
+        }
+
+        int bottom() {
+            return y + height;
+        }
+
+        int middleY() {
+            return y + height / 2;
+        }
+
+        boolean holdsMiddleOf(Box other) {
+            int middleX = other.x + other.width / 2;
+            return middleX >= x && middleX < right() && other.middleY() >= y && other.middleY() < bottom();
+        }
+
+        boolean holds(Box other) {
+            return other.x >= x && other.right() <= right() && other.y >= y && other.bottom() <= bottom();
+        }
+
+        int sharedWidth(Box other) {
+            return Math.min(right(), other.right()) - Math.max(x, other.x);
+        }
+
+        int sharedHeight(Box other) {
+            return Math.min(bottom(), other.bottom()) - Math.max(y, other.y);
+        }
+
+        Box and(Box other) {
+            int left = Math.min(x, other.x);
+            int top = Math.min(y, other.y);
+            return new Box(left, top, Math.max(right(), other.right()) - left, Math.max(bottom(), other.bottom()) - top);
+        }
+    }
+
+    enum Kind {
+        BUTTON, INPUT, TEXT, OTHER
+    }
+
+    record Widget(Kind kind, Box box, String label, boolean fromMod) {
+    }
+
+    /** Widgets that one container lays out. {@code vanilla} says that the game chose their places. */
+    record Group(Box box, boolean scrolls, boolean vanilla, List<Widget> widgets) {
+    }
+
+    /** {@code whole} is the text's full size and {@code shown} what the clip area leaves of it. */
+    record Text(String text, Box whole, Box shown, int colour, Widget owner, boolean scrolls, boolean fromMod, String hud) {
+        boolean isFree() {
+            return owner == null || owner.kind() == Kind.TEXT;
+        }
+
+        boolean isTyped() {
+            return owner != null && owner.kind() == Kind.INPUT;
+        }
+
+        boolean isCutAcross() {
+            return whole.x() < shown.x() || whole.right() > shown.right();
+        }
+    }
+
+    /** {@code u} and {@code v} tell one sprite of the atlas from another, and only a plain fill counts as {@code opaque}. */
+    record Shape(Box box, int colour, float u, float v, boolean opaque, String hud) {
+        boolean isSameSprite(Shape other) {
+            return u == other.u && v == other.v;
+        }
+    }
+
+    /** @param added the widgets a mod put into one of the game's own screens, or null when the whole screen is the mod's */
+    static UiLayout of(Minecraft client, Screen screen, Predicate<AbstractWidget> added) {
+        GuiRenderState state = new GuiRenderState();
+        UiTrace.Frame frame = UiTrace.read(() -> screen.extractRenderStateWithTooltipAndSubtitles(
+                new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE), NO_MOUSE, NO_MOUSE, WHOLE_TICK));
+        List<Group> groups = new ArrayList<>();
+        Group root = new Group(new Box(0, 0, screen.width, screen.height), false, false, new ArrayList<>());
+        groups.add(root);
+        Map<AbstractWidget, Widget> known = new IdentityHashMap<>();
+        collect(screen, root, groups, added, known);
+        UiLayout layout = new UiLayout(screen.width, screen.height, frame.blurs(), groups, new ArrayList<>(), new ArrayList<>());
+        layout.read(client.font, state, added == null, "", part -> {
+            AbstractWidget drawer = frame.drawnBy().get(part);
+            // What a list or a scroll area draws itself belongs to no single widget.
+            return drawer == null || drawer instanceof ContainerEventHandler ? null
+                    : known.computeIfAbsent(drawer, widget -> widgetOf(widget, added));
+        });
+        return layout;
+    }
+
+    static UiLayout ofHuds(Minecraft client, Map<String, Consumer<GuiGraphicsExtractor>> huds) {
+        UiLayout layout = new UiLayout(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
+                false, List.of(), new ArrayList<>(), new ArrayList<>());
+        huds.forEach((name, hud) -> {
+            GuiRenderState state = new GuiRenderState();
+            hud.accept(new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE));
+            layout.read(client.font, state, true, name, _ -> null);
+        });
+        return layout;
+    }
+
+    UiLayout onlyHud(String name) {
+        return new UiLayout(width, height, blursHud, groups, texts.stream().filter(text -> text.hud.equals(name)).toList(),
+                shapes.stream().filter(shape -> shape.hud.equals(name)).toList());
+    }
+
+    /** The area everything drawn covers, or null when nothing is drawn. */
+    Box drawn() {
+        Box area = null;
+        for (Text text : texts) {
+            area = area == null ? text.whole : area.and(text.whole);
+        }
+        for (Shape shape : shapes) {
+            area = area == null ? shape.box : area.and(shape.box);
+        }
+        return area;
+    }
+
+    static boolean isVanilla(Object part) {
+        return part.getClass().getName().startsWith(VANILLA_PACKAGE);
+    }
+
+    private static void collect(ContainerEventHandler parent, Group group, List<Group> groups, Predicate<AbstractWidget> added,
+                                Map<AbstractWidget, Widget> known) {
+        for (GuiEventListener child : parent.children()) {
+            if (child instanceof AbstractWidget hidden && !hidden.visible) {
+                continue;
+            }
+            if (parent instanceof AbstractSelectionList<?>) {
+                if (child instanceof ContainerEventHandler entry) {
+                    collect(entry, group, groups, added, known);
+                }
+            } else if (child instanceof ContainerEventHandler container) {
+                Box box = container instanceof AbstractWidget widget ? boxOf(widget) : group.box;
+                boolean gameLaysOut = isVanilla(container) && !container.getClass().getName().startsWith(ScrollableLayout.class.getName());
+                Group nested = new Group(box, container instanceof AbstractWidget, gameLaysOut, new ArrayList<>());
+                groups.add(nested);
+                collect(container, nested, groups, added, known);
+            } else if (child instanceof AbstractWidget widget) {
+                Box box = boxOf(widget);
+                // A list leaves entries it scrolled away where they were last drawn.
+                if (box.width() > 0 && box.height() > 0 && (!group.scrolls || group.box.holds(box))) {
+                    Widget seen = widgetOf(widget, added);
+                    known.put(widget, seen);
+                    group.widgets.add(seen);
+                }
+            }
+        }
+    }
+
+    private static Widget widgetOf(AbstractWidget widget, Predicate<AbstractWidget> added) {
+        return new Widget(kindOf(widget), boxOf(widget), widget.getMessage().getString(), added == null || added.test(widget));
+    }
+
+    private static Box boxOf(AbstractWidget widget) {
+        return new Box(widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight());
+    }
+
+    private static Kind kindOf(AbstractWidget widget) {
+        return switch (widget) {
+            case AbstractButton _ -> Kind.BUTTON;
+            case EditBox _, MultiLineEditBox _ -> Kind.INPUT;
+            case AbstractStringWidget _ -> Kind.TEXT;
+            default -> Kind.OTHER;
+        };
+    }
+
+    private void read(Font font, GuiRenderState state, boolean allFromMod, String hud, Function<Object, Widget> drawer) {
+        state.forEachText(drawn -> {
+            GuiTextAccessor fields = (GuiTextAccessor) (Object) drawn;
+            String text = textOf(fields.minecraftmodconventions$getText());
+            // GuiTextRenderState.bounds() measures the glyphs' texture quads, which reach past the letters.
+            ScreenRectangle whole = new ScreenRectangle(fields.minecraftmodconventions$getX(), fields.minecraftmodconventions$getY(),
+                    font.width(fields.minecraftmodconventions$getText()), font.lineHeight).transformMaxBounds(drawn.pose);
+            ScreenRectangle shown = drawn.scissor == null ? whole : drawn.scissor.intersection(whole);
+            if (text.isBlank() || shown == null) {
+                return;
+            }
+            Box shownBox = Box.of(shown);
+            Widget owner = drawer.apply(drawn);
+            texts.add(new Text(text, Box.of(whole), shownBox, fields.minecraftmodconventions$getColor(), owner,
+                    groups.stream().anyMatch(group -> group.scrolls && group.box.holds(shownBox)),
+                    allFromMod || owner != null && owner.fromMod, hud));
+        });
+        state.forEachElement(element -> {
+            Widget owner = drawer.apply(element);
+            boolean blinksForInput = owner != null && owner.kind == Kind.INPUT;
+            if (element.bounds() != null && !blinksForInput && (allFromMod || owner != null && owner.fromMod)) {
+                shapes.add(shapeOf(element, Box.of(element.bounds()), hud));
+            }
+        }, GuiRenderState.TraverseRange.ALL);
+        if (allFromMod) {
+            state.forEachItem(item -> {
+                if (item.bounds() != null) {
+                    shapes.add(new Shape(Box.of(item.bounds()), 0, 0, 0, false, hud));
+                }
+            });
+        }
+    }
+
+    private static String textOf(FormattedCharSequence letters) {
+        StringBuilder text = new StringBuilder();
+        letters.accept((_, _, codePoint) -> {
+            text.appendCodePoint(codePoint);
+            return true;
+        });
+        return text.toString();
+    }
+
+    private static Shape shapeOf(GuiElementRenderState element, Box box, String hud) {
+        return switch (element) {
+            case BlitRenderState blit -> new Shape(box, blit.color(), blit.u0(), blit.v0(), false, hud);
+            case TiledBlitRenderState tiles -> new Shape(box, tiles.color(), tiles.u0(), tiles.v0(), false, hud);
+            case ColoredRectangleRenderState rectangle -> new Shape(box, rectangle.col1(), 0, 0,
+                    ARGB.alpha(rectangle.col1()) == OPAQUE && ARGB.alpha(rectangle.col2()) == OPAQUE, hud);
+            default -> new Shape(box, 0, 0, 0, false, hud);
+        };
+    }
+}
