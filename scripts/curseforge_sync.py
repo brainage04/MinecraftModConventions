@@ -35,6 +35,7 @@ from curseforge_session import AUTHOR_ORIGIN, USER_AGENT, ChromeSession, SyncErr
 GAME_ID = 432
 CLASS_ID = 6
 MARKDOWN_DESCRIPTION_TYPE = 5
+HTML_DESCRIPTION_TYPE = 1
 AVATAR_MAX_BYTES = 102400
 # GET /_api/image-attachments/validation-settings on 2026-12-22.
 GALLERY_MAX_BYTES = 2_097_152
@@ -1107,6 +1108,12 @@ class CurseForgeClient:
             if not entry.get("success"):
                 raise SyncError(f"CurseForge refused gallery image {entry.get('fileName')}: {entry.get('error')}")
 
+    def preview_html(self, markdown: str) -> str:
+        path = "/_api/projects/description/preview"
+        body = {"description": markdown, "descriptionType": MARKDOWN_DESCRIPTION_TYPE}
+        value = parse_json_response(self.session.json_request("POST", path, body), f"POST {path}")
+        return str(_expect_object(value, path, ("Description",))["Description"])
+
     def edit_gallery_text(self, project_id: int, attachment: dict[str, Any]) -> None:
         path = f"/_api/image-attachments/{project_id}"
         check_response(self.session.json_request("PUT", path, attachment), f"PUT {path}")
@@ -1121,6 +1128,18 @@ def fetch_public_bytes(url: str) -> bytes:
             return response.read()
     except OSError as exc:
         raise SyncError(f"Could not download {url}: {exc}") from exc
+
+
+def render_description(client: CurseForgeClient, desired: DesiredProject) -> None:
+    """A save escapes every < in Markdown, so `/home <name>` would show as `/home &lt;name&gt;`. A README with one is sent
+    as the HTML that CurseForge's own preview makes of it. CurseForge does not render <details>: its summary becomes a
+    heading."""
+    if "<" not in desired.description:
+        return
+    markdown = re.sub(r"<details>\s*<summary>(.*?)</summary>", r"### \1", desired.description, flags=re.DOTALL)
+    markdown = markdown.replace("</details>\n", "")
+    desired.description = client.preview_html(markdown)
+    desired.description_type = HTML_DESCRIPTION_TYPE
 
 
 def load_page(client: CurseForgeClient, project_id: int, desired: DesiredProject) -> tuple[LiveProject, list[DiffRow]]:
@@ -1371,6 +1390,7 @@ def run(args: argparse.Namespace, client: CurseForgeClient, out: Any) -> None:
         args.repo, project_id=args.project_id, curseforge_config_path=args.curseforge_config
     )
     project_id = find_project_id(client.list_projects(), desired)
+    render_description(client, desired)
     if args.create:
         if project_id is not None:
             raise SyncError(f"CurseForge project {project_id} already exists for {desired.name}")

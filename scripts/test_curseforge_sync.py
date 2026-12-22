@@ -142,6 +142,9 @@ class FakeCurseForge:
         raise AssertionError(path)
 
     def json_request(self, method: str, path: str, value: dict) -> dict:
+        if path == "/_api/projects/description/preview":
+            self.previewed = value["description"]
+            return self.answer({"Description": "<p>rendered</p>", "DescriptionType": 5}, 201)
         self.writes.append((method, path, value))
         if path == "/_api/projects":
             return self.answer({"id": 123456}, 201)
@@ -242,6 +245,14 @@ class CurseForgeSyncTest(unittest.TestCase):
         ((_method, _path, body),) = site.writes
         self.assertEqual(list(body), ["details"])
         self.assertEqual((body["details"]["slug"], body["details"]["summary"]), ("sample-mod", "Old summary"))
+
+    def test_a_readme_with_angle_brackets_is_saved_as_html(self) -> None:
+        site = FakeCurseForge()
+        repo = make_repo(self.tmp / "mod")
+        write(repo / "README.md", "- `/home <name>`\n\n<details>\n<summary>More</summary>\n\nText\n\n</details>\n")
+        self.run_command(site, str(repo), "--only", "description")
+        self.assertEqual(site.previewed, "- `/home <name>`\n\n### More\n\nText\n\n")
+        self.assertEqual(site.page["description"], {"Description": "<p>rendered</p>", "DescriptionType": 1})
 
     def test_source_link_keeps_the_packager_off(self) -> None:
         site = FakeCurseForge()

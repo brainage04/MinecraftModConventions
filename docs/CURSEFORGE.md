@@ -61,7 +61,7 @@ python3 scripts/curseforge_sync.py --export-json           # print every project
 | `slug` | `project_slug` in `gradle.properties` |
 | `summary` | `mod_description` in `gradle.properties` |
 | `name` | `title` in `.modrinth/project.json`, else `name` in `fabric.mod.json` |
-| `description` | `README.md`, with relative links made absolute |
+| `description` | `README.md`, with relative links made absolute. One that contains `<` is saved as HTML, because CurseForge escapes it in Markdown, and `<details>` sections become headings |
 | `primary_category_id`, `sub_category_ids` | `categories` and `additional_categories` in `.modrinth/project.json`, mapped to CurseForge's ids |
 | `links`, `wiki_url`, `source` | `source_url`, `discord_url` and `wiki_url` in `.modrinth/project.json`. CurseForge has no issues link |
 | `icon` | `docs/icon/icon.png`. CurseForge takes a PNG of at most 102400 bytes |
