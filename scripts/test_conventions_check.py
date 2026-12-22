@@ -141,13 +141,24 @@ class HistoryDocsTest(unittest.TestCase):
             self.assertEqual([problem.split(" ", 1)[0] for problem in problems], ["docs/RELEASE.md"])
 
 
-    def test_a_repository_lists_its_own_exceptions(self) -> None:
+    def test_a_central_exception_covers_only_the_named_repository(self) -> None:
+        exceptions = {"Mod": {"docs/MODRINTH.md": "own page"}}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             write(root, {"docs/MODRINTH.md": "# Modrinth publishing\nOwn page."})
-            self.assertEqual(len(conventions_check.check(root, "Mod", None, {})), 1)
-            write(root, {conventions_check.OWN_EXCEPTIONS: json.dumps({"docs/MODRINTH.md": "own page"})})
-            self.assertEqual(conventions_check.check(root, "Mod", None, {}), [])
+            self.assertEqual(conventions_check.check(root, "Mod", None, exceptions), [])
+            self.assertEqual(len(conventions_check.check(root, "OtherMod", None, exceptions)), 1)
+
+    def test_only_a_private_repository_lists_its_own_exceptions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root, {
+                "docs/MODRINTH.md": "# Modrinth publishing\nOwn page.",
+                conventions_check.OWN_EXCEPTIONS: json.dumps({"docs/MODRINTH.md": "own page"}),
+            })
+            self.assertEqual(conventions_check.check(root, "Mod", None, {}, private=True), [])
+            problems = conventions_check.check(root, "Mod", None, {})
+            self.assertEqual([problem.split(" ", 1)[0] for problem in problems], [conventions_check.OWN_EXCEPTIONS, "docs/MODRINTH.md"])
 
 
 class DifferencesTest(unittest.TestCase):
