@@ -1000,11 +1000,11 @@ class MultiLoaderModConventionsTest {
                                 includeGroup('io.github.brainage04.multiloader-mod-conventions')
                             }
                         }
-                        mavenCentral()
-                        gradlePluginPortal()
                         maven { url = 'https://maven.fabricmc.net/' }
                         maven { url = 'https://maven.architectury.dev/' }
                         maven { url = 'https://maven.neoforged.net/releases/' }
+                        mavenCentral()
+                        gradlePluginPortal()
                     }
                 }
                 rootProject.name = 'multiloader-fixture'
