@@ -42,7 +42,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Mapping, NamedTuple
 
-from mod_fleet import DEFAULT_MANIFEST, parse_properties
+from mod_fleet import DEFAULT_MANIFEST, JavaLineSplitter, parse_properties
 
 MODRINTH_CONFIG = ".modrinth/project.json"
 CONFIG = Path(__file__).with_name("mod-consistency.json")
@@ -79,19 +79,17 @@ VERSIONS = {
 LOADERS = ("fabric", "neoforge")
 MOD_VERSION_NAMES = ("mod_version", "mod.meta.version", "version")
 
-TEST_PARTS = frozenset((
-    "test", "tests", "gametest", "bmtest", "bottest", "clientChecks", "recording", "gallery", "testworld", "testSupport", "test-fixtures",
-    "gradle-plugin", "buildSrc", "build", "run",
-))
-SOURCE_ROOT = re.compile(r"/(?:java|kotlin|resources)/")
-SHIPPED_SOURCE = re.compile(r"(?:^|/)src/[^/]+/(?:java|kotlin)/.*\.(?:java|kt)$")
+# Projects that no mod jar contains. A mod's other source sets that ship are its sourceSets in mod-consistency.json.
+TEST_PROJECTS = frozenset(("gallery", "testworld", "test-fixtures", "gradle-plugin", "buildSrc"))
+SHIPPED_SOURCE_SETS = frozenset(("main", "client", "server", "shared", "fabric", "neoforge"))
+SOURCE_FILE = re.compile(r"(?:^|/)src/([^/]+)/(?:java|kotlin)/.*\.(?:java|kt)$")
 FABRIC_MANIFEST = re.compile(r"(?:^|/)src/(?:main|fabric)/resources/fabric\.mod\.json$")
 NEOFORGE_MANIFEST = re.compile(r"(?:^|/)src/(?:main|neoforge)/resources/META-INF/neoforge\.mods\.toml$")
+CLASS_NAME = re.compile(r"\bClass(?:<[^;(=]*>)?\s+(\w+)|(\w+)\s*:\s*Class<")
 REFLECTION = re.compile(
     r"Class\.forName"
     r"|\.getDeclared(?:Fields?|Methods?|Constructors?)\("
-    r"|(?:\.class|getClass\(\))\s*\.get(?:Fields?|Methods?|Constructors?)\("
-    r"|\.get(?:Field|Method)\(\s*\""
+    r"|(?:\.class|\.java|getClass\(\))\s*\.get(?:Fields?|Methods?|Constructors?)\("
     r"|\.setAccessible\(|\.isAccessible = true"
     r"|MethodHandles|ReflectionHelper"
     r"|java\.lang\.reflect\.(?:Method|Field|Constructor|InvocationTargetException)\b"
@@ -145,12 +143,21 @@ class Releases(NamedTuple):
     curseforge: frozenset[str] | None
 
 
-def is_shipped(path: str) -> bool:
-    source_set = SOURCE_ROOT.split(path, maxsplit=1)[0]
-    return TEST_PARTS.isdisjoint(source_set.split("/"))
+def is_manifest(path: str) -> bool:
+    in_project = TEST_PROJECTS.isdisjoint(path.split("/src/", 1)[0].split("/"))
+    return in_project and bool(FABRIC_MANIFEST.search(path) or NEOFORGE_MANIFEST.search(path))
 
 
-def read_files(clone: Path, rev: str, proofs: frozenset[str] = frozenset()) -> dict[str, str]:
+def is_shipped_source(path: str, source_sets: frozenset[str]) -> bool:
+    match = SOURCE_FILE.search(path)
+    return (
+        match is not None
+        and match[1] in SHIPPED_SOURCE_SETS | source_sets
+        and TEST_PROJECTS.isdisjoint(path[: match.start()].split("/"))
+    )
+
+
+def read_files(clone: Path, rev: str, source_sets: frozenset[str] = frozenset(), proofs: frozenset[str] = frozenset()) -> dict[str, str]:
     """The committed text files the checks read, by path. Proofs are the files that exceptions quote."""
     result = subprocess.run(["git", "archive", "--format=tar", rev], cwd=clone, capture_output=True)
     if result.returncode:
@@ -159,9 +166,11 @@ def read_files(clone: Path, rev: str, proofs: frozenset[str] = frozenset()) -> d
     with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
         for member in archive:
             path = member.name
-            wanted = path in ("LICENSE", "gradle.properties", "CHANGELOG.md", MODRINTH_CONFIG) or path in proofs or (
-                is_shipped(path)
-                and any(pattern.search(path) for pattern in (SHIPPED_SOURCE, FABRIC_MANIFEST, NEOFORGE_MANIFEST))
+            wanted = (
+                path in ("LICENSE", "gradle.properties", "CHANGELOG.md", MODRINTH_CONFIG)
+                or path in proofs
+                or is_manifest(path)
+                or is_shipped_source(path, source_sets)
             )
             if wanted and member.isfile():
                 files[path] = archive.extractfile(member).read().decode("utf-8")
@@ -307,18 +316,22 @@ def slug_problems(files: Mapping[str, str], values: Mapping[str, str]) -> list[P
     return problems
 
 
-def reflection_files(files: Mapping[str, str]) -> list[str]:
-    return [path for path, text in files.items() if SHIPPED_SOURCE.search(path) and REFLECTION.search(text)]
+def uses_reflection(text: str) -> bool:
+    splitter = JavaLineSplitter()
+    code = "\n".join(splitter.split(line)[0] for line in text.splitlines())
+    if REFLECTION.search(code):
+        return True
+    classes = {name for match in CLASS_NAME.finditer(code) for name in match.groups() if name}
+    return any(re.search(rf"\b{name}\s*\.get(?:Fields?|Methods?|Constructors?)\(", code) for name in classes)
 
 
-def code_lines(files: Mapping[str, str]) -> dict[str, int]:
+def code_lines(sources: Mapping[str, str]) -> dict[str, int]:
     """Lines of shipped code that are not blank: written for one loader, or common to all."""
     lines = {"common": 0, **dict.fromkeys(LOADERS, 0)}
-    for path, text in files.items():
-        if SHIPPED_SOURCE.search(path):
-            folders = path.split("/")[:2]
-            loader = next((loader for loader in LOADERS if loader in folders), "common")
-            lines[loader] += sum(1 for line in text.splitlines() if line.strip())
+    for path, text in sources.items():
+        folders = path.split("/")[:2]
+        loader = next((loader for loader in LOADERS if loader in folders), "common")
+        lines[loader] += sum(1 for line in text.splitlines() if line.strip())
     return lines
 
 
@@ -402,16 +415,18 @@ def inspect(
     shared: Shared,
     shared_license: str,
     releases: Releases | None = None,
+    source_sets: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Everything the checks read about one mod, and its problems."""
     values = parse_properties(files.get("gradle.properties", ""))
     manifests = read_manifests(files, values)
+    sources = {path: text for path, text in files.items() if is_shipped_source(path, source_sets)}
     uses_library = name != LIBRARY and (
         any(LIBRARY_ID in manifest["depends"] for manifest in manifests.values())
-        or any(SHIPPED_SOURCE.search(path) and LIBRARY_PACKAGE in text for path, text in files.items())
+        or any(LIBRARY_PACKAGE in text for text in sources.values())
     )
     loaders = sorted({manifest["loader"] for manifest in manifests.values()})
-    reflection = reflection_files(files)
+    reflection = [path for path, text in sources.items() if uses_reflection(text)]
     mod_version = first_value(values, MOD_VERSION_NAMES)
     problems = [
         *version_problems(values, "neoforge" in loaders, shared),
@@ -428,7 +443,7 @@ def inspect(
         "versions": {key: first_value(values, version.names) for key, version in VERSIONS.items()},
         "projectSlug": values.get("project_slug"),
         "loaders": loaders,
-        "codeLines": code_lines(files),
+        "codeLines": code_lines(sources),
         "manifests": manifests,
         "licenseFirstLine": files.get("LICENSE", "").strip().split("\n", 1)[0] or None,
         "reflection": reflection,
@@ -550,7 +565,8 @@ def main(argv: list[str]) -> int:
             mod = mods[name]
             exceptions = mod.get("exceptions", {})
             proofs = frozenset(exception["path"] for exception in exceptions.values() if "path" in exception)
-            files = read_files(args.workspace / mod.get("folder", name), args.rev, proofs)
+            source_sets = frozenset(mod.get("sourceSets", ()))
+            files = read_files(args.workspace / mod.get("folder", name), args.rev, source_sets, proofs)
             releases = None
             if args.stores:
                 project = mod.get("curseforgeProject")
@@ -560,7 +576,7 @@ def main(argv: list[str]) -> int:
                     modrinth.get(f"https://github.com/{owner}/{name}".lower()),
                     None if project is None else curseforge_releases(project),
                 )
-            results.append(inspect(name, files, exceptions, shared, shared_license, releases))
+            results.append(inspect(name, files, exceptions, shared, shared_license, releases, source_sets))
         if args.json:
             report = {"generatedAt": datetime.now(UTC).isoformat(timespec="seconds"), "rev": args.rev, "shared": shared.versions(shared.minecraft), "minimum": config["minimum"], "mods": results}
             args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

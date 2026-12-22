@@ -90,11 +90,6 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
         );
         String repositoryUrl = "https://github.com/" + repository;
         String modId = required(JsonValues.string(mod, "id"), "fabric.mod.json id");
-        if (config.has("slug")) {
-            throw new GradleException(
-                    getProjectConfig().get().getAsFile() + " has a slug: set project_slug in gradle.properties instead"
-            );
-        }
         String slug = required(getProjectSlug().getOrElse(""), "project_slug in gradle.properties");
         String description = firstNonBlank(
                 getRepositoryDescription().getOrElse(""),

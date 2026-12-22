@@ -32,6 +32,9 @@ public final class ModrinthDependencyInference {
         JsonObject config = projectConfigJson == null || projectConfigJson.isBlank()
                 ? new JsonObject()
                 : parseObject(projectConfigJson, ".modrinth/project.json");
+        if (config.has("slug")) {
+            throw new GradleException(".modrinth/project.json has a slug: set project_slug in gradle.properties instead");
+        }
         JsonObject overrides = object(config, "dependency_overrides");
         LinkedHashMap<String, Dependency> dependencies = new LinkedHashMap<>();
 

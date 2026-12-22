@@ -4,7 +4,7 @@ A mod made from ModernMinecraftModTemplate publishes to Modrinth from `.github/w
 
 The Modrinth job in that workflow does two things:
 
-1. Creates the Modrinth project if a project with slug `mod_id` does not already exist.
+1. Creates the Modrinth project if a project with slug `project_slug` does not already exist.
 2. Uploads the built Fabric and NeoForge release jars as Modrinth versions if that `mod_version` has not already been uploaded.
 
 The Modrinth job is skipped unless the repo has a `MODRINTH_TOKEN` secret configured.
@@ -30,11 +30,11 @@ The release workflow uses the Modrinth API directly:
 
 The workflow reads:
 
-- `fabric/src/main/resources/fabric.mod.json` for the project slug, title, fallback description, contact links, licence, and side support inference
+- `fabric/src/main/resources/fabric.mod.json` for the title, fallback description, contact links, licence, and side support inference
 - `README.md` for the long project description. Relative Markdown links, images and link reference definitions (such as `docs/DEVELOPMENT.md`) are rewritten to absolute `github.com` blob and tree URLs and `raw.githubusercontent.com` image URLs, because Modrinth serves the page from another host. They must be written `[text](path)`, `[text](path "title")`, `[text](<path>)` or `[label]: path` on one line, otherwise the build fails naming the link. A link to a path that does not exist in the repo fails the build too. Relative links inside raw HTML are not rewritten, the build logs a warning for each, so write them absolute
 - The GitHub repo description for the Modrinth project summary
 - `.modrinth/project.json` for optional Modrinth-specific overrides
-- `gradle.properties` for `mod_version` and `minecraft_version`
+- `gradle.properties` for `project_slug`, `mod_version` and `minecraft_version`
 
 Defaults:
 

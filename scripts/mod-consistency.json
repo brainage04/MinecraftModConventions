@@ -8,6 +8,13 @@
       "curseforgeProject": 1866899
     },
     "ActionAssist": {
+      "sourceSets": [
+        "core",
+        "client-1.21",
+        "client-26",
+        "screen-gui",
+        "screen-minecraft"
+      ],
       "exceptions": {
         "version.minecraft": {
           "reason": "builds one jar pair per Minecraft version",

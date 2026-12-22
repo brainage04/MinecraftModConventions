@@ -130,7 +130,7 @@ class ModPublishingPluginTest {
         writeBuildFile("", "");
         Files.writeString(projectDirectory.resolve(".modrinth/project.json"), "{ \"slug\": \"other\" }");
 
-        BuildResult result = runGradleAndFail("prepareModrinthProjectMetadata");
+        BuildResult result = runGradleAndFail("help");
 
         assertTrue(result.getOutput().contains("has a slug: set project_slug in gradle.properties instead"));
     }
