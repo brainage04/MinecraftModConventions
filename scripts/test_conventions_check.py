@@ -148,6 +148,7 @@ class HistoryDocsTest(unittest.TestCase):
             write(root, {"docs/MODRINTH.md": "# Modrinth publishing\nOwn page."})
             self.assertEqual(conventions_check.check(root, "Mod", None, exceptions), [])
             self.assertEqual(len(conventions_check.check(root, "OtherMod", None, exceptions)), 1)
+            self.assertEqual(len(conventions_check.check(root, "Mod", None, exceptions, private=True)), 1)
 
     def test_only_a_private_repository_lists_its_own_exceptions(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -920,7 +920,7 @@ A film declares intent and MMC checks it while it runs, in a recording and in a 
 python3 tools/take-checks/take_checks.py --ticks samples.csv --events events.jsonl
 ```
 
-Thresholds live in `tools/take-checks/take-checks.toml`. Each check has one named entry with its value, unit and source note. A missing stream prints `NOT EVALUATED` with its reason and never passes silently. The [take-check format and coverage](docs/TAKE-CHECKS.md) describes the event types, TPM mapping, Baritone mapping and instrumentation gaps.
+Thresholds live in `tools/take-checks/take-checks.toml`. Each check has one named entry with its value, unit and source note. A missing stream prints `NOT EVALUATED` with its reason and never passes silently. The [take-check format and coverage](docs/TAKE-CHECKS.md) describes the event types, sample columns, Baritone mapping and instrumentation gaps.
 
 ```shell
 python3 -m unittest discover -s tools/take-checks/tests -v
@@ -1056,7 +1056,7 @@ Self-hosted runners keep their work tree between jobs, so every reusable workflo
 ./scripts/mod_consistency.py [--rev HEAD] [--stores] [--json report.json] [mod...]
 ```
 
-It reads the committed files at `origin/HEAD` of the clones beside this one, so fetch them first. Minecraft and Java come from the `baseline` in `scripts/mod-fleet.json`. Fabric Loader, Fabric API, NeoForge, MinecraftModConventions and BrainageLib must be the latest release, which each run looks up. The mods, their known exceptions and the oldest loaders players may use are in `scripts/mod-consistency.json`. Each exception has a reason, and either the text in the mod's own files that proves it or the date it was decided. An exception fails when that text is gone or when it matches nothing.
+It reads the committed files at `origin/HEAD` of the clones beside this one, so fetch them first. Minecraft and Java come from the `baseline` in `scripts/mod-fleet.json`. Fabric Loader, Fabric API, NeoForge, MinecraftModConventions and BrainageLib must be the latest release, which each run looks up. The mods, their known exceptions and the oldest loaders players may use are in `scripts/mod-consistency.json`. Each exception has a reason, and either the text in the mod's own files that proves it or the date it was decided. An exception fails when that text is gone or when it matches nothing. Reflection has no exceptions, not even for the GameTest helpers in this repo: a project that uses it fails until its code changes.
 
 ## Fleet audit
 
