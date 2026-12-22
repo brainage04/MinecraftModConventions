@@ -3,70 +3,108 @@ package io.github.brainage04.minecraftmodconventions;
 import net.minecraft.SharedConstants;
 import net.minecraft.world.phys.Vec2;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * One move of the cursor through {@code points}, in GUI pixels, that starts and ends at rest. The mouse follows it once
- * a tick and the drawn arrow on every frame, so both are always on the same curve.
+ * One move of the cursor, in GUI pixels: straight from stop to stop, with its corners rounded, and at rest at both ends.
+ * It gains speed no faster than the picture does when the camera turns ({@link CameraTurn}), so both look as smooth.
  */
-record CursorPath(List<Vec2> points, int ticks) {
+final class CursorPath {
     private static final int FRAMES_PER_TICK = ShowcaseStandard.SHOWCASE_FPS / SharedConstants.TICKS_PER_SECOND;
-    /** The most the speed may change between two frames, in GUI pixels: 8 pixels of a 1080p video. */
-    private static final float SMOOTHEST_CHANGE = 8.0F / ShowcaseStandard.SHOWCASE_GUI_SCALE;
+    /** What a camera turn adds to the picture's speed in a tick, in GUI pixels a tick, at the film's field of view. */
+    private static final double GAINED_PER_TICK = CameraTurn.GAINED_DEGREES_PER_TICK
+            * ShowcaseStandard.SHOWCASE_HEIGHT / ShowcaseStandard.DEFAULT_FOV / ShowcaseStandard.SHOWCASE_GUI_SCALE;
+    /** The most a frame's step may differ from the one before it, in GUI pixels. */
+    static final double MOST_CHANGE = GAINED_PER_TICK / (FRAMES_PER_TICK * FRAMES_PER_TICK);
+    /** A glide also keeps two clicks apart by {@link ClientGameTestPlayerActions#RELEASED_GAP_TICKS}. */
+    private static final int FEWEST_TICKS = 3;
+    /** Video frames fall anywhere between ticks, and a stop looks hardest when no frame lands on its tick. */
+    private static final int FRAME_OFFSETS = 4;
+    /** How far from a stop its corner begins: less than half a slot, so a drag turns inside the slot it stops in. */
+    private static final float CORNER = 7.0F;
+    private static final int CORNER_PIECES = 16;
 
-    CursorPath {
-        if (points.size() < 2 || ticks < 1) {
-            throw new IllegalArgumentException("A cursor move needs two points and a tick: " + points + ", " + ticks);
+    private final List<Vec2> points = new ArrayList<>();
+    private final float[] reached;
+    private final int ticks;
+
+    private CursorPath(List<Vec2> stops) {
+        for (int stop = 0; stop < stops.size(); stop++) {
+            if (stop == 0 || stop == stops.size() - 1) {
+                this.points.add(stops.get(stop));
+            } else {
+                this.addCorner(stops.get(stop - 1), stops.get(stop), stops.get(stop + 1));
+            }
         }
-        points = List.copyOf(points);
+        this.reached = new float[this.points.size()];
+        for (int point = 1; point < this.reached.length; point++) {
+            this.reached[point] = this.reached[point - 1]
+                    + distance(this.points.get(point - 1), this.points.get(point));
+        }
+        int fewest = FEWEST_TICKS;
+        while (this.largestChange(fewest) > MOST_CHANGE) {
+            fewest++;
+        }
+        this.ticks = fewest;
     }
 
-    /** The move through {@code points} in the fewest ticks, from {@code fewestTicks}, that looks smooth. */
-    static CursorPath smooth(List<Vec2> points, int fewestTicks) {
-        CursorPath path = new CursorPath(points, fewestTicks);
-        while (path.largestSpeedChange() > SMOOTHEST_CHANGE) {
-            path = new CursorPath(points, path.ticks + 1);
+    /** The move through {@code stops} in the fewest ticks that looks smooth. */
+    static CursorPath through(List<Vec2> stops) {
+        if (stops.size() < 2) {
+            throw new IllegalArgumentException("A cursor move needs two stops: " + stops);
         }
-        return path;
+        return new CursorPath(stops);
     }
 
-    float largestSpeedChange() {
-        int frames = this.ticks * FRAMES_PER_TICK;
-        Vec2 last = this.at(0.0F);
-        float speed = 0.0F;
-        float largest = 0.0F;
-        for (int frame = 1; frame <= frames; frame++) {
-            Vec2 next = this.at((float) frame / frames);
-            float moved = (float) Math.sqrt(next.distanceToSqr(last));
-            largest = Math.max(largest, Math.abs(moved - speed));
-            speed = moved;
-            last = next;
-        }
-        return Math.max(largest, speed);
+    int ticks() {
+        return this.ticks;
     }
 
-    /** The place after {@code share} of the move's time, on a Catmull-Rom curve through the points. */
+    /** The place after {@code share} of the move's time. */
     Vec2 at(float share) {
-        float along = CameraTurn.ease(share) * (this.points.size() - 1);
-        int from = Math.min((int) along, this.points.size() - 2);
-        float t = along - from;
-        Vec2 start = this.points.get(from);
-        Vec2 end = this.points.get(from + 1);
-        Vec2 before = from > 0 ? this.points.get(from - 1) : mirrored(start, end);
-        Vec2 after = from + 2 < this.points.size() ? this.points.get(from + 2) : mirrored(end, start);
-        return new Vec2(
-                curve(before.x, start.x, end.x, after.x, t),
-                curve(before.y, start.y, end.y, after.y, t));
+        float along = CameraTurn.ease(share) * this.reached[this.reached.length - 1];
+        int next = 1;
+        while (next < this.reached.length - 1 && this.reached[next] < along) {
+            next++;
+        }
+        float piece = this.reached[next] - this.reached[next - 1];
+        return between(this.points.get(next - 1), this.points.get(next),
+                piece == 0.0F ? 1.0F : (along - this.reached[next - 1]) / piece);
     }
 
-    private static Vec2 mirrored(Vec2 centre, Vec2 point) {
-        return centre.scale(2.0F).add(point.negated());
+    private void addCorner(Vec2 before, Vec2 stop, Vec2 after) {
+        Vec2 start = between(stop, before, Math.min(0.5F, CORNER / distance(stop, before)));
+        Vec2 end = between(stop, after, Math.min(0.5F, CORNER / distance(stop, after)));
+        for (int piece = 0; piece <= CORNER_PIECES; piece++) {
+            float share = (float) piece / CORNER_PIECES;
+            this.points.add(between(between(start, stop, share), between(stop, end, share), share));
+        }
     }
 
-    private static float curve(float before, float start, float end, float after, float t) {
-        float linear = end - before;
-        float square = 2.0F * before - 5.0F * start + 4.0F * end - after;
-        float cube = -before + 3.0F * start - 3.0F * end + after;
-        return 0.5F * (2.0F * start + t * (linear + t * (square + t * cube)));
+    /** The most that one frame's step differs from the step before it, in length or direction. */
+    private double largestChange(int moveTicks) {
+        int frames = moveTicks * FRAMES_PER_TICK;
+        double largestSquared = 0.0D;
+        for (int offset = 0; offset < FRAME_OFFSETS; offset++) {
+            Vec2 last = this.at(0.0F);
+            Vec2 lastStep = Vec2.ZERO;
+            for (int frame = 0; frame <= frames + 1; frame++) {
+                Vec2 next = this.at(Math.min(1.0F, (frame + (float) offset / FRAME_OFFSETS) / frames));
+                Vec2 step = next.add(last.negated());
+                largestSquared = Math.max(largestSquared, step.distanceToSqr(lastStep));
+                last = next;
+                lastStep = step;
+            }
+        }
+        return Math.sqrt(largestSquared);
+    }
+
+    private static Vec2 between(Vec2 from, Vec2 to, float share) {
+        return from.scale(1.0F - share).add(to.scale(share));
+    }
+
+    private static float distance(Vec2 from, Vec2 to) {
+        return (float) Math.sqrt(from.distanceToSqr(to));
     }
 }

@@ -33,9 +33,16 @@ final class CraftingClicksTest {
 
     @Test
     void slotsNoDragCanJoinMayBeClicked() {
-        for (int slot : new int[] {1, 3, 5, 7, 9}) {
+        for (int slot : new int[] {2, 4, 6, 8}) {
             assertNull(click("blaze_rod", slot), () -> "slot " + slot);
         }
+    }
+
+    @Test
+    void oppositeCornersNeedADragOnceTheCentreIsFilled() {
+        assertNull(click("carpet", 5));
+        assertNull(click("blaze_rod", 1));
+        assertNotNull(click("blaze_rod", 9));
     }
 
     @Test
@@ -60,7 +67,7 @@ final class CraftingClicksTest {
                 List<List<Integer>> cells = second == 0 ? List.of(slots(first)) : List.of(slots(first), slots(second));
                 filled = 0;
                 clicks.reset();
-                for (CraftingPlan.Move move : CraftingPlan.of(cells)) {
+                for (CraftingPlan.Move move : CraftingPlan.of(cells, CraftingPlanTest.TABLE)) {
                     for (int slot : move.targets()) {
                         ContainerInput input = move.drag() ? ContainerInput.QUICK_CRAFT : ContainerInput.PICKUP;
                         assertNull(clicks.place(input, RIGHT, move.stack(), slot, filled), () -> cells + ": " + move);

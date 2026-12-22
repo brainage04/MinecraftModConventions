@@ -130,8 +130,6 @@ public final class InputOverlay {
         boolean pointing = cursorPointing(client);
         if (pointing && hasFreeCursor(client)) {
             RecordingCursor.render(graphics, client);
-        } else {
-            RecordingCursor.reset();
         }
     }
 
