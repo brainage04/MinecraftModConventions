@@ -74,6 +74,34 @@ class GeneratedSourcesStyleTest {
                 "build/generated/neoforge/java/fixture/neoforge/gametest/NeoForgeServerGameTests.java")));
     }
 
+    @Test
+    void sharedGameTestsNeedUniqueNamesAndAPackageOnlyOnceOneIsMarked() throws IOException {
+        writeFixture("""
+                tasks.register('generateTests',
+                        io.github.brainage04.minecraftmodconventions.gradle.multiloader.GenerateSharedGameTestsTask) {
+                    sources.from('SharedTests.java')
+                    modId = 'fixture'
+                    modPackage = providers.gradleProperty('group').getOrElse('fixture')
+                    neoForge = false
+                    javaDirectory = layout.buildDirectory.dir('generated/java')
+                    resourcesDirectory = layout.buildDirectory.dir('generated/resources')
+                }
+                """);
+        String mark = "@ServerGameTest public static void %s(GameTestHelper helper) {}\n";
+        Path tests = projectDir.resolve("SharedTests.java");
+
+        Files.writeString(tests, "class SharedTests {}");
+        gradle("generateTests", "-Pgroup=my-mod").build();
+        Files.writeString(tests, "class SharedTests {" + mark.formatted("loadsNbt") + "}");
+        String badPackage = gradle("generateTests", "-Pgroup=my-mod").buildAndFail().getOutput();
+        Files.writeString(tests, "class SharedTests {" + mark.formatted("loadsNbt") + mark.formatted("loadsNBT") + "}");
+        String sameName = gradle("generateTests").buildAndFail().getOutput();
+
+        assertTrue(badPackage.contains("needs a maven_group that is a Java package name, not my-mod"), badPackage);
+        assertTrue(sameName.contains(
+                "Two server GameTests are called loads_nbt: SharedTests.loadsNbt and SharedTests.loadsNBT"), sameName);
+    }
+
     /** A consumer's NeoForge build extracts these sources into its {@code gametest} source set (README, "Recording on NeoForge"). */
     @Test
     void theExtractedNeoForgeRecordingSourcesPassTheStyleChecks() throws IOException {
@@ -114,10 +142,13 @@ class GeneratedSourcesStyleTest {
     }
 
     private BuildResult checkstyleGametest() {
+        return gradle("checkstyleGametest").build();
+    }
+
+    private GradleRunner gradle(String... arguments) {
         return GradleRunner.create()
                 .withProjectDir(projectDir.toFile())
                 .withPluginClasspath()
-                .withArguments("checkstyleGametest")
-                .build();
+                .withArguments(arguments);
     }
 }

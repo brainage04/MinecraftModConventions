@@ -10,7 +10,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /** One method marked with {@code @ServerGameTest}, which every loader runs as a server GameTest. */
 record SharedGameTest(String type, String method, Map<String, String> settings) {
@@ -24,8 +26,11 @@ record SharedGameTest(String type, String method, Map<String, String> settings) 
             "padding", "1",
             "skyAccess", "false")));
 
+    private static final Set<String> TYPE_KEYWORDS = Set.of("class", "interface", "enum", "record");
+
+    /** Fabric names its tests this way (TestAnnotationLocator.camelToSnake), so a name is unique on both or neither. */
     static String snakeCase(String camelCase) {
-        return camelCase.replaceAll("([A-Z])", "_$1").toLowerCase(Locale.ROOT);
+        return camelCase.replaceAll("([a-z])([A-Z])", "$1_$2").toLowerCase(Locale.ROOT);
     }
 
     String id() {
@@ -36,16 +41,16 @@ record SharedGameTest(String type, String method, Map<String, String> settings) 
         List<Token> tokens = JavaTokens.lex(source).tokens();
         List<SharedGameTest> tests = new ArrayList<>();
         for (int index = 1; index + 1 < tokens.size(); index++) {
-            if (tokens.get(index - 1).is("@") && tokens.get(index).is(ANNOTATION)) {
-                tests.add(readTest(file, tokens, index + 1));
+            if (isMark(tokens, index)) {
+                tests.add(readTest(file, tokens, index));
             }
         }
         return tests;
     }
 
-    private static SharedGameTest readTest(String file, List<Token> tokens, int afterName) {
+    private static SharedGameTest readTest(String file, List<Token> tokens, int mark) {
         Map<String, String> settings = new TreeMap<>(DEFAULTS);
-        int index = afterName;
+        int index = mark + 1;
         if (tokens.get(index).is("(")) {
             int close = JavaTokens.matching(tokens, index);
             for (index++; index < close; index += 4) {
@@ -68,26 +73,51 @@ record SharedGameTest(String type, String method, Map<String, String> settings) 
         if (!tokens.get(index).is("void") || !modifiers.contains("public") || !modifiers.contains("static")) {
             throw fault(file, tokens.get(index), "must be the last annotation of a public static void method");
         }
-        return new SharedGameTest(topLevelType(tokens), tokens.get(index + 1).text(), settings);
+        return new SharedGameTest(enclosingType(file, tokens, mark), tokens.get(index + 1).text(), settings);
     }
 
     private static boolean isLiteral(Token token) {
         return token.kind() == Kind.STRING || token.kind() == Kind.NUMBER || token.is("true") || token.is("false");
     }
 
-    private static String topLevelType(List<Token> tokens) {
-        StringBuilder name = new StringBuilder();
-        int index = 0;
+    private static boolean isMark(List<Token> tokens, int name) {
+        if (!tokens.get(name).is(ANNOTATION)) {
+            return false;
+        }
+        int start = name;
+        while (start >= 2 && tokens.get(start - 1).is(".")) {
+            start -= 2;
+        }
+        return start > 0 && tokens.get(start - 1).is("@");
+    }
+
+    /** The full name of the top-level type whose body holds the mark. */
+    private static String enclosingType(String file, List<Token> tokens, int mark) {
+        String packageName = "";
+        int start = 0;
         if (tokens.getFirst().is("package")) {
-            for (index = 1; !tokens.get(index).is(";"); index++) {
-                name.append(tokens.get(index).text());
+            while (!tokens.get(start).is(";")) {
+                start++;
             }
-            name.append('.');
+            packageName = tokens.subList(1, start).stream().map(Token::text).collect(Collectors.joining()) + ".";
         }
-        while (!tokens.get(index).is("class") && !tokens.get(index).is("interface") && !tokens.get(index).is("enum")) {
-            index++;
+        String type = "";
+        int depth = 0;
+        for (int index = start; index < mark; index++) {
+            Token token = tokens.get(index);
+            if (token.is("{")) {
+                depth++;
+            } else if (token.is("}")) {
+                depth--;
+            } else if (depth == 0 && TYPE_KEYWORDS.contains(token.text()) && !tokens.get(index - 1).is(".")
+                    && tokens.get(index + 1).kind() == Kind.IDENT) {
+                type = tokens.get(index + 1).text();
+            }
         }
-        return name.append(tokens.get(index + 1).text()).toString();
+        if (depth != 1) {
+            throw fault(file, tokens.get(mark), "cannot mark a method of a nested type");
+        }
+        return packageName + type;
     }
 
     private static GradleException fault(String file, Token token, String problem) {

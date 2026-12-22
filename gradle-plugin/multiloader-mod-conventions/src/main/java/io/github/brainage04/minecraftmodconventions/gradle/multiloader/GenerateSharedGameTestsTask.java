@@ -25,6 +25,7 @@ import java.util.TreeMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.inject.Inject;
+import javax.lang.model.SourceVersion;
 
 /** Writes what a loader needs to run the methods marked with {@code @ServerGameTest}. */
 @CacheableTask
@@ -43,7 +44,7 @@ public abstract class GenerateSharedGameTestsTask extends DefaultTask {
     @Input
     public abstract Property<String> getModId();
 
-    /** The mod's own package, so that two mods' tests can run together. */
+    /** The package the generated sources go under. */
     @Input
     public abstract Property<String> getModPackage();
 
@@ -69,15 +70,19 @@ public abstract class GenerateSharedGameTestsTask extends DefaultTask {
             for (SharedGameTest test : SharedGameTest.read(source.getName(), Files.readString(source.toPath()))) {
                 SharedGameTest other = tests.put(test.id(), test);
                 if (other != null) {
-                    throw new GradleException("Two server GameTests are called " + test.method() + ": in " + other.type()
-                            + " and " + test.type());
+                    throw new GradleException("Two server GameTests are called " + test.id() + ": "
+                            + other.type() + "." + other.method() + " and " + test.type() + "." + test.method());
                 }
             }
         }
-        writeJava(SharedGameTest.ANNOTATION, annotation());
         if (tests.isEmpty()) {
             return;
         }
+        if (!SourceVersion.isName(packageName())) {
+            throw new GradleException("@ServerGameTest needs a maven_group that is a Java package name, not "
+                    + getModPackage().get());
+        }
+        writeJava(SharedGameTest.ANNOTATION, annotation());
         if (!getNeoForge().get()) {
             writeJava(FABRIC_CLASS, fabric(tests.values()));
             return;
@@ -176,10 +181,13 @@ public abstract class GenerateSharedGameTestsTask extends DefaultTask {
         return "{\n" + String.join(",\n", lines) + "\n}\n";
     }
 
+    private String packageName() {
+        return getModPackage().get() + ".gametest";
+    }
+
     private void writeJava(String type, String body) throws IOException {
-        String packageName = getModPackage().get() + ".gametest";
-        write(getJavaDirectory(), packageName.replace('.', '/') + "/" + type + ".java",
-                "package " + packageName + ";\n\n" + body);
+        write(getJavaDirectory(), packageName().replace('.', '/') + "/" + type + ".java",
+                "package " + packageName() + ";\n\n" + body);
     }
 
     private static void write(DirectoryProperty directory, String path, String content) throws IOException {
