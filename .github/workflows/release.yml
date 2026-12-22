@@ -112,6 +112,10 @@ jobs:
         if: steps.config.outputs.enabled == 'true'
         run: chmod +x ./gradlew
 
+      - name: download build tools
+        if: steps.config.outputs.enabled == 'true'
+        run: scripts/download_build_tools.sh
+
       - name: publish to Maven Central
         if: steps.config.outputs.enabled == 'true'
         env:

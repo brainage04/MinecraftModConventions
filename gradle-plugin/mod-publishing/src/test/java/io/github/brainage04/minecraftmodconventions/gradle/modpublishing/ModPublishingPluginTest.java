@@ -44,6 +44,7 @@ class ModPublishingPluginTest {
         Files.writeString(projectDirectory.resolve("gradle.properties"), """
                 java_version=25
                 minecraft_version=26.1.2
+                project_slug=publisher-fixture
                 """);
         Files.writeString(projectDirectory.resolve("payload.txt"), "exact release payload\n");
         Files.writeString(projectDirectory.resolve("README.md"), "# Publisher fixture\n\nProject body.\n");
@@ -80,19 +81,18 @@ class ModPublishingPluginTest {
                 projectDirectory.resolve(".modrinth/project.json"),
                 """
                         {
-                          "slug": "publisher-fixture",
                           "categories": ["library"],
                           "dependency_overrides": {
                             "fzzy_config": { "project_slug": "fzzy-config" },
                             "modmenu": { "skip": true },
-                            "bad_mod": { "project_id": "AbCdEf12", "dependency_type": "incompatible" }
+                            "bad_mod": { "project_id": "AbCdEf12", "project_slug": "bad-mod", "dependency_type": "incompatible" }
                           },
                           "version": {
                             "game_versions": ["26.1.2"],
                             "loaders": ["fabric"],
                             "featured": false,
                             "dependencies": [
-                              { "project_id": "ZyXwVu98", "dependency_type": "optional" }
+                              { "project_id": "ZyXwVu98", "project_slug": "extra-mod", "dependency_type": "optional" }
                             ]
                           }
                         }
@@ -123,6 +123,30 @@ class ModPublishingPluginTest {
         BuildResult result = runGradle("verifyPublisherIsolation");
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":verifyPublisherIsolation").getOutcome());
+    }
+
+    @Test
+    void rejectsASlugOutsideGradleProperties() throws IOException {
+        writeBuildFile("", "");
+        Files.writeString(projectDirectory.resolve(".modrinth/project.json"), "{ \"slug\": \"other\" }");
+
+        BuildResult result = runGradleAndFail("help");
+
+        assertTrue(result.getOutput().contains("has a slug: set project_slug in gradle.properties instead"));
+    }
+
+    @Test
+    void bothStoresUseTheProjectSlug() throws IOException {
+        writeBuildFile("", """
+                tasks.register('checkSlugs') {
+                    doLast {
+                        assert modPublishing.modrinth.projectSlug.get() == 'publisher-fixture'
+                        assert modPublishing.curseforge.projectSlug.get() == 'publisher-fixture'
+                    }
+                }
+                """);
+
+        runGradle("checkSlugs");
     }
 
     @Test
@@ -338,6 +362,51 @@ class ModPublishingPluginTest {
     }
 
     @Test
+    void sendsTheSameDependenciesToCurseForge() throws IOException {
+        writeBuildFile(enabledDestinations(), """
+                tasks.register('verifyCurseforgeDependencies') {
+                    doLast {
+                        def dependencies = publishMods.platforms.getByName('curseforge').dependencies.get()
+                        assert dependencies.collect { [it.slug.get(), it.type.get().name()] } as Set == [
+                                ['fzzy-config', 'REQUIRED'], ['bad-mod', 'INCOMPATIBLE'], ['extra-mod', 'OPTIONAL']
+                        ] as Set
+                    }
+                }
+                """);
+
+        runGradle("verifyCurseforgeDependencies", "-PpublishCurseforge=true");
+    }
+
+    @Test
+    void onlyCurseForgeNeedsTheSlugOfADependency() throws IOException {
+        Files.writeString(projectDirectory.resolve(".modrinth/project.json"), """
+                {
+                  "dependency_overrides": { "bad_mod": { "project_id": "AbCdEf12", "dependency_type": "incompatible" } },
+                  "version": { "dependencies": [{ "project_id": "ZyXwVu98", "dependency_type": "optional" }] }
+                }
+                """);
+        writeBuildFile("""
+                dryRun = true
+                modrinth {
+                    projectId = 'AbCdEf12'
+                }
+                """, """
+                tasks.register('verifyModrinthIds') {
+                    doLast {
+                        def dependencies = publishMods.platforms.getByName('modrinth').dependencies.get()
+                        assert dependencies.any { it.id.orNull == 'AbCdEf12' && it.type.get().name() == 'INCOMPATIBLE' }
+                        assert dependencies.any { it.id.orNull == 'ZyXwVu98' && it.type.get().name() == 'OPTIONAL' }
+                    }
+                }
+                """);
+
+        runGradle("verifyModrinthIds");
+        BuildResult result = runGradleAndFail("verifyModrinthIds", "-PpublishCurseforge=true");
+
+        assertTrue(result.getOutput().contains("add its project_slug, which CurseForge needs"));
+    }
+
+    @Test
     void infersDependenciesAndHonorsProjectOverrides() throws IOException {
         writeBuildFile(enabledDestinations(), """
                 tasks.register('verifyInferredMetadata') {
@@ -387,6 +456,36 @@ class ModPublishingPluginTest {
             assertEquals("AbCdEf12", state.get("id").getAsString());
             assertTrue(state.get("created").getAsBoolean());
             assertFalse(Files.exists(githubEnvironment));
+        }
+    }
+
+    @Test
+    void sendsTheConfiguredCategoriesOnEveryRelease() throws Exception {
+        JsonObject update = syncedProjectUpdate("""
+                { "categories": ["magic", "transportation"], "additional_categories": [] }
+                """);
+
+        assertEquals("[\"magic\",\"transportation\"]", update.get("categories").toString());
+        assertEquals("[]", update.get("additional_categories").toString());
+    }
+
+    @Test
+    void leavesUnconfiguredCategoriesAsTheyAre() throws Exception {
+        JsonObject update = syncedProjectUpdate("{}");
+
+        assertFalse(update.has("categories"));
+        assertFalse(update.has("additional_categories"));
+    }
+
+    private JsonObject syncedProjectUpdate(String projectConfig) throws Exception {
+        Files.writeString(projectDirectory.resolve(".modrinth/project.json"), projectConfig);
+        try (var server = FakeModrinthServer.start(true)) {
+            writeBuildFile(modrinthSyncConfiguration(server.apiEndpoint()), "");
+
+            runGradle("syncModrinthProject");
+
+            String body = server.singleRequest("PATCH", "/project/publisher-fixture").utf8Body();
+            return JsonParser.parseString(body).getAsJsonObject();
         }
     }
 

@@ -67,6 +67,9 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
     @Input
     public abstract Property<String> getDiscordUrl();
 
+    @Input
+    public abstract Property<String> getProjectSlug();
+
     @OutputFile
     public abstract RegularFileProperty getOutputFile();
 
@@ -87,7 +90,7 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
         );
         String repositoryUrl = "https://github.com/" + repository;
         String modId = required(JsonValues.string(mod, "id"), "fabric.mod.json id");
-        String slug = firstNonBlank(JsonValues.string(config, "slug"), modId);
+        String slug = required(getProjectSlug().getOrElse(""), "project_slug in gradle.properties");
         String description = firstNonBlank(
                 getRepositoryDescription().getOrElse(""),
                 JsonValues.string(config, "description"),
@@ -122,6 +125,8 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
         addString(update, "license_url", licenseUrl);
         addString(update, "client_side", clientSide);
         addString(update, "server_side", serverSide);
+        copyIfPresent(config, update, "categories");
+        copyIfPresent(config, update, "additional_categories");
 
         JsonObject create = new JsonObject();
         create.addProperty("slug", slug);

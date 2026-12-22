@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions.mixin;
 
+import io.github.brainage04.minecraftmodconventions.CursorGlide;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
@@ -11,6 +12,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(MouseHandler.class)
 abstract class RecordingMouseHandlerMixin {
+    @Inject(method = "handleAccumulatedMovement", at = @At("HEAD"))
+    private void recordingGlideOnFrame(CallbackInfo callback) {
+        CursorGlide.onFrame(Minecraft.getInstance());
+    }
+
     @Inject(method = "onButton", at = @At("HEAD"))
     private void recordingInputOnButton(long handle, MouseButtonInfo button, int action, CallbackInfo callback) {
         if (handle != 0L && handle == Minecraft.getInstance().getWindow().handle()) {

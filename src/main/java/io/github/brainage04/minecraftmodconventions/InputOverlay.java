@@ -107,6 +107,7 @@ public final class InputOverlay {
     }
 
     public static void onMouseButton(int button, int action) {
+        RuntimeChecks.mouseButton(button, action);
         onKey(InputConstants.Type.MOUSE.getOrCreate(button), action);
     }
 
@@ -130,8 +131,6 @@ public final class InputOverlay {
         boolean pointing = cursorPointing(client);
         if (pointing && hasFreeCursor(client)) {
             RecordingCursor.render(graphics, client);
-        } else {
-            RecordingCursor.reset();
         }
     }
 

@@ -569,6 +569,33 @@ class MultiLoaderModConventionsTest {
     }
 
     @Test
+    void eachLoaderPublishesItsOwnDependencies() throws IOException {
+        writeFixture("both", """
+                tasks.register('verifyPublishedDependencies') {
+                    doLast {
+                        ['modrinth', 'curseforge'].each { store ->
+                            def slugs = { loader ->
+                                project(loader).publishMods.platforms.getByName(store).dependencies.get()
+                                        .collect { it.slug.get() }
+                            }
+                            assert slugs(':fabric') == ['fabric-api', 'some-library']
+                            assert slugs(':neoforge') == ['some-library']
+                        }
+                    }
+                }
+                """);
+        write("fabric/src/main/resources/fabric.mod.json", """
+                { "schemaVersion": 1, "id": "example", "version": "1.0.0",
+                  "depends": { "fabric-api": "*", "some-library": "*" } }
+                """);
+        write(".modrinth/neoforge-dependencies.json", """
+                { "depends": { "some-library": "*" } }
+                """);
+
+        runGradle("verifyPublishedDependencies", "-PpublishModrinth=true", "-PpublishCurseforge=true");
+    }
+
+    @Test
     void runAllGameTestsLeavesOutTheFabricDevelopmentRunWithFabricServerGameTestsOff() throws IOException {
         writeFixture("both", """
                 multiLoaderModConventions {

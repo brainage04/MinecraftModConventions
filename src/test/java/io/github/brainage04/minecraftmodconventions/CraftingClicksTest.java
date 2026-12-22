@@ -97,6 +97,22 @@ final class CraftingClicksTest {
         }
     }
 
+    @Test
+    void anItemTakenOutOfItsSlotIsNoLongerPartOfTheDrag() {
+        assertNull(click("wool", 1));
+        assertNull(click("carpet", 9));
+        filled &= ~CraftingPlan.bit(1);
+        assertNull(click("wool", 2));
+    }
+
+    @Test
+    void anItemReplacedByAnotherIsNoLongerPartOfTheDrag() {
+        assertNull(click("wool", 1));
+        filled &= ~CraftingPlan.bit(1);
+        assertNull(click("carpet", 1));
+        assertNull(click("wool", 2));
+    }
+
     private String click(String item, int slot) {
         String fault = clicks.place(ContainerInput.PICKUP, RIGHT, item, slot, filled);
         filled |= CraftingPlan.bit(slot);

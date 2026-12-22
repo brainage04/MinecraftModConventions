@@ -1,22 +1,25 @@
 package io.github.brainage04.minecraftmodconventions;
 
-import net.minecraft.world.phys.Vec2;
-import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.stream.IntStream;
+import net.minecraft.world.phys.Vec2;
+import org.junit.jupiter.api.Test;
 
 class CursorPathTest {
     private static final int SLOT = 18;
-    private static final int TICKS_PER_CELL = 2;
+    private static final int FRAMES_PER_TICK = 3;
+    /** R14's limits, CURSOR_JERK and CURSOR_JERK_PIXELS in scripts/film_checks.py, the second in GUI pixels. */
+    private static final float R14_SHARE = 0.2F;
+    private static final float R14_UNSEEN = 2.0F / 3.0F;
 
     @Test
     void aGlideIsAStraightLineThatStartsAndEndsAtRest() {
-        CursorPath glide = new CursorPath(List.of(new Vec2(0, 0), new Vec2(90, 30)), 5);
+        CursorPath glide = CursorPath.through(List.of(new Vec2(0, 0), new Vec2(90, 30)));
         assertEquals(new Vec2(0, 0), glide.at(0.0F));
         assertEquals(90.0F, glide.at(1.0F).x, 1.0E-3F);
         assertEquals(45.0F, glide.at(0.5F).x, 1.0E-3F);
@@ -27,40 +30,71 @@ class CursorPathTest {
     }
 
     @Test
-    void everyDragEntersEachOfItsSlotsOnSomeTick() {
-        List<List<List<Integer>>> recipes = List.of(
-                List.of(List.of(1, 2, 3, 7, 8, 9), List.of(4, 5, 6)),
-                List.of(List.of(1, 9), List.of(2, 4, 6, 8), List.of(3, 7), List.of(5)),
-                List.of(List.of(1, 3), List.of(2), List.of(4, 6), List.of(5), List.of(7, 8, 9)),
-                List.of(List.of(1, 2, 3, 4, 5, 6, 7, 8, 9)));
-        for (List<List<Integer>> recipe : recipes) {
-            Set<Integer> filled = new HashSet<>();
-            for (CraftingPlan.Move move : CraftingPlan.of(recipe)) {
-                if (move.drag()) {
-                    CursorPath drag = CursorPath.smooth(
-                            move.path().stream().map(CursorPathTest::centre).toList(),
-                            TICKS_PER_CELL * move.path().size());
-                    Set<Integer> entered = new HashSet<>();
-                    for (int tick = 1; tick <= drag.ticks(); tick++) {
-                        entered.add(slotAt(drag.at((float) tick / drag.ticks())));
+    void aGlideGainsSpeedNoFasterThanACameraTurnWhereverTheVideoFramesFall() {
+        for (int length = 1; length <= 300; length++) {
+            assertSmooth(CursorPath.through(List.of(new Vec2(0, 0), new Vec2(length, 0))), length + " pixels");
+        }
+    }
+
+    /** Every way to have some slots to fill, some filled with something else and some empty. */
+    @Test
+    void everyFirstDragEntersItsSlotsAndNoEmptyOne() {
+        Set<List<Integer>> tried = new HashSet<>();
+        for (int targets = 1; targets < 1 << 9; targets++) {
+            int rest = ~targets & (1 << 9) - 1;
+            for (int filled = rest; ; filled = filled - 1 & rest) {
+                List<List<Integer>> cells =
+                        filled == 0 ? List.of(slots(targets)) : List.of(slots(targets), slots(filled));
+                int open = 0;
+                for (CraftingPlan.Move move : CraftingPlan.of(cells)) {
+                    List<Integer> own = cells.get(move.stack());
+                    if (move.drag() && tried.add(List.of(open, move.hashCode()))) {
+                        assertEnters(move, own, open);
                     }
-                    assertTrue(entered.containsAll(move.targets()), move + " only enters " + entered);
-                    for (int slot : entered) {
-                        assertTrue(filled.contains(slot) || recipe.get(move.stack()).contains(slot),
-                                move + " also fills slot " + slot);
+                    for (int target : move.targets()) {
+                        open |= CraftingPlan.bit(target);
                     }
                 }
-                filled.addAll(move.targets());
+                if (filled == 0) {
+                    break;
+                }
             }
         }
     }
 
-    @Test
-    void aDragThatTurnsBackOverTheCentreGetsMoreTicksAndAStraightOneDoesNot() {
-        List<Vec2> turning = List.of(2, 5, 4, 5, 8, 5, 6).stream().map(CursorPathTest::centre).toList();
-        assertEquals(15, CursorPath.smooth(turning, 14).ticks());
-        List<Vec2> straight = List.of(1, 2, 3).stream().map(CursorPathTest::centre).toList();
-        assertEquals(6, CursorPath.smooth(straight, 6).ticks());
+    private static void assertEnters(CraftingPlan.Move move, List<Integer> own, int filled) {
+        CursorPath drag = CursorPath.through(move.path().stream().map(CursorPathTest::centre).toList());
+        assertSmooth(drag, move.toString());
+        Set<Integer> entered = new HashSet<>();
+        for (int tick = 0; tick <= drag.ticks(); tick++) {
+            entered.add(slotAt(drag.at((float) tick / drag.ticks())));
+        }
+        assertTrue(entered.containsAll(move.targets()), move + " enters only " + entered + " on a tick");
+        int frames = drag.ticks() * FRAMES_PER_TICK;
+        for (int frame = 0; frame <= frames; frame++) {
+            int slot = slotAt(drag.at((float) frame / frames));
+            assertTrue(own.contains(slot) || (filled & CraftingPlan.bit(slot)) != 0, move + " also fills slot " + slot);
+        }
+    }
+
+    private static void assertSmooth(CursorPath path, String name) {
+        int frames = path.ticks() * FRAMES_PER_TICK;
+        for (int tenth = 0; tenth < 10; tenth++) {
+            float most = 0.0F;
+            float fastest = 0.0F;
+            Vec2 last = path.at(0.0F);
+            Vec2 lastStep = Vec2.ZERO;
+            for (int frame = 0; frame <= frames + 1; frame++) {
+                Vec2 next = path.at(Math.min(1.0F, (frame + tenth / 10.0F) / frames));
+                Vec2 step = next.add(last.negated());
+                most = Math.max(most, step.add(lastStep.negated()).length());
+                fastest = Math.max(fastest, step.length());
+                last = next;
+                lastStep = step;
+            }
+            assertTrue(most <= 1.05D * CursorPath.MOST_CHANGE, name + " gains " + most);
+            assertTrue(most <= Math.max(R14_UNSEEN, R14_SHARE * fastest), name + ": " + most + " of " + fastest);
+        }
     }
 
     private static Vec2 centre(int cell) {
@@ -69,5 +103,9 @@ class CursorPathTest {
 
     private static int slotAt(Vec2 place) {
         return (int) Math.floor(place.y / SLOT) * 3 + (int) Math.floor(place.x / SLOT) + 1;
+    }
+
+    private static List<Integer> slots(int mask) {
+        return IntStream.rangeClosed(1, 9).filter(slot -> (mask & CraftingPlan.bit(slot)) != 0).boxed().toList();
     }
 }

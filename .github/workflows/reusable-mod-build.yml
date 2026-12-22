@@ -96,6 +96,7 @@ jobs:
         shell: bash
         env:
           IS_TEMPLATE: ${{ needs.config.outputs.is_template }}
+          IS_PRIVATE: ${{ github.event.repository.private }}
         run: |
           # The conventions script comes from the release this repo's workflow pins, and the template files
           # every mod keeps identical come from the template commit that release records.
@@ -119,7 +120,11 @@ jobs:
             fetch_at "${RUNNER_TEMP}/template" https://github.com/brainage04/ModernMinecraftModTemplate.git "${template_ref}"
             template_args=(--template "${RUNNER_TEMP}/template")
           fi
-          python3 "${RUNNER_TEMP}/conventions/scripts/conventions_check.py" . --name "${GITHUB_REPOSITORY#*/}" "${template_args[@]}"
+          private_args=()
+          if [ "${IS_PRIVATE}" = true ]; then
+            private_args=(--private)
+          fi
+          python3 "${RUNNER_TEMP}/conventions/scripts/conventions_check.py" . --name "${GITHUB_REPOSITORY#*/}" "${template_args[@]}" "${private_args[@]}"
 
       - name: configure git SSH access
         shell: bash

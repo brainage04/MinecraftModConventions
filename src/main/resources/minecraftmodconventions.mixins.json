@@ -6,11 +6,13 @@
     "ServerGamePacketListenerImplMixin"
   ],
   "client": [
+    "ChatComponentAccessor",
     "ClientAdvancementsMixin",
     "ClientGameTestInputMixin",
     "ClientPacketListenerMixin",
     "ContainerScreenAccessor",
     "GuiTextAccessor",
+    "RecordingCarriedItemMixin",
     "RecordingChatComponentMixin",
     "RecordingGuiGraphicsMixin",
     "RecordingGuiMixin",

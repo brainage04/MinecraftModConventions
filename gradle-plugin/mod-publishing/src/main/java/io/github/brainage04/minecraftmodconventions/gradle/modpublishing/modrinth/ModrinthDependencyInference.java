@@ -32,6 +32,9 @@ public final class ModrinthDependencyInference {
         JsonObject config = projectConfigJson == null || projectConfigJson.isBlank()
                 ? new JsonObject()
                 : parseObject(projectConfigJson, ".modrinth/project.json");
+        if (config.has("slug")) {
+            throw new GradleException(".modrinth/project.json has a slug: set project_slug in gradle.properties instead");
+        }
         JsonObject overrides = object(config, "dependency_overrides");
         LinkedHashMap<String, Dependency> dependencies = new LinkedHashMap<>();
 
@@ -90,7 +93,6 @@ public final class ModrinthDependencyInference {
             throw new GradleException("The upstream Modrinth publisher only supports listed versions; configured status: " + status);
         }
         return new Configuration(
-                JsonValues.string(config, "slug"),
                 JsonValues.string(config, "project_id"),
                 strings(version, "game_versions"),
                 strings(version, "loaders"),
@@ -165,7 +167,6 @@ public final class ModrinthDependencyInference {
     }
 
     public record Configuration(
-            String projectSlug,
             String projectId,
             List<String> gameVersions,
             List<String> loaders,

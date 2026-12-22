@@ -23,8 +23,8 @@ class RecordingPerformanceStatsTest {
     }
 
     @Test
-    void aStallTooLongForItsColumnShowsTheMostTheColumnHolds() {
-        assertEquals("TPS 0.1, mspt 9999.9, max 9999.9",
+    void aStallTooLongForItsColumnShowsThatItIsLonger() {
+        assertEquals("TPS 0.1, mspt >9999, max >9999",
                 text(new ServerTickWindow.Reading(0.1, 34_271.0, 34_271.0), false, null).get(0));
     }
 
@@ -89,12 +89,11 @@ class RecordingPerformanceStatsTest {
     }
 
     @Test
-    void theRendererLineTruncatesLongNamesWithinItsCharacterLimit() {
-        String longGpu = RecordingPerformanceStats.formatRendererLine(
-                "AMD Radeon RX 7900 XTX Super Ultra Edition Extra Long Adapter Name", false);
-        assertTrue(longGpu.startsWith("GPU "), longGpu);
-        assertTrue(longGpu.length() <= RecordingPerformanceStats.MAX_RENDERER_LABEL_CHARS, longGpu);
-        assertTrue(longGpu.endsWith("\u2026"), longGpu);
+    void aLongGpuNameIsShownWholeWithoutItsDriver() {
+        assertEquals("GPU AMD Radeon RX 7900 XTX Super Ultra Edition Extra Long Name",
+                RecordingPerformanceStats.formatRendererLine(
+                        "AMD Radeon RX 7900 XTX Super Ultra Edition Extra Long Name (radeonsi, navi31, LLVM 21.1.8)",
+                        false));
     }
 
     @Test

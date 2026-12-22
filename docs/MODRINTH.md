@@ -4,7 +4,7 @@ A mod made from ModernMinecraftModTemplate publishes to Modrinth from `.github/w
 
 The Modrinth job in that workflow does two things:
 
-1. Creates the Modrinth project if a project with slug `mod_id` does not already exist.
+1. Creates the Modrinth project if a project with slug `project_slug` does not already exist.
 2. Uploads the built Fabric and NeoForge release jars as Modrinth versions if that `mod_version` has not already been uploaded.
 
 The Modrinth job is skipped unless the repo has a `MODRINTH_TOKEN` secret configured.
@@ -30,15 +30,15 @@ The release workflow uses the Modrinth API directly:
 
 The workflow reads:
 
-- `fabric/src/main/resources/fabric.mod.json` for the project slug, title, fallback description, contact links, licence, and side support inference
+- `fabric/src/main/resources/fabric.mod.json` for the title, fallback description, contact links, licence, and side support inference
 - `README.md` for the long project description. Relative Markdown links, images and link reference definitions (such as `docs/DEVELOPMENT.md`) are rewritten to absolute `github.com` blob and tree URLs and `raw.githubusercontent.com` image URLs, because Modrinth serves the page from another host. They must be written `[text](path)`, `[text](path "title")`, `[text](<path>)` or `[label]: path` on one line, otherwise the build fails naming the link. A link to a path that does not exist in the repo fails the build too. Relative links inside raw HTML are not rewritten, the build logs a warning for each, so write them absolute
 - The GitHub repo description for the Modrinth project summary
 - `.modrinth/project.json` for optional Modrinth-specific overrides
-- `gradle.properties` for `mod_version` and `minecraft_version`
+- `gradle.properties` for `project_slug`, `mod_version` and `minecraft_version`
 
 Defaults:
 
-- The Modrinth slug is `fabric.mod.json.id`
+- The slug is `project_slug` in `gradle.properties`, which CurseForge uses too. A `slug` in `.modrinth/project.json` fails the build
 - The project is created as `draft`
 - The GitHub repo URL is used when `fabric.mod.json.contact.sources` is absent
 - The GitHub issues URL is used when `fabric.mod.json.contact.issues` is absent
@@ -52,7 +52,6 @@ Defaults:
 
 In practice, `.modrinth/project.json` can be kept very small. The template only needs it when you want to override defaults such as:
 
-- `slug`
 - `categories`
 - `additional_categories`
 - `wiki_url`
@@ -81,6 +80,8 @@ Valid values for `categories` and `additional_categories` are as follows:
 - `utility`
 - `worldgen`
 
+Every release sends both lists to Modrinth. Leave a key out to keep what the page has, or use an empty list for none.
+
 `additional_categories` uses the same values as `categories`. They are searchable but not shown as primary display categories.
 
 If you do not need any overrides, you can remove `.modrinth/project.json` entirely and the workflow will fall back to defaults.
@@ -89,16 +90,16 @@ Modrinth categories are separate from loaders. Do not use `fabric` in `categorie
 
 ## Version dependencies
 
-Version dependencies are inferred from `fabric/src/main/resources/fabric.mod.json`:
+Version dependencies are inferred from `fabric/src/main/resources/fabric.mod.json` and sent to both Modrinth and CurseForge:
 
-- `depends` becomes Modrinth `required`
-- `recommends` and `suggests` become Modrinth `optional`
-- `conflicts` and `breaks` become Modrinth `incompatible`
+- `depends` becomes `required`
+- `recommends` and `suggests` become `optional`
+- `conflicts` and `breaks` become `incompatible`
 - `minecraft`, `java`, and `fabricloader` are ignored
 
 The workflow first tries the Fabric mod ID as a Modrinth slug, then simple normalisations such as replacing `_` with `-`.
 
-If a dependency uses a different Modrinth slug, add an override in `.modrinth/project.json`:
+If a dependency uses a different slug, add an override in `.modrinth/project.json`:
 
 ```json
 {
@@ -110,13 +111,14 @@ If a dependency uses a different Modrinth slug, add an override in `.modrinth/pr
 }
 ```
 
-You can also override the dependency type, provide a project ID directly, or skip a dependency entirely:
+You can also override the dependency type, provide a Modrinth project ID, or skip a dependency entirely. CurseForge finds a dependency only by its slug, so a `project_id` needs a `project_slug` beside it when `ci_publish_curseforge` is true:
 
 ```json
 {
   "dependency_overrides": {
     "some_mod": {
       "project_id": "AABBCCDD",
+      "project_slug": "some-mod",
       "dependency_type": "optional"
     },
     "local_only_mod": {

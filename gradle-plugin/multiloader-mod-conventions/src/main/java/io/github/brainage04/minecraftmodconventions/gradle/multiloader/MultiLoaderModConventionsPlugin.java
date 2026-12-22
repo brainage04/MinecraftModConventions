@@ -613,6 +613,12 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         String version = requiredProperty(root, "mod_version");
         ModPublishingExtension publishing = neoForge.getExtensions().getByType(ModPublishingExtension.class);
         configureSharedPublishing(root, publishing);
+        File neoForgeDependencies = root.file(".modrinth/neoforge-dependencies.json");
+        if (neoForgeDependencies.isFile()) {
+            publishing.getSourceFabricModJson().set(
+                    root.getLayout().getProjectDirectory().file(".modrinth/neoforge-dependencies.json")
+            );
+        }
         publishing.getVersion().set(version + "-neoforge");
         publishing.getReleaseTag().set("v" + version);
         publishing.getDisplayName().set(requiredProperty(root, "mod_name") + " " + version + " (NeoForge)");
@@ -643,12 +649,6 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         if (icon.isFile()) {
             publishing.getModrinth().getIconFile().convention(
                     root.getLayout().getProjectDirectory().file(root.relativePath(icon))
-            );
-        }
-        File neoForgeDependencies = root.file(".modrinth/neoforge-dependencies.json");
-        if (neoForgeDependencies.isFile()) {
-            publishing.getSourceFabricModJson().set(
-                    root.getLayout().getProjectDirectory().file(".modrinth/neoforge-dependencies.json")
             );
         }
     }
