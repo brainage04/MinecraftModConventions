@@ -856,6 +856,7 @@ Every line is one JSON object with `tick`, `client_tick`, `time_millis` (epoch m
 | `span` | a caption span of a film with no stage markers ends (the next caption, or the end of the recording) | `stage_id`, `start_millis` (when its caption came; `time_millis` is when it ended) |
 | `span_start` | a caption span of a film with no stage markers starts (a new caption on screen) | `stage_id`, `start_millis` (the same as `time_millis`, and as `start_millis` of the `span` line that closes it) |
 | `hold_start`, `hold_end` | `ClientGameTestStages.hold` | `ticks` |
+| `cursor` | every frame that draws the arrow | `x`, `y` (the arrow's tip in video pixels, before it is rounded to a whole pixel) |
 | `craft` | `ClientGameTestCrafting.fillGrid` presses the right button | `cells` (the grid slots, 1 to 9, the press fills), `drag` (`true` when one drag fills them all) |
 | `view` | every frame with a world on screen | `yaw`, `pitch` (the camera entity's, blended between ticks as the frame shows them) |
 
