@@ -120,7 +120,8 @@ public final class NaturalGallery {
                     copyPregenerated(Path.of(property("gallery.region")).getParent());
                 })
                 .createServer(serverProperties(seed, difficulty))) {
-            server.runOnServer(minecraftServer -> prepareServer(minecraftServer, seed, roster, prepare));
+            GalleryView start = server.computeOnServer(minecraftServer ->
+                    prepareServer(minecraftServer, seed, roster, prepare));
             NaturalGallery gallery = new NaturalGallery(context, server, roster);
             try {
                 ClientGameTestServers.connectToDedicatedServer(context, server, "Natural gallery");
@@ -132,11 +133,11 @@ public final class NaturalGallery {
                 });
                 importTerrain(context);
                 gallery.onServer(viewer -> {
-                    LevelData.RespawnData start = viewer.level().getRespawnData();
-                    new GalleryView(Vec3.atBottomCenterOf(start.pos()), start.yaw(), start.pitch()).place(viewer);
+                    start.place(viewer);
                     viewer.setGameMode(GameType.SURVIVAL);
                 });
                 applyOptions(context);
+                gallery.waitForSkins();
                 shots.accept(gallery);
                 gallery.requireEveryShot();
             } finally {
@@ -443,7 +444,7 @@ public final class NaturalGallery {
         return properties;
     }
 
-    private static void prepareServer(
+    private static GalleryView prepareServer(
             MinecraftServer server, String seed, GalleryRoster roster, Function<ServerLevel, GalleryView> prepare) {
         ServerLevel level = server.overworld();
         ClientGameTestScenes.require(!level.isFlat() && level.getSeed() == Long.parseLong(seed),
@@ -464,6 +465,7 @@ public final class NaturalGallery {
         GalleryView start = prepare.apply(level);
         server.setRespawnData(LevelData.RespawnData.of(
                 level.dimension(), BlockPos.containing(start.position()), start.yaw(), start.pitch()));
+        return start;
     }
 
     private static void importTerrain(ClientGameTestContext context) {
