@@ -378,14 +378,30 @@ class ModPublishingPluginTest {
     }
 
     @Test
-    void curseForgeNeedsTheSlugOfEveryDependency() throws IOException {
+    void onlyCurseForgeNeedsTheSlugOfADependency() throws IOException {
         Files.writeString(projectDirectory.resolve(".modrinth/project.json"), """
-                { "dependency_overrides": { "fzzy_config": { "project_id": "AbCdEf12" } } }
+                {
+                  "dependency_overrides": { "bad_mod": { "project_id": "AbCdEf12", "dependency_type": "incompatible" } },
+                  "version": { "dependencies": [{ "project_id": "ZyXwVu98", "dependency_type": "optional" }] }
+                }
                 """);
-        writeBuildFile(enabledDestinations(), "");
+        writeBuildFile("""
+                dryRun = true
+                modrinth {
+                    projectId = 'AbCdEf12'
+                }
+                """, """
+                tasks.register('verifyModrinthIds') {
+                    doLast {
+                        def dependencies = publishMods.platforms.getByName('modrinth').dependencies.get()
+                        assert dependencies.any { it.id.orNull == 'AbCdEf12' && it.type.get().name() == 'INCOMPATIBLE' }
+                        assert dependencies.any { it.id.orNull == 'ZyXwVu98' && it.type.get().name() == 'OPTIONAL' }
+                    }
+                }
+                """);
 
-        runGradle("help");
-        BuildResult result = runGradleAndFail("help", "-PpublishCurseforge=true");
+        runGradle("verifyModrinthIds");
+        BuildResult result = runGradleAndFail("verifyModrinthIds", "-PpublishCurseforge=true");
 
         assertTrue(result.getOutput().contains("add its project_slug, which CurseForge needs"));
     }
