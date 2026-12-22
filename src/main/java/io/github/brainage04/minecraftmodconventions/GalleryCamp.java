@@ -52,7 +52,6 @@ public final class GalleryCamp {
         return pillow;
     }
 
-    /** Replaces the ground and clears the air of a square around the middle, up to 4 blocks away. */
     public static void levelGround(ServerLevel level, BlockPos middle, BlockState ground) {
         boolean snowy = ground.getValueOrElse(BlockStateProperties.SNOWY, false);
         BlockState floor = snowy ? Blocks.SNOW_BLOCK.defaultBlockState() : ground;

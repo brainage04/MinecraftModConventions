@@ -7,7 +7,7 @@ import net.minecraft.world.phys.Vec3;
 public record GalleryView(Vec3 position, float yaw, float pitch) {
     private static final float QUARTER_TURN = 90.0F;
 
-    /** The game keeps a yaw between -180 and 180. A view outside that swings the held item a full circle. */
+    /** With a yaw past 180 the fishing rod swung out of the picture: the server had sent the same yaw wrapped. */
     public GalleryView {
         yaw = Mth.wrapDegrees(yaw);
     }
