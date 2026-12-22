@@ -151,11 +151,16 @@ def cursor_jerks(cursors: list[dict], frame_millis: float) -> list[tuple[float, 
     for move in filter(None, moves):
         steps = [(0.0, 0.0), *((x, y) for _, x, y in move), (0.0, 0.0)]
         changes = [math.dist(first, second) for first, second in zip(steps, steps[1:])]
-        jerk = max(changes)
-        fastest = max(math.hypot(x, y) for x, y in steps)
-        smooth = jerk <= max(CURSOR_JERK_PIXELS * longer ** 2, CURSOR_JERK * longer * fastest)
-        if jerk > CURSOR_JERK_PIXELS and (not smooth or jerk > CURSOR_ABRUPT * fastest):
-            found.append((move[min(changes.index(jerk), len(move) - 1)][0], jerk))
+        speeds = [math.hypot(x, y) for x, y in steps]
+        fastest = max(speeds)
+        smooth = max(CURSOR_JERK_PIXELS * longer ** 2, CURSOR_JERK * longer * fastest)
+        moving = [index for index, speed in enumerate(speeds) if speed > CURSOR_REST_PIXELS]
+        jerky = [index for index, change in enumerate(changes) if change > CURSOR_JERK_PIXELS and (
+            change > min(smooth, CURSOR_ABRUPT * fastest)
+            or any(moving[0] < near < moving[-1] and speeds[near] <= CURSOR_REST_PIXELS for near in (index, index + 1)))]
+        if jerky:
+            worst = max(jerky, key=changes.__getitem__)
+            found.append((move[min(worst, len(move) - 1)][0], changes[worst]))
     return found
 
 
