@@ -195,3 +195,8 @@ note = "No vertex of a ridden entity's drawn model is more than 1/16 block insid
 value = 1
 unit = "rule"
 note = "An item goes into neighbouring crafting slots by a right-click drag, not by single right clicks."
+
+[checks.R13]
+value = 1
+unit = "rule"
+note = "Once the first scene has started, no chunk arrives on the client nearer than three quarters of the view distance."

@@ -2,12 +2,13 @@ package io.github.brainage04.minecraftmodconventions;
 
 import java.util.Arrays;
 
-/** The first fault each picture rule found in the open stage. Client thread only. */
+/** The first fault each picture rule found in the open stage, or for R13 since the last one. Client thread only. */
 final class RecordingFaults {
     enum Rule {
         R8,
         R9,
-        R10
+        R10,
+        R13
     }
 
     static final Rule[] RULES = Rule.values();
@@ -31,6 +32,13 @@ final class RecordingFaults {
         String message = FIRST[rule.ordinal()];
         FIRST[rule.ordinal()] = null;
         return message;
+    }
+
+    /** Keeps a fault of R13, which also watches the time between stages. */
+    static void beginStage() {
+        String betweenStages = FIRST[Rule.R13.ordinal()];
+        clear();
+        FIRST[Rule.R13.ordinal()] = betweenStages;
     }
 
     static void clear() {

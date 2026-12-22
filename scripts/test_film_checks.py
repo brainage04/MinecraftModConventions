@@ -64,6 +64,41 @@ class CameraTest(unittest.TestCase):
                          ["R12 FAIL the event log has no view for the footage at 0.00 s"])
 
 
+def smoothstep(share):
+    return share * share * (3 - 2 * share)
+
+
+def cursor_log(points):
+    return [{"event": "cursor", "time_millis": int(frame * MILLIS), "x": x, "y": y}
+            for frame, (x, y) in enumerate([points[0]] * 5 + points + [points[-1]] * 5)]
+
+
+def jerks(points):
+    return film_checks.cursor_failures(cursor_log(points), [clip(0, 600, 0.0)], FPS)
+
+
+class CursorTest(unittest.TestCase):
+    def test_a_glide_eased_on_every_frame_passes(self):
+        for length, ticks in ((54, 2), (216, 2), (324, 3), (480, 3)):
+            points = [(length * smoothstep(frame / (3 * ticks)), 0.0) for frame in range(3 * ticks + 1)]
+            self.assertEqual(jerks(points), [], length)
+
+    def test_a_glide_drawn_in_straight_lines_between_ticks_fails(self):
+        for length, ticks in ((54, 2), (216, 2), (324, 3), (480, 3)):
+            at = [length * smoothstep(tick / ticks) for tick in range(ticks + 1)]
+            points = [(at[tick] + (at[tick + 1] - at[tick]) * frame / 3, 0.0)
+                      for tick in range(ticks) for frame in range(3)] + [(at[-1], 0.0)]
+            self.assertEqual(len(jerks(points)), 1, length)
+
+    def test_a_drag_that_starts_at_full_speed_fails(self):
+        self.assertEqual(jerks([(9.0 * frame, 0.0) for frame in range(13)]),
+                         ["R14 FAIL the cursor jerks at 0.10 s: its speed changes by 9 pixels a frame"])
+
+    def test_a_new_menu_may_start_the_cursor_elsewhere(self):
+        later = [{**event, "time_millis": event["time_millis"] + 4000, "x": 900.0} for event in cursor_log([(0.0, 0.0)])]
+        self.assertEqual(film_checks.cursor_failures(cursor_log([(0.0, 0.0)]) + later, [clip(0, 600, 0.0)], FPS), [])
+
+
 class StopwatchTest(unittest.TestCase):
     def shown(self, times):
         return [film_checks.drawn_clock(frame, FPS) for frame in times]

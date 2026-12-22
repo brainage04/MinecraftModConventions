@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -108,9 +109,9 @@ class RuntimeChecksTest {
 
     @Test
     void aStagesVerdictIsOneLineInTheRunsLogWhetherItPassedOrFailed() {
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass R6=pass R7=pass presses=3 R8=pass R9=pass R10=pass",
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass R6=pass R7=pass presses=3 R8=pass R9=pass R10=pass R13=pass",
                 RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict(null, null, null, null, 3)));
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL R6=FAIL R7=pass presses=0 R8=pass R9=pass R10=pass",
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL R6=FAIL R7=pass presses=0 R8=pass R9=pass R10=pass R13=pass",
                 RuntimeChecks.verdictLine(STAGE,
                         new StageChecks.Verdict("R1 FAIL", null, "R4 FAIL", "R6 FAIL", 0)));
     }
@@ -1377,6 +1378,27 @@ class RuntimeChecksTest {
             RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
             RuntimeChecks.close(STAGE);
         }
+    }
+
+    @Test
+    void aChunkThatLoadedBetweenTwoScenesFailsTheNextOne() {
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.close(STAGE);
+        RecordingFaults.note(RecordingFaults.Rule.R13, "between");
+        RecordingFaults.note(RecordingFaults.Rule.R8, "between");
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
+
+        assertEquals("R13 FAIL between", failure.getMessage());
+    }
+
+    @Test
+    void onlyAChunkNearThePlayerCountsAsLoadingLate() {
+        assertNotNull(FilmChunks.fault(-25, 0, -25, 8, 12));
+        assertNull(FilmChunks.fault(-25, 9, -25, 0, 12));
+        assertNull(FilmChunks.fault(0, -32, 0, 0, 32));
+        assertNotNull(FilmChunks.fault(0, -23, 0, 0, 32));
     }
 
     @Test
