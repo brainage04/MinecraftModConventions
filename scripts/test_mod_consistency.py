@@ -187,7 +187,7 @@ class RepoTest(unittest.TestCase):
 
     def test_reflection_in_shipped_code_fails(self) -> None:
         for call in ('Class.forName("a")', 'type.getDeclaredField("a")', "type.getClass().getMethods()", 'var type = object.getClass(); type.getMethod("run");',
-                     'var type = Mod.class;\ntype.getField("a");', "val type = mod.javaClass\ntype.getMethods()", "void a(Class<?> type) { type.getMethods(); }",
+                     'var type = Mod.class;\ntype.getField("a");', "val type = mod.javaClass\ntype.getMethods()", "mod.javaClass.getMethods()", "void a(Class<?> type) { type.getMethods(); }",
                      "void a(Class<? extends B> type) { type.getMethod(name); }", "field.setAccessible(true)",
                      "import java.lang.reflect.Method;", "MethodHandles.lookup()"):
             with self.subTest(call):

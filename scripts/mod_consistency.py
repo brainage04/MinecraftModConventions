@@ -95,7 +95,7 @@ CLASS_NAME = re.compile(
 REFLECTION = re.compile(
     r"Class\.forName"
     r"|\.getDeclared(?:Fields?|Methods?|Constructors?)\("
-    r"|(?:\.class|\.java|getClass\(\))\s*\.get(?:Fields?|Methods?|Constructors?)\("
+    r"|(?:\.class|\.java|\.javaClass|getClass\(\))\s*\.get(?:Fields?|Methods?|Constructors?)\("
     r"|\.setAccessible\(|\.isAccessible = true"
     r"|MethodHandles|ReflectionHelper"
     r"|java\.lang\.reflect\.(?:Method|Field|Constructor|InvocationTargetException)\b"
