@@ -180,6 +180,7 @@ public final class RuntimeChecks {
         profileHeld = false;
         RecordingFaults.clear();
         CRAFTING_CLICKS.reset();
+        RiddenModelCheck.beginStage();
     }
 
     static void setGuardTimeoutNanos(long nanos) {
@@ -243,9 +244,8 @@ public final class RuntimeChecks {
                 Thread.onSpinWait();
             }
         }
-        if (current.isOpen() && client != null && client.level != null
-                && !RecordingFaults.isNoted(RecordingFaults.Rule.R9)) {
-            RecordingFaults.note(RecordingFaults.Rule.R9, RiddenModelCheck.check(client));
+        if (current.isOpen() && client != null && client.level != null) {
+            RiddenModelCheck.measure(client);
         }
         int server = serverTick;
         clientSeenServerTick = server;
@@ -323,6 +323,7 @@ public final class RuntimeChecks {
         RecordingEvents.ruleCheck(id, "R4", verdict.r4());
         RecordingEvents.ruleCheck(id, "R6", verdict.r6());
         RecordingEvents.ruleCheck(id, "R7", overlap);
+        RecordingFaults.note(RecordingFaults.Rule.R9, RiddenModelCheck.stageFault());
         System.out.println(verdictLine(id, verdict, overlap));
         StringJoiner failures = new StringJoiner("\n");
         if (!verdict.ok()) {
@@ -347,6 +348,7 @@ public final class RuntimeChecks {
         ClientGameTestRecordingHud.takeOverlap();
         RecordingFaults.clear();
         CRAFTING_CLICKS.reset();
+        RiddenModelCheck.beginStage();
     }
 
     public static void containerClicked(AbstractContainerMenu menu, int slotIndex, int button, ContainerInput input) {

@@ -44,13 +44,17 @@ final class RiddenModelCheck implements SubmitNodeCollector, VertexConsumer {
     private static final int NO_OVERLAY = 0;
     private static final int WHITE = -1;
 
+    private static double stageDepth;
+    private static String stageDeepest;
+
     private final CameraRenderState camera = new CameraRenderState();
     private final BlockPos.MutableBlockPos block = new BlockPos.MutableBlockPos();
     private BlockGetter level;
     private Vec3 origin = Vec3.ZERO;
     private double deepest;
 
-    static String check(Minecraft client) {
+    /** Keeps the deepest point of any ridden model in the open stage. */
+    static void measure(Minecraft client) {
         RiddenModelCheck check = null;
         for (Entity entity : client.level.entitiesForRendering()) {
             if (!entity.isVehicle() || entity.isInvisible()) {
@@ -58,13 +62,22 @@ final class RiddenModelCheck implements SubmitNodeCollector, VertexConsumer {
             }
             check = check == null ? new RiddenModelCheck() : check;
             double depth = check.depthOf(client.getEntityRenderDispatcher(), entity);
-            if (depth > DEEPEST_ALLOWED) {
-                return String.format(Locale.ROOT, "the model of the ridden %s goes %.2f blocks into the ground at"
-                        + " (%.2f, %.2f, %.2f)", entity.getType().toShortString(), depth, entity.getX(), entity.getY(),
-                        entity.getZ());
+            if (depth > stageDepth) {
+                stageDepth = depth;
+                stageDeepest = String.format(Locale.ROOT, "the model of the ridden %s goes %.2f blocks into the ground"
+                        + " at (%.2f, %.2f, %.2f)", entity.getType().toShortString(), depth, entity.getX(),
+                        entity.getY(), entity.getZ());
             }
         }
-        return null;
+    }
+
+    static String stageFault() {
+        return stageDepth > DEEPEST_ALLOWED ? stageDeepest : null;
+    }
+
+    static void beginStage() {
+        stageDepth = 0.0D;
+        stageDeepest = null;
     }
 
     private double depthOf(EntityRenderDispatcher dispatcher, Entity entity) {
