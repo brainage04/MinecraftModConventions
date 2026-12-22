@@ -397,6 +397,8 @@ class CurseForgeSyncTest(unittest.TestCase):
         with self.assertRaisesRegex(curseforge_sync.SyncError, "projects 654321 use the slug other-mod"):
             self.run_command(site, str(repo))
         site.projects = [{**site.projects[0], "id": 123456, "name": "Original Mod", "slug": "other-mod"}]
+        config = repo / ".modrinth/project.json"
+        config.write_text(config.read_text().replace('"title": "Sample Mod"', '"title": "Other Mod"'))
         with self.assertRaisesRegex(curseforge_sync.SyncError, "projects 123456 use the slug other-mod"):
             self.run_command(site, str(repo))
         self.assertEqual(site.writes, [])
@@ -408,9 +410,11 @@ class CurseForgeSyncTest(unittest.TestCase):
         site.images[url] = (repo / "gallery/pic.png").read_bytes()
         first = {**site.page["gallery"][0], "url": url}
         site.page["gallery"] = [first, {**first, "id": 78, "title": "second.png"}]
-        with self.assertRaisesRegex(curseforge_sync.SyncError, "2 images like pic.png"):
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "several copies of pic.png"):
             self.run_command(site, str(repo), "--only", "gallery")
         self.assertEqual(site.writes, [])
+        self.run_command(site, str(repo), "--only", "summary")
+        self.assertEqual(site.page["project"]["summary"], "Sorts samples")
 
     def test_an_error_never_prints_a_cookie_the_server_repeats(self) -> None:
         session = mock.Mock()
@@ -434,6 +438,7 @@ class CurseForgeSyncTest(unittest.TestCase):
             (lambda page: page["project"].update(unlisted=False), "unlisted: has false, was true"),
             (lambda page: page["gallery"][0].update(title="reset"), "gallery image 77: has"),
             (lambda page: page["gallery"][0].update(isFeatured=True), "gallery image 77: .*isFeatured"),
+            (lambda page: page["gallery"][0].update(url="https://media.forgecdn.net/avatars/0/0/sample.png"), "gallery image 77: .*url"),
         ):
             with self.subTest(message):
                 site = FakeCurseForge()

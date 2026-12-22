@@ -754,7 +754,7 @@ def diff_project(
             "gallery",
             live_gallery_titles,
             desired_gallery_titles,
-            bool(gallery_plan.missing or gallery_plan.retitled),
+            bool(gallery_plan.missing or gallery_plan.retitled or gallery_plan.ambiguous),
             gallery_plan.note,
         )
     )
@@ -766,6 +766,7 @@ class GalleryPlan:
     missing: list[DesiredGalleryItem]
     retitled: list[tuple[DesiredGalleryItem, dict[str, Any]]]
     extra: list[str]
+    ambiguous: list[str] = field(default_factory=list)
 
     @property
     def note(self) -> str:
@@ -775,6 +776,7 @@ class GalleryPlan:
                 ("add", [item.title for item in self.missing]),
                 ("change the text of", [item.title for item, _live in self.retitled]),
                 ("only on CurseForge, never deleted here:", self.extra),
+                ("several copies on CurseForge, remove the extra ones on the site:", self.ambiguous),
             )
             if names
         )
@@ -800,7 +802,9 @@ def plan_gallery(desired: DesiredProject, live: LiveProject, live_images: dict[i
             entry for entry in matches if (entry["title"], entry.get("description")) == (item.title, item.description)
         ]
         if len(matches) > 1 and not same_text:
-            raise SyncError(f"CurseForge has {len(matches)} images like {item.path.name}; remove the extra ones on the site")
+            plan.ambiguous.append(item.path.name)
+            remaining = [entry for entry in remaining if entry not in matches]
+            continue
         match = next(iter(same_text or matches), None)
         if match is None:
             plan.missing.append(item)
@@ -1172,7 +1176,7 @@ def _changed_outside_save(before: LiveProject, live: LiveProject, sent: dict[str
         values |= {
             f"gallery image {item['id']}": {
                 key: item.get(key)
-                for key in ("type", "isFeatured", "displayIndex", *(() if item["id"] in retitled else ("title", "description")))
+                for key in ("url", "type", "isFeatured", "displayIndex", *(() if item["id"] in retitled else ("title", "description")))
             }
             for item in page.gallery
             if item["id"] in known
@@ -1248,22 +1252,24 @@ def update_project(client: CurseForgeClient, project_id: int, desired: DesiredPr
     if "gallery" in fields:
         check_gallery_limits(desired)
     live = load_settled_project(client, project_id, fields)
+    plan = GalleryPlan([], [], [])
+    if "gallery" in fields:
+        images = {int(item["id"]): fetch_public_bytes(item["url"]) for item in live.gallery}
+        plan = plan_gallery(desired, live, images)
+        if plan.ambiguous:
+            raise SyncError(f"CurseForge has several copies of {', '.join(plan.ambiguous)}; remove the extra ones on the site")
     avatar_url = live.avatar_url
     if "icon" in fields:
         avatar_url = client.upload_avatar(project_id, desired.icon_path, desired.icon_content)
     body = save_project_body(desired, live, fields, avatar_url)
     if body:
         client.save_project(project_id, body)
-    retitled: set[int] = set()
-    if "gallery" in fields:
-        images = {int(item["id"]): fetch_public_bytes(item["url"]) for item in live.gallery}
-        plan = plan_gallery(desired, live, images)
-        retitled = {attachment["id"] for _item, attachment in plan.retitled}
-        for item, attachment in plan.retitled:
-            client.edit_gallery_text(project_id, {**attachment, "title": item.title, "description": item.description})
-        if plan.missing:
-            client.upload_gallery(project_id, plan.missing)
-            set_gallery_text(client, project_id, plan.missing, set(images))
+    for item, attachment in plan.retitled:
+        client.edit_gallery_text(project_id, {**attachment, "title": item.title, "description": item.description})
+    if plan.missing:
+        client.upload_gallery(project_id, plan.missing)
+        set_gallery_text(client, project_id, plan.missing, {int(item["id"]) for item in live.gallery})
+    retitled = {attachment["id"] for _item, attachment in plan.retitled}
     verify_saved(client, live, desired, fields, body, retitled)
 
 
