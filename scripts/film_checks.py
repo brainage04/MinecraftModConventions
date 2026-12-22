@@ -209,9 +209,17 @@ def server_failures(events: list[dict], stages: list[dict], fps: Fraction) -> li
         for dip in server_dips(readings):
             slowest = min(dip, key=lambda reading: reading["tps"])
             failures.append(
-                f"R16 FAIL the server falls to {slowest['tps']:.1f} of {slowest['tick_rate']:.0f} ticks per second at "
+                f"R16 FAIL the server falls to {slowest['tps']:.2f} of {slowest['tick_rate']:.0f} ticks per second at "
                 f"{(film_start + slowest['time_millis'] - start) / 1000:.2f} s")
     return failures
+
+
+def server_note(events: list[dict], stages: list[dict], fps: Fraction) -> str | None:
+    """Says so when the film ran on a server the recorder cannot measure. Its overlay shows no number either."""
+    if any(reading["tick_rate"] is None for start, end, _ in kept_footage(stages, fps)
+           for reading in in_footage(events, "server", start, end)):
+        return "R16 not evaluated for a server outside the game's own process."
+    return None
 
 
 def film_failures(video: Path, events: list[dict], stages: list[dict]) -> list[str]:
@@ -228,7 +236,11 @@ def main(argv: list[str] | None = None) -> int:
     events = [json.loads(line) for line in args.events.read_text().splitlines()]
     stages = json.loads(args.video.with_suffix(".stages.json").read_text())
     failures = film_failures(args.video, events, stages)
-    print("\n".join(failures) if failures else "R11, R12, R14 and R16 pass.")
+    note = server_note(events, stages, video_height_and_rate(args.video)[1])
+    if note:
+        print(note)
+    passed = "R11, R12 and R14 pass." if note else "R11, R12, R14 and R16 pass."
+    print("\n".join(failures) if failures else passed)
     return 1 if failures else 0
 
 

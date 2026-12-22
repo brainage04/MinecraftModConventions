@@ -3,6 +3,7 @@ package io.github.brainage04.minecraftmodconventions;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -49,6 +50,19 @@ class ServerTickWindowTest {
     }
 
     @Test
+    void theTicksOfASlowerRateDoNotCountAgainstTheRestoredOne() {
+        // 60 ms fits the 83 ms slot of 12 ticks a second, and not the 50 ms slot of 20.
+        long[] times = new long[100];
+        Arrays.fill(times, 60 * MS);
+        ServerTickWindow window = new ServerTickWindow();
+        window.sample(0, 1, times, 12.0);
+        assertEquals(12.0, window.sample(500 * MS, 7, times, 12.0).tps(), 1e-9);
+
+        assertEquals(20.0, window.sample(510 * MS, 8, times, 20.0).tps(), 1e-9);
+        assertTrue(window.sample(570 * MS, 9, times, 20.0).tps() < 20);
+    }
+
+    @Test
     void aTickThatStartsAFewMillisecondsLateIsNotAStall() {
         FakeServer server = new FakeServer(List.of());
         server.lateBy = 8 * MS;
@@ -64,7 +78,7 @@ class ServerTickWindowTest {
     void aPausedServerIsNotAStall() {
         ServerTickWindow window = new ServerTickWindow();
         long[] times = new long[100];
-        java.util.Arrays.fill(times, 5 * MS);
+        Arrays.fill(times, 5 * MS);
         window.sample(0, 10, times, 20);
         window.paused(5000 * MS);
         ServerTickWindow.Reading resumed = window.sample(5000 * MS + FRAME, 10, times, 20);
