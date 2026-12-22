@@ -25,6 +25,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import film_checks
+from film_clock import CLOCK_MARGIN, clock_picture, clock_scale, clock_text
+
 MILLIS_PER_SECOND = 1000.0
 TRAIL = 0.12
 # A clip is asked to start this fraction of a frame interval before its first frame and to end this far after its last.
@@ -38,30 +41,6 @@ CUT_MARGIN_FRAMES = 0.25
 CUT_TOLERANCE_S = 0.1
 RULE_FAILURE_STATUS = 3
 EVENTS_SUFFIX = ".events.jsonl"
-# The stopwatch at the top left, in the recording HUD's look: its margin, padding and pixel size (GUI scale 3 at 1080p).
-CLOCK_ROWS = 360
-CLOCK_MARGIN = 5
-CLOCK_PADDING = 4
-CLOCK_BACKDROP = bytes((0, 0, 0, 144))
-CLOCK_COLOUR = bytes((255, 255, 255, 255))
-CLOCK_SHADOW = bytes((62, 62, 62, 255))
-# Keeps a frame that starts on a hundredth from showing the one before it.
-CLOCK_ROUNDING = 0.01
-CLOCK_GLYPH_HEIGHT = 7
-CLOCK_GLYPHS = {
-    "0": (" ### ", "#   #", "#  ##", "# # #", "##  #", "#   #", " ### "),
-    "1": ("  #  ", " ##  ", "  #  ", "  #  ", "  #  ", "  #  ", "#####"),
-    "2": (" ### ", "#   #", "    #", "  ## ", " #   ", "#   #", "#####"),
-    "3": (" ### ", "#   #", "    #", "  ## ", "    #", "#   #", " ### "),
-    "4": ("   ##", "  # #", " #  #", "#   #", "#####", "    #", "    #"),
-    "5": ("#####", "#    ", "#### ", "    #", "    #", "#   #", " ### "),
-    "6": ("  ## ", " #   ", "#    ", "#### ", "#   #", "#   #", " ### "),
-    "7": ("#####", "#   #", "    #", "   # ", "  #  ", "  #  ", "  #  "),
-    "8": (" ### ", "#   #", "#   #", " ### ", "#   #", "#   #", " ### "),
-    "9": (" ### ", "#   #", "#   #", " ####", "    #", "   # ", " ##  "),
-    ":": (" ", "#", " ", " ", " ", "#", " "),
-    ".": (" ", " ", " ", " ", " ", " ", "#"),
-}
 RECORD_SUFFIX = ".captions.bin"
 RECORD_MAGIC = b"MMCFCAP1"
 RECORD_COUNT_BYTES = 4
@@ -464,42 +443,12 @@ def audio_overlaps(spans: list, start_s: float, end_s: float, min_overlap_s: flo
     return False
 
 
-def video_height(path: Path) -> int:
-    return int(subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0",
-         str(path)], check=True, capture_output=True, text=True).stdout.strip().rstrip(","))
-
-
 def cut_clip(video, begin, finish, part):
     subprocess.run([
         "ffmpeg", "-v", "error", "-y",
         "-copyts", "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
         "-an", *VIDEO_CODEC_ARGS, str(part),
     ], check=True)
-
-
-def clock_text(seconds: float) -> str:
-    """The film's own time as MM:SS.cc."""
-    hundredths = int(seconds * 100 + CLOCK_ROUNDING)
-    return f"{hundredths // 6000:02d}:{hundredths // 100 % 60:02d}.{hundredths % 100:02d}"
-
-
-def clock_picture(text: str, scale: int) -> tuple:
-    """The clock panel as (width, height, RGBA bytes): white pixel digits with a shadow on the overlay's backdrop."""
-    columns = sum(len(CLOCK_GLYPHS[character][0]) + 1 for character in text)
-    width, height = columns + 2 * CLOCK_PADDING, CLOCK_GLYPH_HEIGHT + 1 + 2 * CLOCK_PADDING
-    cells = [[CLOCK_BACKDROP] * width for _ in range(height)]
-    for offset, colour in ((1, CLOCK_SHADOW), (0, CLOCK_COLOUR)):
-        left = CLOCK_PADDING + offset
-        for character in text:
-            glyph = CLOCK_GLYPHS[character]
-            for row, line in enumerate(glyph):
-                for column, mark in enumerate(line):
-                    if mark == "#":
-                        cells[CLOCK_PADDING + offset + row][left + column] = colour
-            left += len(glyph[0]) + 1
-    picture = b"".join(b"".join(cell * scale for cell in row) * scale for row in cells)
-    return width * scale, height * scale, picture
 
 
 def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Path, frames: int,
@@ -559,7 +508,7 @@ def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Pa
         else:
             concat_inputs.append(f"[v{index}]")
 
-    scale = max(1, round(video_height(source_video) / CLOCK_ROWS))
+    scale = clock_scale(source_video)
     width, height, _ = clock_picture(clock_text(0.0), scale)
     margin = CLOCK_MARGIN * scale
     command += ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width}x{height}", "-r", f"{1 / interval:.6f}", "-i", "-"]
@@ -645,6 +594,7 @@ def main(argv) -> int:
     print("wrote", out_path)
     failures += cut_failures(windows, source_end, video_end_seconds(out_path))
     failures += cut_frame_failures(merged, stages)
+    failures += film_checks.film_failures(out_path, events)
     for failure in failures:
         print(failure)
     return RULE_FAILURE_STATUS if failures else 0

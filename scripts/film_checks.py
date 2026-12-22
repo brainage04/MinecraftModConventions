@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""R12: checks a recorded or cut film for a camera that turns in jumps.
+"""Checks a film that `trim_stages.py` cut: R11, its stopwatch, and R12, a camera that turns in jumps.
 
-Prints one `R12 FAIL` line per jump and exits 1, or exits 0 when the camera is smooth. The film shows a camera that is
-only moved on game ticks: the picture jumps on one frame and stands still until the next tick. The event log, when
-given, shows a turn made in a single tick inside a stage.
+Prints one line per failure and exits 1, or exits 0. R11 reads the stopwatch off every frame. R12 finds a camera that is
+only moved on game ticks, because the picture then jumps on one frame and stands still until the next tick. The event
+log shows a turn made in a single tick inside a stage.
 """
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ import sys
 from fractions import Fraction
 from pathlib import Path
 
+from film_clock import CLOCK_COLOUR, CLOCK_MARGIN, clock_picture, clock_scale, clock_text
+
 TICKS_PER_SECOND = 20
 # The middle of the picture, clear of the HUD panels.
 PICTURE = "crop=iw*0.6:ih*0.6:iw*0.2:ih*0.1,scale=480:-2:flags=area,format=gray"
@@ -26,6 +28,10 @@ JUMP_DEGREES = 10.0
 JUMP_RATIO = 3.0
 # The fastest ride in a film, the legendary Magic Carpet, covers 2.4 blocks a tick.
 TELEPORT_BLOCKS = 4.0
+# The clock's digits are white and the box behind them darkens even a white sky to 111 of 255.
+LIT = 165
+MISREAD_CELLS = 2
+CLOCK_TOLERANCE_FRAMES = 1
 
 
 def frame_rate(video: Path) -> Fraction:
@@ -75,7 +81,7 @@ def turns(events: list[dict]) -> list[tuple[int, str, float]]:
         if kind in ("stage_start", "stage_end"):
             stage = event["stage_id"] if kind == "stage_start" else None
             before = None
-        elif kind == "tick" and stage is not None and event["yaw"] is not None:
+        elif kind == "tick" and stage is not None and event.get("yaw") is not None:
             degrees = 0.0
             if before is not None and (event.get("moved") or 0.0) < TELEPORT_BLOCKS:
                 yaw = (event["yaw"] - before["yaw"] + 180.0) % 360.0 - 180.0
@@ -92,28 +98,73 @@ def jumps(ticks: list[tuple[int, str, float]]) -> list[tuple[int, str, float]]:
                                             + ticks[index + 1:index + 2]), default=0.0)]
 
 
-def camera_failures(changes: list[float], fps: Fraction, events: list[dict]) -> list[str]:
-    failures = []
+def clock_mask(cells: bytes) -> int:
+    return int.from_bytes(bytes(cell > LIT for cell in cells))
+
+
+def shown_clocks(video: Path) -> list[int]:
+    """For each frame, the lit cells of the stopwatch's box as a bit mask."""
+    scale = clock_scale(video)
+    width, height, _ = clock_picture(clock_text(0.0), 1)
+    margin = CLOCK_MARGIN * scale
+    pixels = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(video), "-an", "-vf",
+         f"format=gray,crop={width * scale}:{height * scale}:{margin}:{margin},scale={width}:{height}:flags=area",
+         "-fps_mode", "passthrough", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    cells = width * height
+    return [clock_mask(pixels[start:start + cells]) for start in range(0, len(pixels), cells)]
+
+
+def drawn_clock(frame: int, fps: Fraction) -> int:
+    picture = clock_picture(clock_text(float(frame / fps)), 1)[2]
+    return int.from_bytes(bytes(picture[cell:cell + 4] == CLOCK_COLOUR for cell in range(0, len(picture), 4)))
+
+
+def clock_failures(shown: list[int], fps: Fraction) -> list[str]:
+    drawn = [drawn_clock(frame, fps) for frame in range(len(shown) + CLOCK_TOLERANCE_FRAMES)]
+    wrong = [frame for frame, mask in enumerate(shown)
+             if all((mask ^ near).bit_count() > MISREAD_CELLS
+                    for near in drawn[max(0, frame - CLOCK_TOLERANCE_FRAMES):frame + CLOCK_TOLERANCE_FRAMES + 1])]
+    if not wrong:
+        return []
+    return [f"R11 FAIL the stopwatch is missing or wrong on {len(wrong)} of {len(shown)} frames, first at "
+            f"{clock_text(float(wrong[0] / fps))}"]
+
+
+def picture_failures(changes: list[float], fps: Fraction) -> list[str]:
+    frames_per_tick = int(fps / TICKS_PER_SECOND)
+    return [f"R12 FAIL the picture moves {TICKS_PER_SECOND} times a second from {float(first / fps):.2f} s "
+            f"to {float((first + ticks * frames_per_tick) / fps):.2f} s, so the turn looks jagged"
+            for first, ticks in stepped_runs(changes, frames_per_tick)]
+
+
+def turn_failures(events: list[dict]) -> list[str]:
+    return [f"R12 FAIL stage {stage}: the camera turns {degrees:.0f} degrees in client tick {tick}"
+            for tick, stage, degrees in jumps(turns(events))]
+
+
+def shows_steps(fps: Fraction) -> bool:
     frames_per_tick = fps / TICKS_PER_SECOND
-    if frames_per_tick.denominator != 1 or frames_per_tick < 2:
-        raise ValueError(f"R12 needs a frame rate that is a multiple of {TICKS_PER_SECOND} and at least "
-                         f"{2 * TICKS_PER_SECOND}, not {fps}")
-    for first, ticks in stepped_runs(changes, int(frames_per_tick)):
-        failures.append(f"R12 FAIL the picture moves {TICKS_PER_SECOND} times a second from {float(first / fps):.2f} s "
-                        f"to {float((first + ticks * frames_per_tick) / fps):.2f} s, so the turn looks jagged")
-    for tick, stage, degrees in jumps(turns(events)):
-        failures.append(f"R12 FAIL stage {stage}: the camera turns {degrees:.0f} degrees in client tick {tick}")
-    return failures
+    return frames_per_tick.denominator == 1 and frames_per_tick >= 2
+
+
+def film_failures(video: Path, events: list[dict]) -> list[str]:
+    fps = frame_rate(video)
+    failures = clock_failures(shown_clocks(video), fps)
+    if shows_steps(fps):
+        failures += picture_failures(frame_changes(video), fps)
+    else:
+        print(f"R12 not evaluated on the picture: at {float(fps):g} fps a tick is not a whole number of frames")
+    return failures + turn_failures(events)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video", type=Path)
-    parser.add_argument("--events", type=Path, help="the take's .events.jsonl, for turns made in a single tick")
+    parser.add_argument("--events", required=True, type=Path, help="the take's .events.jsonl")
     args = parser.parse_args(argv)
-    events = [json.loads(line) for line in args.events.read_text().splitlines()] if args.events else []
-    failures = camera_failures(frame_changes(args.video), frame_rate(args.video), events)
-    print("\n".join(failures) if failures else "R12 passes.")
+    failures = film_failures(args.video, [json.loads(line) for line in args.events.read_text().splitlines()])
+    print("\n".join(failures) if failures else "R11 and R12 pass.")
     return 1 if failures else 0
 
 

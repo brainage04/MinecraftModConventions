@@ -1,0 +1,64 @@
+"""The stopwatch `trim_stages.py` draws on a cut film and `film_checks.py` reads back."""
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+# The stopwatch at the top left, in the recording HUD's look: its margin, padding and pixel size (GUI scale 3 at 1080p).
+CLOCK_ROWS = 360
+CLOCK_MARGIN = 5
+CLOCK_PADDING = 4
+CLOCK_BACKDROP = bytes((0, 0, 0, 144))
+CLOCK_COLOUR = bytes((255, 255, 255, 255))
+CLOCK_SHADOW = bytes((62, 62, 62, 255))
+# Keeps a frame that starts on a hundredth from showing the one before it.
+CLOCK_ROUNDING = 0.01
+CLOCK_GLYPH_HEIGHT = 7
+CLOCK_GLYPHS = {
+    "0": (" ### ", "#   #", "#  ##", "# # #", "##  #", "#   #", " ### "),
+    "1": ("  #  ", " ##  ", "  #  ", "  #  ", "  #  ", "  #  ", "#####"),
+    "2": (" ### ", "#   #", "    #", "  ## ", " #   ", "#   #", "#####"),
+    "3": (" ### ", "#   #", "    #", "  ## ", "    #", "#   #", " ### "),
+    "4": ("   ##", "  # #", " #  #", "#   #", "#####", "    #", "    #"),
+    "5": ("#####", "#    ", "#### ", "    #", "    #", "#   #", " ### "),
+    "6": ("  ## ", " #   ", "#    ", "#### ", "#   #", "#   #", " ### "),
+    "7": ("#####", "#   #", "    #", "   # ", "  #  ", "  #  ", "  #  "),
+    "8": (" ### ", "#   #", "#   #", " ### ", "#   #", "#   #", " ### "),
+    "9": (" ### ", "#   #", "#   #", " ####", "    #", "   # ", " ##  "),
+    ":": (" ", "#", " ", " ", " ", "#", " "),
+    ".": (" ", " ", " ", " ", " ", " ", "#"),
+}
+
+
+def video_height(path: Path) -> int:
+    return int(subprocess.run(
+        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0",
+         str(path)], check=True, capture_output=True, text=True).stdout.strip().rstrip(","))
+
+
+def clock_scale(video: Path) -> int:
+    return max(1, round(video_height(video) / CLOCK_ROWS))
+
+
+def clock_text(seconds: float) -> str:
+    """The film's own time as MM:SS.cc."""
+    hundredths = int(seconds * 100 + CLOCK_ROUNDING)
+    return f"{hundredths // 6000:02d}:{hundredths // 100 % 60:02d}.{hundredths % 100:02d}"
+
+
+def clock_picture(text: str, scale: int) -> tuple:
+    """The clock panel as (width, height, RGBA bytes): white pixel digits with a shadow on the overlay's backdrop."""
+    columns = sum(len(CLOCK_GLYPHS[character][0]) + 1 for character in text)
+    width, height = columns + 2 * CLOCK_PADDING, CLOCK_GLYPH_HEIGHT + 1 + 2 * CLOCK_PADDING
+    cells = [[CLOCK_BACKDROP] * width for _ in range(height)]
+    for offset, colour in ((1, CLOCK_SHADOW), (0, CLOCK_COLOUR)):
+        left = CLOCK_PADDING + offset
+        for character in text:
+            glyph = CLOCK_GLYPHS[character]
+            for row, line in enumerate(glyph):
+                for column, mark in enumerate(line):
+                    if mark == "#":
+                        cells[CLOCK_PADDING + offset + row][left + column] = colour
+            left += len(glyph[0]) + 1
+    picture = b"".join(b"".join(cell * scale for cell in row) * scale for row in cells)
+    return width * scale, height * scale, picture

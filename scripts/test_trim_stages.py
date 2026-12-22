@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import film_clock
 import trim_stages
 
 START_MS = 1_000_000
@@ -196,9 +197,9 @@ def windows(begin_s=10.0, finish_s=20.0 + trim_stages.TRAIL, stage="first", firs
 
 class StopwatchTest(unittest.TestCase):
     def test_the_time_is_minutes_seconds_and_hundredths(self):
-        self.assertEqual("01:23.45", trim_stages.clock_text(83.45))
-        self.assertEqual("00:00.01", trim_stages.clock_text(1 / 60))
-        self.assertEqual("01:00.00", trim_stages.clock_text(3600 * (1 / 60)))
+        self.assertEqual("01:23.45", film_clock.clock_text(83.45))
+        self.assertEqual("00:00.01", film_clock.clock_text(1 / 60))
+        self.assertEqual("01:00.00", film_clock.clock_text(3600 * (1 / 60)))
 
     def test_the_cut_shows_its_own_time_after_a_cut(self):
         fixture = Fixture(self, stages=[("a", 1.0, 2.5, False), ("b", 3.5, 5.0, False)],
@@ -206,17 +207,17 @@ class StopwatchTest(unittest.TestCase):
                           tick_from_s=0.5, static=True)
         status, printed = fixture.trim()
         self.assertEqual(0, status, printed)
-        margin = trim_stages.CLOCK_MARGIN
+        margin = film_clock.CLOCK_MARGIN
         for frame in (0, fixture.held_frames()[0] + 5):
-            width, height, picture = trim_stages.clock_picture(trim_stages.clock_text(frame / 30), 1)
+            width, height, picture = film_clock.clock_picture(film_clock.clock_text(frame / 30), 1)
             shown = subprocess.run(
                 ["ffmpeg", "-v", "error", "-i", str(fixture.cut), "-vf",
                  f"select=eq(n\\,{frame}),crop={width}:{height}:{margin}:{margin}", "-frames:v", "1",
                  "-f", "rawvideo", "-pix_fmt", "gray", "-"], check=True, capture_output=True).stdout
             for pixel in range(width * height):
-                if picture[pixel * 4:pixel * 4 + 4] == trim_stages.CLOCK_COLOUR:
+                if picture[pixel * 4:pixel * 4 + 4] == film_clock.CLOCK_COLOUR:
                     self.assertGreater(shown[pixel], 180, f"frame {frame} misses a lit pixel of its time")
-                elif picture[pixel * 4:pixel * 4 + 4] == trim_stages.CLOCK_BACKDROP:
+                elif picture[pixel * 4:pixel * 4 + 4] == film_clock.CLOCK_BACKDROP:
                     self.assertLess(shown[pixel], 150, f"frame {frame} lights a pixel outside its time")
 
 
