@@ -9,17 +9,41 @@
     },
     "ActionAssist": {
       "exceptions": {
-        "version.minecraft": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
-        "version.fabric_api": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
-        "version.neoforge": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
-        "depends.fabric.fabricloader": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
-        "depends.fabric.minecraft": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
-        "depends.fabric.java": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
-        "depends.neoforge.neoforge": "has one minimum per Minecraft version in build.gradle",
-        "depends.neoforge.minecraft": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
-        "reflection.src/client/java/io/github/brainage04/actionassist/client/KeyMappingFactory.java": "one source set covers Minecraft 1.21.1 to 26.3, where key mappings changed signature",
-        "reflection.src/client/java/io/github/brainage04/actionassist/client/MinecraftMacroOutput.java": "one source set covers Minecraft 1.21.1 to 26.3, where key mappings changed signature",
-        "reflection.src/fabric/java/io/github/brainage04/actionassist/fabric/ActionAssistFabric.java": "one source set covers Minecraft 1.21.1 to 26.3, where key mappings changed signature"
+        "version.minecraft": {
+          "reason": "builds one jar pair per Minecraft version",
+          "path": "build.gradle",
+          "quote": "ext.minecraftTargets = ["
+        },
+        "version.fabric_api": {
+          "reason": "builds one jar pair per Minecraft version",
+          "path": "build.gradle",
+          "quote": "ext.minecraftTargets = ["
+        },
+        "depends.fabric.minecraft": {
+          "reason": "each jar is for one exact Minecraft version",
+          "path": "README.md",
+          "quote": "for your exact Minecraft version"
+        },
+        "depends.neoforge.minecraft": {
+          "reason": "each jar is for one exact Minecraft version",
+          "path": "README.md",
+          "quote": "for your exact Minecraft version"
+        },
+        "depends.fabric.java": {
+          "reason": "Minecraft 1.21 needs Java 21 and Minecraft 26 needs Java 25",
+          "path": "README.md",
+          "quote": "1.21.11 need Java 21"
+        },
+        "depends.neoforge.neoforge": {
+          "reason": "each Minecraft version has its own oldest tested NeoForge",
+          "path": "build.gradle",
+          "quote": "neoForgeMinimum:"
+        },
+        "version.neoforge": {
+          "reason": "builds one jar pair per Minecraft version",
+          "path": "build.gradle",
+          "quote": "ext.minecraftTargets = ["
+        }
       }
     },
     "AdminToolkit": {
@@ -27,56 +51,123 @@
     },
     "AutoSleep": {
       "exceptions": {
-        "version.minecraft": "runs on Minecraft 1.21.11, for a server that uses that version",
-        "depends.fabric.minecraft": "runs on Minecraft 1.21.11, for a server that uses that version",
-        "depends.fabric.java": "runs on Minecraft 1.21.11, for a server that uses that version",
-        "reflection.src/client/java/io/github/brainage04/autosleep/AutoSleepClient.java": "looks up the optional Baritone API"
+        "version.minecraft": {
+          "reason": "runs on Minecraft 1.21.11 only",
+          "path": "README.md",
+          "quote": "Fabric mod for Minecraft 1.21.11"
+        },
+        "depends.fabric.minecraft": {
+          "reason": "runs on Minecraft 1.21.11 only",
+          "path": "README.md",
+          "quote": "Fabric mod for Minecraft 1.21.11"
+        },
+        "depends.fabric.java": {
+          "reason": "runs on Minecraft 1.21.11 only",
+          "path": "README.md",
+          "quote": "Fabric mod for Minecraft 1.21.11"
+        }
       }
     },
     "BrainageCombatCompanion": {
       "exceptions": {
-        "release": "stays private, so it has no store release",
-        "loader.neoforge": "Skyport mods are Fabric only"
+        "release": {
+          "reason": "stays private, so it has no store release",
+          "decided": "2026-12-22"
+        },
+        "loader.neoforge": {
+          "reason": "Skyport mods are Fabric only",
+          "decided": "2026-12-22"
+        }
       }
     },
     "BrainageHUD": {
-      "curseforgeProject": 1866892,
-      "exceptions": {
-        "reflection.fabric/src/main/java/io/github/brainage04/brainagehud/datagen/EnglishLangProvider.java": "data generation: names every config field for the language file"
-      }
+      "curseforgeProject": 1866892
     },
     "BrainageLib": {
       "curseforgeProject": 1893534,
       "exceptions": {
-        "release.first": "3.0.0 is already on Maven Central and in store review, and other mods need it",
-        "release.tag": "3.0.0 is already on Maven Central and in store review, and other mods need it",
-        "release.changelog": "3.0.0 is already on Maven Central and in store review, and other mods need it"
+        "release.first": {
+          "reason": "3.0.0 is on Maven Central and in store review, and other mods need it",
+          "decided": "2026-12-22"
+        },
+        "release.tag": {
+          "reason": "3.0.0 is on Maven Central and in store review, and other mods need it",
+          "decided": "2026-12-22"
+        },
+        "release.changelog": {
+          "reason": "3.0.0 is on Maven Central and in store review, and other mods need it",
+          "decided": "2026-12-22"
+        },
+        "release.stores": {
+          "reason": "3.0.0 is on Maven Central and in store review, and other mods need it",
+          "decided": "2026-12-22"
+        }
       }
     },
     "BrainageReconnect": {
       "exceptions": {
-        "version": "Velocity proxy plugin, not a Minecraft mod",
-        "manifest": "Velocity proxy plugin, not a Minecraft mod",
-        "license.text": "fork of Elytrium/LimboReconnect, which is GPL-3.0",
-        "release": "stays private, so it has no store release"
+        "version": {
+          "reason": "is a Velocity proxy plugin, not a Minecraft mod",
+          "path": "README.md",
+          "quote": "is a Velocity plugin"
+        },
+        "manifest": {
+          "reason": "is a Velocity proxy plugin, not a Minecraft mod",
+          "path": "README.md",
+          "quote": "is a Velocity plugin"
+        },
+        "license.text": {
+          "reason": "is a fork of LimboReconnect, which is GPL-3.0-or-later",
+          "path": "README.md",
+          "quote": "GPL-3.0-or-later, as the original"
+        },
+        "release": {
+          "reason": "stays private, so it has no store release",
+          "decided": "2026-12-22"
+        }
       }
     },
     "BuildTools": {
       "exceptions": {
-        "release": "stays private, so it has no store release",
-        "version.conventions": "does not use the conventions plugins"
+        "release": {
+          "reason": "stays private, so it has no store release",
+          "decided": "2026-12-22"
+        }
       }
     },
     "ContainerExport": {},
     "DebugHudBackport": {
       "exceptions": {
-        "version.minecraft": "runs on Minecraft 1.16.1",
-        "version.java": "runs on Minecraft 1.16.1",
-        "reflection.full/src/main/java/io/github/brainage04/debughudbackport/debug/render/RenderedSections.java": "reads the section graph of the optional Sodium mod",
-        "depends.fabric.minecraft": "runs on Minecraft 1.16.1",
-        "depends.fabric.java": "runs on Minecraft 1.16.1",
-        "depends.fabric.fabric-api": "Minecraft 1.16.1 names it differently, and the speedrun edition may not use it",
-        "loader.neoforge": "NeoForge has no Minecraft 1.16.1 edition"
+        "version.minecraft": {
+          "reason": "runs on Minecraft 1.16.1",
+          "path": "gradle.properties",
+          "quote": "minecraft_version=1.16.1"
+        },
+        "version.java": {
+          "reason": "runs on Java 8, which Minecraft 1.16.1 uses",
+          "path": "README.md",
+          "quote": "- Java 8+"
+        },
+        "depends.fabric.minecraft": {
+          "reason": "runs on Minecraft 1.16.1",
+          "path": "gradle.properties",
+          "quote": "minecraft_version=1.16.1"
+        },
+        "depends.fabric.java": {
+          "reason": "runs on Java 8, which Minecraft 1.16.1 uses",
+          "path": "README.md",
+          "quote": "- Java 8+"
+        },
+        "depends.fabric.fabric-api": {
+          "reason": "speedrun rules ban the Fabric API, and the full edition requires only the module it uses",
+          "path": "docs/OVERVIEW.md",
+          "quote": "Speedrun rules ban Fabric API"
+        },
+        "loader.neoforge": {
+          "reason": "Minecraft 1.16.1 has no NeoForge",
+          "path": "docs/DEVELOPMENT.md",
+          "quote": "Minecraft 1.16.1 is obfuscated and has no NeoForge"
+        }
       }
     },
     "DimensionStructureVariants": {
@@ -84,11 +175,7 @@
     },
     "FloodedEnd": {},
     "HudRendererLib": {
-      "curseforgeProject": 1609957,
-      "exceptions": {
-        "reflection.fabric/src/main/java/io/github/brainage04/hudrendererlib/datagen/EnglishLangProvider.java": "data generation: names every config field for the language file",
-        "reflection.common/src/main/java/io/github/brainage04/hudrendererlib/config/core/CoreSettingsIdAssigner.java": "walks the config classes of other mods, which it cannot know at compile time"
-      }
+      "curseforgeProject": 1609957
     },
     "IceSkates": {
       "curseforgeProject": 1866896
@@ -96,24 +183,27 @@
     "MagicCarpet": {
       "curseforgeProject": 1866898
     },
-    "MapComplete": {
-      "exceptions": {
-        "reflection.common/src/main/java/io/github/brainage04/mapcomplete/core/WdlCaptureSource.java": "reads the optional World Downloader mod"
-      }
-    },
+    "MapComplete": {},
     "MinecraftModConventions": {
       "exceptions": {
-        "version.conventions": "is the conventions project",
-        "reflection.src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestCommands.java": "GameTest helper that reaches client internals without a public method",
-        "reflection.src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestServers.java": "GameTest helper that reaches client internals without a public method",
-        "release": "is released on GitHub and Maven Central only"
+        "version.conventions": {
+          "reason": "is the conventions project itself",
+          "path": "gradle.properties",
+          "quote": "mod_id=minecraftmodconventions"
+        },
+        "loader.neoforge": {
+          "reason": "its helpers use Fabric's client GameTest API",
+          "path": "src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestCommands.java",
+          "quote": "import net.fabricmc.fabric.api.client.gametest"
+        },
+        "release": {
+          "reason": "is released on GitHub and Maven Central only",
+          "path": ".github/workflows/release.yml",
+          "quote": ":publishToMavenCentral"
+        }
       }
     },
-    "PlaySuggest": {
-      "exceptions": {
-        "reflection.legacy/src/main/java/io/github/brainage04/playsuggest/legacy/ChatInputFields.java": "Forge 1.8.9 edition: the chat field is private"
-      }
-    },
+    "PlaySuggest": {},
     "ProceduralDungeon": {},
     "RoboBuddy": {},
     "SimpleHomes": {},
@@ -127,8 +217,16 @@
     "TextureAtlasGenerator": {},
     "ToggleSprint": {
       "exceptions": {
-        "version": "Forge mod for Minecraft 1.8.9",
-        "manifest": "Forge mod for Minecraft 1.8.9, described by mcmod.info"
+        "version": {
+          "reason": "Forge mod for Minecraft 1.8.9",
+          "path": "README.md",
+          "quote": "client-side Forge mod for Minecraft 1.8.9"
+        },
+        "manifest": {
+          "reason": "Forge mod for Minecraft 1.8.9",
+          "path": "README.md",
+          "quote": "client-side Forge mod for Minecraft 1.8.9"
+        }
       }
     },
     "VeinMiner": {}

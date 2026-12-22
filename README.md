@@ -1055,7 +1055,7 @@ Self-hosted runners keep their work tree between jobs, so every reusable workflo
 ./scripts/mod_consistency.py [--rev HEAD] [--stores] [--json report.json] [mod...]
 ```
 
-It reads the committed files at `origin/HEAD` of the clones beside this one, so fetch them first. Minecraft and Java come from the `baseline` in `scripts/mod-fleet.json`. Fabric Loader, Fabric API, NeoForge, MinecraftModConventions and BrainageLib must be the latest release, which each run looks up. The mods, their known exceptions with a reason each, and the oldest loaders players may use are in `scripts/mod-consistency.json`. An exception that no longer matches anything fails too.
+It reads the committed files at `origin/HEAD` of the clones beside this one, so fetch them first. Minecraft and Java come from the `baseline` in `scripts/mod-fleet.json`. Fabric Loader, Fabric API, NeoForge, MinecraftModConventions and BrainageLib must be the latest release, which each run looks up. The mods, their known exceptions and the oldest loaders players may use are in `scripts/mod-consistency.json`. Each exception has a reason, and either the text in the mod's own files that proves it or the date it was decided. An exception fails when that text is gone or when it matches nothing.
 
 ## Fleet audit
 

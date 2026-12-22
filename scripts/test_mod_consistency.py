@@ -45,6 +45,8 @@ FABRIC = json.dumps({
     },
 })
 NEOFORGE = """license="MIT"
+[[mods]]
+modId="mod"
 [[dependencies.mod]]
 modId="neoforge"
 type="required"
@@ -58,6 +60,7 @@ modId="brainagelib"
 type="required"
 versionRange="[${brainagelib_version},4.0.0)"
 """
+DECIDED = {"reason": "a reason", "decided": "2026-12-22"}
 FILES = {
     "gradle.properties": PROPERTIES,
     "LICENSE": LICENSE,
@@ -67,7 +70,7 @@ FILES = {
 }
 
 
-def problems(changes: dict[str, str | None] = {}, exceptions: dict[str, str] = {}, releases: Releases | None = None) -> list[str]:
+def problems(changes: dict[str, str | None] = {}, exceptions: dict[str, dict[str, str]] = {}, releases: Releases | None = None) -> list[str]:
     files = {path: text for path, text in {**FILES, **changes}.items() if text is not None}
     result = mod_consistency.inspect("Mod", files, exceptions, SHARED, LICENSE, releases)
     return [problem["id"] for problem in result["problems"]]
@@ -139,6 +142,15 @@ class RepoTest(unittest.TestCase):
                 other = NEOFORGE.replace(f'modId="{dependency}"', 'modId="other"')
                 self.assertEqual([f"depends.neoforge.{dependency}"], problems({NEOFORGE_PATH: other}))
 
+    def test_a_neoforge_dependency_without_a_type_is_required(self) -> None:
+        self.assertEqual([], problems({NEOFORGE_PATH: NEOFORGE.replace('type="required"\n', "")}))
+
+    def test_neoforge_dependencies_of_another_mod_do_not_count(self) -> None:
+        self.assertEqual(
+            ["depends.neoforge.neoforge", "depends.neoforge.minecraft", "depends.neoforge.brainagelib"],
+            problems({NEOFORGE_PATH: NEOFORGE.replace("dependencies.mod", "dependencies.oldmod")}),
+        )
+
     def test_a_mod_without_a_manifest_fails(self) -> None:
         self.assertEqual(["manifest"], problems({FABRIC_PATH: None, NEOFORGE_PATH: None}))
 
@@ -166,14 +178,21 @@ class RepoTest(unittest.TestCase):
     def test_an_exception_covers_its_id_and_the_ids_below_it(self) -> None:
         old = {"gradle.properties": PROPERTIES.replace("minecraft_version=26.3", "minecraft_version=1.16.1")}
         self.assertIn("version.minecraft", problems(old))
-        self.assertEqual([], problems(old, {"version": "old", "depends.fabric": "old"}))
+        self.assertEqual([], problems(old, {"version": DECIDED, "depends.fabric": DECIDED}))
 
     def test_an_exception_that_matches_nothing_fails(self) -> None:
-        self.assertEqual(["license.text"], problems(exceptions={"license.text": "fork"}))
+        self.assertEqual(["license.text"], problems(exceptions={"license.text": DECIDED}))
+
+    def test_an_exception_needs_its_quote(self) -> None:
+        exception = {"license.text": {"reason": "a fork", "path": "README.md", "quote": "It is a fork"}}
+        fork = {"LICENSE": "GPL", "README.md": "# Mod\nIt is a fork of Other"}
+        self.assertEqual([], problems(fork, exception))
+        self.assertEqual(["license.text", "license.text"], problems({**fork, "README.md": "# Mod"}, exception))
+        self.assertEqual("README.md:2", mod_consistency.exception_source(exception["license.text"], fork))
 
     def test_release_exceptions_are_only_judged_with_the_stores(self) -> None:
-        self.assertEqual([], problems(exceptions={"release.first": "library"}))
-        self.assertEqual(["release.first"], problems(exceptions={"release.first": "library"}, releases=releases()))
+        self.assertEqual([], problems(exceptions={"release.first": DECIDED}))
+        self.assertEqual(["release.first"], problems(exceptions={"release.first": DECIDED}, releases=releases()))
 
 
 class LoaderCodeTest(unittest.TestCase):
@@ -193,7 +212,7 @@ class SharedTest(unittest.TestCase):
         with (
             mock.patch.object(mod_consistency, "fetch", side_effect=[loaders, {"versions": ["26.3.0.119"]}]),
             mock.patch.object(mod_consistency, "fetch_text", return_value="<version>0.169.0+26.3</version><version>0.170.0+26.3</version>"),
-            mock.patch.object(mod_consistency, "github_list", side_effect=[{"3.8.9", "3.8.10"}, {"2.2.0", "3.0.0"}]),
+            mock.patch.object(mod_consistency, "github_releases", side_effect=[{"3.8.9", "3.8.10"}, {"2.2.0", "3.0.0"}]),
         ):
             shared = mod_consistency.read_shared(
                 {"minecraftVersion": "26.3", "javaVersion": "25"}, {"fabric": "0.19.5", "neoforge": "26.3.0.99"}, "brainage04")
@@ -211,6 +230,9 @@ class ReleaseTest(unittest.TestCase):
 
     def test_an_existing_1_0_0_tag_collides_with_the_first_store_release(self) -> None:
         self.assertEqual(["release.tag"], problems(releases=releases(tags=("1.0.0", "1.0.1"))))
+
+    def test_a_release_on_github_only_fails(self) -> None:
+        self.assertEqual(["release.stores"], problems(releases=releases("0.9.0")))
 
     def test_a_first_changelog_describes_one_version(self) -> None:
         self.assertEqual([], problems({"CHANGELOG.md": "## 1.0.0\n- First release"}, releases=releases()))
@@ -256,6 +278,23 @@ class StoreTest(unittest.TestCase):
     def test_curseforge_without_an_approved_file_is_not_public(self) -> None:
         with mock.patch.object(mod_consistency, "fetch", return_value={"data": []}):
             self.assertIsNone(mod_consistency.curseforge_releases(1))
+
+
+class GitHubTest(unittest.TestCase):
+    def test_drafts_and_prereleases_are_not_released(self) -> None:
+        releases = [
+            {"tag_name": "v1.0.0", "draft": False, "prerelease": False},
+            {"tag_name": "v1.1.0", "draft": True, "prerelease": False},
+            {"tag_name": "v1.2.0", "draft": False, "prerelease": True},
+        ]
+
+        def gh(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            query = command[command.index("--jq") + 1]
+            return run(["jq", "-r", query], input=json.dumps(releases), capture_output=True, text=True)
+
+        run = subprocess.run
+        with mock.patch.object(mod_consistency.subprocess, "run", side_effect=gh):
+            self.assertEqual({"1.0.0"}, mod_consistency.github_releases("brainage04", "Mod"))
 
 
 class ReadFilesTest(unittest.TestCase):

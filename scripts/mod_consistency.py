@@ -13,7 +13,7 @@ the latest release, looked up on each run. A mod fails when:
 - a production manifest lacks a shared dependency entry or declares another range
 - LICENSE is missing or differs from the shared MIT text, or a manifest names another license
 - shipped code uses reflection in a file without an exception
-- an exception matches nothing, so the list only holds differences that exist
+- an exception matches nothing, or the file that proves its reason no longer has the quoted text
 
 With --stores it also reads GitHub, Modrinth and CurseForge, and a mod fails when:
 
@@ -69,7 +69,6 @@ VERSIONS = {
     "minecraft": Version(("minecraft_version", "mod.lib.minecraft"), True),
     "fabric_loader": Version(("loader_version", "mod.lib.fabric.loader"), True),
     "fabric_api": Version(("fabric_api_version", "mod.lib.fabric.api"), True),
-    # The manifest's java entry fails when this is missing and the manifest does not name the version itself.
     "java": Version(("java_version",), False),
     "conventions": Version(("minecraftmodconventions_version",), True),
     "neoforge": Version(("neoforge_version",), False),
@@ -147,8 +146,8 @@ def is_shipped(path: str) -> bool:
     return TEST_PARTS.isdisjoint(source_set.split("/"))
 
 
-def read_files(clone: Path, rev: str) -> dict[str, str]:
-    """The committed text files the checks read, by path."""
+def read_files(clone: Path, rev: str, proofs: frozenset[str] = frozenset()) -> dict[str, str]:
+    """The committed text files the checks read, by path. Proofs are the files that exceptions quote."""
     result = subprocess.run(["git", "archive", "--format=tar", rev], cwd=clone, capture_output=True)
     if result.returncode:
         raise ValueError(f"cannot read {rev} in {clone}: {result.stderr.decode().strip()}")
@@ -156,7 +155,7 @@ def read_files(clone: Path, rev: str) -> dict[str, str]:
     with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
         for member in archive:
             path = member.name
-            wanted = path in ("LICENSE", "gradle.properties", "CHANGELOG.md") or (
+            wanted = path in ("LICENSE", "gradle.properties", "CHANGELOG.md") or path in proofs or (
                 is_shipped(path)
                 and any(pattern.search(path) for pattern in (SHIPPED_SOURCE, FABRIC_MANIFEST, NEOFORGE_MANIFEST))
             )
@@ -232,12 +231,13 @@ def expected_neoforge(shared: Shared, uses_library: bool) -> dict[str, str]:
 
 
 def neoforge_depends(manifest: Mapping[str, Any]) -> dict[str, str]:
-    """The required dependencies by mod id. An optional one is left out, so it counts as missing."""
+    """What the mods in this manifest require, by mod id. An optional dependency is left out, so it counts as missing."""
+    dependencies = manifest.get("dependencies", {})
     return {
-        entry["modId"]: entry.get("versionRange")
-        for entries in manifest.get("dependencies", {}).values()
-        for entry in entries
-        if entry.get("type") == "required"
+        entry["modId"]: entry.get("versionRange", "any version")
+        for mod in manifest["mods"]
+        for entry in dependencies.get(mod["modId"], [])
+        if entry.get("type", "required") == "required"
     }
 
 
@@ -319,6 +319,8 @@ def release_problems(mod_version: str | None, changelog: str | None, releases: R
     published = (releases.modrinth or frozenset()) | (releases.curseforge or frozenset())
     if not published:
         problems = []
+        if releases.github:
+            problems.append(Problem("release.stores", f"{join(releases.github)} released on GitHub, but the mod is not public on Modrinth or CurseForge"))
         if mod_version != FIRST_VERSION:
             existing = f" (existing tags: {join(releases.tags)})" if releases.tags else ""
             problems.append(Problem("release.first", f"mod_version is {mod_version}, a first store release is {FIRST_VERSION}{existing}"))
@@ -347,8 +349,24 @@ def covers(exception: str, problem_id: str) -> bool:
     return problem_id == exception or problem_id.startswith(exception + ".")
 
 
-def apply_exceptions(problems: list[Problem], exceptions: Mapping[str, str], stores: bool) -> list[Problem]:
+def exception_source(exception: Mapping[str, str], files: Mapping[str, str]) -> str | None:
+    """Where the reason is proven: the date Thomas decided it, or the line with the quoted text. None when it is gone."""
+    if "decided" in exception:
+        return f"decided {exception['decided']}"
+    for index, line in enumerate(files.get(exception["path"], "").splitlines(), start=1):
+        if exception["quote"] in line:
+            return f"{exception['path']}:{index}"
+    return None
+
+
+def apply_exceptions(
+    problems: list[Problem], exceptions: Mapping[str, Mapping[str, str]], files: Mapping[str, str], stores: bool
+) -> list[Problem]:
+    unproven = [key for key, exception in exceptions.items() if exception_source(exception, files) is None]
+    exceptions = {key: exception for key, exception in exceptions.items() if key not in unproven}
     kept = [problem for problem in problems if not any(covers(key, problem.id) for key in exceptions)]
+    for key in unproven:
+        kept.append(Problem(key, f"the reason for the exception {key} is not proven: the quoted text is not in its file"))
     for key in exceptions:
         if not stores and covers("release", key):
             continue
@@ -360,7 +378,7 @@ def apply_exceptions(problems: list[Problem], exceptions: Mapping[str, str], sto
 def inspect(
     name: str,
     files: Mapping[str, str],
-    exceptions: Mapping[str, str],
+    exceptions: Mapping[str, Mapping[str, str]],
     shared: Shared,
     shared_license: str,
     releases: Releases | None = None,
@@ -395,8 +413,10 @@ def inspect(
         "releases": None if releases is None else {
             place: None if versions is None else sorted(versions, key=number) for place, versions in releases._asdict().items()
         },
-        "exceptions": dict(exceptions),
-        "problems": [problem._asdict() for problem in apply_exceptions(problems, exceptions, releases is not None)],
+        "exceptions": {
+            key: {"reason": exception["reason"], "source": exception_source(exception, files)} for key, exception in exceptions.items()
+        },
+        "problems": [problem._asdict() for problem in apply_exceptions(problems, exceptions, files, releases is not None)],
     }
 
 
@@ -417,6 +437,10 @@ def release_numbers(names: list[str]) -> frozenset[str]:
     return frozenset(match[1] for match in map(RELEASE_NUMBER.fullmatch, names) if match)
 
 
+def github_releases(owner: str, repo: str) -> frozenset[str]:
+    return github_list(f"repos/{owner}/{repo}/releases", ".[] | select((.draft or .prerelease) | not) | .tag_name")
+
+
 def github_list(path: str, jq: str) -> frozenset[str]:
     result = subprocess.run(["gh", "api", "--paginate", f"{path}?per_page=100", "--jq", jq], capture_output=True, text=True)
     if result.returncode:
@@ -426,8 +450,8 @@ def github_list(path: str, jq: str) -> frozenset[str]:
 
 def read_shared(baseline: Mapping[str, str], minimum: Mapping[str, str], owner: str) -> Shared:
     loader = next((entry["version"] for entry in fetch("https://meta.fabricmc.net/v2/versions/loader") if entry["stable"]), None)
-    conventions = github_list(f"repos/{owner}/{CONVENTIONS}/tags", ".[].name")
-    library = github_list(f"repos/{owner}/{LIBRARY}/tags", ".[].name")
+    conventions = github_releases(owner, CONVENTIONS)
+    library = github_releases(owner, LIBRARY)
     fabric_api = MAVEN_VERSION.findall(fetch_text("https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml"))
     neoforge = fetch("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge")["versions"]
     if not (loader and conventions and library and fabric_api and neoforge):
@@ -502,17 +526,19 @@ def main(argv: list[str]) -> int:
         results = []
         for name in args.mods or mods:
             mod = mods[name]
-            files = read_files(args.workspace / mod.get("folder", name), args.rev)
+            exceptions = mod.get("exceptions", {})
+            proofs = frozenset(exception["path"] for exception in exceptions.values() if "path" in exception)
+            files = read_files(args.workspace / mod.get("folder", name), args.rev, proofs)
             releases = None
             if args.stores:
                 project = mod.get("curseforgeProject")
                 releases = Releases(
                     github_list(f"repos/{owner}/{name}/tags", ".[].name"),
-                    github_list(f"repos/{owner}/{name}/releases", ".[] | select(.draft | not) | .tag_name"),
+                    github_releases(owner, name),
                     modrinth.get(f"https://github.com/{owner}/{name}".lower()),
                     None if project is None else curseforge_releases(project),
                 )
-            results.append(inspect(name, files, mod.get("exceptions", {}), shared, shared_license, releases))
+            results.append(inspect(name, files, exceptions, shared, shared_license, releases))
         if args.json:
             report = {"generatedAt": datetime.now(UTC).isoformat(timespec="seconds"), "rev": args.rev, "shared": shared.versions(shared.minecraft), "minimum": config["minimum"], "mods": results}
             args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
