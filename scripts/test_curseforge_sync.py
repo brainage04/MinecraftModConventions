@@ -165,8 +165,10 @@ class FakeCurseForge:
             }
         return self.answer({section: {"isSaved": True, "errorMessage": None} for section in value})
 
-    def upload(self, path: str, field_name: str, files: list) -> dict:
+    def upload(self, path: str, field_name: str, files: list, fields: dict | None = None) -> dict:
         self.writes.append(("POST", path, field_name))
+        if path == "/_api/projects/123456/upload-avatar" and (fields or {}).get("id") != "123456":
+            return self.answer({"statusCode": 400, "message": ["id must be a string"]}, 400)
         if path.endswith("/upload-avatar"):
             url = "https://media.forgecdn.net/avatars/0/0/new.png"
             self.images[url] = files[0][2]
