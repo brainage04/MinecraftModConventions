@@ -27,7 +27,8 @@ final class RecordingEventLog {
                     "caption",
                     "setting_opt_out",
                     "craft",
-                    "view");
+                    "view",
+                    "cursor");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";
@@ -42,6 +43,7 @@ final class RecordingEventLog {
     static final String EVENT_SETTING_OPT_OUT = "setting_opt_out";
     static final String EVENT_CRAFT = "craft";
     static final String EVENT_VIEW = "view";
+    static final String EVENT_CURSOR = "cursor";
     static final String SCOPE_STAGE = "stage";
     static final String SCOPE_TAKE = "take";
     static final String EVENT_HOLD_START = "hold_start";
@@ -280,6 +282,18 @@ final class RecordingEventLog {
         this.number(yaw);
         this.line.append(",\"pitch\":");
         this.number(pitch);
+        this.end(timeMillis, false);
+    }
+
+    synchronized void cursor(final long timeMillis, final float x, final float y) {
+        if (this.closed) {
+            return;
+        }
+        this.begin(EVENT_CURSOR, this.clientTicks + 1, timeMillis);
+        this.line.append(",\"x\":");
+        this.number(x);
+        this.line.append(",\"y\":");
+        this.number(y);
         this.end(timeMillis, false);
     }
 

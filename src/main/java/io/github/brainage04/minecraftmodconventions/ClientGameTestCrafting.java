@@ -16,11 +16,10 @@ public final class ClientGameTestCrafting {
     private static final int RESULT_SLOT = 0;
     private static final int SLOT_CENTRE = 8;
     private static final int TICKS_PER_CELL = 2;
-    private static final int FEWEST_GLIDE_TICKS = 2;
-    private static final int MOST_GLIDE_TICKS = 3;
-    private static final float GLIDE_PER_TICK = 36.0F;
-    /** Where a drag presses, off the slot's centre, so the first move stays in that slot and counts it. */
-    private static final int DRAG_START_OFFSET = 4;
+    /** The shortest glide also keeps two clicks apart by {@link ClientGameTestPlayerActions#RELEASED_GAP_TICKS}. */
+    private static final int FEWEST_GLIDE_TICKS = 3;
+    private static final int MOST_GLIDE_TICKS = 6;
+    private static final float GLIDE_PER_TICK = 20.0F;
 
     private ClientGameTestCrafting() {
     }
@@ -44,7 +43,7 @@ public final class ClientGameTestCrafting {
             } else {
                 glideTo(context, slotCentre(context, move.targets().getFirst()));
                 RecordingEvents.craft(move.targets(), false);
-                ClientGameTestPlayerActions.clickMouse(context, InputConstants.MOUSE_BUTTON_RIGHT);
+                press(context, InputConstants.MOUSE_BUTTON_RIGHT);
             }
         }
     }
@@ -56,29 +55,30 @@ public final class ClientGameTestCrafting {
 
     public static void clickSlot(ClientGameTestContext context, int slot, int button) {
         glideTo(context, slotCentre(context, slot));
-        ClientGameTestPlayerActions.clickMouse(context, button);
+        press(context, button);
+    }
+
+    /** A click that leaves the hand free to move on: the next glide is the pause before the next press. */
+    private static void press(ClientGameTestContext context, int button) {
+        context.getInput().holdMouse(button);
+        try {
+            context.waitTicks(ClientGameTestPlayerActions.VISIBLE_PRESS_TICKS);
+        } finally {
+            context.getInput().releaseMouse(button);
+        }
     }
 
     private static void drag(ClientGameTestContext context, CraftingPlan.Move move) {
-        List<Integer> path = move.path();
-        Vec2 from = slotCentre(context, path.getFirst());
-        glideTo(context, from.add(new Vec2(-DRAG_START_OFFSET, 0.0F)));
+        List<Vec2> centres = move.path().stream().map(cell -> slotCentre(context, cell)).toList();
+        glideTo(context, centres.getFirst());
         RecordingEvents.craft(move.targets(), true);
         context.getInput().holdMouse(InputConstants.MOUSE_BUTTON_RIGHT);
         try {
             context.waitTick();
-            moveTo(context, from);
-            for (int cell : path.subList(1, path.size())) {
-                Vec2 to = slotCentre(context, cell);
-                for (int tick = 1; tick <= TICKS_PER_CELL; tick++) {
-                    moveTo(context, between(from, to, (float) tick / TICKS_PER_CELL));
-                }
-                from = to;
-            }
+            follow(context, new CursorPath(centres, TICKS_PER_CELL * centres.size()));
         } finally {
             context.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_RIGHT);
         }
-        context.waitTicks(ClientGameTestPlayerActions.RELEASED_GAP_TICKS);
     }
 
     private static void glideTo(ClientGameTestContext context, Vec2 to) {
@@ -87,22 +87,21 @@ public final class ClientGameTestCrafting {
                 (float) client.mouseHandler.getScaledYPos(client.getWindow())));
         float distance = (float) Math.sqrt(from.distanceToSqr(to));
         int ticks = Math.clamp((int) Math.ceil(distance / GLIDE_PER_TICK), FEWEST_GLIDE_TICKS, MOST_GLIDE_TICKS);
-        for (int tick = 1; tick <= ticks; tick++) {
-            moveTo(context, between(from, to, CameraTurn.ease((float) tick / ticks)));
-        }
+        follow(context, new CursorPath(List.of(from, to), ticks));
     }
 
-    private static Vec2 between(Vec2 from, Vec2 to, float share) {
-        return from.add(to.add(from.negated()).scale(share));
-    }
-
-    private static void moveTo(ClientGameTestContext context, Vec2 gui) {
+    private static void follow(ClientGameTestContext context, CursorPath path) {
         double pixelsPerGui = context.computeOnClient(client -> {
             Window window = client.getWindow();
             return (double) window.getScreenWidth() / window.getGuiScaledWidth();
         });
-        context.getInput().setCursorPos(gui.x * pixelsPerGui, gui.y * pixelsPerGui);
-        context.waitTick();
+        for (int tick = 1; tick <= path.ticks(); tick++) {
+            float share = (float) tick / path.ticks();
+            Vec2 gui = path.at(share);
+            context.runOnClient(_ -> RecordingCursor.follow(path, share));
+            context.getInput().setCursorPos(gui.x * pixelsPerGui, gui.y * pixelsPerGui);
+            context.waitTick();
+        }
     }
 
     private static Vec2 slotCentre(ClientGameTestContext context, int index) {

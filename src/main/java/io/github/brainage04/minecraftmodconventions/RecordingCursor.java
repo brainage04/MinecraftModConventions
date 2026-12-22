@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec2;
 
 /** The arrow a recording draws at the mouse: at the video's own resolution, not the GUI's. */
 final class RecordingCursor {
@@ -31,6 +32,11 @@ final class RecordingCursor {
     private static double fromY;
     private static double toX;
     private static double toY;
+    private static CursorPath path;
+    private static float pathShare;
+    private static CursorPath drawnPath;
+    private static float fromShare;
+    private static float toShare;
 
     private RecordingCursor() {
     }
@@ -38,6 +44,13 @@ final class RecordingCursor {
     /** Forgets the last position, so that the arrow does not glide in from an earlier screen. */
     static void reset() {
         seenTick = -1;
+        drawnPath = null;
+    }
+
+    /** The next tick moves the mouse to {@code share} of the path's time; the frames in it draw the path between. */
+    static void follow(CursorPath next, float share) {
+        path = next;
+        pathShare = share;
     }
 
     static void render(GuiGraphicsExtractor graphics, Minecraft client) {
@@ -54,19 +67,33 @@ final class RecordingCursor {
             fromX = follows ? toX : x;
             fromY = follows ? toY : y;
             seenTick = tick;
+            fromShare = path == drawnPath ? toShare : 0.0F;
+            drawnPath = path;
+            toShare = pathShare;
         }
         toX = x;
         toY = y;
         float partialTick = client.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         Window window = client.getWindow();
         float guiPerPixel = (float) window.getGuiScaledWidth() / window.getScreenWidth();
+        double drawnX = Mth.lerp(partialTick, fromX, toX);
+        double drawnY = Mth.lerp(partialTick, fromY, toY);
+        if (drawnPath != null && onPath(drawnPath.at(toShare), x * guiPerPixel, y * guiPerPixel)) {
+            Vec2 drawn = drawnPath.at(Mth.lerp(partialTick, fromShare, toShare));
+            drawnX = drawn.x / guiPerPixel;
+            drawnY = drawn.y / guiPerPixel;
+        }
+        RecordingEvents.cursor((float) drawnX, (float) drawnY);
         graphics.pose().pushMatrix();
-        graphics.pose().translate(
-                Math.round(Mth.lerp(partialTick, fromX, toX)) * guiPerPixel,
-                Math.round(Mth.lerp(partialTick, fromY, toY)) * guiPerPixel);
+        graphics.pose().translate(Math.round(drawnX) * guiPerPixel, Math.round(drawnY) * guiPerPixel);
         graphics.pose().scale(guiPerPixel, guiPerPixel);
         graphics.blit(RenderPipelines.GUI_TEXTURED, TEXTURE, -MARGIN, -MARGIN, 0.0F, 0.0F, SIZE, SIZE, SIZE, SIZE);
         graphics.pose().popMatrix();
+    }
+
+    /** Whether the mouse is where the path put it, and nothing else has moved it since. */
+    private static boolean onPath(Vec2 end, double guiX, double guiY) {
+        return Math.abs(end.x - guiX) < 1.0D && Math.abs(end.y - guiY) < 1.0D;
     }
 
     private static NativeImage image() {
