@@ -116,6 +116,10 @@ jobs:
         if: steps.config.outputs.enabled == 'true'
         run: chmod +x ./gradlew
 
+      - name: build every module before the upload
+        if: steps.config.outputs.enabled == 'true'
+        run: ./gradlew --no-daemon publishAllPublicationsToLocalRepository
+
       - name: publish to Maven Central
         if: steps.config.outputs.enabled == 'true'
         env:
