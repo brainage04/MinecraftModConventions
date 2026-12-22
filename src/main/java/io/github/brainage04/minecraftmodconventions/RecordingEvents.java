@@ -115,7 +115,6 @@ public final class RecordingEvents {
         }
     }
 
-    /** The view of the frame about to be shown, blended between ticks as the renderer blends it. */
     static void cursor(final float x, final float y) {
         final RecordingEventLog active = log;
         if (active != null) {
@@ -123,6 +122,7 @@ public final class RecordingEvents {
         }
     }
 
+    /** The view of the frame about to be shown, blended between ticks as the renderer blends it. */
     public static void view(final Minecraft client) {
         final RecordingEventLog active = log;
         final Entity camera = client.getCameraEntity();
