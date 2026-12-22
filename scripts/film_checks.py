@@ -80,7 +80,8 @@ def turn_jumps(views: list[dict], teleports: set[int], limit: float) -> list[tup
     speed = None
     for before, after in zip(views, views[1:]):
         # A teleport may set the view. Tick n logs the move, and the frames after it are logged under n + 1. The packet
-        # itself is handled on any frame before that tick (Minecraft.runTick in 26.3), which is logged under n.
+        # can also turn the view on a frame before tick n, logged under n: Minecraft.runTick (Minecraft.java:1143-1200
+        # in 26.3) handles packets on every frame, runs the ticks that are due, often none, and then draws.
         if {after["client_tick"], after["client_tick"] - 1} & teleports:
             speed = None
             continue
