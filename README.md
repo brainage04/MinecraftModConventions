@@ -604,7 +604,7 @@ A recorded test prints the markers `scripts/trim_stages.py` reads and waits for 
 | `ClientGameTestRecorder.placePerformanceOverlay(context, placement)` | Moves the [performance overlay](#shooting-a-recording) to another corner, or hides it with `HIDDEN`, until the next call. |
 | `ClientGameTestRecorder.showTable(header, columns, rows, status, statusGood)` | Shows a table panel in the top-left corner of the recording HUD, replacing any earlier table. Safe to call from the server thread without a `ClientGameTestContext`. |
 | `ClientGameTestRecorder.clearTable()` | Removes the top-left table panel. Safe to call from the server thread without a `ClientGameTestContext`. |
-| `InputOverlay.setEnabled(boolean)` | Turns the [input overlay](#input-overlay) on or off for the rest of the run. |
+| `InputOverlay.setEnabled(boolean)` | Turns the key caps of the [input overlay](#input-overlay) on or off for the rest of the run. The cursor stays. |
 
 Each wait fails the test naming what was still missing, so a frame is never filmed half-built.
 
@@ -711,7 +711,7 @@ clientGameTestRecorder {
 }
 ```
 
-A test can also turn it off for part of a run with `InputOverlay.setEnabled(false)`, and back on with `true`.
+A test can also turn it off for part of a run with `InputOverlay.setEnabled(false)`, and back on with `true`. The cursor is drawn either way.
 
 ### Film-only code in the `recording` source set
 
