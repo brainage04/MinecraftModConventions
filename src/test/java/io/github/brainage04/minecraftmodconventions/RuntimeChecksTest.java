@@ -1382,7 +1382,7 @@ class RuntimeChecksTest {
     @Test
     void aCutOffPanelLineFailsItsStageNamingR8() {
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        String line = RecordingPerformanceStats.formatRendererLine("NVIDIA GeForce GTX 1070/PCIe/SSE2 with a longer name", false);
+        String line = "GPU NVIDIA GeForce GTX 1070/PCIe/SS…";
         ClientGameTestRecordingHud.noteCutOff(line, 1);
 
         AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
