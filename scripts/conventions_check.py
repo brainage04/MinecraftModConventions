@@ -20,9 +20,9 @@ With --template: the workflow files, the Gradle wrapper, LICENSE, .editorconfig,
 .java-version are byte-identical to the template's. A repository that cannot follow one of them is
 listed with its reason in conventions-exceptions.json (next to this script) under NAME.
 
-With --private: the repository is private, so its exceptions come from its own
-.github/conventions-exceptions.json when it has one, as one {path: reason} object. A repository
-checked without --private may not hold that file.
+With --private: the repository is private, so its exceptions come only from its own
+.github/conventions-exceptions.json, one {path: reason} object, and it has none without that file.
+A repository checked without --private may not hold that file.
 
 Exits 1 when any check fails, printing one line per failure; any bad argument exits 2.
 """
@@ -123,13 +123,13 @@ def differences(repo: Path, template: Path) -> list[str]:
 def check(
     repo: Path, name: str, template: Path | None, exceptions: dict[str, dict[str, str]], private: bool = False
 ) -> list[str]:
-    allowed = exceptions.get(name, {})
     problems = []
     own = repo / OWN_EXCEPTIONS
-    if own.is_file():
-        if private:
-            allowed = json.loads(own.read_text(encoding="utf-8"))
-        else:
+    if private:
+        allowed = json.loads(own.read_text(encoding="utf-8")) if own.is_file() else {}
+    else:
+        allowed = exceptions.get(name, {})
+        if own.is_file():
             problems.append(f"{OWN_EXCEPTIONS} is only for private repositories")
     problems += [
         f"{path} is a local to-do or notes file: open a GitHub issue for each open item and delete the file"
