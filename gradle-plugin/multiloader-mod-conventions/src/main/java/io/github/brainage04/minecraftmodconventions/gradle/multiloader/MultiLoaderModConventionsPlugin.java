@@ -240,7 +240,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         configureAccessWidener(root, loom);
         SourceSet fabricGameTest = sourceSets(fabric).findByName("gametest");
         if (fabricGameTest != null) {
-            addSharedGameTests(fabric, common, fabricGameTest);
+            addSharedGameTests(root, fabric, common, fabricGameTest, false);
         }
 
         Configuration commonConfiguration = resolvableConfiguration(fabric, "common");
@@ -271,7 +271,13 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         configureResourceExpansion(root, fabric, "src/main/resources/fabric.mod.json", "fabric.mod.json");
     }
 
-    private static void addSharedGameTests(Project loader, Project common, SourceSet gameTest) {
+    private static void addSharedGameTests(
+            Project root,
+            Project loader,
+            Project common,
+            SourceSet gameTest,
+            boolean neoForge
+    ) {
         File sharedJava = common.file("src/gametest/java");
         if (sharedJava.isDirectory()) {
             gameTest.getJava().srcDir(sharedJava);
@@ -288,6 +294,24 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 )
         );
         gameTest.getResources().srcDir(sharedStructures.flatMap(GenerateSharedGameTestResourcesTask::getOutputDirectory));
+        TaskProvider<GenerateSharedGameTestsTask> wiring = loader.getTasks().register(
+                "generateSharedGameTests",
+                GenerateSharedGameTestsTask.class,
+                task -> {
+                    for (Project module : List.of(common, loader)) {
+                        task.getSources().from(module.fileTree("src/gametest/java", tree -> tree.include("**/*.java")));
+                    }
+                    task.getModId().set(requiredProperty(root, "mod_id"));
+                    task.getModPackage().set(requiredProperty(root, "maven_group"));
+                    task.getNeoForge().set(neoForge);
+                    task.getJavaDirectory().convention(loader.getLayout().getBuildDirectory()
+                            .dir("generated/minecraftmodconventions/shared-gametests/java"));
+                    task.getResourcesDirectory().convention(loader.getLayout().getBuildDirectory()
+                            .dir("generated/minecraftmodconventions/shared-gametests/resources"));
+                }
+        );
+        gameTest.getJava().srcDir(wiring.flatMap(GenerateSharedGameTestsTask::getJavaDirectory));
+        gameTest.getResources().srcDir(wiring.flatMap(GenerateSharedGameTestsTask::getResourcesDirectory));
     }
 
     private static void configureIntegrationGameTests(
@@ -450,7 +474,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 .plus(gameTest.getOutput())
                 .plus(gameTest.getCompileClasspath())
                 .plus(neoForge.getConfigurations().getByName("runtimeClasspath")));
-        addSharedGameTests(neoForge, common, gameTest);
+        addSharedGameTests(root, neoForge, common, gameTest, true);
 
         LoomGradleExtensionAPI loom = neoForge.getExtensions().getByType(LoomGradleExtensionAPI.class);
         File accessTransformer = neoForge.file("src/main/resources/META-INF/accesstransformer.cfg");

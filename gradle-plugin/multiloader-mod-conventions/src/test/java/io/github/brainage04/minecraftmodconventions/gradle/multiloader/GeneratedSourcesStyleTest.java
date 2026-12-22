@@ -43,6 +43,37 @@ class GeneratedSourcesStyleTest {
                         + "ProductionGameTestTicker.java")), "the generator ran and Checkstyle read its output");
     }
 
+    @Test
+    void theGeneratedServerGameTestsPassTheStyleChecks() throws IOException {
+        writeFixture("""
+                ['fabric': false, 'neoforge': true].each { loader, isNeoForge ->
+                    def wiring = tasks.register("generate${loader}Tests",
+                            io.github.brainage04.minecraftmodconventions.gradle.multiloader.GenerateSharedGameTestsTask) {
+                        sources.from('SharedTests.java')
+                        modId = 'fixture'
+                        modPackage = "fixture.$loader"
+                        neoForge = isNeoForge
+                        javaDirectory = layout.buildDirectory.dir("generated/$loader/java")
+                        resourcesDirectory = layout.buildDirectory.dir("generated/$loader/resources")
+                    }
+                    sourceSets.gametest.java.srcDir(wiring.flatMap { it.javaDirectory })
+                }
+                """);
+        Files.writeString(projectDir.resolve("SharedTests.java"), """
+                package fixture;
+                class SharedTests {
+                    @ServerGameTest public static void first(GameTestHelper helper) {}
+                    @ServerGameTest(maxTicks = 100) public static void second(GameTestHelper helper) {}
+                }
+                """);
+
+        BuildResult result = checkstyleGametest();
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":checkstyleGametest").getOutcome(), result.getOutput());
+        assertTrue(Files.exists(projectDir.resolve(
+                "build/generated/neoforge/java/fixture/neoforge/gametest/NeoForgeServerGameTests.java")));
+    }
+
     /** A consumer's NeoForge build extracts these sources into its {@code gametest} source set (README, "Recording on NeoForge"). */
     @Test
     void theExtractedNeoForgeRecordingSourcesPassTheStyleChecks() throws IOException {

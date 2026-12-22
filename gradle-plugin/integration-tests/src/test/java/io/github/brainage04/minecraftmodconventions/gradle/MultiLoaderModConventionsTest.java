@@ -569,6 +569,46 @@ class MultiLoaderModConventionsTest {
     }
 
     @Test
+    void aMarkedMethodInCommonRunsAsAServerGameTestOnBothLoaders() throws IOException {
+        writeFixture("server", "");
+        writeNeoForgeModFiles();
+        write("fabric/src/main/resources/fabric.mod.json", """
+                { "schemaVersion": 1, "id": "fixturemod", "version": "1.2.3" }
+                """);
+        write("fabric/src/gametest/resources/fabric.mod.json", """
+                { "schemaVersion": 1, "id": "fixturemod-gametest", "version": "1.2.3",
+                  "entrypoints": {
+                    "fabric-gametest": ["io.github.brainage04.fixture.gametest.FabricServerGameTests"] } }
+                """);
+        write("common/src/gametest/java/fixture/SharedGameTests.java", """
+                package fixture;
+
+                import io.github.brainage04.fixture.gametest.ServerGameTest;
+                import net.minecraft.gametest.framework.GameTestHelper;
+
+                public final class SharedGameTests {
+                    private SharedGameTests() {
+                    }
+
+                    @ServerGameTest(maxTicks = 100)
+                    public static void runsEverywhere(GameTestHelper helper) {
+                        System.out.println("SHARED TEST ON " + helper.getLevel().getServer().getServerModName());
+                        helper.succeed();
+                    }
+                }
+                """);
+
+        String output = runGradle(":fabric:runGameTest", ":neoforge:runGameTest",
+                ":neoforge:runProductionServerGameTest").getOutput();
+
+        assertTrue(output.contains("SHARED TEST ON fabric"), output);
+        assertEquals(3, output.split("SHARED TEST ON neoforge", -1).length, output);
+        assertTrue(Files.readString(projectDir.resolve(
+                "neoforge/build/test-results/runProductionServerGameTest/TEST-gametest.xml"))
+                .contains("name=\"fixturemod:runs_everywhere\""));
+    }
+
+    @Test
     void eachLoaderPublishesItsOwnDependencies() throws IOException {
         writeFixture("both", """
                 tasks.register('verifyPublishedDependencies') {
@@ -813,6 +853,11 @@ class MultiLoaderModConventionsTest {
     }
 
     private void writeNeoForgeMod() throws IOException {
+        writeNeoForgeModFiles();
+        writeNeoForgeGameTests();
+    }
+
+    private void writeNeoForgeModFiles() throws IOException {
         write("neoforge/src/main/resources/META-INF/neoforge.mods.toml", """
                 modLoader = "javafml"
                 loaderVersion = "[1,)"
@@ -832,6 +877,9 @@ class MultiLoaderModConventionsTest {
                 public final class FixtureMod {
                 }
                 """);
+    }
+
+    private void writeNeoForgeGameTests() throws IOException {
         write("neoforge/src/gametest/java/fixture/FixtureGameTests.java", """
                 package fixture;
 

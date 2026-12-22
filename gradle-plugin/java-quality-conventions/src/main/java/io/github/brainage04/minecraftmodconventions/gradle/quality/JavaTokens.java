@@ -7,18 +7,18 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-final class JavaTokens {
+public final class JavaTokens {
     private static final Pattern OPT_OUT = Pattern.compile("^//\\s*convention:(.*)$");
 
-    enum Kind { IDENT, STRING, CHAR, NUMBER, PUNCT }
+    public enum Kind { IDENT, STRING, CHAR, NUMBER, PUNCT }
 
-    record Token(Kind kind, String text, int line, int offset) {
-        boolean is(String punctOrKeyword) {
+    public record Token(Kind kind, String text, int line, int offset) {
+        public boolean is(String punctOrKeyword) {
             return kind != Kind.STRING && kind != Kind.CHAR && text.equals(punctOrKeyword);
         }
     }
 
-    record Lexed(List<Token> tokens, Map<Integer, String> optOuts) {
+    public record Lexed(List<Token> tokens, Map<Integer, String> optOuts) {
     }
 
     private JavaTokens() {
@@ -28,7 +28,7 @@ final class JavaTokens {
         return lex(String.join("\n", lines));
     }
 
-    static Lexed lex(String source) {
+    public static Lexed lex(String source) {
         List<Token> tokens = new ArrayList<>();
         Map<Integer, String> optOuts = new HashMap<>();
         int line = 1;
@@ -114,7 +114,7 @@ final class JavaTokens {
         return count;
     }
 
-    static int matching(List<Token> tokens, int open) {
+    public static int matching(List<Token> tokens, int open) {
         String opener = tokens.get(open).text();
         String closer = switch (opener) {
             case "(" -> ")";
