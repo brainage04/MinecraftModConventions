@@ -920,7 +920,7 @@ A film declares intent and MMC checks it while it runs, in a recording and in a 
 python3 tools/take-checks/take_checks.py --ticks samples.csv --events events.jsonl
 ```
 
-Thresholds live in `tools/take-checks/take-checks.toml`. Each check has one named entry with its value, unit and source note. A missing stream prints `NOT EVALUATED` with its reason and never passes silently. The [take-check format and coverage](docs/TAKE-CHECKS.md) describes the event types, recording mod mapping, Baritone mapping and instrumentation gaps.
+Thresholds live in `tools/take-checks/take-checks.toml`. Each check has one named entry with its value, unit and source note. A missing stream prints `NOT EVALUATED` with its reason and never passes silently. The [take-check format and coverage](docs/TAKE-CHECKS.md) describes the event types, sample columns, Baritone mapping and instrumentation gaps.
 
 ```shell
 python3 -m unittest discover -s tools/take-checks/tests -v
