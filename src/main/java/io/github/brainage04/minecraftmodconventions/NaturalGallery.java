@@ -44,9 +44,11 @@ import net.minecraft.world.phys.Vec3;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Properties;
 import java.util.ServiceLoader;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -79,6 +81,8 @@ public final class NaturalGallery {
     private final GalleryRoster roster;
     private final Path outputDir;
     private final List<String> requestedShots;
+    private final Set<String> offeredShots = new LinkedHashSet<>();
+    private final Set<String> missingShots = new LinkedHashSet<>();
     private final List<GalleryBot> bots = new ArrayList<>();
 
     private NaturalGallery(
@@ -131,6 +135,7 @@ public final class NaturalGallery {
                 });
                 applyOptions(context);
                 shots.accept(gallery);
+                gallery.requireEveryShot();
             } finally {
                 gallery.dismissBots();
                 ClientGameTestServers.disconnectFromDedicatedServer(context);
@@ -155,12 +160,27 @@ public final class NaturalGallery {
     }
 
     public boolean wants(String shot) {
-        return requestedShots.isEmpty() || requestedShots.contains(shot);
+        return offer(shot, requestedShots.isEmpty() || requestedShots.contains(shot));
     }
 
     /** For a picture that is not part of the set and is only taken when it is named. */
     public boolean asksFor(String shot) {
-        return requestedShots.contains(shot);
+        return offer(shot, requestedShots.contains(shot));
+    }
+
+    private boolean offer(String shot, boolean wanted) {
+        offeredShots.add(shot);
+        if (wanted) {
+            missingShots.add(shot);
+        }
+        return wanted;
+    }
+
+    private void requireEveryShot() {
+        ClientGameTestScenes.require(offeredShots.containsAll(requestedShots),
+                "Asked for " + requestedShots + ", but galleryShots takes " + offeredShots
+                        + ", or nothing for every picture");
+        ClientGameTestScenes.require(missingShots.isEmpty(), "These pictures were not taken: " + missingShots);
     }
 
     public ServerPlayer viewer(MinecraftServer minecraftServer) {
@@ -307,6 +327,7 @@ public final class NaturalGallery {
                 .disableCounterPrefix()
                 .withSize(ShowcaseStandard.SHOWCASE_WIDTH, ShowcaseStandard.SHOWCASE_HEIGHT)
                 .withDestinationDir(outputDir));
+        missingShots.remove(name);
     }
 
     public void hideHud(boolean hidden) {
