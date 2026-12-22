@@ -52,6 +52,21 @@ final class OverlayStillnessTest {
     }
 
     @Test
+    void aCounterKeepsTheWidthOfItsLongestNumber() {
+        List<String> widest = List.of();
+        for (String caption : List.of("Mined 9 of 9 blocks", "Mined 10 of 9 blocks", "Mined 8 of 12 blocks")) {
+            widest = FixedNumbers.widest(widest, List.of(caption), WIDTH);
+            OverlayStillness.Frame frame =
+                    new OverlayStillness.Frame("panel", widest, 0, 0, WIDTH.applyAsInt(widest.getFirst()), 20);
+            frame.line(FixedNumbers.placed(caption, widest.getFirst(), WIDTH), 4, 4);
+            OverlayStillness.drawn(frame);
+        }
+        assertEquals(List.of("Mined 10 of 12 blocks"), widest);
+        assertEquals(List.of("Placed 3 blocks"), FixedNumbers.widest(widest, List.of("Placed 3 blocks"), WIDTH));
+        assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
+    }
+
+    @Test
     void otherWordsMayTakeAnotherPlace() {
         show(FixedNumbers.parts("TPS - (paused)", WIDTH), 84);
         show(FixedNumbers.parts("TPS 20.0", WIDTH), 48);

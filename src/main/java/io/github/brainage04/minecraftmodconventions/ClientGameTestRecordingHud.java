@@ -30,6 +30,7 @@ public final class ClientGameTestRecordingHud {
     static final int MIN_COLUMN_GAP = 8;
     static final int NO_TABLE = 0;
     private static final int MAX_WIDTH = 360;
+    private static List<String> widestCaption = List.of();
     // scripts/film_clock.py draws the stopwatch in the top left corner of the cut film: 16 pixels of panel.
     static final int BELOW_STOPWATCH = SCREEN_MARGIN + 16 + LINE_GAP;
     static final int MAX_BLOCK_LINES = 4;
@@ -274,10 +275,11 @@ public final class ClientGameTestRecordingHud {
         Font font = client.font;
         int guiWidth = client.getWindow().getGuiScaledWidth();
         List<HudLine> wrapped = wrapped(lines, maxTextWidth(guiWidth), font::width);
+        widestCaption = FixedNumbers.widest(widestCaption, wrapped.stream().map(HudLine::text).toList(), font::width);
         int width = 0;
-        for (HudLine line : wrapped) {
-            int lineWidth = font.width(line.text());
-            noteCutOff(line.text(), lineWidth);
+        for (String line : widestCaption) {
+            int lineWidth = font.width(line);
+            noteCutOff(line, lineWidth);
             width = Math.max(width, lineWidth);
         }
 
@@ -291,10 +293,14 @@ public final class ClientGameTestRecordingHud {
 
         int textY = panelY + PANEL_PADDING;
         OverlayStillness.Frame shown =
-                new OverlayStillness.Frame("caption panel", "", panelX, panelY, panelWidth, panelHeight);
-        for (HudLine line : wrapped) {
-            graphics.text(font, line.text(), panelX + PANEL_PADDING, textY, line.color(), true);
-            shown.line(FixedNumbers.parts(line.text(), font::width), panelX + PANEL_PADDING, textY);
+                new OverlayStillness.Frame("caption panel", widestCaption, panelX, panelY, panelWidth, panelHeight);
+        for (int index = 0; index < wrapped.size(); index++) {
+            HudLine line = wrapped.get(index);
+            List<FixedNumbers.Part> parts = FixedNumbers.placed(line.text(), widestCaption.get(index), font::width);
+            for (FixedNumbers.Part part : parts) {
+                graphics.text(font, part.text(), panelX + PANEL_PADDING + part.x(), textY, line.color(), true);
+            }
+            shown.line(parts, panelX + PANEL_PADDING, textY);
             textY += lineHeight;
         }
         OverlayStillness.drawn(shown);

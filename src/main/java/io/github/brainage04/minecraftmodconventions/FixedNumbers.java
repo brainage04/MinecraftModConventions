@@ -54,6 +54,25 @@ final class FixedNumbers {
         return placed;
     }
 
+    /** Each line with the widest numbers it has shown, or the lines themselves once their words change. */
+    static List<String> widest(List<String> before, List<String> lines, ToIntFunction<String> width) {
+        if (!before.stream().map(FixedNumbers::labels).toList().equals(lines.stream().map(FixedNumbers::labels).toList())) {
+            return lines;
+        }
+        List<String> widest = new ArrayList<>(lines.size());
+        for (int line = 0; line < lines.size(); line++) {
+            List<Part> old = parts(before.get(line), width);
+            StringBuilder text = new StringBuilder();
+            int index = 0;
+            for (Part part : parts(lines.get(line), width)) {
+                String shown = old.get(index++).text();
+                text.append(width.applyAsInt(shown) > width.applyAsInt(part.text()) ? shown : part.text());
+            }
+            widest.add(text.toString());
+        }
+        return widest;
+    }
+
     /** The line with every number masked. Two lines with equal labels differ only in their numbers. */
     static String labels(String text) {
         return NUMBER.matcher(text).replaceAll("#");
