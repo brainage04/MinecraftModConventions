@@ -43,24 +43,32 @@ public final class FilmChunks {
         }
     }
 
-    /** Looks for holes in the scene, such as a chunk the server never sent. */
     static void checkPresent(Minecraft client) {
         if (client.level != filmed || client.player == null || RecordingFaults.isNoted(RecordingFaults.Rule.R13)) {
             return;
         }
         ChunkPos player = client.player.chunkPosition();
-        float yaw = cameraYaw(client);
-        int viewDistance = client.options.getEffectiveRenderDistance();
+        ChunkPos hole = hole((x, z) -> filmed.getChunkSource().getChunk(x, z, false) != null, player, cameraYaw(client),
+                client.options.getEffectiveRenderDistance());
+        if (hole != null) {
+            note(hole.x(), hole.z(), player, "is missing");
+        }
+    }
+
+    interface Loaded {
+        boolean test(int chunkX, int chunkZ);
+    }
+
+    static ChunkPos hole(Loaded loaded, ChunkPos player, float yaw, int viewDistance) {
         int radius = Math.max(AROUND_PLAYER, Mth.ceil(NEAR_SHARE * viewDistance) - 1);
         for (int x = -radius; x <= radius; x++) {
             for (int z = -radius; z <= radius; z++) {
-                if (filmed.getChunkSource().getChunk(player.x() + x, player.z() + z, false) == null
-                        && counts(x, z, yaw, viewDistance)) {
-                    note(player.x() + x, player.z() + z, player, "is missing");
-                    return;
+                if (!loaded.test(player.x() + x, player.z() + z) && counts(x, z, yaw, viewDistance)) {
+                    return new ChunkPos(player.x() + x, player.z() + z);
                 }
             }
         }
+        return null;
     }
 
     private static float cameraYaw(Minecraft client) {
