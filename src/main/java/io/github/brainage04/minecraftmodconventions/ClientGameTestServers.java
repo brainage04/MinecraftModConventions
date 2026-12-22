@@ -131,7 +131,7 @@ public final class ClientGameTestServers {
         context.runOnClient(client -> {
             ServerData serverData = new ServerData(cleanServerName, address, ServerData.Type.OTHER);
             ConnectScreen.startConnecting(
-                    currentScreen(client),
+                    client.gui.screen(),
                     client,
                     ServerAddress.parseString(address),
                     serverData,
@@ -151,7 +151,7 @@ public final class ClientGameTestServers {
             if (context.computeOnClient(client ->
                     client.level != null
                             && client.player != null
-                            && !(currentScreen(client) instanceof LevelLoadingScreen))) {
+                            && !(client.gui.screen() instanceof LevelLoadingScreen))) {
                 return;
             }
 
@@ -159,7 +159,7 @@ public final class ClientGameTestServers {
         }
 
         String screenName = context.computeOnClient(client -> {
-            Screen screen = currentScreen(client);
+            Screen screen = client.gui.screen();
             return screen == null ? "<none>" : screen.getClass().getName();
         });
         throw new AssertionError("Timed out joining the dedicated server; current screen is " + screenName + ".");
@@ -179,7 +179,7 @@ public final class ClientGameTestServers {
 
     public static void acceptServerResourcePackPrompt(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
-        if (!context.computeOnClient(client -> isServerResourcePackPrompt(currentScreen(client)))) {
+        if (!context.computeOnClient(client -> isServerResourcePackPrompt(client.gui.screen()))) {
             return;
         }
 
@@ -204,25 +204,6 @@ public final class ClientGameTestServers {
         context.waitFor(client -> client.level == null);
         context.waitTicks(2);
         context.setScreen(TitleScreen::new);
-    }
-
-    private static Screen currentScreen(Minecraft client) {
-        try {
-            return (Screen) Minecraft.class.getField("screen").get(client);
-        } catch (NoSuchFieldException ignored) {
-            return currentGuiScreen(client);
-        } catch (IllegalAccessException exception) {
-            throw new AssertionError("Expected to read Minecraft.screen for the client GameTest.", exception);
-        }
-    }
-
-    private static Screen currentGuiScreen(Minecraft client) {
-        try {
-            Object gui = Minecraft.class.getField("gui").get(client);
-            return (Screen) gui.getClass().getMethod("screen").invoke(gui);
-        } catch (ReflectiveOperationException exception) {
-            throw new AssertionError("Expected to read Minecraft GUI screen for the client GameTest.", exception);
-        }
     }
 
     private static boolean isServerResourcePackPrompt(Screen screen) {

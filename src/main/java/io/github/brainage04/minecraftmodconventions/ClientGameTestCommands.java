@@ -2,6 +2,7 @@ package io.github.brainage04.minecraftmodconventions;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
+import io.github.brainage04.minecraftmodconventions.mixin.ChatComponentAccessor;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.ActiveTextCollector;
@@ -12,14 +13,11 @@ import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Style;
 
-import java.lang.reflect.Field;
 import java.util.List;
 import java.util.Objects;
 
 public final class ClientGameTestCommands {
     public static final int DEFAULT_CHAT_TIMEOUT_TICKS = 200;
-    private static final String ALL_MESSAGES_FIELD = "allMessages";
-    private static final String TRIMMED_MESSAGES_FIELD = "trimmedMessages";
     static final int CHAT_LINE_VISIBLE_TICKS = 200;
 
     private ClientGameTestCommands() {
@@ -76,17 +74,10 @@ public final class ClientGameTestCommands {
 
     public static List<String> chatLines(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
-        return context.computeOnClient(client -> {
-            try {
-                Field field = ChatComponent.class.getDeclaredField(ALL_MESSAGES_FIELD);
-                field.setAccessible(true);
-                @SuppressWarnings("unchecked")
-                List<GuiMessage> messages = (List<GuiMessage>) field.get(client.gui.hud.getChat());
-                return messages.stream().map(message -> message.content().getString()).toList();
-            } catch (ReflectiveOperationException exception) {
-                throw new AssertionError("Cannot read the client's chat messages", exception);
-            }
-        });
+        return context.computeOnClient(client ->
+                ((ChatComponentAccessor) client.gui.hud.getChat()).minecraftmodconventions$allMessages().stream()
+                        .map(message -> message.content().getString())
+                        .toList());
     }
 
     static VisibleChat visibleChat(ClientGameTestContext context) {
@@ -96,17 +87,11 @@ public final class ClientGameTestCommands {
                 return new VisibleChat(0, StepPacing.NO_TEXT);
             }
             ChatComponent chat = client.gui.hud.getChat();
-            try {
-                Field field = ChatComponent.class.getDeclaredField(TRIMMED_MESSAGES_FIELD);
-                field.setAccessible(true);
-                @SuppressWarnings("unchecked")
-                List<GuiMessage.Line> lines = (List<GuiMessage.Line>) field.get(chat);
-                int[] addedTimes = lines.stream().mapToInt(GuiMessage.Line::addedTime).toArray();
-                return visibleChat(addedTimes, chat.getLinesPerPage(), client.gui.hud.getGuiTicks(),
-                        chat.isChatFocused(), ClientGameTestRecordingHud.captionShownGuiTick());
-            } catch (ReflectiveOperationException exception) {
-                throw new AssertionError("Cannot read the client's chat lines", exception);
-            }
+            int[] addedTimes = ((ChatComponentAccessor) chat).minecraftmodconventions$trimmedMessages().stream()
+                    .mapToInt(GuiMessage.Line::addedTime)
+                    .toArray();
+            return visibleChat(addedTimes, chat.getLinesPerPage(), client.gui.hud.getGuiTicks(),
+                    chat.isChatFocused(), ClientGameTestRecordingHud.captionShownGuiTick());
         });
     }
 
