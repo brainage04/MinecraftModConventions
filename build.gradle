@@ -20,6 +20,8 @@ mavenCentralPublishing {
 	description.set(pomDescription)
 }
 
+apply from: rootProject.file('gradle/central-without-loaders.gradle')
+
 repositories {
 	mavenCentral()
 	maven { url = uri("https://plugins.gradle.org/m2/") }
@@ -163,7 +165,7 @@ tasks.register('uiChecksFixture', Exec) {
     inputs.files(tasks.named('jar'))
     inputs.dir('gradle-plugin/client-gametest-recorder/src')
     inputs.dir('gradle-plugin/production-gametests/src')
-    inputs.files('gradle-plugin/client-gametest-recorder/build.gradle', 'gradle-plugin/production-gametests/build.gradle', 'gradle/plugin-component.gradle', 'gradle.properties', 'settings.gradle')
+    inputs.files('gradle-plugin/client-gametest-recorder/build.gradle', 'gradle-plugin/production-gametests/build.gradle', 'gradle/plugin-component.gradle', 'gradle/central-without-loaders.gradle', 'gradle.properties', 'settings.gradle')
     outputs.file(layout.buildDirectory.file('ui-checks-fixture.ok'))
     commandLine 'bash', '-c', "xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --no-daemon --console=plain runClientGameTest"
     doLast { layout.buildDirectory.file('ui-checks-fixture.ok').get().asFile.text = 'ok\n' }
@@ -182,7 +184,7 @@ tasks.register('recordingViewFixture', Exec) {
     inputs.files(tasks.named('jar'))
     inputs.dir('gradle-plugin/client-gametest-recorder/src')
     inputs.dir('gradle-plugin/production-gametests/src')
-    inputs.files('gradle-plugin/client-gametest-recorder/build.gradle', 'gradle-plugin/production-gametests/build.gradle', 'gradle/plugin-component.gradle', 'gradle.properties', 'settings.gradle')
+    inputs.files('gradle-plugin/client-gametest-recorder/build.gradle', 'gradle-plugin/production-gametests/build.gradle', 'gradle/plugin-component.gradle', 'gradle/central-without-loaders.gradle', 'gradle.properties', 'settings.gradle')
     outputs.file(layout.buildDirectory.file('recording-view-fixture.ok'))
     environment 'EXPECTED_RECORDING_VIEW', 'false'
     commandLine 'bash', '-c', "xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --no-daemon --console=plain runClientGameTest && EXPECTED_RECORDING_VIEW=true ./gradlew --no-daemon --console=plain recordClientGameTest"

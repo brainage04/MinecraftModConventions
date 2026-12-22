@@ -12,6 +12,8 @@ mavenCentralPublishing {
 	localRepository.set(rootProject.layout.buildDirectory.dir("local-repo"))
 }
 
+apply from: rootProject.file('gradle/central-without-loaders.gradle')
+
 repositories {
 	mavenCentral()
 	gradlePluginPortal()

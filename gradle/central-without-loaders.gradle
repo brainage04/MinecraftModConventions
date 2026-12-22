@@ -1,0 +1,9 @@
+// Fabric's and Architectury's files come from their own Maven hosts. This covers the Central entry that Loom adds, too.
+repositories.withType(MavenArtifactRepository).configureEach { repository ->
+    if (repository.url == uri(RepositoryHandler.MAVEN_CENTRAL_URL)) {
+        repository.content {
+            excludeGroupAndSubgroups 'net.fabricmc'
+            excludeGroupAndSubgroups 'dev.architectury'
+        }
+    }
+}
