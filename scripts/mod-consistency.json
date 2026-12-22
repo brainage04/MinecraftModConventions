@@ -1,4 +1,8 @@
 {
+  "minimum": {
+    "fabric": "0.19.5",
+    "neoforge": "26.3.0.99"
+  },
   "mods": {
     "AcceleratedDamage": {
       "curseforgeProject": 1866899
@@ -11,7 +15,7 @@
         "depends.fabric.fabricloader": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
         "depends.fabric.minecraft": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
         "depends.fabric.java": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
-        "depends.neoforge.neoforge": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
+        "depends.neoforge.neoforge": "has one minimum per Minecraft version in build.gradle",
         "depends.neoforge.minecraft": "supports Minecraft 1.21.1 to 26.3, one jar pair per version",
         "reflection.src/client/java/io/github/brainage04/actionassist/client/KeyMappingFactory.java": "one source set covers Minecraft 1.21.1 to 26.3, where key mappings changed signature",
         "reflection.src/client/java/io/github/brainage04/actionassist/client/MinecraftMacroOutput.java": "one source set covers Minecraft 1.21.1 to 26.3, where key mappings changed signature",
@@ -23,18 +27,16 @@
     },
     "AutoSleep": {
       "exceptions": {
-        "version.minecraft": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
-        "version.fabric_loader": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
-        "version.fabric_api": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
-        "depends.fabric.fabricloader": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
-        "depends.fabric.minecraft": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
-        "depends.fabric.java": "runs on Minecraft 1.21.11, the version of the Baritone API it bundles",
+        "version.minecraft": "runs on Minecraft 1.21.11, for a server that uses that version",
+        "depends.fabric.minecraft": "runs on Minecraft 1.21.11, for a server that uses that version",
+        "depends.fabric.java": "runs on Minecraft 1.21.11, for a server that uses that version",
         "reflection.src/client/java/io/github/brainage04/autosleep/AutoSleepClient.java": "looks up the optional Baritone API"
       }
     },
     "BrainageCombatCompanion": {
       "exceptions": {
-        "release": "stays private, so it has no store release"
+        "release": "stays private, so it has no store release",
+        "loader.neoforge": "Skyport mods are Fabric only"
       }
     },
     "BrainageHUD": {
@@ -69,11 +71,12 @@
     "DebugHudBackport": {
       "exceptions": {
         "version.minecraft": "runs on Minecraft 1.16.1",
-        "version.fabric_loader": "runs on Minecraft 1.16.1",
-        "version.fabric_api": "runs on Minecraft 1.16.1",
         "version.java": "runs on Minecraft 1.16.1",
-        "depends.fabric": "runs on Minecraft 1.16.1",
-        "reflection.full/src/main/java/io/github/brainage04/debughudbackport/debug/render/RenderedSections.java": "reads the section graph of the optional Sodium mod"
+        "reflection.full/src/main/java/io/github/brainage04/debughudbackport/debug/render/RenderedSections.java": "reads the section graph of the optional Sodium mod",
+        "depends.fabric.minecraft": "runs on Minecraft 1.16.1",
+        "depends.fabric.java": "runs on Minecraft 1.16.1",
+        "depends.fabric.fabric-api": "Minecraft 1.16.1 names it differently, and the speedrun edition may not use it",
+        "loader.neoforge": "NeoForge has no Minecraft 1.16.1 edition"
       }
     },
     "DimensionStructureVariants": {
@@ -125,8 +128,7 @@
     "ToggleSprint": {
       "exceptions": {
         "version": "Forge mod for Minecraft 1.8.9",
-        "manifest": "Forge mod for Minecraft 1.8.9, described by mcmod.info",
-        "license.text": "config classes come from SkyHanni, which is LGPL-2.1: Thomas decides"
+        "manifest": "Forge mod for Minecraft 1.8.9, described by mcmod.info"
       }
     },
     "VeinMiner": {}

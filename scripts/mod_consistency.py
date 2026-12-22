@@ -4,10 +4,12 @@
 usage: mod_consistency.py [--workspace DIR] [--rev REV] [--stores] [--json FILE] [MOD...]
 
 Reads each mod's committed files at REV (default origin/HEAD, so fetch first) from its clone in the
-workspace. The mods and their known exceptions are in mod-consistency.json, and the shared versions are
-the baseline in mod-fleet.json. A mod fails when:
+workspace. The mods, their known exceptions and the oldest loaders players may use are in
+mod-consistency.json. Minecraft and Java come from the baseline in mod-fleet.json. Every other version is
+the latest release, looked up on each run. A mod fails when:
 
-- gradle.properties has another version than the baseline
+- gradle.properties has another version
+- it does not support both Fabric and NeoForge
 - a production manifest lacks a shared dependency entry or declares another range
 - LICENSE is missing or differs from the shared MIT text, or a manifest names another license
 - shipped code uses reflection in a file without an exception
@@ -37,13 +39,14 @@ import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Mapping, NamedTuple
+from typing import Any, Callable, Mapping, NamedTuple
 
 from mod_fleet import DEFAULT_MANIFEST, parse_properties
 
 CONFIG = Path(__file__).with_name("mod-consistency.json")
 LICENSE_NAME = "MIT"
 LICENSE_FILE = Path(__file__).parent.parent / "LICENSE"
+CONVENTIONS = "MinecraftModConventions"
 LIBRARY = "BrainageLib"
 LIBRARY_ID = "brainagelib"
 LIBRARY_PACKAGE = "io.github.brainage04.brainagelib"
@@ -56,23 +59,23 @@ CURSEFORGE_RELEASE = 1  # FileReleaseType in https://docs.curseforge.com/rest-ap
 
 
 class Version(NamedTuple):
-    """A shared version: its key in the baseline, and the gradle.properties names that hold it."""
+    """The gradle.properties names that hold a shared version, and whether every mod needs one."""
 
-    baseline: str
     names: tuple[str, ...]
     required: bool
 
 
 VERSIONS = {
-    "minecraft": Version("minecraftVersion", ("minecraft_version", "mod.lib.minecraft"), True),
-    "fabric_loader": Version("loaderVersion", ("loader_version", "mod.lib.fabric.loader"), True),
-    "fabric_api": Version("fabricApiVersion", ("fabric_api_version", "mod.lib.fabric.api"), True),
+    "minecraft": Version(("minecraft_version", "mod.lib.minecraft"), True),
+    "fabric_loader": Version(("loader_version", "mod.lib.fabric.loader"), True),
+    "fabric_api": Version(("fabric_api_version", "mod.lib.fabric.api"), True),
     # The manifest's java entry fails when this is missing and the manifest does not name the version itself.
-    "java": Version("javaVersion", ("java_version",), False),
-    "conventions": Version("conventionsVersion", ("minecraftmodconventions_version",), True),
-    "neoforge": Version("neoforgeVersion", ("neoforge_version",), False),
-    "brainagelib": Version("brainagelibVersion", ("brainagelib_version",), False),
+    "java": Version(("java_version",), False),
+    "conventions": Version(("minecraftmodconventions_version",), True),
+    "neoforge": Version(("neoforge_version",), False),
+    "brainagelib": Version(("brainagelib_version",), False),
 }
+LOADERS = ("fabric", "neoforge")
 MOD_VERSION_NAMES = ("mod_version", "mod.meta.version", "version")
 
 TEST_PARTS = frozenset((
@@ -95,12 +98,39 @@ RELEASE_NUMBER = re.compile(r"v?(\d+\.\d+\.\d+)")
 # Both stores hold one file per loader or Minecraft version, such as 1.0.0-neoforge.
 MODRINTH_NUMBER = re.compile(r"(\d+\.\d+\.\d+)(?:[-+].*)?")
 CURSEFORGE_FILE = re.compile(r"-(\d+\.\d+\.\d+)(?:[-+].*)?\.jar$")
+MAVEN_VERSION = re.compile(r"<version>([^<]+)</version>")
 CHANGELOG_VERSION = re.compile(r"^#+\s*\[?v?(\d+\.\d+\.\d+)\b", re.MULTILINE)
 
 
 class Problem(NamedTuple):
     id: str
     message: str
+
+
+class Shared(NamedTuple):
+    """What every mod follows. The Fabric API and NeoForge lists are oldest first and cover every Minecraft version."""
+
+    minecraft: str
+    java: str
+    fabric_loader: str
+    fabric_api: tuple[str, ...]
+    neoforge: tuple[str, ...]
+    conventions: str
+    brainagelib: str
+    minimum_fabric_loader: str
+    minimum_neoforge: str
+
+    def versions(self, minecraft: str) -> dict[str, str | None]:
+        """The version of each kind a mod for this Minecraft version uses. None means there is no release for it."""
+        return {
+            "minecraft": self.minecraft,
+            "fabric_loader": self.fabric_loader,
+            "fabric_api": newest(self.fabric_api, lambda version: version.endswith((f"+{minecraft}", f"-{minecraft}"))),
+            "java": self.java,
+            "conventions": self.conventions,
+            "neoforge": newest(self.neoforge, lambda version: version.startswith(neoforge_prefix(minecraft)) and "-" not in version),
+            "brainagelib": self.brainagelib,
+        }
 
 
 class Releases(NamedTuple):
@@ -145,45 +175,59 @@ def expand(text: str, values: Mapping[str, str]) -> str:
     return PLACEHOLDER.sub(lambda match: values.get(match[1], dotted.get(match[1], match[0])), text)
 
 
+def newest(versions: tuple[str, ...], wanted: Callable[[str], bool]) -> str | None:
+    return next((version for version in reversed(versions) if wanted(version)), None)
+
+
+def neoforge_prefix(minecraft: str) -> str:
+    """NeoForge numbers 1.21.11 as 21.11.x and 26.3 as 26.3.0.x."""
+    parts = minecraft.split(".")
+    length = 3
+    if parts[0] == "1":
+        parts = parts[1:]
+        length = 2
+    return ".".join((parts + ["0"] * length)[:length]) + "."
+
+
 def next_major(version: str) -> str:
     return f"{int(version.split('.')[0]) + 1}.0.0"
 
 
-def version_problems(values: Mapping[str, str], has_neoforge: bool, baseline: Mapping[str, str]) -> list[Problem]:
+def version_problems(values: Mapping[str, str], has_neoforge: bool, shared: Shared) -> list[Problem]:
     problems = []
-    for key, version in VERSIONS.items():
-        expected = baseline[version.baseline]
+    minecraft = first_value(values, VERSIONS["minecraft"].names) or shared.minecraft
+    for key, expected in shared.versions(minecraft).items():
+        version = VERSIONS[key]
         actual = first_value(values, version.names)
-        if actual is None:
-            if version.required or (key == "neoforge" and has_neoforge):
-                problems.append(Problem(f"version.{key}", f"gradle.properties has no {version.names[0]}, expected {expected}"))
-        elif actual != expected:
+        if actual == expected:
+            continue
+        if actual is not None:
             problems.append(Problem(f"version.{key}", f"gradle.properties has {version.names[0]} {actual}, expected {expected}"))
+        elif version.required or (key == "neoforge" and has_neoforge):
+            problems.append(Problem(f"version.{key}", f"gradle.properties has no {version.names[0]}, expected {expected}"))
     return problems
 
 
-def expected_fabric(baseline: Mapping[str, str], uses_library: bool) -> dict[str, str]:
+def expected_fabric(shared: Shared, uses_library: bool) -> dict[str, str]:
     expected = {
-        "fabricloader": f">={baseline['loaderVersion']}",
-        "minecraft": f"~{baseline['minecraftVersion']}",
-        "java": f">={baseline['javaVersion']}",
+        "fabricloader": f">={shared.minimum_fabric_loader}",
+        "minecraft": f"~{shared.minecraft}",
+        "java": f">={shared.java}",
         "fabric-api": "*",
     }
     if uses_library:
-        library = baseline["brainagelibVersion"]
-        expected[LIBRARY_ID] = f">={library} <{next_major(library)}"
+        expected[LIBRARY_ID] = f">={shared.brainagelib} <{next_major(shared.brainagelib)}"
     return expected
 
 
-def expected_neoforge(baseline: Mapping[str, str], uses_library: bool) -> dict[str, str]:
+def expected_neoforge(shared: Shared, uses_library: bool) -> dict[str, str]:
     expected = {
-        "neoforge": f"[{baseline['neoforgeVersion']},)",
+        "neoforge": f"[{shared.minimum_neoforge},)",
         # The conventions plugin computes this range from minecraft_version.
         "minecraft": "${minecraft_version_range}",
     }
     if uses_library:
-        library = baseline["brainagelibVersion"]
-        expected[LIBRARY_ID] = f"[{library},{next_major(library)})"
+        expected[LIBRARY_ID] = f"[{shared.brainagelib},{next_major(shared.brainagelib)})"
     return expected
 
 
@@ -210,13 +254,14 @@ def read_manifests(files: Mapping[str, str], values: Mapping[str, str]) -> dict[
     return manifests
 
 
-def dependency_problems(manifests: Mapping[str, dict[str, Any]], baseline: Mapping[str, str], uses_library: bool) -> list[Problem]:
+def dependency_problems(manifests: Mapping[str, dict[str, Any]], shared: Shared, uses_library: bool) -> list[Problem]:
     if not manifests:
         return [Problem("manifest", "has no fabric.mod.json or neoforge.mods.toml")]
-    problems = []
+    supported = {manifest["loader"] for manifest in manifests.values()}
+    problems = [Problem(f"loader.{loader}", f"has no {loader} edition") for loader in LOADERS if loader not in supported]
     for path, manifest in manifests.items():
         loader = manifest["loader"]
-        expected = (expected_fabric if loader == "fabric" else expected_neoforge)(baseline, uses_library)
+        expected = (expected_fabric if loader == "fabric" else expected_neoforge)(shared, uses_library)
         for dependency, version_range in expected.items():
             actual = manifest["depends"].get(dependency)
             if actual != version_range:
@@ -244,6 +289,17 @@ def license_problems(files: Mapping[str, str], manifests: Mapping[str, dict[str,
 
 def reflection_files(files: Mapping[str, str]) -> list[str]:
     return [path for path, text in files.items() if SHIPPED_SOURCE.search(path) and REFLECTION.search(text)]
+
+
+def code_lines(files: Mapping[str, str]) -> dict[str, int]:
+    """Lines of shipped code that are not blank: written for one loader, or common to all."""
+    lines = {"common": 0, **dict.fromkeys(LOADERS, 0)}
+    for path, text in files.items():
+        if SHIPPED_SOURCE.search(path):
+            folders = path.split("/")[:2]
+            loader = next((loader for loader in LOADERS if loader in folders), "common")
+            lines[loader] += sum(1 for line in text.splitlines() if line.strip())
+    return lines
 
 
 def number(version: str) -> tuple[int, ...]:
@@ -305,7 +361,7 @@ def inspect(
     name: str,
     files: Mapping[str, str],
     exceptions: Mapping[str, str],
-    baseline: Mapping[str, str],
+    shared: Shared,
     shared_license: str,
     releases: Releases | None = None,
 ) -> dict[str, Any]:
@@ -320,8 +376,8 @@ def inspect(
     reflection = reflection_files(files)
     mod_version = first_value(values, MOD_VERSION_NAMES)
     problems = [
-        *version_problems(values, "neoforge" in loaders, baseline),
-        *dependency_problems(manifests, baseline, uses_library),
+        *version_problems(values, "neoforge" in loaders, shared),
+        *dependency_problems(manifests, shared, uses_library),
         *license_problems(files, manifests, shared_license),
         *(Problem(f"reflection.{path}", f"{path} uses reflection") for path in reflection),
     ]
@@ -332,6 +388,7 @@ def inspect(
         "modVersion": mod_version,
         "versions": {key: first_value(values, version.names) for key, version in VERSIONS.items()},
         "loaders": loaders,
+        "codeLines": code_lines(files),
         "manifests": manifests,
         "licenseFirstLine": files.get("LICENSE", "").strip().split("\n", 1)[0] or None,
         "reflection": reflection,
@@ -344,11 +401,15 @@ def inspect(
 
 
 def fetch(url: str) -> Any:
+    return json.loads(fetch_text(url))
+
+
+def fetch_text(url: str) -> str:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-            return json.load(response)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as failure:
+            return response.read().decode("utf-8")
+    except (urllib.error.URLError, TimeoutError) as failure:
         raise ValueError(f"cannot read {url}: {failure}") from failure
 
 
@@ -361,6 +422,27 @@ def github_list(path: str, jq: str) -> frozenset[str]:
     if result.returncode:
         raise ValueError(f"cannot read {path}: {result.stderr.strip()}")
     return release_numbers(result.stdout.splitlines())
+
+
+def read_shared(baseline: Mapping[str, str], minimum: Mapping[str, str], owner: str) -> Shared:
+    loader = next((entry["version"] for entry in fetch("https://meta.fabricmc.net/v2/versions/loader") if entry["stable"]), None)
+    conventions = github_list(f"repos/{owner}/{CONVENTIONS}/tags", ".[].name")
+    library = github_list(f"repos/{owner}/{LIBRARY}/tags", ".[].name")
+    fabric_api = MAVEN_VERSION.findall(fetch_text("https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/maven-metadata.xml"))
+    neoforge = fetch("https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge")["versions"]
+    if not (loader and conventions and library and fabric_api and neoforge):
+        raise ValueError("a version source answered without versions")
+    return Shared(
+        minecraft=baseline["minecraftVersion"],
+        java=baseline["javaVersion"],
+        fabric_loader=loader,
+        fabric_api=tuple(fabric_api),
+        neoforge=tuple(neoforge),
+        conventions=max(conventions, key=number),
+        brainagelib=max(library, key=number),
+        minimum_fabric_loader=minimum["fabric"],
+        minimum_neoforge=minimum["neoforge"],
+    )
 
 
 def modrinth_releases(owner: str) -> dict[str, frozenset[str]]:
@@ -407,13 +489,15 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     fleet = json.loads(DEFAULT_MANIFEST.read_text(encoding="utf-8"))
-    mods = json.loads(CONFIG.read_text(encoding="utf-8"))["mods"]
+    config = json.loads(CONFIG.read_text(encoding="utf-8"))
+    mods = config["mods"]
     unknown = sorted(set(args.mods) - set(mods))
     if unknown:
         parser.error(f"not in {CONFIG.name}: {', '.join(unknown)}")
     owner = fleet["owner"]
     shared_license = LICENSE_FILE.read_text(encoding="utf-8")
     try:
+        shared = read_shared(fleet["baseline"], config["minimum"], owner)
         modrinth = modrinth_releases(owner) if args.stores else {}
         results = []
         for name in args.mods or mods:
@@ -428,9 +512,9 @@ def main(argv: list[str]) -> int:
                     modrinth.get(f"https://github.com/{owner}/{name}".lower()),
                     None if project is None else curseforge_releases(project),
                 )
-            results.append(inspect(name, files, mod.get("exceptions", {}), fleet["baseline"], shared_license, releases))
+            results.append(inspect(name, files, mod.get("exceptions", {}), shared, shared_license, releases))
         if args.json:
-            report = {"generatedAt": datetime.now(UTC).isoformat(timespec="seconds"), "rev": args.rev, "baseline": fleet["baseline"], "mods": results}
+            report = {"generatedAt": datetime.now(UTC).isoformat(timespec="seconds"), "rev": args.rev, "shared": shared.versions(shared.minecraft), "minimum": config["minimum"], "mods": results}
             args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError) as failure:
         print(f"mod_consistency: {failure}", file=sys.stderr)

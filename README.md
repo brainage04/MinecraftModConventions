@@ -4,6 +4,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
+**3.8.7 moves the template and the shared workflows to the latest versions.** Mods build on Fabric Loader 0.20.1, Fabric API 0.170.0+26.3 and NeoForge 26.3.0.119, and players need Fabric Loader 0.19.5 or NeoForge 26.3.0.99 at least. `scripts/conventions-template-ref` names the template commit that pins the workflows at 3.8.7. The new `scripts/mod_consistency.py` compares every mod with the latest versions (see [Mod consistency](#mod-consistency)).
+
 **3.8.6 makes 60 frames a second on a graphics card the default recording rate.** A game capture on a card records at 60 fps by default, and the recorder's virtual display stays at 30 fps and rejects a higher explicit rate. `ShowcaseStandard.SHOWCASE_FPS` and `scripts/verify_recording.py` expect 60. On Linux, an unconfigured game capture starts `offscreen` on the card, with no window on any screen. `checkFilmSettings` fails the build on unexplained writes to locked film settings, and the gallery preset, `scripts/gallery_check.py` and `scripts/showcase_pregen.py` cover gallery captures. `NPCAddons` leaves the managed mod fleet.
 
 **3.8.5 unifies the showcase and delta films and trims the production source.** Showcase recordings share one standard (HUD scale, performance overlay, GPU diagnostics and an opt-in unique-FPS gate through `GTR_RECORDING_MIN_UNIQUE_FPS`), and `scripts/delta_film.py` reviews delta films with content-addressed approvals, a shared approval lock and OSError guards around lock setup and rollback. Production comments and duplicated quality source checks (the Fleet Bloat cleanup) are cut.
@@ -1047,13 +1049,13 @@ Self-hosted runners keep their work tree between jobs, so every reusable workflo
 
 ## Mod consistency
 
-`scripts/mod_consistency.py` compares every published mod with the shared versions, dependency entries and license, and fails on reflection in shipped code. With `--stores` it also checks that the next version skips no number and that GitHub, Modrinth and CurseForge have the same releases.
+`scripts/mod_consistency.py` compares every published mod with the shared versions, dependency entries and license, and fails on reflection in shipped code or a missing Fabric or NeoForge edition. With `--stores` it also checks that the next version skips no number and that GitHub, Modrinth and CurseForge have the same releases.
 
 ```shell
 ./scripts/mod_consistency.py [--rev HEAD] [--stores] [--json report.json] [mod...]
 ```
 
-It reads the committed files at `origin/HEAD` of the clones beside this one, so fetch them first. The shared versions are the `baseline` in `scripts/mod-fleet.json`. The mods and their known exceptions, each with a reason, are in `scripts/mod-consistency.json`. An exception that no longer matches anything fails too.
+It reads the committed files at `origin/HEAD` of the clones beside this one, so fetch them first. Minecraft and Java come from the `baseline` in `scripts/mod-fleet.json`. Fabric Loader, Fabric API, NeoForge, MinecraftModConventions and BrainageLib must be the latest release, which each run looks up. The mods, their known exceptions with a reason each, and the oldest loaders players may use are in `scripts/mod-consistency.json`. An exception that no longer matches anything fails too.
 
 ## Fleet audit
 

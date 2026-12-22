@@ -8,24 +8,26 @@ from pathlib import Path
 from unittest import mock
 
 import mod_consistency
-from mod_consistency import Releases
+from mod_consistency import Releases, Shared
 
-BASELINE = {
-    "minecraftVersion": "26.3",
-    "loaderVersion": "0.19.5",
-    "fabricApiVersion": "0.165.0+26.3",
-    "javaVersion": "25",
-    "conventionsVersion": "3.8.5",
-    "neoforgeVersion": "26.3.0.99",
-    "brainagelibVersion": "3.0.0",
-}
+SHARED = Shared(
+    minecraft="26.3",
+    java="25",
+    fabric_loader="0.20.1",
+    fabric_api=("0.141.6+1.21.11", "0.141.7+1.21.11", "0.18.0+build.387-1.16.1", "0.169.0+26.3", "0.170.0+26.3", "0.171.0+26.4"),
+    neoforge=("21.11.48", "26.3.0.118", "26.3.0.119", "26.3.0.120-beta", "26.4.0.1"),
+    conventions="3.8.7",
+    brainagelib="3.0.0",
+    minimum_fabric_loader="0.19.5",
+    minimum_neoforge="26.3.0.99",
+)
 LICENSE = "Copyright 2026 brainage04\n\nPermission is hereby granted"
 PROPERTIES = """minecraft_version=26.3
-loader_version=0.19.5
+loader_version=0.20.1
 java_version=25
-fabric_api_version=0.165.0+26.3
-minecraftmodconventions_version=3.8.5
-neoforge_version=26.3.0.99
+fabric_api_version=0.170.0+26.3
+minecraftmodconventions_version=3.8.7
+neoforge_version=26.3.0.119
 brainagelib_version=3.0.0
 mod_version=1.0.0
 """
@@ -35,7 +37,7 @@ JAVA_PATH = "common/src/main/java/Mod.java"
 FABRIC = json.dumps({
     "license": "MIT",
     "depends": {
-        "fabricloader": ">=${loader_version}",
+        "fabricloader": ">=0.19.5",
         "minecraft": "~${minecraft_version}",
         "java": ">=${java_version}",
         "fabric-api": "*",
@@ -46,7 +48,7 @@ NEOFORGE = """license="MIT"
 [[dependencies.mod]]
 modId="neoforge"
 type="required"
-versionRange="[${neoforge_version},)"
+versionRange="[26.3.0.99,)"
 [[dependencies.mod]]
 modId="minecraft"
 type="required"
@@ -67,7 +69,7 @@ FILES = {
 
 def problems(changes: dict[str, str | None] = {}, exceptions: dict[str, str] = {}, releases: Releases | None = None) -> list[str]:
     files = {path: text for path, text in {**FILES, **changes}.items() if text is not None}
-    result = mod_consistency.inspect("Mod", files, exceptions, BASELINE, LICENSE, releases)
+    result = mod_consistency.inspect("Mod", files, exceptions, SHARED, LICENSE, releases)
     return [problem["id"] for problem in result["problems"]]
 
 
@@ -85,10 +87,10 @@ class RepoTest(unittest.TestCase):
         self.assertEqual([], problems())
 
     def test_every_shared_version_is_compared(self) -> None:
-        for key, version in mod_consistency.VERSIONS.items():
+        for key, expected in SHARED.versions("26.3").items():
             with self.subTest(key):
-                name = version.names[0]
-                line = f"{name}={BASELINE[version.baseline]}"
+                name = mod_consistency.VERSIONS[key].names[0]
+                line = f"{name}={expected}"
                 self.assertIn(line, PROPERTIES)
                 self.assertIn(f"version.{key}", problems({"gradle.properties": PROPERTIES.replace(line, f"{name}=0.0.1")}))
 
@@ -100,24 +102,36 @@ class RepoTest(unittest.TestCase):
                 self.assertIn(f"version.{key}", problems({"gradle.properties": properties}))
 
     def test_a_mod_without_neoforge_needs_no_neoforge_version(self) -> None:
-        properties = PROPERTIES.replace("neoforge_version=26.3.0.99\n", "")
-        self.assertEqual([], problems({"gradle.properties": properties, NEOFORGE_PATH: None}))
+        properties = PROPERTIES.replace("neoforge_version=26.3.0.119\n", "")
+        self.assertEqual(["loader.neoforge"], problems({"gradle.properties": properties, NEOFORGE_PATH: None}))
+
+    def test_an_older_minecraft_version_uses_its_own_latest_releases(self) -> None:
+        for minecraft, fabric_api, neoforge in (
+            ("1.21.11", "0.141.7+1.21.11", "21.11.48"), ("1.16.1", "0.18.0+build.387-1.16.1", None), ("26.3", "0.170.0+26.3", "26.3.0.119"),
+        ):
+            with self.subTest(minecraft):
+                versions = SHARED.versions(minecraft)
+                self.assertEqual((fabric_api, neoforge), (versions["fabric_api"], versions["neoforge"]))
+
+    def test_neoforge_prefixes(self) -> None:
+        for minecraft, prefix in (("1.21", "21.0."), ("1.21.1", "21.1."), ("26.3", "26.3.0."), ("26.1.2", "26.1.2.")):
+            self.assertEqual(prefix, mod_consistency.neoforge_prefix(minecraft))
 
     def test_buildtools_property_names_are_read(self) -> None:
-        properties = "mod.lib.minecraft=26.3\nmod.lib.fabric.loader=0.19.5\nmod.lib.fabric.api=0.165.0+26.3\nminecraftmodconventions_version=3.8.5\n"
+        properties = "mod.lib.minecraft=26.3\nmod.lib.fabric.loader=0.20.1\nmod.lib.fabric.api=0.170.0+26.3\nminecraftmodconventions_version=3.8.7\n"
         fabric = json.dumps({"license": "MIT", "depends": {
-            "fabricloader": ">=${lib_fabric_loader}", "minecraft": "~${lib_minecraft}", "java": ">=25", "fabric-api": "*"}})
-        self.assertEqual([], problems({"gradle.properties": properties, FABRIC_PATH: fabric, NEOFORGE_PATH: None, JAVA_PATH: None}))
+            "fabricloader": ">=0.19.5", "minecraft": "~${lib_minecraft}", "java": ">=25", "fabric-api": "*"}})
+        self.assertEqual(["loader.neoforge"], problems({"gradle.properties": properties, FABRIC_PATH: fabric, NEOFORGE_PATH: None, JAVA_PATH: None}))
 
     def test_every_missing_or_differing_dependency_fails(self) -> None:
-        for dependency in mod_consistency.expected_fabric(BASELINE, True):
+        for dependency in mod_consistency.expected_fabric(SHARED, True):
             with self.subTest(dependency):
                 manifest = json.loads(FABRIC)
                 manifest["depends"][dependency] = ">=0.0.1"
                 self.assertEqual([f"depends.fabric.{dependency}"], problems({FABRIC_PATH: json.dumps(manifest)}))
                 del manifest["depends"][dependency]
                 self.assertEqual([f"depends.fabric.{dependency}"], problems({FABRIC_PATH: json.dumps(manifest)}))
-        for dependency in mod_consistency.expected_neoforge(BASELINE, True):
+        for dependency in mod_consistency.expected_neoforge(SHARED, True):
             with self.subTest(dependency):
                 before, entry = NEOFORGE.split(f'modId="{dependency}"\n')
                 optional = before + f'modId="{dependency}"\n' + entry.replace('type="required"', 'type="optional"', 1)
@@ -151,8 +165,8 @@ class RepoTest(unittest.TestCase):
 
     def test_an_exception_covers_its_id_and_the_ids_below_it(self) -> None:
         old = {"gradle.properties": PROPERTIES.replace("minecraft_version=26.3", "minecraft_version=1.16.1")}
-        self.assertEqual(["version.minecraft", "depends.fabric.minecraft"], problems(old))
-        self.assertEqual([], problems(old, {"version.minecraft": "old", "depends.fabric": "old"}))
+        self.assertIn("version.minecraft", problems(old))
+        self.assertEqual([], problems(old, {"version": "old", "depends.fabric": "old"}))
 
     def test_an_exception_that_matches_nothing_fails(self) -> None:
         self.assertEqual(["license.text"], problems(exceptions={"license.text": "fork"}))
@@ -160,6 +174,34 @@ class RepoTest(unittest.TestCase):
     def test_release_exceptions_are_only_judged_with_the_stores(self) -> None:
         self.assertEqual([], problems(exceptions={"release.first": "library"}))
         self.assertEqual(["release.first"], problems(exceptions={"release.first": "library"}, releases=releases()))
+
+
+class LoaderCodeTest(unittest.TestCase):
+    def test_counts_lines_per_loader(self) -> None:
+        lines = mod_consistency.code_lines({
+            "common/src/main/java/A.java": "a\n\nb\n",
+            "fabric/src/main/java/B.java": "a\n",
+            "src/neoforge/java/C.java": "a\nb\nc\n",
+            "src/main/java/fabric/D.java": "a\n",
+        })
+        self.assertEqual({"common": 3, "fabric": 1, "neoforge": 3}, lines)
+
+
+class SharedTest(unittest.TestCase):
+    def test_reads_the_newest_release_of_each(self) -> None:
+        loaders = [{"version": "0.21.0", "stable": False}, {"version": "0.20.1", "stable": True}, {"version": "0.19.5", "stable": True}]
+        with (
+            mock.patch.object(mod_consistency, "fetch", side_effect=[loaders, {"versions": ["26.3.0.119"]}]),
+            mock.patch.object(mod_consistency, "fetch_text", return_value="<version>0.169.0+26.3</version><version>0.170.0+26.3</version>"),
+            mock.patch.object(mod_consistency, "github_list", side_effect=[{"3.8.9", "3.8.10"}, {"2.2.0", "3.0.0"}]),
+        ):
+            shared = mod_consistency.read_shared(
+                {"minecraftVersion": "26.3", "javaVersion": "25"}, {"fabric": "0.19.5", "neoforge": "26.3.0.99"}, "brainage04")
+        self.assertEqual(
+            {"minecraft": "26.3", "fabric_loader": "0.20.1", "fabric_api": "0.170.0+26.3", "java": "25",
+             "conventions": "3.8.10", "neoforge": "26.3.0.119", "brainagelib": "3.0.0"},
+            shared.versions("26.3"),
+        )
 
 
 class ReleaseTest(unittest.TestCase):
