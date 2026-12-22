@@ -765,7 +765,7 @@ To take the pictures, check out MinecraftModConventions beside the mod and set:
 
 - `GALLERY_ASSETS`: a directory with `mods/` (Iris, Sodium and Voxy) and `shaderpacks/`.
 - `GALLERY_SHADER`: the shader pack's filename.
-- `GALLERY_WORLDS`: the pregeneration output directory.
+- `GALLERY_WORLDS`: the pregeneration output directory. The server starts from a copy of that world, so every run has the same trees and caves.
 - `GALLERY_ROSTER`: the absolute path of the roster JSON with the owner's and friends' names, UUIDs and signed skins.
 
 Then run this from the mod checkout on a headless gamescope display:

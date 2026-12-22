@@ -2,6 +2,8 @@ package io.github.brainage04.minecraftmodconventions;
 
 import com.mojang.authlib.GameProfile;
 import io.github.brainage04.minecraftmodconventions.mixin.PlayerInfoAccessor;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
@@ -48,6 +50,7 @@ import java.util.ServiceLoader;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.apache.commons.io.FileUtils;
 
 /**
  * Takes a mod's store pictures in the generated world and with the player skins that
@@ -105,7 +108,10 @@ public final class NaturalGallery {
         applyOptions(context);
         try (TestDedicatedServerContext server = context.worldBuilder()
                 .setUseConsistentSettings(false)
-                .adjustSettings(state -> naturalWorld(state, seed, difficulty))
+                .adjustSettings(state -> {
+                    naturalWorld(state, seed, difficulty);
+                    copyPregenerated(Path.of(property("gallery.region")).getParent());
+                })
                 .createServer(serverProperties(seed, difficulty))) {
             server.runOnServer(minecraftServer -> prepareServer(minecraftServer, seed, roster, prepare));
             NaturalGallery gallery = new NaturalGallery(context, server, roster);
@@ -372,6 +378,21 @@ public final class NaturalGallery {
         state.setSeed(seed);
         state.setGenerateStructures(true);
         state.setDifficulty(difficulty);
+    }
+
+    /**
+     * Trees and pools depend on the order chunks generate in, so a new world differs from run to run. The test
+     * framework has just deleted the old world, and starts the server after this.
+     */
+    private static void copyPregenerated(Path overworld) {
+        Path world = Path.of("world", "dimensions", "minecraft", "overworld");
+        try {
+            for (String kind : List.of("region", "entities", "poi")) {
+                FileUtils.copyDirectory(overworld.resolve(kind).toFile(), world.resolve(kind).toFile());
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Failed to copy the pregenerated world " + overworld, exception);
+        }
     }
 
     private static Properties serverProperties(String seed, Difficulty difficulty) {
