@@ -17,8 +17,8 @@ public final class ClientGameTestCrafting {
     private static final int SLOT_CENTRE = 8;
     private static final int TICKS_PER_CELL = 2;
     private static final int FEWEST_GLIDE_TICKS = 2;
-    private static final int MOST_GLIDE_TICKS = 5;
-    private static final float GLIDE_PER_TICK = 24.0F;
+    private static final int MOST_GLIDE_TICKS = 3;
+    private static final float GLIDE_PER_TICK = 36.0F;
     /** Where a drag presses, off the slot's centre, so the first move stays in that slot and counts it. */
     private static final int DRAG_START_OFFSET = 4;
 
