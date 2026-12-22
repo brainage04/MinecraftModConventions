@@ -37,7 +37,7 @@ class CursorPathTest {
             Set<Integer> filled = new HashSet<>();
             for (CraftingPlan.Move move : CraftingPlan.of(recipe)) {
                 if (move.drag()) {
-                    CursorPath drag = new CursorPath(
+                    CursorPath drag = CursorPath.smooth(
                             move.path().stream().map(CursorPathTest::centre).toList(),
                             TICKS_PER_CELL * move.path().size());
                     Set<Integer> entered = new HashSet<>();
@@ -53,6 +53,14 @@ class CursorPathTest {
                 filled.addAll(move.targets());
             }
         }
+    }
+
+    @Test
+    void aDragThatTurnsBackOverTheCentreGetsMoreTicksAndAStraightOneDoesNot() {
+        List<Vec2> turning = List.of(2, 5, 4, 5, 8, 5, 6).stream().map(CursorPathTest::centre).toList();
+        assertEquals(15, CursorPath.smooth(turning, 14).ticks());
+        List<Vec2> straight = List.of(1, 2, 3).stream().map(CursorPathTest::centre).toList();
+        assertEquals(6, CursorPath.smooth(straight, 6).ticks());
     }
 
     private static Vec2 centre(int cell) {

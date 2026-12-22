@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.world.phys.Vec2;
 
 import java.util.List;
@@ -9,11 +10,39 @@ import java.util.List;
  * a tick and the drawn arrow on every frame, so both are always on the same curve.
  */
 record CursorPath(List<Vec2> points, int ticks) {
+    private static final int FRAMES_PER_TICK = ShowcaseStandard.SHOWCASE_FPS / SharedConstants.TICKS_PER_SECOND;
+    /** The most the speed may change between two frames, in GUI pixels: 8 pixels of a 1080p video. */
+    private static final float SMOOTHEST_CHANGE = 8.0F / ShowcaseStandard.SHOWCASE_GUI_SCALE;
+
     CursorPath {
         if (points.size() < 2 || ticks < 1) {
             throw new IllegalArgumentException("A cursor move needs two points and a tick: " + points + ", " + ticks);
         }
         points = List.copyOf(points);
+    }
+
+    /** The move through {@code points} in the fewest ticks, from {@code fewestTicks}, that looks smooth. */
+    static CursorPath smooth(List<Vec2> points, int fewestTicks) {
+        CursorPath path = new CursorPath(points, fewestTicks);
+        while (path.largestSpeedChange() > SMOOTHEST_CHANGE) {
+            path = new CursorPath(points, path.ticks + 1);
+        }
+        return path;
+    }
+
+    float largestSpeedChange() {
+        int frames = this.ticks * FRAMES_PER_TICK;
+        Vec2 last = this.at(0.0F);
+        float speed = 0.0F;
+        float largest = 0.0F;
+        for (int frame = 1; frame <= frames; frame++) {
+            Vec2 next = this.at((float) frame / frames);
+            float moved = (float) Math.sqrt(next.distanceToSqr(last));
+            largest = Math.max(largest, Math.abs(moved - speed));
+            speed = moved;
+            last = next;
+        }
+        return Math.max(largest, speed);
     }
 
     /** The place after {@code share} of the move's time, on a Catmull-Rom curve through the points. */
