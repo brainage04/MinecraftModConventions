@@ -1200,6 +1200,9 @@ class FrozenRunTest(unittest.TestCase):
     def test_a_cursor_that_creeps_through_an_identical_run_is_not_frozen(self):
         self.assertEqual(self.check(self.run_of(30), cursor=self.cursor(1.5)), [])
 
+    def test_the_cursor_is_rounded_to_a_pixel_as_the_game_draws_it(self):
+        self.assertEqual(flipbook.drawn_pixel({"x": 2.5, "y": 3.5}), (3, 4))
+
     def test_a_cursor_that_rests_too_long_or_jumps_unseen_is_still_frozen(self):
         self.assertEqual(len(self.check(self.run_of(30), cursor=self.cursor(0.0))), 1)
         self.assertEqual(len(self.check(self.run_of(30), cursor=self.cursor(1.5, last=20))), 1)

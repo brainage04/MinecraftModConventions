@@ -117,8 +117,8 @@ CAP_ZOOM = 2
 RULE_FAILURE_STATUS = 3
 MAX_FROZEN_FRAMES = 15
 HOLD_SLACK_FRAMES = 2
-# The longest step of the menu cursor, in video pixels, that leaves two pictures "identical" (REPEAT_DIFF): 4.2 in the
-# take of 22 Dec 2026, at the slow end of a drag. A longer step that changes no picture is a frozen recording.
+# The menu cursor is small, so a step of a few video pixels, as at the slow end of a drag, leaves two pictures
+# "identical" (REPEAT_DIFF). A longer step that changes no picture is a frozen recording.
 UNSEEN_CURSOR_STEP = 5.0
 STAGE_TAIL_MS = 200
 # A film that marks no stage has each caption's time on screen as a stage, named by the caption's first characters.
@@ -911,11 +911,16 @@ def holds_from(events) -> list:
     return holds
 
 
+def drawn_pixel(cursor) -> tuple:
+    """The whole pixel RecordingCursor draws the arrow at: Java's Math.round, which rounds a half up."""
+    return math.floor(cursor["x"] + 0.5), math.floor(cursor["y"] + 0.5)
+
+
 def unseen_cursor_moves(events) -> list:
     """The time of every frame that moves the cursor to another pixel, too near to change the picture's numbers."""
     cursors = [e for e in events if e["event"] == "cursor"]
     return [b["time_millis"] for a, b in zip(cursors, cursors[1:])
-            if (round(a["x"]), round(a["y"])) != (round(b["x"]), round(b["y"]))
+            if drawn_pixel(a) != drawn_pixel(b)
             and math.dist((a["x"], a["y"]), (b["x"], b["y"])) <= UNSEEN_CURSOR_STEP]
 
 
