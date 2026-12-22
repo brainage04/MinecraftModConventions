@@ -80,7 +80,7 @@ SAMPLE_THRESHOLD = 1.0
 # What --only accepts. The other rows in the diff are reported and never written to an existing project.
 WRITABLE_FIELDS = (
     "name", "slug", "summary", "description", "icon", "primary_category_id", "sub_category_ids",
-    "links", "wiki_url", "gallery",
+    "links", "wiki_url", "source", "gallery",
 )
 IMAGE_FIELDS = {"icon", "gallery"}
 CONFIG_KEYS = {
@@ -547,17 +547,11 @@ def desired_project_from_repo(
         source = {
             "sourceHost": GITHUB_SOURCE_HOST,
             "sourceHostUrl": github_url(source_url),
-            "packagerMode": 1,
-            "cfSourceRepoType": 1,
-            "repoToRestoreRawName": None,
         }
     else:
         source = {
             "sourceHost": NO_SOURCE_HOST,
             "sourceHostUrl": None,
-            "packagerMode": 1,
-            "cfSourceRepoType": 1,
-            "repoToRestoreRawName": None,
         }
 
     icon_relative = curseforge_config.get("icon", "docs/icon/icon.png")
@@ -842,7 +836,7 @@ def save_project_body(
     """The PUT body for these fields. The details section always carries the live value of every other field."""
     project = live.raw_project
     body: dict[str, Any] = {}
-    if fields - {"description", "gallery"}:
+    if fields - {"description", "source", "gallery"}:
 
         def pick(name: str) -> Any:
             return getattr(desired if name in fields else live, name)
@@ -868,6 +862,14 @@ def save_project_body(
         body["description"] = {
             "description": desired.description,
             "descriptionType": desired.description_type,
+        }
+    if "source" in fields:
+        body["source"] = {
+            "sourceHost": desired.source["sourceHost"],
+            "sourceHostUrl": desired.source["sourceHostUrl"],
+            "packagerMode": live.source["packagerMode"],
+            "cfSourceRepoType": live.source["sourceRepoType"],
+            "repoToRestoreRawName": None,
         }
     return body
 
@@ -951,7 +953,7 @@ def live_from_recorded(responses: dict[str, Any]) -> LiveProject:
     source = _expect_object(
         responses.get("source"),
         "/_api/project-source/source/<id>",
-        ("sourceHost",),
+        ("sourceHost", "sourceHostUrl", "packagerMode", "sourceRepoType"),
     )
     gallery = _expect_list(responses.get("gallery"), "/_api/image-attachments/<id>")
     for item in gallery:
@@ -1167,8 +1169,10 @@ def _unsaved(sent: dict[str, Any], live: LiveProject, avatar_checked_as_image: b
 def _changed_outside_save(before: LiveProject, live: LiveProject, sent: dict[str, Any], retitled: set[int]) -> list[str]:
     def snapshot(page: LiveProject) -> dict[str, Any]:
         values: dict[str, Any] = {
-            name: getattr(page, name) for name in ("license_id", "license_body", "allow_distribution", "source")
+            name: getattr(page, name) for name in ("license_id", "license_body", "allow_distribution")
         }
+        if "source" not in sent:
+            values["source"] = page.source
         if "description" not in sent:
             values |= {"description": page.description, "description_type": page.description_type}
         if "details" not in sent:

@@ -153,6 +153,8 @@ class FakeCurseForge:
                 self.page["social"]["links"] = new
             elif key not in self.dropped:
                 self.page["project"][key] = new
+        if "source" in value:
+            self.page["source"] |= {key: value["source"][key] for key in ("sourceHost", "sourceHostUrl")}
         if "description" in value:
             self.page["description"] = {
                 "Description": value["description"]["description"],
@@ -221,9 +223,7 @@ class CurseForgeSyncTest(unittest.TestCase):
         text = self.run_command(site, str(make_repo(self.tmp / "mod")), "--dry-run")
         self.assertIn("slug: live samplemod -> desired sample-mod [changed]", text)
         self.assertIn("only on CurseForge, never deleted here: old.png", text)
-        self.assertIn("source: live", text)
-        self.assertIn("[differs, not written by this command]", text)
-        self.assertIn("Would write: description, gallery, links, slug, sub_category_ids, summary, wiki_url", text)
+        self.assertIn("Would write: description, gallery, links, slug, source, sub_category_ids, summary, wiki_url", text)
         self.assertEqual(site.writes, [])
 
     def test_update_writes_every_changed_field_and_deletes_nothing(self) -> None:
@@ -235,7 +235,6 @@ class CurseForgeSyncTest(unittest.TestCase):
         details = site.writes[0][2]["details"]
         self.assertEqual((details["unlisted"], details["allowComments"]), (True, True))
         self.assertNotIn("license", site.writes[0][2])
-        self.assertNotIn("source", site.writes[0][2])
 
     def test_only_keeps_the_live_value_of_other_fields(self) -> None:
         site = FakeCurseForge()
@@ -243,6 +242,20 @@ class CurseForgeSyncTest(unittest.TestCase):
         ((_method, _path, body),) = site.writes
         self.assertEqual(list(body), ["details"])
         self.assertEqual((body["details"]["slug"], body["details"]["summary"]), ("sample-mod", "Old summary"))
+
+    def test_source_link_keeps_the_packager_off(self) -> None:
+        site = FakeCurseForge()
+        self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "source")
+        ((_method, _path, body),) = site.writes
+        self.assertEqual(
+            body,
+            {
+                "source": {
+                    "sourceHost": 3, "sourceHostUrl": "https://github.com/example/samplemod", "packagerMode": 1,
+                    "cfSourceRepoType": 1, "repoToRestoreRawName": None,
+                }
+            },
+        )
 
     def test_save_that_curseforge_did_not_keep_fails(self) -> None:
         site = FakeCurseForge(dropped=("slug",))
