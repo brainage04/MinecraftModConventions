@@ -301,11 +301,13 @@ class CurseForgeSyncTest(unittest.TestCase):
         projects = recorded_live()["projects"]
         for project in projects:
             project["classId"] = 12
-        desired = curseforge_sync.desired_project_from_repo(make_repo(self.tmp / "mod"))
-        self.assertIsNone(curseforge_sync.find_project_id(projects, desired))
-        desired.project_id = 123456
+        site = FakeCurseForge(projects=projects)
+        repo = str(make_repo(self.tmp / "mod"))
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "No CurseForge project matches"):
+            self.run_command(site, repo)
         with self.assertRaisesRegex(curseforge_sync.SyncError, "not a Minecraft mod"):
-            curseforge_sync.find_project_id(projects, desired)
+            self.run_command(site, repo, "--project-id", "123456")
+        self.assertEqual(json.loads(self.run_command(site, "--export-json"))["projects"], [])
 
     def test_gallery_refuses_files_outside_the_repo_and_repeated_names(self) -> None:
         write(self.tmp / "private.png", png_bytes(8, 8, (1, 2, 3, 255)))
@@ -318,6 +320,12 @@ class CurseForgeSyncTest(unittest.TestCase):
         write(repeated / "gallery/other/pic.png", png_bytes(8, 8, (1, 2, 3, 255)))
         with self.assertRaisesRegex(curseforge_sync.SyncError, "different file names"):
             curseforge_sync.desired_project_from_repo(repeated)
+
+    def test_gallery_image_over_the_upload_limit_is_refused(self) -> None:
+        repo = make_repo(self.tmp / "mod")
+        write(repo / "gallery/pic.png", b"\x00" * (curseforge_sync.GALLERY_MAX_BYTES + 1))
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "gallery/pic.png is 2097153"):
+            curseforge_sync.desired_project_from_repo(repo)
 
     def test_category_overrides_go_together(self) -> None:
         repo = make_repo(self.tmp / "mod", curseforge_config={"sub_category_ids": [414]})
@@ -371,6 +379,47 @@ class CurseForgeSyncTest(unittest.TestCase):
         del site.page["project"]["summary"]
         with self.assertRaisesRegex(curseforge_sync.EndpointShapeError, "missing summary"):
             self.run_command(site, str(make_repo(self.tmp / "mod")), "--dry-run")
+
+    def test_a_slug_held_by_another_project_stops_the_command(self) -> None:
+        site = FakeCurseForge()
+        repo = make_repo(self.tmp / "mod")
+        properties = repo / "gradle.properties"
+        properties.write_text(properties.read_text().replace("project_slug=sample-mod", "project_slug=other-mod"))
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "123456, 654321 match"):
+            self.run_command(site, str(repo))
+        self.assertEqual(site.writes, [])
+
+    def test_a_changed_caption_edits_the_image_instead_of_uploading_it_again(self) -> None:
+        site = FakeCurseForge()
+        config = {"gallery": [{"path": "gallery/pic.png", "title": "New title", "description": "New text"}]}
+        repo = make_repo(self.tmp / "mod", curseforge_config=config)
+        site.images[site.page["gallery"][0]["url"]] = (repo / "gallery/pic.png").read_bytes()
+        self.run_command(site, str(repo), "--only", "gallery")
+        ((method, path, value),) = site.writes
+        self.assertEqual((method, path, value["id"], value["title"]), ("PUT", "/_api/image-attachments/123456", 77, "New title"))
+
+    def test_a_save_that_changes_the_licence_fails(self) -> None:
+        site = FakeCurseForge()
+        original = site.json_request
+
+        def save(method: str, path: str, value: dict) -> dict:
+            site.page["license"]["allowDistribution"] = False
+            return original(method, path, value)
+
+        site.json_request = save
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "allow_distribution: has false, was true"):
+            self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "summary")
+
+    def test_creation_fails_when_a_sent_setting_was_not_kept(self) -> None:
+        site = FakeCurseForge(projects=[])
+        site.page["license"]["licenseId"] = 1
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "was created with"):
+            self.run_command(site, str(make_repo(self.tmp / "mod")), "--create")
+
+    def test_distribution_must_be_a_boolean(self) -> None:
+        repo = make_repo(self.tmp / "mod", curseforge_config={"allow_distribution": "false"})
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "true or false"):
+            curseforge_sync.desired_project_from_repo(repo)
 
     def test_find_project_id_by_id_slug_and_normalized_name(self) -> None:
         projects = recorded_live()["projects"]
@@ -432,6 +481,7 @@ class ChromeSessionTest(unittest.TestCase):
                 self.send_response(302)
                 self.send_header("Location", "/elsewhere")
                 self.end_headers()
+                self.wfile.write(b"echo long-enough-secret")
 
             def log_message(self, *_args: object) -> None:
                 pass
@@ -441,13 +491,14 @@ class ChromeSessionTest(unittest.TestCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
         self.database(
-            [(".curseforge.com", "a", b"one"), ("authors.curseforge.com", "b", b"two"),
+            [(".curseforge.com", "a", b"one"), ("authors.curseforge.com", "b", b"long-enough-secret"),
              ("sso.curseforge.com", "c", b"three"), (".example.com", "d", b"four")]
         )
         with mock.patch.object(curseforge_session, "AUTHOR_ORIGIN", f"http://127.0.0.1:{server.server_port}"):
             result = curseforge_session.ChromeSession(self.profile).request("GET", "/_api/projects")
-        self.assertEqual(seen, [("/_api/projects", "a=one; b=two")])
+        self.assertEqual(seen, [("/_api/projects", "a=one; b=long-enough-secret")])
         self.assertEqual((result["status"], result["url"]), (302, "/elsewhere"))
+        self.assertEqual(result["text"], "echo [cookie]")
 
     def test_errors_never_contain_the_cookie(self) -> None:
         for rows, password, expected in (

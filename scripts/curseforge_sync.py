@@ -36,6 +36,9 @@ GAME_ID = 432
 CLASS_ID = 6
 MARKDOWN_DESCRIPTION_TYPE = 5
 AVATAR_MAX_BYTES = 102400
+# GET /_api/image-attachments/validation-settings on 2026-12-22.
+GALLERY_MAX_BYTES = 2_097_152
+GALLERY_MAX_FILES = 20
 IMAGE_CONTENT_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -58,7 +61,7 @@ PROJECT_STATUS = {
 # new slug for at least 14 minutes after a save.
 DETAIL_READS = 6
 REREAD_DEADLINE_SECONDS = 300
-REREAD_INTERVAL_SECONDS = 5
+REREAD_INTERVAL_SECONDS = 30
 # CurseForge's origin answers some reads with a 502 whose body says to wait 60 seconds.
 ORIGIN_ERRORS = {502, 503, 504}
 ORIGIN_ERROR_WAIT_SECONDS = 60
@@ -442,6 +445,14 @@ def _gallery_items(repo: Path, config: dict[str, Any]) -> list[DesiredGalleryIte
 
 def _gallery_from_config(repo: Path, config: dict[str, Any]) -> list[DesiredGalleryItem]:
     items = _gallery_items(repo, config)
+    if len(items) > GALLERY_MAX_FILES:
+        raise SyncError(f"CurseForge takes at most {GALLERY_MAX_FILES} gallery images, the repo has {len(items)}")
+    for item in items:
+        if len(item.content) > GALLERY_MAX_BYTES:
+            raise SyncError(
+                f"CurseForge takes gallery images of at most {GALLERY_MAX_BYTES} bytes; "
+                f"{item.path.relative_to(repo.resolve())} is {len(item.content)}"
+            )
     names = [item.path.name for item in items]
     if len(set(names)) != len(names):
         raise SyncError("gallery images need different file names, because CurseForge titles an upload with its file name")
@@ -510,7 +521,9 @@ def desired_project_from_repo(
         else to_curseforge_license(fabric_mod.get("license"))
     )
     license_body = str(curseforge_config.get("license_body", ""))
-    allow_distribution = bool(curseforge_config.get("allow_distribution", True))
+    allow_distribution = curseforge_config.get("allow_distribution", True)
+    if not isinstance(allow_distribution, bool):
+        raise SyncError(f"allow_distribution must be true or false in {config_path}")
 
     contact = fabric_mod.get("contact") if isinstance(fabric_mod.get("contact"), dict) else {}
     github_default = f"https://github.com/{repo_slug}" if REPO_PATTERN.fullmatch(repo_slug) else ""
@@ -742,45 +755,55 @@ def diff_project(
 
     live_gallery_titles = [str(item.get("title", "")) for item in live.gallery]
     desired_gallery_titles = [item.title for item in desired.gallery]
-    missing, extra = match_gallery(desired, live, live_gallery_images)
-    gallery_note = "; ".join(
-        ([f"add {', '.join(item.title for item in missing)}"] if missing else [])
-        + ([f"only on CurseForge, never deleted here: {', '.join(extra)}"] if extra else [])
-    )
+    gallery_plan = plan_gallery(desired, live, live_gallery_images)
     rows.append(
         DiffRow(
             "gallery",
             live_gallery_titles,
             desired_gallery_titles,
-            bool(missing),
-            gallery_note,
+            bool(gallery_plan.missing or gallery_plan.retitled),
+            gallery_plan.note,
         )
     )
     return rows
 
 
-def match_gallery(
-    desired: DesiredProject, live: LiveProject, live_images: dict[int, bytes]
-) -> tuple[list[DesiredGalleryItem], list[str]]:
-    """Returns the repo images missing from the page, and the titles of page images the repo lacks."""
-    remaining = list(live.gallery)
-    missing: list[DesiredGalleryItem] = []
-    for item in desired.gallery:
-        match = next(
-            (
-                candidate
-                for candidate in remaining
-                if candidate["title"] == item.title
-                and candidate.get("description") == item.description
-                and images_match(item.content, live_images[int(candidate["id"])])
-            ),
-            None,
+@dataclass
+class GalleryPlan:
+    missing: list[DesiredGalleryItem]
+    retitled: list[tuple[DesiredGalleryItem, dict[str, Any]]]
+    extra: list[str]
+
+    @property
+    def note(self) -> str:
+        return "; ".join(
+            f"{label} {', '.join(names)}"
+            for label, names in (
+                ("add", [item.title for item in self.missing]),
+                ("change the text of", [item.title for item, _live in self.retitled]),
+                ("only on CurseForge, never deleted here:", self.extra),
+            )
+            if names
         )
-        if match is None:
-            missing.append(item)
+
+
+def plan_gallery(desired: DesiredProject, live: LiveProject, live_images: dict[int, bytes]) -> GalleryPlan:
+    remaining = list(live.gallery)
+    plan = GalleryPlan([], [], [])
+    for item in desired.gallery:
+        same_image = [entry for entry in remaining if images_match(item.content, live_images[int(entry["id"])])]
+        same_text = [
+            entry for entry in same_image if (entry["title"], entry.get("description")) == (item.title, item.description)
+        ]
+        if same_text:
+            remaining.remove(same_text[0])
+        elif same_image:
+            remaining.remove(same_image[0])
+            plan.retitled.append((item, same_image[0]))
         else:
-            remaining.remove(match)
-    return missing, [str(item["title"]) for item in remaining]
+            plan.missing.append(item)
+    plan.extra = [str(entry["title"]) for entry in remaining]
+    return plan
 
 
 def create_project_body(desired: DesiredProject, avatar_url: str) -> dict[str, Any]:
@@ -944,7 +967,6 @@ def find_project_id(
     projects: list[dict[str, Any]],
     desired: DesiredProject,
 ) -> int | None:
-    projects = [project for project in projects if (project["gameId"], project["classId"]) == (GAME_ID, CLASS_ID)]
     if desired.project_id:
         for project in projects:
             if int(project.get("id", 0)) == desired.project_id:
@@ -953,24 +975,18 @@ def find_project_id(
             f"CurseForge project id {desired.project_id} from .curseforge/project.json is not a "
             "Minecraft mod in the signed-in account"
         )
-    slug = desired.slug.lower()
-    slug_matches = [int(project["id"]) for project in projects if str(project.get("slug", "")).lower() == slug]
-    if len(slug_matches) == 1:
-        return slug_matches[0]
-    if len(slug_matches) > 1:
-        raise SyncError(f"Multiple CurseForge projects use slug {desired.slug}; set project_id in .curseforge/project.json")
-    normalized_name = re.sub(r"[^a-z0-9]", "", desired.name.lower())
-    name_matches = [
-        int(project["id"])
-        for project in projects
-        if re.sub(r"[^a-z0-9]", "", str(project.get("name", "")).lower()) == normalized_name
-        or re.sub(r"[^a-z0-9]", "", str(project.get("slug", "")).lower()) == normalized_name
-    ]
-    if len(name_matches) == 1:
-        return name_matches[0]
-    if len(name_matches) > 1:
-        raise SyncError(f"Multiple CurseForge projects match {desired.name}; set project_id in .curseforge/project.json")
-    return None
+    def key(value: Any) -> str:
+        return re.sub(r"[^a-z0-9]", "", str(value).lower())
+
+    by_slug = {int(project["id"]) for project in projects if project["slug"] == desired.slug}
+    by_name = {int(project["id"]) for project in projects if key(desired.name) in (key(project["name"]), key(project["slug"]))}
+    matches = by_slug | by_name
+    if len(matches) > 1:
+        raise SyncError(
+            f"CurseForge projects {', '.join(map(str, sorted(matches)))} match the slug {desired.slug} or the name "
+            f"{desired.name}; set project_id in .curseforge/project.json"
+        )
+    return matches.pop() if matches else None
 
 
 def check_response(result: dict[str, Any], request: str) -> str:
@@ -1017,7 +1033,7 @@ class CurseForgeClient:
             )
         if len(value) == PROJECT_LIST_LIMIT:
             raise SyncError(f"The account has {PROJECT_LIST_LIMIT} or more projects; raise PROJECT_LIST_LIMIT")
-        return value
+        return [item for item in value if (item["gameId"], item["classId"]) == (GAME_ID, CLASS_ID)]
 
     def load_project(self, project_id: int) -> LiveProject:
         return live_from_recorded(
@@ -1138,14 +1154,34 @@ def _unsaved(sent: dict[str, Any], live: LiveProject, avatar_checked_as_image: b
     ]
 
 
+def _changed_outside_save(before: LiveProject, live: LiveProject, sent: dict[str, Any]) -> list[str]:
+    names = ["license_id", "license_body", "allow_distribution", "source"]
+    if "details" not in sent:
+        names += ["name", "slug", "summary", "primary_category_id", "sub_category_ids", "links", "wiki_url", "avatar_url"]
+    if "description" not in sent:
+        names += ["description", "description_type"]
+    changed = [
+        f"{name}: has {_short(getattr(live, name))}, was {_short(getattr(before, name))}"
+        for name in names
+        if getattr(live, name) != getattr(before, name)
+    ]
+    gone = {item["id"] for item in before.gallery} - {item["id"] for item in live.gallery}
+    return changed + ([f"gallery: images {sorted(gone)} are gone"] if gone else [])
+
+
 def verify_saved(
-    client: CurseForgeClient, project_id: int, desired: DesiredProject, fields: set[str], sent: dict[str, Any]
+    client: CurseForgeClient,
+    before: LiveProject,
+    desired: DesiredProject,
+    fields: set[str],
+    sent: dict[str, Any],
 ) -> None:
-    """Rereads until one read shows everything the save sent: isSaved: true alone does not prove a save."""
+    """Rereads until one read shows what the save sent and leaves the rest alone. isSaved: true does not prove a save."""
+    project_id = before.project_id
     deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
     while True:
         live, rows = load_page(client, project_id, desired)
-        wrong = _unsaved(sent, live, "icon" in fields)
+        wrong = _unsaved(sent, live, "icon" in fields) + _changed_outside_save(before, live, sent)
         wrong += [f"{row.field}: {row.note}" for row in rows if row.field in fields & IMAGE_FIELDS and row.changed]
         if not wrong:
             return
@@ -1187,11 +1223,13 @@ def update_project(client: CurseForgeClient, project_id: int, desired: DesiredPr
         client.save_project(project_id, body)
     if "gallery" in fields:
         images = {int(item["id"]): fetch_public_bytes(item["url"]) for item in live.gallery}
-        missing, _extra = match_gallery(desired, live, images)
-        if missing:
-            client.upload_gallery(project_id, missing)
-            set_gallery_text(client, project_id, missing, set(images))
-    verify_saved(client, project_id, desired, fields, body)
+        plan = plan_gallery(desired, live, images)
+        for item, attachment in plan.retitled:
+            client.edit_gallery_text(project_id, {**attachment, "title": item.title, "description": item.description})
+        if plan.missing:
+            client.upload_gallery(project_id, plan.missing)
+            set_gallery_text(client, project_id, plan.missing, set(images))
+    verify_saved(client, live, desired, fields, body)
 
 
 def create_project(client: CurseForgeClient, desired: DesiredProject) -> int:
@@ -1199,12 +1237,17 @@ def create_project(client: CurseForgeClient, desired: DesiredProject) -> int:
     project_id = client.create_project(create_project_body(desired, avatar_url))
     update_project(client, project_id, desired, set(WRITABLE_FIELDS))
     live = client.load_project(project_id)
-    for name in ("license_id", "license_body", "allow_distribution"):
-        if getattr(live, name) != getattr(desired, name):
-            raise SyncError(
-                f"CurseForge project {project_id} was created with {name} {_short(getattr(live, name))}, "
-                f"sent {_short(getattr(desired, name))}"
-            )
+    sent = {
+        "license_id": desired.license_id, "license_body": desired.license_body,
+        "allow_distribution": desired.allow_distribution, "game": GAME_ID, "class": CLASS_ID, "experimental": False,
+    }
+    held = {
+        "license_id": live.license_id, "license_body": live.license_body,
+        "allow_distribution": live.allow_distribution, "game": live.raw_project.get("gameId"),
+        "class": live.raw_project.get("classId"), "experimental": live.raw_project.get("isExperimental", False),
+    }
+    if held != sent:
+        raise SyncError(f"CurseForge project {project_id} was created with {_short(held)}, sent {_short(sent)}")
     return project_id
 
 

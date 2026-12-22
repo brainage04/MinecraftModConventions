@@ -26,6 +26,8 @@ COOKIE_HOSTS = (AUTHOR_HOST, "." + AUTHOR_HOST, ".curseforge.com")
 CHROME_PROFILE = Path.home() / ".config/google-chrome/Default"
 USER_AGENT = "brainage04-curseforge-sync"
 REQUEST_TIMEOUT_SECONDS = 60
+# Shorter cookie values are flags such as "1" or "true", which also occur in ordinary JSON.
+MIN_SECRET_LENGTH = 12
 
 # Chrome's Linux cookie encryption: components/os_crypt/sync/os_crypt_linux.cc (key and IV) and
 # net/extras/sqlite/sqlite_persistent_cookie_store.cc (host digest, from database version 24).
@@ -101,7 +103,7 @@ def decrypt_cookie(host: str, encrypted: bytes, key: bytes) -> str:
     return value.decode("ascii")
 
 
-def _cookie_header(profile: Path) -> str:
+def _read_cookies(profile: Path) -> list[tuple[str, str]]:
     database = profile / "Cookies"
     if not database.is_file():
         raise SyncError(f"Chrome has no cookie database at {database}")
@@ -127,7 +129,7 @@ def _cookie_header(profile: Path) -> str:
     if not rows:
         raise signed_out("Chrome holds no CurseForge cookies")
     key = hashlib.pbkdf2_hmac("sha1", _wallet_secret(), KEY_SALT, KEY_ITERATIONS, KEY_BYTES)
-    return "; ".join(f"{name}={decrypt_cookie(host, encrypted, key)}" for host, name, encrypted in rows)
+    return [(name, decrypt_cookie(host, encrypted, key)) for host, name, encrypted in rows]
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -139,11 +141,18 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 class ChromeSession:
     def __init__(self, profile: Path = CHROME_PROFILE) -> None:
-        self._cookies = _cookie_header(profile)
+        self._cookies = _read_cookies(profile)
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
     def __repr__(self) -> str:
         return "ChromeSession()"
+
+    def _without_cookies(self, text: str) -> str:
+        """Error messages quote responses, so a reflected cookie must not reach them."""
+        for _name, value in self._cookies:
+            if len(value) >= MIN_SECRET_LENGTH:
+                text = text.replace(value, "[cookie]")
+        return text
 
     def request(self, method: str, path: str, body: bytes | None = None, content_type: str = "") -> dict[str, Any]:
         """Returns status, url (the redirect target if there is one), contentType, headers and text."""
@@ -152,7 +161,7 @@ class ChromeSession:
         headers = {
             "Accept": "application/json",
             "Cache-Control": "no-store",
-            "Cookie": self._cookies,
+            "Cookie": "; ".join(f"{name}={value}" for name, value in self._cookies),
             "User-Agent": USER_AGENT,
         }
         if body is not None:
@@ -170,7 +179,7 @@ class ChromeSession:
                 "url": response.headers.get("Location") or AUTHOR_ORIGIN + path,
                 "contentType": response.headers.get("Content-Type", ""),
                 "mitigated": response.headers.get("cf-mitigated", ""),
-                "text": response.read().decode("utf-8", errors="replace"),
+                "text": self._without_cookies(response.read().decode("utf-8", errors="replace")),
             }
 
     def json_request(self, method: str, path: str, value: Any) -> dict[str, Any]:

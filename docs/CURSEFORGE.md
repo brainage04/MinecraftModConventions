@@ -65,7 +65,7 @@ python3 scripts/curseforge_sync.py --export-json           # print every project
 | `primary_category_id`, `sub_category_ids` | `categories` and `additional_categories` in `.modrinth/project.json`, mapped to CurseForge's ids |
 | `links`, `wiki_url` | `source_url`, `discord_url` and `wiki_url` in `.modrinth/project.json` |
 | `icon` | `docs/icon/icon.png`. CurseForge takes a PNG of at most 102400 bytes |
-| `gallery` | the PNG, JPEG and WebP images in `gallery/` |
+| `gallery` | the PNG, JPEG and WebP images in `gallery/`, at most 20 of 2 MiB each |
 
 The licence and distribution setting are written only when the project is created. Set the source host by hand on the site. For an existing project the diff shows a difference in any of these as `differs, not written by this command`.
 
