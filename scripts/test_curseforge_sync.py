@@ -318,7 +318,7 @@ class CurseForgeSyncTest(unittest.TestCase):
         config = {"gallery": [{"path": "gallery/pic.png"}, {"path": "gallery/other/pic.png"}]}
         repeated = make_repo(self.tmp / "repeated", curseforge_config=config)
         write(repeated / "gallery/other/pic.png", png_bytes(8, 8, (1, 2, 3, 255)))
-        with self.assertRaisesRegex(curseforge_sync.SyncError, "different file names"):
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "differ in more than case and punctuation"):
             curseforge_sync.desired_project_from_repo(repeated)
 
     def test_gallery_image_over_the_upload_limit_is_refused(self) -> None:
@@ -396,11 +396,25 @@ class CurseForgeSyncTest(unittest.TestCase):
         site.projects = [project for project in site.projects if project["id"] == 654321]
         with self.assertRaisesRegex(curseforge_sync.SyncError, "projects 654321 use the slug other-mod"):
             self.run_command(site, str(repo))
+        site.projects = [{**site.projects[0], "id": 123456, "name": "Original Mod", "slug": "other-mod"}]
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "projects 123456 use the slug other-mod"):
+            self.run_command(site, str(repo))
+        self.assertEqual(site.writes, [])
+
+    def test_two_live_copies_of_an_image_are_never_guessed_between(self) -> None:
+        site = FakeCurseForge()
+        repo = make_repo(self.tmp / "mod")
+        url = "https://media.forgecdn.net/attachments/0/0/pic-png.jpg"
+        site.images[url] = (repo / "gallery/pic.png").read_bytes()
+        first = {**site.page["gallery"][0], "url": url}
+        site.page["gallery"] = [first, {**first, "id": 78, "title": "second.png"}]
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "2 images like pic.png"):
+            self.run_command(site, str(repo), "--only", "gallery")
         self.assertEqual(site.writes, [])
 
     def test_an_error_never_prints_a_cookie_the_server_repeats(self) -> None:
         session = mock.Mock()
-        session.request.return_value = FakeCurseForge.answer("reflected abc", 500)
+        session.request.return_value = FakeCurseForge.answer("reflected abc" + " " * (curseforge_sync.ERROR_MAX_CHARS - 80) + "abc", 500)
         session.redact = lambda text: text.replace("abc", "[cookie]")
         stderr = io.StringIO()
         with mock.patch.object(curseforge_sync, "ChromeSession", return_value=session), mock.patch("sys.stderr", stderr):
@@ -419,6 +433,7 @@ class CurseForgeSyncTest(unittest.TestCase):
         for change, message in (
             (lambda page: page["project"].update(unlisted=False), "unlisted: has false, was true"),
             (lambda page: page["gallery"][0].update(title="reset"), "gallery image 77: has"),
+            (lambda page: page["gallery"][0].update(isFeatured=True), "gallery image 77: .*isFeatured"),
         ):
             with self.subTest(message):
                 site = FakeCurseForge()
@@ -430,7 +445,7 @@ class CurseForgeSyncTest(unittest.TestCase):
 
                 site.json_request = save
                 with self.assertRaisesRegex(curseforge_sync.SyncError, message):
-                    self.run_command(site, str(make_repo(self.tmp / message[:4])), "--only", "description")
+                    self.run_command(site, str(make_repo(self.tmp / str(abs(hash(message))))), "--only", "description")
 
     def test_a_changed_caption_edits_the_image_instead_of_uploading_it_again(self) -> None:
         site = FakeCurseForge()

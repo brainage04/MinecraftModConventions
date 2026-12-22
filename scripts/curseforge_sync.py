@@ -53,6 +53,7 @@ GITHUB_SOURCE_HOST = 3
 NO_SOURCE_HOST = 1
 DEFAULT_DISCORD_URL = "https://discord.gg/N4zfhBx8Fm"
 PROJECT_LIST_LIMIT = 50
+ERROR_MAX_CHARS = 1500
 PROJECT_STATUS = {
     1: "new", 2: "changes-required", 3: "under-soft-review", 4: "approved", 5: "rejected",
     6: "changes-made", 7: "inactive", 8: "abandoned", 9: "deleted", 10: "under-review",
@@ -445,9 +446,9 @@ def _gallery_items(repo: Path, config: dict[str, Any]) -> list[DesiredGalleryIte
 
 def _gallery_from_config(repo: Path, config: dict[str, Any]) -> list[DesiredGalleryItem]:
     items = _gallery_items(repo, config)
-    names = [item.path.name for item in items]
+    names = [_file_key(item.path.name) for item in items]
     if len(set(names)) != len(names):
-        raise SyncError("gallery images need different file names, because CurseForge titles an upload with its file name")
+        raise SyncError("gallery file names must differ in more than case and punctuation, which CurseForge drops")
     return items
 
 
@@ -789,15 +790,18 @@ def plan_gallery(desired: DesiredProject, live: LiveProject, live_images: dict[i
     plan = GalleryPlan([], [], [])
     for item in desired.gallery:
         name = _file_key(item.path.name)
-        match = next(
-            (
-                entry
-                for entry in remaining
-                if name in (_file_key(Path(entry["url"]).stem), _file_key(Path(entry["url"]).name))
-                and images_match(item.content, live_images[int(entry["id"])])
-            ),
-            None,
-        )
+        matches = [
+            entry
+            for entry in remaining
+            if name in (_file_key(Path(entry["url"]).stem), _file_key(Path(entry["url"]).name))
+            and images_match(item.content, live_images[int(entry["id"])])
+        ]
+        same_text = [
+            entry for entry in matches if (entry["title"], entry.get("description")) == (item.title, item.description)
+        ]
+        if len(matches) > 1 and not same_text:
+            raise SyncError(f"CurseForge has {len(matches)} images like {item.path.name}; remove the extra ones on the site")
+        match = next(iter(same_text or matches), None)
         if match is None:
             plan.missing.append(item)
             continue
@@ -981,7 +985,7 @@ def find_project_id(
         return re.sub(r"[^a-z0-9]", "", str(value).lower())
 
     by_slug = {int(project["id"]) for project in projects if project["slug"] == desired.slug}
-    by_name = {int(project["id"]) for project in projects if key(desired.name) in (key(project["name"]), key(project["slug"]))}
+    by_name = {int(project["id"]) for project in projects if key(project["name"]) == key(desired.name)}
     matches = by_slug | by_name
     if len(matches) > 1 or by_slug - by_name:
         raise SyncError(
@@ -996,7 +1000,7 @@ def check_response(result: dict[str, Any], request: str) -> str:
         raise signed_out(f"HTTP 401 from {request}")
     if not 200 <= result["status"] < 300:
         blocked = f", cf-mitigated: {result['mitigated']}" if result["mitigated"] else ""
-        raise SyncError(f"CurseForge {request} failed: HTTP {result['status']}{blocked}\n{result['text'][:1000]}")
+        raise SyncError(f"CurseForge {request} failed: HTTP {result['status']}{blocked}\n{result['text']}")
     return result["text"]
 
 
@@ -1166,9 +1170,12 @@ def _changed_outside_save(before: LiveProject, live: LiveProject, sent: dict[str
         if "details" not in sent:
             values |= save_project_body(page, page, {"summary"}, page.avatar_url)["details"]
         values |= {
-            f"gallery image {item['id']}": (item["title"], item.get("description"))
+            f"gallery image {item['id']}": {
+                key: item.get(key)
+                for key in ("type", "isFeatured", "displayIndex", *(() if item["id"] in retitled else ("title", "description")))
+            }
             for item in page.gallery
-            if item["id"] in known and item["id"] not in retitled
+            if item["id"] in known
         }
         return values
 
@@ -1383,7 +1390,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         run(args, CurseForgeClient(session), sys.stdout)
     except SyncError as exc:
-        print(f"curseforge_sync: {session.redact(str(exc))}", file=sys.stderr)
+        print(f"curseforge_sync: {session.redact(str(exc))[:ERROR_MAX_CHARS]}", file=sys.stderr)
         return 1
     return 0
 

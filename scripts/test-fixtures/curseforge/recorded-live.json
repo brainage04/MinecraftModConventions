@@ -17,7 +17,6 @@
     "unlisted": true,
     "allowComments": true,
     "enableProjectPages": true,
-    "isExperimental": false,
     "isFreemium": false,
     "is2FARequired": false,
     "donationTypeId": null,
