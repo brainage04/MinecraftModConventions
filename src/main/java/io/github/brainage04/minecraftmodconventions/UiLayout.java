@@ -2,6 +2,7 @@ package io.github.brainage04.minecraftmodconventions;
 
 import io.github.brainage04.minecraftmodconventions.mixin.GuiTextAccessor;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractSelectionList;
@@ -18,13 +19,15 @@ import net.minecraft.client.renderer.state.gui.BlitRenderState;
 import net.minecraft.client.renderer.state.gui.ColoredRectangleRenderState;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
-import net.minecraft.client.renderer.state.gui.GuiTextRenderState;
 import net.minecraft.client.renderer.state.gui.TiledBlitRenderState;
+import net.minecraft.util.FormattedCharSequence;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /** The bounds of what a screen or a HUD element draws, in GUI units, read from the frame the game would render. */
@@ -101,7 +104,7 @@ record UiLayout(int width, int height, List<Group> groups, List<Text> texts, Lis
     }
 
     /** {@code u} and {@code v} tell one sprite of the atlas from another. */
-    record Shape(Box box, int colour, float u, float v) {
+    record Shape(Box box, int colour, float u, float v, String hud) {
         boolean isSameSprite(Shape other) {
             return u == other.u && v == other.v;
         }
@@ -110,27 +113,37 @@ record UiLayout(int width, int height, List<Group> groups, List<Text> texts, Lis
     /** @param added the widgets a mod put into one of the game's own screens, or null when the whole screen is the mod's */
     static UiLayout of(Minecraft client, Screen screen, Predicate<AbstractWidget> added) {
         GuiRenderState state = new GuiRenderState();
-        screen.extractRenderStateWithTooltipAndSubtitles(
-                new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE), NO_MOUSE, NO_MOUSE, WHOLE_TICK);
+        Map<Object, AbstractWidget> drawnBy = UiTrace.read(() -> screen.extractRenderStateWithTooltipAndSubtitles(
+                new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE), NO_MOUSE, NO_MOUSE, WHOLE_TICK));
         List<Group> groups = new ArrayList<>();
         Group root = new Group(new Box(0, 0, screen.width, screen.height), false, false, new ArrayList<>());
         groups.add(root);
-        collect(screen, root, groups, added);
-        return read(screen.width, screen.height, state, groups, added == null, "");
+        Map<AbstractWidget, Widget> known = new IdentityHashMap<>();
+        collect(screen, root, groups, added, known);
+        UiLayout layout = new UiLayout(screen.width, screen.height, groups, new ArrayList<>(), new ArrayList<>());
+        layout.read(client.font, state, added == null, "", part -> {
+            AbstractWidget drawer = drawnBy.get(part);
+            // What a list or a scroll area draws itself belongs to no single widget.
+            return drawer == null || drawer instanceof ContainerEventHandler ? null
+                    : known.computeIfAbsent(drawer, widget -> widgetOf(widget, added));
+        });
+        return layout;
     }
 
     static UiLayout ofHuds(Minecraft client, Map<String, Consumer<GuiGraphicsExtractor>> huds) {
-        int width = client.getWindow().getGuiScaledWidth();
-        int height = client.getWindow().getGuiScaledHeight();
-        UiLayout all = new UiLayout(width, height, List.of(), new ArrayList<>(), new ArrayList<>());
+        UiLayout layout = new UiLayout(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
+                List.of(), new ArrayList<>(), new ArrayList<>());
         huds.forEach((name, hud) -> {
             GuiRenderState state = new GuiRenderState();
             hud.accept(new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE));
-            UiLayout one = read(width, height, state, List.of(), true, name);
-            all.texts.addAll(one.texts);
-            all.shapes.addAll(one.shapes);
+            layout.read(client.font, state, true, name, _ -> null);
         });
-        return all;
+        return layout;
+    }
+
+    UiLayout onlyHud(String name) {
+        return new UiLayout(width, height, groups, texts.stream().filter(text -> text.hud.equals(name)).toList(),
+                shapes.stream().filter(shape -> shape.hud.equals(name)).toList());
     }
 
     /** The area everything drawn covers, or null when nothing is drawn. */
@@ -149,30 +162,36 @@ record UiLayout(int width, int height, List<Group> groups, List<Text> texts, Lis
         return part.getClass().getName().startsWith(VANILLA_PACKAGE);
     }
 
-    private static void collect(ContainerEventHandler parent, Group group, List<Group> groups, Predicate<AbstractWidget> added) {
+    private static void collect(ContainerEventHandler parent, Group group, List<Group> groups, Predicate<AbstractWidget> added,
+                                Map<AbstractWidget, Widget> known) {
         for (GuiEventListener child : parent.children()) {
             if (child instanceof AbstractWidget hidden && !hidden.visible) {
                 continue;
             }
             if (parent instanceof AbstractSelectionList<?>) {
                 if (child instanceof ContainerEventHandler entry) {
-                    collect(entry, group, groups, added);
+                    collect(entry, group, groups, added, known);
                 }
             } else if (child instanceof ContainerEventHandler container) {
                 Box box = container instanceof AbstractWidget widget ? boxOf(widget) : group.box;
                 boolean gameLaysOut = isVanilla(container) && !container.getClass().getName().startsWith(ScrollableLayout.class.getName());
                 Group nested = new Group(box, container instanceof AbstractWidget, gameLaysOut, new ArrayList<>());
                 groups.add(nested);
-                collect(container, nested, groups, added);
+                collect(container, nested, groups, added, known);
             } else if (child instanceof AbstractWidget widget) {
                 Box box = boxOf(widget);
                 // A list leaves entries it scrolled away where they were last drawn.
                 if (box.width() > 0 && box.height() > 0 && (!group.scrolls || group.box.holds(box))) {
-                    group.widgets.add(new Widget(kindOf(widget), box, widget.getMessage().getString(),
-                            added == null || added.test(widget)));
+                    Widget seen = widgetOf(widget, added);
+                    known.put(widget, seen);
+                    group.widgets.add(seen);
                 }
             }
         }
+    }
+
+    private static Widget widgetOf(AbstractWidget widget, Predicate<AbstractWidget> added) {
+        return new Widget(kindOf(widget), boxOf(widget), widget.getMessage().getString(), added == null || added.test(widget));
     }
 
     private static Box boxOf(AbstractWidget widget) {
@@ -188,69 +207,54 @@ record UiLayout(int width, int height, List<Group> groups, List<Text> texts, Lis
         };
     }
 
-    private static UiLayout read(int width, int height, GuiRenderState state, List<Group> groups, boolean allFromMod, String hud) {
-        List<Text> texts = new ArrayList<>();
+    private void read(Font font, GuiRenderState state, boolean allFromMod, String hud, Function<Object, Widget> drawer) {
         state.forEachText(drawn -> {
-            String text = textOf(drawn);
-            ScreenRectangle shown = drawn.bounds();
-            ScreenRectangle whole = drawn.ensurePrepared().bounds();
-            if (text.isBlank() || shown == null || whole == null) {
+            GuiTextAccessor fields = (GuiTextAccessor) (Object) drawn;
+            String text = textOf(fields.minecraftmodconventions$getText());
+            // GuiTextRenderState.bounds() measures the glyphs' texture quads, which reach past the letters.
+            ScreenRectangle whole = new ScreenRectangle(fields.minecraftmodconventions$getX(), fields.minecraftmodconventions$getY(),
+                    font.width(fields.minecraftmodconventions$getText()), font.lineHeight).transformMaxBounds(drawn.pose);
+            ScreenRectangle shown = drawn.scissor == null ? whole : drawn.scissor.intersection(whole);
+            if (text.isBlank() || shown == null) {
                 return;
             }
             Box shownBox = Box.of(shown);
-            Widget owner = ownerOf(shownBox, groups);
-            texts.add(new Text(text, Box.of(whole.transformMaxBounds(drawn.pose)), shownBox, ((GuiTextAccessor) (Object) drawn).minecraftmodconventions$getColor(), owner,
+            Widget owner = drawer.apply(drawn);
+            texts.add(new Text(text, Box.of(whole), shownBox, fields.minecraftmodconventions$getColor(), owner,
                     groups.stream().anyMatch(group -> group.scrolls && group.box.holds(shownBox)),
                     allFromMod || owner != null && owner.fromMod, hud));
         });
-        List<Shape> shapes = new ArrayList<>();
         state.forEachElement(element -> {
-            if (element.bounds() == null) {
-                return;
-            }
-            Box box = Box.of(element.bounds());
-            Widget owner = ownerOf(box, groups);
+            Widget owner = drawer.apply(element);
             boolean blinksForInput = owner != null && owner.kind == Kind.INPUT;
-            if (!blinksForInput && (allFromMod || owner != null && owner.fromMod)) {
-                shapes.add(shapeOf(element, box));
+            if (element.bounds() != null && !blinksForInput && (allFromMod || owner != null && owner.fromMod)) {
+                shapes.add(shapeOf(element, Box.of(element.bounds()), hud));
             }
         }, GuiRenderState.TraverseRange.ALL);
         if (allFromMod) {
             state.forEachItem(item -> {
                 if (item.bounds() != null) {
-                    shapes.add(new Shape(Box.of(item.bounds()), 0, 0, 0));
+                    shapes.add(new Shape(Box.of(item.bounds()), 0, 0, 0, hud));
                 }
             });
         }
-        return new UiLayout(width, height, groups, texts, shapes);
     }
 
-    private static String textOf(GuiTextRenderState drawn) {
+    private static String textOf(FormattedCharSequence letters) {
         StringBuilder text = new StringBuilder();
-        ((GuiTextAccessor) (Object) drawn).minecraftmodconventions$getText().accept((_, _, codePoint) -> {
+        letters.accept((_, _, codePoint) -> {
             text.appendCodePoint(codePoint);
             return true;
         });
         return text.toString();
     }
 
-    private static Shape shapeOf(GuiElementRenderState element, Box box) {
+    private static Shape shapeOf(GuiElementRenderState element, Box box, String hud) {
         return switch (element) {
-            case BlitRenderState blit -> new Shape(box, blit.color(), blit.u0(), blit.v0());
-            case TiledBlitRenderState tiles -> new Shape(box, tiles.color(), tiles.u0(), tiles.v0());
-            case ColoredRectangleRenderState rectangle -> new Shape(box, rectangle.col1(), 0, 0);
-            default -> new Shape(box, 0, 0, 0);
+            case BlitRenderState blit -> new Shape(box, blit.color(), blit.u0(), blit.v0(), hud);
+            case TiledBlitRenderState tiles -> new Shape(box, tiles.color(), tiles.u0(), tiles.v0(), hud);
+            case ColoredRectangleRenderState rectangle -> new Shape(box, rectangle.col1(), 0, 0, hud);
+            default -> new Shape(box, 0, 0, 0, hud);
         };
-    }
-
-    private static Widget ownerOf(Box box, List<Group> groups) {
-        for (Group group : groups) {
-            for (Widget widget : group.widgets) {
-                if (widget.box.holdsMiddleOf(box)) {
-                    return widget;
-                }
-            }
-        }
-        return null;
     }
 }

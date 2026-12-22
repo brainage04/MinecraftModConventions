@@ -23,8 +23,10 @@ import java.util.stream.Collectors;
 final class UiRules {
     /** A gap from this size on separates two blocks, so it need not match the gaps inside a block. */
     static final int SECTION_GAP = 12;
-    /** A text's bounds include its shadow, which is one unit to the right and below. */
+    /** A text's size ends with the space before the next letter or line, which only the shadow reaches into. */
     private static final int SHADOW = 1;
+    /** From an outline's copy on one side of a label to the copy on its other side. */
+    private static final int OUTLINE = 2;
     private static final Set<Integer> VANILLA_WIDTHS = Set.of(Button.SMALL_WIDTH, Button.DEFAULT_WIDTH, Button.BIG_WIDTH);
 
     private UiRules() {
@@ -190,8 +192,9 @@ final class UiRules {
         for (Row row : rows) {
             Widget last = row.widgets().getLast();
             Widget before = row.widgets().size() > 1 ? row.widgets().get(row.widgets().size() - 2) : null;
-            boolean standsApart = before == null
-                    ? row.labels().stream().anyMatch(label -> label.whole().x() < last.box().x())
+            boolean besideInput = before != null && before.kind() == Kind.INPUT;
+            boolean standsApart = besideInput || before == null
+                    ? besideInput || row.labels().stream().anyMatch(label -> label.whole().x() < last.box().x())
                     : row.hasLabelBetween(before, last) || last.box().x() - before.box().right() >= SECTION_GAP;
             if (last.kind() == Kind.BUTTON && standsApart && !row.endsInText()) {
                 byWidth.computeIfAbsent(last.box().width(), _ -> new ArrayList<>()).add(last);
@@ -218,7 +221,8 @@ final class UiRules {
                 String fault = fault(text, screen);
                 if (fault != null) {
                     String name = quoted(text);
-                    findings.add(new Finding(Rule.TEXT, name + " " + fault.replaceAll("\\d+", "#"), name + " " + fault, List.of(text.shown())));
+                    String subject = text.hud().isEmpty() ? name : text.hud() + " line " + lineOf(text, layout);
+                    findings.add(new Finding(Rule.TEXT, subject + " " + fault.replaceAll("\\d+", "#"), name + " " + fault, List.of(text.shown())));
                 }
             }
         }
@@ -253,32 +257,53 @@ final class UiRules {
         return null;
     }
 
+    /** Its place among the texts of its HUD element, because the text itself may hold a number that changes. */
+    private static long lineOf(Text text, UiLayout layout) {
+        return layout.texts().stream().filter(other -> other.hud().equals(text.hud())).takeWhile(other -> other != text).count() + 1;
+    }
+
     private static void overlaps(UiLayout layout, List<Finding> findings) {
         List<Text> texts = layout.texts();
-        Set<String> hudPairs = new HashSet<>();
+        Set<Set<String>> hudPairs = new HashSet<>();
         for (int index = 0; index < texts.size(); index++) {
             Text text = texts.get(index);
             for (Text other : texts.subList(index + 1, texts.size())) {
-                boolean isCaret = text.isTyped() && text.owner() == other.owner();
-                // An outline draws the same words again one unit away.
-                if (!isCaret && (text.fromMod() || other.fromMod()) && !text.text().equals(other.text()) && overlap(text.shown(), other.shown(), SHADOW)
-                        && (text.hud().equals(other.hud()) || hudPairs.add(text.hud() + "\n" + other.hud()))) {
-                    String subject = text.hud().equals(other.hud())
-                            ? quoted(text) + " overlaps " + quoted(other)
-                            : text.hud() + " overlaps " + other.hud();
-                    findings.add(overlap(subject, quoted(text) + " overlaps " + quoted(other), text.shown(), other.shown()));
+                if ((text.fromMod() || other.fromMod()) && !isSameLabel(text, other) && overlap(text.shown(), other.shown(), SHADOW)
+                        && (text.hud().equals(other.hud()) || hudPairs.add(Set.of(text.hud(), other.hud())))) {
+                    String fault = quoted(text) + " overlaps " + quoted(other);
+                    findings.add(overlap(text.hud().equals(other.hud()) && text.hud().isEmpty() ? fault : hudPair(text.hud(), other.hud()),
+                            fault, text.shown(), other.shown()));
                 }
             }
-            if (!text.isTyped()) {
-                layout.groups().stream().flatMap(group -> group.widgets().stream())
-                        .filter(widget -> widget != text.owner() && widget.kind() != Kind.TEXT && (text.fromMod() || widget.fromMod())
-                                && overlap(text.shown(), widget.box(), SHADOW))
-                        .forEach(widget -> {
-                            String fault = quoted(text) + " overlaps the widget \"" + widget.label() + "\"";
-                            findings.add(overlap(fault, fault, text.shown(), widget.box()));
-                        });
+            for (Shape shape : layout.shapes()) {
+                boolean backdrop = shape.box().width() >= layout.width() && shape.box().height() >= layout.height();
+                if (!backdrop && !shape.hud().equals(text.hud()) && overlap(text.shown(), shape.box(), SHADOW)
+                        && hudPairs.add(Set.of(text.hud(), shape.hud()))) {
+                    findings.add(overlap(hudPair(text.hud(), shape.hud()), quoted(text) + " overlaps " + shape.hud(),
+                            text.shown(), shape.box()));
+                }
             }
+            layout.groups().stream().flatMap(group -> group.widgets().stream())
+                    .filter(widget -> widget != text.owner() && (widget.kind() == Kind.BUTTON || widget.kind() == Kind.INPUT)
+                            && (text.fromMod() || widget.fromMod()) && overlap(text.shown(), widget.box(), SHADOW))
+                    .forEach(widget -> {
+                        String fault = quoted(text) + " overlaps the widget \"" + widget.label() + "\"";
+                        findings.add(overlap(fault, fault, text.shown(), widget.box()));
+                    });
         }
+    }
+
+    private static String hudPair(String one, String other) {
+        return one.compareTo(other) < 0 ? one + " and " + other : other + " and " + one;
+    }
+
+    /** One label's outline is the same words again beside it, and an input draws its caret as a text of its own. */
+    private static boolean isSameLabel(Text text, Text other) {
+        if (!text.hud().equals(other.hud()) || text.owner() != other.owner()) {
+            return false;
+        }
+        return text.isTyped() || text.text().equals(other.text())
+                && Math.abs(text.whole().x() - other.whole().x()) <= OUTLINE && Math.abs(text.whole().y() - other.whole().y()) <= OUTLINE;
     }
 
     private static boolean overlap(Box one, Box other, int allowed) {
@@ -335,6 +360,22 @@ final class UiRules {
                 if (from.colour() != to.colour()) {
                     return faded("a drawn shape", from.colour(), to.colour(), to.box());
                 }
+            }
+        }
+        return null;
+    }
+
+    /** The first shape that shows another sprite in the same place, or null. A button that is switched off does this once. */
+    static Finding spriteChange(UiLayout before, UiLayout after) {
+        if (before.shapes().size() != after.shapes().size()) {
+            return null;
+        }
+        for (int index = 0; index < before.shapes().size(); index++) {
+            Shape from = before.shapes().get(index);
+            Shape to = after.shapes().get(index);
+            if (from.box().equals(to.box()) && !from.isSameSprite(to)) {
+                String what = "the sprite at " + place(to.box());
+                return new Finding(Rule.MOTION, "a sprite", what + " keeps changing", List.of(to.box()));
             }
         }
         return null;

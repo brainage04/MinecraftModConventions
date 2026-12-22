@@ -10,6 +10,12 @@ public interface GuiTextAccessor {
     @Accessor("text")
     FormattedCharSequence minecraftmodconventions$getText();
 
+    @Accessor("x")
+    int minecraftmodconventions$getX();
+
+    @Accessor("y")
+    int minecraftmodconventions$getY();
+
     @Accessor("color")
     int minecraftmodconventions$getColor();
 }

@@ -23,7 +23,9 @@
     "RecordingSoundLibraryMixin",
     "RuntimeChecksContainerInputMixin",
     "RuntimeChecksMinecraftMixin",
-    "RuntimeChecksPacketSendMixin"
+    "RuntimeChecksPacketSendMixin",
+    "UiTraceStateMixin",
+    "UiTraceWidgetMixin"
   ],
   "injectors": {
     "defaultRequire": 1

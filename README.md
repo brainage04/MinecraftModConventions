@@ -974,7 +974,7 @@ The harness starts the server, connects the client, and always disconnects, fini
 - right-hand buttons of different widths
 - text that is cut off, overlaps something or leaves the screen
 - a HUD element that moves or resizes when only its numbers change
-- a screen that moves by itself in the first second and has no setting that turns motion off
+- a screen that moves by itself in its first second and has no setting that turns motion off
 
 A mod registers its screens and HUD elements once, in a client GameTest that is already in a world:
 
@@ -985,10 +985,12 @@ UiChecks.forMod("example")
         .screenOpenedBy("Shop", context -> openShop(context, server))
         // widgets the mod adds to one of the game's screens: only these are judged
         .vanillaScreen("Trading", context -> openTrades(context, server), widget -> isMine(widget))
-        // each step changes numbers and leaves the words alone
-        .hud("Position", graphics -> hud.render(graphics), context -> server.runCommand("tp @a 1234 64 1234"))
-        // sets the mod's own option, where false turns motion off
-        .motionSetting(on -> config.animations = on)
+        .hud("Position", graphics -> hud.render(graphics))
+        // each step changes numbers the HUD shows and leaves its words alone, and the last one puts them back
+        .changeNumbers(context -> server.runCommand("tp @a 1234 64 1234"))
+        .changeNumbers(context -> server.runCommand("tp @a 8 64 8"))
+        // the mod's own option, where false turns motion off
+        .motionSetting(() -> config.animations, on -> config.animations = on)
         .run(context);
 ```
 

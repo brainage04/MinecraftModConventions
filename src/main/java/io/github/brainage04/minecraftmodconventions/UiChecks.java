@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -33,13 +34,16 @@ public final class UiChecks {
     private static final int LARGEST_SCALE = 0;
     private static final int SETTLE_TICKS = 2;
     private static final int MOTION_MILLIS = 1000;
+    /** A state change swaps a sprite once, and swaps it back at most once more. */
+    private static final int ANIMATED_SPRITE_CHANGES = 3;
     private static final List<String> CONFIG_LIBRARIES = List.of("me.shedaniel.", "dev.isxander.");
 
     private final String modId;
     private final List<ScreenCase> screens = new ArrayList<>();
     private final Map<String, Consumer<GuiGraphicsExtractor>> huds = new LinkedHashMap<>();
-    private final Map<String, List<Consumer<ClientGameTestContext>>> hudNumbers = new LinkedHashMap<>();
-    private Consumer<Boolean> motionSetting;
+    private final List<Consumer<ClientGameTestContext>> numberChanges = new ArrayList<>();
+    private BooleanSupplier motionIsOn;
+    private Consumer<Boolean> setMotion;
     private boolean failOnFindings;
 
     private record ScreenCase(String name, Consumer<ClientGameTestContext> open, Predicate<AbstractWidget> added) {
@@ -76,17 +80,24 @@ public final class UiChecks {
         return this;
     }
 
-    /** @param changeNumbers steps that each change numbers the element shows, and none of its words */
-    @SafeVarargs
-    public final UiChecks hud(String name, Consumer<GuiGraphicsExtractor> draw, Consumer<ClientGameTestContext>... changeNumbers) {
+    public UiChecks hud(String name, Consumer<GuiGraphicsExtractor> draw) {
         huds.put(name, draw);
-        hudNumbers.put(name, List.of(changeNumbers));
         return this;
     }
 
-    /** @param setting sets the mod's own option for motion, where false turns every animation off */
-    public UiChecks motionSetting(Consumer<Boolean> setting) {
-        motionSetting = setting;
+    /**
+     * Adds a step that changes numbers the HUD shows, and none of its words. The steps run in order in every window size, so
+     * the last one puts the numbers back.
+     */
+    public UiChecks changeNumbers(Consumer<ClientGameTestContext> step) {
+        numberChanges.add(step);
+        return this;
+    }
+
+    /** Names the mod's own option for motion, where false turns every animation off. The check puts its value back. */
+    public UiChecks motionSetting(BooleanSupplier isOn, Consumer<Boolean> set) {
+        motionIsOn = Objects.requireNonNull(isOn, "isOn");
+        setMotion = Objects.requireNonNull(set, "set");
         return this;
     }
 
@@ -100,19 +111,19 @@ public final class UiChecks {
         UiReport report = new UiReport(modId);
         View before = context.computeOnClient(client -> new View(
                 client.getWindow().getWidth(), client.getWindow().getHeight(), client.options.guiScale().get()));
+        UiTrace.setChecking(true);
         try {
-            List<View> views = views(context);
-            for (View view : views) {
+            for (View view : views(context)) {
                 show(context, view);
-                boolean first = view.equals(views.getFirst());
                 for (ScreenCase screen : screens) {
-                    check(context, screen, view, first, report);
+                    check(context, screen, view, report);
                 }
                 if (!huds.isEmpty()) {
-                    checkHuds(context, view, first, report);
+                    checkHuds(context, view, report);
                 }
             }
         } finally {
+            UiTrace.setChecking(false);
             closeScreen(context);
             show(context, before);
         }
@@ -153,7 +164,7 @@ public final class UiChecks {
         context.waitTick();
     }
 
-    private void check(ClientGameTestContext context, ScreenCase screen, View view, boolean first, UiReport report) {
+    private void check(ClientGameTestContext context, ScreenCase screen, View view, UiReport report) {
         closeScreen(context);
         screen.open.accept(context);
         String skipped = context.computeOnClient(client -> skipReason(client.gui.screen(), screen));
@@ -161,11 +172,9 @@ public final class UiChecks {
             report.skip(screen.name, skipped);
             return;
         }
-        if (first) {
-            Finding motion = motion(context, screen);
-            if (motion != null) {
-                report.add(context, screen.name, view.toString(), List.of(motion));
-            }
+        Finding motion = motion(context, screen);
+        if (motion != null) {
+            report.add(context, screen.name, view.toString(), List.of(motion));
         }
         context.waitTicks(SETTLE_TICKS);
         UiLayout layout = read(context, screen);
@@ -191,21 +200,19 @@ public final class UiChecks {
     }
 
     private Finding motion(ClientGameTestContext context, ScreenCase screen) {
-        Finding moving = watch(context, screen);
-        if (moving == null) {
-            return null;
+        if (setMotion == null) {
+            Finding moving = watch(context, screen);
+            return moving == null ? null : because(moving, "no setting turns motion off");
         }
-        if (motionSetting == null) {
-            return because(moving, "no setting turns motion off");
-        }
+        boolean before = context.computeOnClient(_ -> motionIsOn.getAsBoolean());
         try {
-            context.runOnClient(_ -> motionSetting.accept(false));
+            context.runOnClient(_ -> setMotion.accept(false));
             closeScreen(context);
             screen.open.accept(context);
             Finding still = watch(context, screen);
             return still == null ? null : because(still, "the setting that turns motion off is set");
         } finally {
-            context.runOnClient(_ -> motionSetting.accept(true));
+            context.runOnClient(_ -> setMotion.accept(before));
         }
     }
 
@@ -215,6 +222,7 @@ public final class UiChecks {
 
     private static Finding watch(ClientGameTestContext context, ScreenCase screen) {
         UiLayout before = read(context, screen);
+        int spriteChanges = 0;
         long end = Util.getMillis() + MOTION_MILLIS;
         while (Util.getMillis() < end) {
             context.waitTick();
@@ -223,38 +231,42 @@ public final class UiChecks {
             if (movement != null) {
                 return movement;
             }
+            Finding sprite = UiRules.spriteChange(before, after);
+            if (sprite != null && ++spriteChanges >= ANIMATED_SPRITE_CHANGES) {
+                return sprite;
+            }
             before = after;
         }
         return null;
     }
 
-    private void checkHuds(ClientGameTestContext context, View view, boolean first, UiReport report) {
+    private void checkHuds(ClientGameTestContext context, View view, UiReport report) {
         closeScreen(context);
-        UiLayout layout = context.computeOnClient(client -> UiLayout.ofHuds(client, huds));
-        huds.keySet().forEach(name -> report.saw(name, 0, layout.texts().stream().filter(text -> text.hud().equals(name)).count()));
-        report.add(context, "HUD", view.toString(), UiRules.judge(layout));
-        if (first) {
-            huds.forEach((name, draw) -> checkNumbers(context, name, draw, view, report));
-        }
-    }
-
-    private void checkNumbers(ClientGameTestContext context, String name, Consumer<GuiGraphicsExtractor> draw, View view, UiReport report) {
-        Map<String, Consumer<GuiGraphicsExtractor>> hud = Map.of(name, draw);
         List<UiLayout> seen = new ArrayList<>();
-        seen.add(context.computeOnClient(client -> UiLayout.ofHuds(client, hud)));
-        for (Consumer<ClientGameTestContext> step : hudNumbers.get(name)) {
+        seen.add(judgeHuds(context, view, report));
+        for (Consumer<ClientGameTestContext> step : numberChanges) {
             step.accept(context);
             context.waitTicks(SETTLE_TICKS);
-            UiLayout after = context.computeOnClient(client -> UiLayout.ofHuds(client, hud));
-            for (UiLayout before : seen) {
-                Finding moved = context.computeOnClient(client -> numbersMoved(client, name, before, after));
-                if (moved != null) {
-                    report.add(context, name, view.toString(), List.of(moved));
-                    return;
-                }
+            UiLayout after = judgeHuds(context, view, report);
+            for (String name : huds.keySet()) {
+                context.<List<Finding>, RuntimeException>computeOnClient(client -> seen.stream()
+                                .map(before -> numbersMoved(client, name, before.onlyHud(name), after.onlyHud(name)))
+                                .filter(Objects::nonNull).limit(1).toList())
+                        .forEach(moved -> addHud(context, name, view, List.of(moved), report));
             }
             seen.add(after);
         }
+    }
+
+    private UiLayout judgeHuds(ClientGameTestContext context, View view, UiReport report) {
+        UiLayout layout = context.computeOnClient(client -> UiLayout.ofHuds(client, huds));
+        huds.keySet().forEach(name -> report.saw(name, 0, layout.onlyHud(name).texts().size()));
+        addHud(context, "HUD", view, UiRules.judge(layout), report);
+        return layout;
+    }
+
+    private void addHud(ClientGameTestContext context, String place, View view, List<Finding> findings, UiReport report) {
+        UiTrace.picture(huds.values(), () -> report.add(context, place, view.toString(), findings));
     }
 
     private static Finding numbersMoved(Minecraft client, String name, UiLayout before, UiLayout after) {

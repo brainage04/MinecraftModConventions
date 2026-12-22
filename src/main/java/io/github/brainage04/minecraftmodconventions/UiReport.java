@@ -7,10 +7,10 @@ import io.github.brainage04.minecraftmodconventions.UiRules.Rule;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.loader.api.FabricLoader;
-import org.apache.commons.io.file.PathUtils;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -18,10 +18,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** What {@link UiChecks} found: one entry and one picture per fault, however many window sizes show it. */
 public final class UiReport {
     private static final int MARK = 0xFFFF2828;
+    private static final Pattern MOD_ID = Pattern.compile("[a-z][a-z0-9_-]*");
 
     private final String modId;
     private final Path directory;
@@ -30,13 +32,18 @@ public final class UiReport {
     private final Map<String, Seen> seen = new LinkedHashMap<>();
 
     UiReport(String modId) {
+        if (!MOD_ID.matcher(modId).matches()) {
+            throw new IllegalArgumentException("\"" + modId + "\" is not a mod id");
+        }
         this.modId = modId;
         this.directory = FabricLoader.getInstance().getGameDir().resolve("ui-checks").resolve(modId).toAbsolutePath().normalize();
         try {
-            if (Files.exists(directory)) {
-                PathUtils.deleteDirectory(directory);
-            }
             Files.createDirectories(directory);
+            try (DirectoryStream<Path> pictures = Files.newDirectoryStream(directory, "[0-9][0-9]-*.png")) {
+                for (Path picture : pictures) {
+                    Files.delete(picture);
+                }
+            }
         } catch (IOException exception) {
             throw new UncheckedIOException("Could not prepare " + directory, exception);
         }
@@ -76,7 +83,7 @@ public final class UiReport {
     void add(ClientGameTestContext context, String place, String view, List<Finding> findings) {
         Path screenshot = null;
         for (Finding finding : findings) {
-            String key = place + "\n" + finding.rule() + "\n" + FixedNumbers.labels(finding.subject());
+            String key = place + "\n" + finding.rule() + "\n" + finding.subject();
             Entry known = entries.get(key);
             if (known != null) {
                 if (!known.views.contains(view)) {

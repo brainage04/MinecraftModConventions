@@ -17,7 +17,9 @@ import net.minecraft.client.gui.screens.options.SkinCustomizationScreen;
 import net.minecraft.client.gui.screens.options.SoundOptionsScreen;
 import net.minecraft.client.gui.screens.options.controls.ControlsScreen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 
 import java.util.ArrayList;
@@ -51,18 +53,22 @@ public final class UiChecksTest implements FabricClientGameTest {
         rows();
         gaps();
         rightButtons();
+        rightButtonsBesideInputs();
         texts();
         numbers();
         motion();
         UiReport report = checks.run(context);
         List<String> wrong = new ArrayList<>();
+        List<String> unexpected = new ArrayList<>(report.findings());
         expected.forEach((name, message) -> {
             List<String> found = report.findings().stream().filter(finding -> finding.startsWith(name + ": ")).toList();
             boolean right = message == null ? found.isEmpty() : found.size() == 1 && found.getFirst().startsWith(name + ": " + message);
+            unexpected.removeAll(found);
             if (!right) {
                 wrong.add(name + " should give " + (message == null ? "nothing" : message) + " and gave " + found);
             }
         });
+        unexpected.forEach(finding -> wrong.add("no case expects " + finding));
         motionSettingCounts(context, wrong);
         ClientGameTestServers.withDedicatedServer(context, "UI checks fixture", _ -> vanillaPasses(context, wrong));
         failsWhenAsked(context, wrong);
@@ -124,7 +130,33 @@ public final class UiChecksTest implements FabricClientGameTest {
         }, labels);
     }
 
+    private void rightButtonsBesideInputs() {
+        fails("Right-hand buttons beside inputs, two widths", RIGHT_BUTTONS + ": the right-hand buttons have the widths 46 (\"Reset\"), 56 (\"Default\")", screen -> {
+            screen.add(input("One", 40, 150));
+            screen.button("Reset", 174, 40, 46);
+            screen.add(input("Two", 64, 140));
+            screen.button("Default", 164, 64, 56);
+        }, NOTHING);
+        passes("Right-hand buttons beside inputs, one width", screen -> {
+            screen.add(input("One", 40, 150));
+            screen.button("Reset", 174, 40, 46);
+            screen.add(input("Two", 64, 150));
+            screen.button("Clear", 174, 64, 46);
+        }, NOTHING);
+    }
+
+    private static EditBox input(String name, int y, int width) {
+        return new EditBox(Minecraft.getInstance().font, LEFT, y, width, 20, Component.literal(name));
+    }
+
     private void texts() {
+        fails("Text, inside an empty button", TEXT + ": \"Stray\" overlaps the widget \"\"", screen ->
+                screen.button("", LEFT, 40, 100), (screen, graphics) -> screen.text(graphics, "Stray", 50, 46));
+        passes("Text, an outlined label", _ -> { }, (screen, graphics) -> {
+            for (int x = -1; x <= 1; x++) {
+                screen.text(graphics, "Outlined", LEFT + x, 40);
+            }
+        });
         fails("Text, a label too long for its button", TEXT + ": \"A label that needs far more room\" is cut off", screen ->
                 screen.button("A label that needs far more room", LEFT, 40, 60), NOTHING);
         fails("Text, past the right edge", TEXT + ": \"Off the edge\" leaves the screen", _ -> { }, (screen, graphics) ->
@@ -137,10 +169,10 @@ public final class UiChecksTest implements FabricClientGameTest {
         });
         passes("Text, two lines and a typed value", screen -> {
             screen.button("Go", 110, 40, 60);
-            EditBox box = new EditBox(Minecraft.getInstance().font, LEFT, 80, 150, 20, Component.literal("Name"));
-            box.setValue("A typed name that is a good deal longer than its box");
-            screen.add(box);
-            EditBox focused = new EditBox(Minecraft.getInstance().font, LEFT, 104, 150, 20, Component.literal("Focused"));
+            EditBox typed = input("Name", 80, 150);
+            typed.setValue("A typed name that is a good deal longer than its box");
+            screen.add(typed);
+            EditBox focused = input("Focused", 104, 150);
             focused.setValue("Home");
             screen.add(focused);
             screen.setFocused(focused);
@@ -151,39 +183,62 @@ public final class UiChecksTest implements FabricClientGameTest {
     }
 
     private void numbers() {
-        Consumer<ClientGameTestContext> tenth = context -> context.runOnClient(_ -> number = 10);
-        Consumer<ClientGameTestContext> ninth = context -> context.runOnClient(_ -> number = 9);
+        checks.changeNumbers(context -> context.runOnClient(_ -> number = 10))
+                .changeNumbers(context -> context.runOnClient(_ -> number = 9));
         expected.put("Speed", NUMBERS + ": the box of the Speed went from");
-        checks.hud("Speed", graphics -> graphics.text(Minecraft.getInstance().font, number + " blocks", LEFT, 150, 0xFFFFFFFF), tenth, ninth);
+        checks.hud("Speed", graphics -> hudText(graphics, number + " blocks", LEFT, 150));
         expected.put("Height", null);
         checks.hud("Height", graphics -> {
             String shown = String.valueOf(number);
             graphics.fill(LEFT, 178, 100, 190, 0x80000000);
-            graphics.text(Minecraft.getInstance().font, shown, 40 - Minecraft.getInstance().font.width(shown), 180, 0xFFFFFFFF);
-            graphics.text(Minecraft.getInstance().font, "blocks", 44, 180, 0xFFFFFFFF);
-        }, tenth, ninth);
+            hudText(graphics, shown, 40 - Minecraft.getInstance().font.width(shown), 180);
+            hudText(graphics, "blocks", 44, 180);
+        });
+        expected.put("Small window", NUMBERS + ": the box of the Small window went from");
+        checks.hud("Small window", graphics -> hudText(graphics, (isSmallWindow() ? number : 9) + " only there", 200, 150));
+        expected.put("HUD", TEXT + ": \"100\" in Left overlaps \"100\" in Right");
+        checks.hud("Left", graphics -> hudText(graphics, "100", 200, 180));
+        checks.hud("Right", graphics -> hudText(graphics, "100", 200, 182));
+    }
+
+    private static void hudText(GuiGraphicsExtractor graphics, String text, int x, int y) {
+        graphics.text(Minecraft.getInstance().font, text, x, y, 0xFFFFFFFF);
+    }
+
+    private static boolean isSmallWindow() {
+        return Minecraft.getInstance().getWindow().getWidth() < 1920;
     }
 
     private void motion() {
         fails("Motion, slides in", MOTION + ": \"Slide\" goes from", _ -> { }, slide(() -> true));
+        fails("Motion, only in the small window", MOTION + ": \"Slide\" goes from", _ -> { }, slide(UiChecksTest::isSmallWindow));
+        fails("Motion, a sprite that cycles", MOTION + ": the sprite at", _ -> { }, (_, graphics) -> graphics.blitSprite(
+                RenderPipelines.GUI_TEXTURED, Identifier.withDefaultNamespace("icon/ping_" + (1 + Util.getMillis() / 100 % 5)), LEFT, 40, 10, 8));
         passes("Motion, still", screen -> screen.button("Still", LEFT, 40, 60), NOTHING);
     }
 
     private void motionSettingCounts(ClientGameTestContext context, List<String> wrong) {
+        motion = false;
         UiReport obeyed = UiChecks.forMod("ui_checks_fixture_motion")
-                .motionSetting(on -> motion = on)
+                .motionSetting(() -> motion, on -> motion = on)
                 .screen("Obeys", () -> new FixtureScreen(_ -> { }, slide(() -> motion)))
                 .screen("Ignores", () -> new FixtureScreen(_ -> { }, slide(() -> true)))
                 .run(context);
         if (obeyed.findings().size() != 1 || !obeyed.findings().getFirst().startsWith("Ignores: " + MOTION)) {
             wrong.add("only the screen that ignores the motion setting should be reported, and the findings are " + obeyed.findings());
         }
+        if (motion) {
+            wrong.add("the motion setting was off before the check and is on after it");
+        }
     }
 
+    /** Slides every time the window is laid out anew, which a real entrance does too. */
     private static BiConsumer<FixtureScreen, GuiGraphicsExtractor> slide(BooleanSupplier moves) {
         long[] opened = {0};
+        Screen[] slid = {null};
         return (screen, graphics) -> {
-            if (opened[0] == 0) {
+            if (slid[0] != screen) {
+                slid[0] = screen;
                 opened[0] = Util.getMillis();
             }
             long left = Math.max(0, SLIDE_MILLIS - (Util.getMillis() - opened[0]));
