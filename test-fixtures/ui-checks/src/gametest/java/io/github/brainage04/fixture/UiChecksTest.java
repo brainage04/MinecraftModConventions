@@ -162,7 +162,7 @@ public final class UiChecksTest implements FabricClientGameTest {
         fails("Text, past the right edge", TEXT + ": \"Off the edge\" leaves the screen", _ -> { }, (screen, graphics) ->
                 screen.text(graphics, "Off the edge", screen.width - 10, 40));
         fails("Text, over a button", TEXT + ": \"A note over it\" overlaps the widget \"Go\"", screen ->
-                screen.button("Go", 90, 40, 60), (screen, graphics) -> screen.text(graphics, "A note over it", LEFT, 46));
+                screen.button("Go", 80, 40, 60), (screen, graphics) -> screen.text(graphics, "A note over it", LEFT, 46));
         fails("Text, over other text", TEXT + ": \"First line\" overlaps \"Second line\"", _ -> { }, (screen, graphics) -> {
             screen.text(graphics, "First line", LEFT, 40);
             screen.text(graphics, "Second line", LEFT, 44);
