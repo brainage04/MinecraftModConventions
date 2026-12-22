@@ -84,6 +84,39 @@ class CursorTest(unittest.TestCase):
                 shares = [min(1.0, max(0.0, (frame - early) / (3 * ticks))) for frame in range(3 * ticks + 2)]
                 self.assertEqual(jerks([(length * smoothstep(share), 0.0) for share in shares]), [], (length, early))
 
+    def test_an_eased_glide_passes_and_equal_jumps_fail_at_every_recording_rate(self):
+        for fps in (20, 30, 60):
+            for length, ticks in ((54, 5), (54, 8), (150, 7), (324, 8)):
+                for early in (0.0, 0.25, 0.7):
+                    self.assertEqual(len(self.moved(fps, length, ticks, early, smoothstep)), 0, (fps, length, early))
+                self.assertEqual(len(self.moved(fps, length, ticks, 0.0, lambda share: int(share * ticks + 1e-6) / ticks)),
+                                 1, (fps, length))
+
+    def test_a_hurried_glide_fails_at_30_fps_too(self):
+        for length in (54, 150, 324):
+            for early in (0.0, 0.3, 0.7):
+                self.assertEqual(len(self.moved(30, length, 3, early, smoothstep)), 1, (length, early))
+
+    def test_a_cursor_that_follows_the_ease_only_on_ticks_fails_at_30_fps(self):
+        for length, ticks in ((54, 8), (108, 14), (324, 8)):
+            on_ticks = lambda share: smoothstep(int(share * ticks + 1e-6) / ticks)
+            self.assertEqual(len(self.moved(30, length, ticks, 0.0, on_ticks)), 1, (length, ticks))
+
+    def test_a_stop_halfway_fails_even_when_the_move_is_faster_later(self):
+        x = 0.0
+        cursors = [{"time_millis": 0.0, "x": x, "y": 0.0}]
+        for frame, step in enumerate((3, 6, 0, 6, 9, 12, 9, 6, 3, 0), 1):
+            x += step
+            cursors.append({"time_millis": frame * 100 / 3, "x": x, "y": 0.0})
+        self.assertEqual(film_checks.cursor_jerks(cursors, 100 / 3), [(100.0, 6.0)])
+
+    @staticmethod
+    def moved(fps, length, ticks, early, ease):
+        frames = ticks * fps / 20
+        return film_checks.cursor_jerks(
+            [{"time_millis": frame * 1000 / fps, "x": length * ease(min(1.0, max(0.0, (frame - early) / frames))),
+              "y": 0.0} for frame in range(int(frames) + 3)], 1000 / fps)
+
     def test_the_hurried_glides_of_the_first_cut_fail(self):
         for length, ticks in ((54, 3), (150, 3), (324, 4), (480, 5)):
             points = [(length * smoothstep(frame / (3 * ticks)), 0.0) for frame in range(3 * ticks + 1)]

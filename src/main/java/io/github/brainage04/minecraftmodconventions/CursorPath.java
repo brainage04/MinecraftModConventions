@@ -23,7 +23,7 @@ final class CursorPath {
     /** A glide also keeps two clicks apart by {@link ClientGameTestPlayerActions#RELEASED_GAP_TICKS}. */
     private static final int FEWEST_TICKS = 3;
     /** Video frames fall anywhere between ticks, and a stop looks hardest when no frame lands on its tick. */
-    private static final int FRAME_OFFSETS = 4;
+    private static final int FRAME_OFFSETS = 10;
     /** How far from a stop its corner begins: less than half a slot, so a drag turns inside the slot it stops in. */
     private static final float CORNER = 7.0F;
     private static final int CORNER_PIECES = 16;

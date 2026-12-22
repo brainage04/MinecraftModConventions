@@ -117,6 +117,9 @@ CAP_ZOOM = 2
 RULE_FAILURE_STATUS = 3
 MAX_FROZEN_FRAMES = 15
 HOLD_SLACK_FRAMES = 2
+# The menu cursor is small, so a step of a few video pixels, as at the slow end of a drag, leaves two pictures
+# "identical" (REPEAT_DIFF). A longer step that changes no picture is a frozen recording.
+UNSEEN_CURSOR_STEP = 5.0
 STAGE_TAIL_MS = 200
 # A film that marks no stage has each caption's time on screen as a stage, named by the caption's first characters.
 SPAN_NAME_CHARS = 40
@@ -908,12 +911,27 @@ def holds_from(events) -> list:
     return holds
 
 
-def frozen_failures(rows, segments, segment_of, frame_ms, holds, limit=MAX_FROZEN_FRAMES,
+def drawn_pixel(cursor) -> tuple:
+    """The whole pixel RecordingCursor draws the arrow at: Java's Math.round, which rounds a half up."""
+    return math.floor(cursor["x"] + 0.5), math.floor(cursor["y"] + 0.5)
+
+
+def unseen_cursor_moves(events) -> list:
+    """The time of every frame that moves the cursor to another pixel, too near to change the picture's numbers."""
+    cursors = [e for e in events if e["event"] == "cursor"]
+    return [b["time_millis"] for a, b in zip(cursors, cursors[1:])
+            if drawn_pixel(a) != drawn_pixel(b)
+            and math.dist((a["x"], a["y"]), (b["x"], b["y"])) <= UNSEEN_CURSOR_STEP]
+
+
+def frozen_failures(rows, segments, segment_of, frame_ms, holds, cursor_moves=(), limit=MAX_FROZEN_FRAMES,
                     slack=HOLD_SLACK_FRAMES) -> list:
     """R3: for each run of identical frames, the frames that are inside a stage and outside every hold form runs
-    of their own, and one longer than `limit` fails. A run of repeats a-b is identical from frame a - 1."""
+    of their own, and one longer than `limit` fails. A run of repeats a-b is identical from frame a - 1. A frame at
+    one of the `cursor_moves` is not a repeat."""
     interval = (frame_ms[-1] - frame_ms[0]) / (len(frame_ms) - 1) if len(frame_ms) > 1 else 0.0
     covered = [(start - slack * interval, end + slack * interval) for start, end in holds]
+    moved = {bisect.bisect_left(frame_ms, time - interval / 2) for time in cursor_moves}
     failures = []
     for first, last in flag_runs(repeat_flags(rows)):
         run = range(first - 1, last + 1)
@@ -922,7 +940,7 @@ def frozen_failures(rows, segments, segment_of, frame_ms, holds, limit=MAX_FROZE
         for i in list(run) + [None]:
             excused = i is None or not segments[segment_of[i]].staged \
                 or any(start <= frame_ms[i] <= end for start, end in covered)
-            if excused or (position is not None and segment_of[i] != position):
+            if excused or i in moved or (position is not None and segment_of[i] != position):
                 if len(open_run) > limit:
                     failures.append(f"R3 FAIL stage {segments[position].name}: {frames_of(open_run[0], open_run[-1])} "
                                     f"identical ({len(open_run)} frames, limit {limit}), not covered by a declared hold")
@@ -1176,7 +1194,8 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
         run(["ffmpeg", "-v", "error", "-y", "-ss", f"{seek_of(pts, crop.frame):.6f}", "-i", video, "-vf", crop.filter,
              "-fps_mode", "passthrough", "-frames:v", "1", str(out_dir / crop.name)])
     repeats = [span for span in flag_runs(repeat_flags(numbers)) if span[1] > span[0]]
-    rule_failures = frozen_failures(numbers, segments, segment_of, frame_ms, holds_from(events)) \
+    rule_failures = frozen_failures(numbers, segments, segment_of, frame_ms, holds_from(events),
+                                    unseen_cursor_moves(events)) \
         + unfinished_failures(film_stages_from(events), frame_ms, interval_ms)
     (out_dir / FLAGS_FILE).write_text(
         flags_md(video, len(pts), event_log_lines(segments, segment_of, bars, frame_ms), repeats, flags,

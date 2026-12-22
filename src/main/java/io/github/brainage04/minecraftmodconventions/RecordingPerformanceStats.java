@@ -184,7 +184,7 @@ final class RecordingPerformanceStats {
 
     /** A line and the same line with the widest numbers it can show. */
     record OverlayLine(String text, String widest) {
-        static OverlayLine fixed(String text) {
+        static OverlayLine fixed(final String text) {
             return new OverlayLine(text, text);
         }
     }

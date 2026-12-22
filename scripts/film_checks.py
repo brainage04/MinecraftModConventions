@@ -25,11 +25,17 @@ JUMP_DEGREES = 2.0
 SAME_JUMP_MILLIS = 500.0
 # The log rounds a frame's time down to a millisecond.
 LOG_ROUNDING_MILLIS = 1.0
+# The frame rate the two limits below are for. A longer frame gains more: the share grows with it, the pixels with its
+# square, so the same movement gets the same verdict at 30 fps.
+CURSOR_FPS = 60
 # The share of its top speed a cursor may gain or lose from one frame to the next. Thomas found a cursor at 0.23 to 0.36
 # less smooth than the camera, whose turn of 70 degrees reaches 0.10.
 CURSOR_JERK = 0.2
 # A smaller change, in video pixels a frame, is not seen.
 CURSOR_JERK_PIXELS = 2.0
+# A start or a stop at full speed gains all of it in one frame, at any frame rate. An eased move of 3 ticks, the shortest
+# there is, reaches 0.83 at 20 fps.
+CURSOR_ABRUPT = 0.85
 CURSOR_REST_PIXELS = 0.01
 # A cursor moved only on game ticks stands still in between, for 2 frames at 60 fps. That is one move, not many.
 CURSOR_REST_MILLIS = 50.0
@@ -140,13 +146,21 @@ def cursor_jerks(cursors: list[dict], frame_millis: float) -> list[tuple[float, 
             moves.append([])
         elif moves[-1] or not still:
             moves[-1].append((after["time_millis"], x, y))
+    longer = frame_millis * CURSOR_FPS / 1000
     found = []
     for move in filter(None, moves):
         steps = [(0.0, 0.0), *((x, y) for _, x, y in move), (0.0, 0.0)]
         changes = [math.dist(first, second) for first, second in zip(steps, steps[1:])]
-        jerk = max(changes)
-        if jerk > max(CURSOR_JERK_PIXELS, CURSOR_JERK * max(math.hypot(x, y) for x, y in steps)):
-            found.append((move[min(changes.index(jerk), len(move) - 1)][0], jerk))
+        speeds = [math.hypot(x, y) for x, y in steps]
+        fastest = max(speeds)
+        smooth = max(CURSOR_JERK_PIXELS * longer ** 2, CURSOR_JERK * longer * fastest)
+        moving = [index for index, speed in enumerate(speeds) if speed > CURSOR_REST_PIXELS]
+        jerky = [index for index, change in enumerate(changes) if change > CURSOR_JERK_PIXELS and (
+            change > min(smooth, CURSOR_ABRUPT * fastest)
+            or any(moving[0] < near < moving[-1] and speeds[near] <= CURSOR_REST_PIXELS for near in (index, index + 1)))]
+        if jerky:
+            worst = max(jerky, key=changes.__getitem__)
+            found.append((move[min(worst, len(move) - 1)][0], changes[worst]))
     return found
 
 
