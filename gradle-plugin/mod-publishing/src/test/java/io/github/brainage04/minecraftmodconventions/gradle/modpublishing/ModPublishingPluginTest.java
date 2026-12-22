@@ -415,6 +415,36 @@ class ModPublishingPluginTest {
     }
 
     @Test
+    void sendsTheConfiguredCategoriesOnEveryRelease() throws Exception {
+        JsonObject update = syncedProjectUpdate("""
+                { "categories": ["magic", "transportation"], "additional_categories": [] }
+                """);
+
+        assertEquals("[\"magic\",\"transportation\"]", update.get("categories").toString());
+        assertEquals("[]", update.get("additional_categories").toString());
+    }
+
+    @Test
+    void leavesUnconfiguredCategoriesAsTheyAre() throws Exception {
+        JsonObject update = syncedProjectUpdate("{}");
+
+        assertFalse(update.has("categories"));
+        assertFalse(update.has("additional_categories"));
+    }
+
+    private JsonObject syncedProjectUpdate(String projectConfig) throws Exception {
+        Files.writeString(projectDirectory.resolve(".modrinth/project.json"), projectConfig);
+        try (var server = FakeModrinthServer.start(true)) {
+            writeBuildFile(modrinthSyncConfiguration(server.apiEndpoint()), "");
+
+            runGradle("syncModrinthProject");
+
+            String body = server.singleRequest("PATCH", "/project/publisher-fixture").utf8Body();
+            return JsonParser.parseString(body).getAsJsonObject();
+        }
+    }
+
+    @Test
     void updatesChangedModrinthIconThenSkipsMatchingContent() throws Exception {
         try (var server = FakeModrinthServer.start(true)) {
             writeBuildFile(modrinthSyncConfiguration(server.apiEndpoint()), "");

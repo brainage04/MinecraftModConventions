@@ -125,6 +125,8 @@ public abstract class PrepareModrinthProjectMetadataTask extends DefaultTask {
         addString(update, "license_url", licenseUrl);
         addString(update, "client_side", clientSide);
         addString(update, "server_side", serverSide);
+        copyIfPresent(config, update, "categories");
+        copyIfPresent(config, update, "additional_categories");
 
         JsonObject create = new JsonObject();
         create.addProperty("slug", slug);

@@ -80,6 +80,8 @@ Valid values for `categories` and `additional_categories` are as follows:
 - `utility`
 - `worldgen`
 
+Every release sends both lists to Modrinth. Leave a key out to keep what the page has, or use an empty list for none.
+
 `additional_categories` uses the same values as `categories`. They are searchable but not shown as primary display categories.
 
 If you do not need any overrides, you can remove `.modrinth/project.json` entirely and the workflow will fall back to defaults.
