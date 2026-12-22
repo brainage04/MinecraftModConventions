@@ -68,6 +68,21 @@ public final class FilmChunks {
         }
     }
 
+    /** Whether the client holds every chunk the server sends to this place, a circle as in ChunkTrackingView. */
+    static boolean isWholeViewLoaded(Minecraft client) {
+        ChunkPos player = client.player.chunkPosition();
+        int radius = client.options.getEffectiveRenderDistance() - 1;
+        for (int x = -radius; x <= radius; x++) {
+            for (int z = -radius; z <= radius; z++) {
+                if (Math.hypot(x, z) <= radius
+                        && client.level.getChunkSource().getChunk(player.x() + x, player.z() + z, false) == null) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     interface Loaded {
         boolean test(int chunkX, int chunkZ);
     }
@@ -92,11 +107,11 @@ public final class FilmChunks {
         RecordingFaults.note(RecordingFaults.Rule.R13, String.format(Locale.ROOT, "chunk %d, %d %s %d chunks from the"
                 + " player after the first scene had started; load the film's whole area before it and keep it within"
                 + " the view distance", chunkX, chunkZ, what,
-                Math.max(Math.abs(chunkX - player.x()), Math.abs(chunkZ - player.z()))));
+                Math.round(Math.hypot(chunkX - player.x(), chunkZ - player.z()))));
     }
 
     static boolean counts(int x, int z, float yaw, int viewDistance) {
-        int away = Math.max(Math.abs(x), Math.abs(z));
+        double away = Math.hypot(x, z);
         if (away <= AROUND_PLAYER) {
             return true;
         }

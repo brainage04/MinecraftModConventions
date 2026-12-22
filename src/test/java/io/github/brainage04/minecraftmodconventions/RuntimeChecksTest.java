@@ -1411,6 +1411,7 @@ class RuntimeChecksTest {
         assertFalse(FilmChunks.counts(0, 17, north, 32), "behind the camera");
         assertTrue(FilmChunks.counts(0, 17, 0.0F, 32), "the same chunk with the camera turned to it");
         assertTrue(FilmChunks.counts(0, 6, north, 32), "around the player");
+        assertFalse(FilmChunks.counts(-23, -23, north, 32), "the corner of the square, 32 chunks away");
         assertTrue(FilmChunks.counts(0, 0, north, 32), "under the player");
     }
 
