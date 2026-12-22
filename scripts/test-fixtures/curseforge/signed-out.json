@@ -1,0 +1,7 @@
+{
+  "status": 401,
+  "url": "https://authors.curseforge.com/_api/projects/123456",
+  "contentType": "application/json; charset=utf-8",
+  "mitigated": "",
+  "text": "{\"statusCode\":401,\"message\":\"Unauthorized\"}"
+}

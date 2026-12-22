@@ -2,11 +2,11 @@
 
 A mod made from ModernMinecraftModTemplate publishes to CurseForge from `.github/workflows/release.yml`, alongside the GitHub release: the store jobs need only the `config` and `prepare` jobs, so they run in parallel with it and publish even if it fails. It is optional and off until the mod turns it on. [MODRINTH.md](MODRINTH.md) covers Modrinth and [RELEASE.md](RELEASE.md) covers cutting the release.
 
-The CurseForge jobs in that workflow upload the built release jars as CurseForge files. They do not create the project and they do not sync its page.
+The CurseForge jobs in that workflow upload the built release jars as CurseForge files. They do not create the project or change its page. `scripts/curseforge_sync.py` does that from Thomas's PC, see [Project page](#project-page).
 
 ## What you set up by hand
 
-1. Create the project at <https://authors.curseforge.com>: name, summary, logo, class Mods, main and additional categories, licence and distribution. The description is not synced by the release (the `mod-publishing` plugin has no description code), so paste it by hand.
+1. Create the project with `scripts/curseforge_sync.py REPO --create`, then submit it for review on the site.
 2. Copy the numeric project id from the project page.
 3. Create a CurseForge API token and keep it for the secret below.
 
@@ -41,3 +41,45 @@ Add these to the GitHub repo:
 ## Run it locally
 
 `./gradlew :fabric:publishCurseforge -PpublishCurseforge=true -PcurseforgeProjectId=<id> -PcurseforgeProjectSlug=<slug>` with `CURSEFORGE_TOKEN` in the environment uploads the Fabric jar. Add `-PmodPublishingDryRun=true` to check the settings without a token.
+
+## Project page
+
+`scripts/curseforge_sync.py` creates and updates a project page through the internal API of <https://authors.curseforge.com>. CurseForge's documented [Upload API](https://support.curseforge.com/en/support/solutions/articles/9000197321-curseforge-upload-api) only uploads files.
+
+```bash
+python3 scripts/curseforge_sync.py REPO --dry-run          # print live and wanted values, write nothing
+python3 scripts/curseforge_sync.py REPO                    # write every changed field
+python3 scripts/curseforge_sync.py REPO --only slug,links  # write only these
+python3 scripts/curseforge_sync.py REPO --create           # create a project that does not exist yet
+python3 scripts/curseforge_sync.py --export-json           # print every project's live page
+```
+
+### Where the values come from
+
+| Field | Source |
+|---|---|
+| `slug` | `project_slug` in `gradle.properties` |
+| `summary` | `mod_description` in `gradle.properties` |
+| `name` | `title` in `.modrinth/project.json`, else `name` in `fabric.mod.json` |
+| `description` | `README.md`, with relative links made absolute |
+| `primary_category_id`, `sub_category_ids` | `categories` and `additional_categories` in `.modrinth/project.json`, mapped to CurseForge's ids |
+| `links`, `wiki_url` | `source_url`, `discord_url` and `wiki_url` in `.modrinth/project.json` |
+| `icon` | `docs/icon/icon.png`. CurseForge takes a PNG of at most 102400 bytes |
+| `gallery` | the images in `gallery/` |
+
+The licence, distribution setting and source host are written only when the project is created. For an existing project the diff shows them as `differs, not written by this command`.
+
+An optional `.curseforge/project.json` holds what Modrinth has no field for: `project_id`, `primary_category_id`, `sub_category_ids`, `license_id`, `license_body`, `allow_distribution`, `links`, `wiki_url`, `gallery` (objects with `path`, `title` and `description`) and `icon`. Any other key is an error.
+
+### Session
+
+The command reads the CurseForge session from the `Default` profile of Google Chrome on Linux with KDE. It decrypts the cookies in memory, sends them only to `authors.curseforge.com`, and never prints or stores them. It opens no browser tab and cannot run in CI. When Chrome is signed out it stops with `Not signed in to CurseForge`.
+
+### Saving
+
+CurseForge's servers keep separate copies of a page. After a slug change on 22 December 2026, reads alternated between the old and new slug for at least 14 minutes. The command therefore:
+
+- reads the page six times before a save, because a save carries every field and a stale read would undo a recent change. Where the reads differ it keeps the repo's value if CurseForge has it, and otherwise stops
+- rereads for up to five minutes after a save and fails unless one read shows every written value
+
+It never deletes an image, uploads a mod file or submits a project for review.

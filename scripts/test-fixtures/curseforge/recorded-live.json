@@ -1,0 +1,67 @@
+{
+  "projects": [
+    {"id": 123456, "name": "Sample Mod", "slug": "samplemod", "classId": 6, "gameId": 432},
+    {"id": 654321, "name": "Other Mod", "slug": "other-mod", "classId": 6, "gameId": 432}
+  ],
+  "project": {
+    "id": 123456,
+    "classId": 6,
+    "name": "Sample Mod",
+    "slug": "samplemod",
+    "gameId": 432,
+    "summary": "Old summary",
+    "primaryCategoryId": 421,
+    "subCategoryIds": [435],
+    "avatarUrl": "https://media.forgecdn.net/avatars/0/0/sample.png",
+    "wikiUrl": null,
+    "unlisted": true,
+    "allowComments": true,
+    "enableProjectPages": true,
+    "isExperimental": false,
+    "isFreemium": false,
+    "is2FARequired": false,
+    "donationTypeId": null,
+    "donationIdentifier": "",
+    "status": 1
+  },
+  "description": {
+    "id": "123456",
+    "Description": "# Sample Mod\n\nOld text\n",
+    "DescriptionType": 1
+  },
+  "license": {
+    "id": "123456",
+    "licenseId": 4,
+    "licenseBody": "",
+    "allowDistribution": true
+  },
+  "source": {
+    "id": "123456",
+    "sourceHost": 1,
+    "sourceHostUrl": null,
+    "sourceRepoType": 1,
+    "enableRepositories": false,
+    "archivedRepos": null,
+    "packagerMode": 1,
+    "gamePackagerMode": 1,
+    "repoToRestoreRawName": null
+  },
+  "social": {
+    "id": "123456",
+    "links": [
+      {"id": "1", "url": "https://github.com/example/stale", "type": 13}
+    ]
+  },
+  "gallery": [
+    {
+      "id": 77,
+      "title": "old.png",
+      "description": "old.png",
+      "url": "https://media.forgecdn.net/attachments/0/0/old.png",
+      "displayIndex": 1,
+      "isFeatured": false,
+      "type": 1,
+      "dateCreated": "2026-01-01T00:00:00Z"
+    }
+  ]
+}

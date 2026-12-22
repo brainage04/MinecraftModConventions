@@ -1,0 +1,420 @@
+from __future__ import annotations
+
+import copy
+import hashlib
+import http.server
+import io
+import json
+import os
+import shutil
+import sqlite3
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import zlib
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import curseforge_session
+import curseforge_sync
+
+FIXTURES = Path(__file__).resolve().parent / "test-fixtures/curseforge"
+
+
+def png_bytes(width: int, height: int, rgba: tuple[int, int, int, int]) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    row = b"\x00" + bytes(rgba) * width
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return b"".join(
+        [
+            b"\x89PNG\r\n\x1a\n",
+            chunk(b"IHDR", header),
+            chunk(b"IDAT", zlib.compress(row * height)),
+            chunk(b"IEND", b""),
+        ]
+    )
+
+
+def write(path: Path, content: str | bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(content, bytes):
+        path.write_bytes(content)
+    else:
+        path.write_text(content, encoding="utf-8")
+
+
+def make_repo(root: Path, *, curseforge_config: dict | None = None, icon: bytes | None = None) -> Path:
+    write(
+        root / "gradle.properties",
+        "mod_id=samplemod\nproject_slug=sample-mod\nmod_description=Sorts samples\n",
+    )
+    write(
+        root / "fabric/src/main/resources/fabric.mod.json",
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "id": "samplemod",
+                "name": "Sample Mod",
+                "description": "Fabric description",
+                "license": "MIT",
+                "contact": {"sources": "https://github.com/example/samplemod"},
+            }
+        ),
+    )
+    write(
+        root / ".modrinth/project.json",
+        json.dumps(
+            {
+                "title": "Sample Mod",
+                "categories": ["library"],
+                "additional_categories": ["utility"],
+                "source_url": "https://github.com/example/samplemod",
+                "wiki_url": "https://github.com/example/samplemod#readme",
+            }
+        ),
+    )
+    write(
+        root / "README.md",
+        "# Sample Mod\n\nSee [the guide](docs/guide.md) and ![shot](gallery/pic.png).\n\n"
+        "External [link](https://example.com) stays.\n\n```md\n[not rewritten](docs/missing.md)\n```\n",
+    )
+    write(root / "docs/guide.md", "guide\n")
+    write(root / "docs/icon/icon.png", icon or png_bytes(16, 16, (255, 0, 0, 255)))
+    write(root / "gallery/pic.png", png_bytes(8, 8, (0, 128, 255, 255)))
+    if curseforge_config is not None:
+        write(root / ".curseforge/project.json", json.dumps(curseforge_config))
+    return root
+
+
+def recorded_live() -> dict:
+    return json.loads((FIXTURES / "recorded-live.json").read_text(encoding="utf-8"))
+
+
+class FakeCurseForge:
+    """The author API at its HTTP boundary: recorded responses, plus what a save changes."""
+
+    def __init__(self, dropped: tuple[str, ...] = (), stale_reads: int = 0, projects: list | None = None) -> None:
+        recorded = recorded_live()
+        self.projects = recorded.pop("projects") if projects is None else projects
+        self.page = recorded
+        self.old = copy.deepcopy(recorded)
+        self.dropped = dropped
+        self.stale_reads = stale_reads
+        self.writes: list[tuple[str, str, object]] = []
+        self.images: dict[str, bytes] = {
+            recorded["project"]["avatarUrl"]: png_bytes(16, 16, (255, 0, 0, 255)),
+            recorded["gallery"][0]["url"]: png_bytes(8, 8, (0, 0, 0, 255)),
+        }
+
+    @staticmethod
+    def answer(value: object, status: int = 200) -> dict:
+        return {"status": status, "url": "", "contentType": "application/json", "mitigated": "", "text": json.dumps(value)}
+
+    def request(self, method: str, path: str) -> dict:
+        assert method == "GET"
+        if path.startswith("/_api/projects?"):
+            return self.answer(self.projects)
+        page = self.page
+        if path == "/_api/projects/123456" and self.stale_reads > 0:
+            self.stale_reads -= 1
+            page = self.old
+        for prefix, key in (
+            ("/_api/projects/description/", "description"),
+            ("/_api/projects/social-links/", "social"),
+            ("/_api/project-license/license/", "license"),
+            ("/_api/project-source/source/", "source"),
+            ("/_api/image-attachments/", "gallery"),
+            ("/_api/projects/", "project"),
+        ):
+            if path == prefix + "123456":
+                return self.answer(page[key])
+        if path == "/_api/projects/6/categories":
+            return self.answer({"categories": [{"value": 421, "name": "API and Library"}, {"value": 435, "name": "Server Utility"}]})
+        if path == "/_api/project-license/license-types":
+            return self.answer({"licenseTypes": [{"id": 4, "label": "MIT License"}]})
+        raise AssertionError(path)
+
+    def json_request(self, method: str, path: str, value: dict) -> dict:
+        self.writes.append((method, path, value))
+        if path == "/_api/projects":
+            return self.answer({"id": 123456}, 201)
+        if path == "/_api/image-attachments/123456":
+            self.page["gallery"] = [value if item["id"] == value["id"] else item for item in self.page["gallery"]]
+            return self.answer(None)
+        for key, new in value.get("details", {}).items():
+            if key == "links":
+                self.page["social"]["links"] = new
+            elif key not in self.dropped:
+                self.page["project"][key] = new
+        if "description" in value:
+            self.page["description"] = {
+                "Description": value["description"]["description"],
+                "DescriptionType": value["description"]["descriptionType"],
+            }
+        return self.answer({section: {"isSaved": True, "errorMessage": None} for section in value})
+
+    def upload(self, path: str, field_name: str, files: list) -> dict:
+        self.writes.append(("POST", path, field_name))
+        if path.endswith("/upload-avatar"):
+            url = "https://media.forgecdn.net/avatars/0/0/new.png"
+            self.images[url] = files[0][2]
+            return self.answer(url)
+        for index, (name, _type, content) in enumerate(files):
+            url = f"https://media.forgecdn.net/attachments/1/{index}/{name}"
+            self.images[url] = content
+            self.page["gallery"].append(
+                {"id": 100 + index, "title": name, "description": name, "url": url, "type": 1}
+            )
+        return self.answer({"results": [{"fileName": name, "success": True} for name, _t, _c in files]})
+
+
+class CurseForgeSyncTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.tmp = Path(temporary.name)
+        for name, value in (("REREAD_INTERVAL_SECONDS", 0), ("REREAD_DEADLINE_SECONDS", 0)):
+            patch = mock.patch.object(curseforge_sync, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def run_command(self, site: FakeCurseForge, *argv: str) -> str:
+        out = io.StringIO()
+        with mock.patch.object(curseforge_sync, "fetch_public_bytes", lambda url: site.images[url]):
+            curseforge_sync.run(curseforge_sync.parse_args(list(argv)), curseforge_sync.CurseForgeClient(site), out)
+        return out.getvalue()
+
+    def test_shared_fields_come_from_gradle_properties_and_modrinth_metadata(self) -> None:
+        desired = curseforge_sync.desired_project_from_repo(make_repo(self.tmp / "mod"))
+        self.assertEqual(
+            (desired.name, desired.slug, desired.summary, desired.primary_category_id, desired.sub_category_ids),
+            ("Sample Mod", "sample-mod", "Sorts samples", 421, [5191]),
+        )
+        self.assertEqual(desired.license_id, 4)
+        self.assertIn("[the guide](https://github.com/example/samplemod/blob/HEAD/docs/guide.md)", desired.description)
+        self.assertIn("(https://raw.githubusercontent.com/example/samplemod/HEAD/gallery/pic.png)", desired.description)
+        self.assertIn("[not rewritten](docs/missing.md)", desired.description)
+
+    def test_missing_slug_or_summary_fails_without_a_fallback(self) -> None:
+        for key in ("project_slug", "mod_description"):
+            repo = make_repo(self.tmp / key)
+            properties = repo / "gradle.properties"
+            lines = [line for line in properties.read_text().splitlines() if not line.startswith(key)]
+            properties.write_text("\n".join([*lines, "curseforge_project_slug=old-slug"]))
+            with self.assertRaisesRegex(curseforge_sync.SyncError, f"Missing {key}"):
+                curseforge_sync.desired_project_from_repo(repo)
+
+    def test_curseforge_config_refuses_a_second_slug(self) -> None:
+        repo = make_repo(self.tmp / "mod", curseforge_config={"slug": "other", "license_id": 4})
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "Unknown keys .*slug"):
+            curseforge_sync.desired_project_from_repo(repo)
+
+    def test_dry_run_prints_the_diff_and_writes_nothing(self) -> None:
+        site = FakeCurseForge()
+        text = self.run_command(site, str(make_repo(self.tmp / "mod")), "--dry-run")
+        self.assertIn("slug: live samplemod -> desired sample-mod [changed]", text)
+        self.assertIn("only on CurseForge, never deleted here: old.png", text)
+        self.assertIn("source: live", text)
+        self.assertIn("[differs, not written by this command]", text)
+        self.assertIn("Would write: description, gallery, links, slug, sub_category_ids, summary, wiki_url", text)
+        self.assertEqual(site.writes, [])
+
+    def test_update_writes_every_changed_field_and_deletes_nothing(self) -> None:
+        site = FakeCurseForge()
+        config = {"gallery": [{"path": "gallery/pic.png", "title": "Shot", "description": "A shot"}]}
+        text = self.run_command(site, str(make_repo(self.tmp / "mod", curseforge_config=config)))
+        self.assertIn("Wrote and reread: description, gallery", text)
+        self.assertEqual([item["title"] for item in site.page["gallery"]], ["old.png", "Shot"])
+        details = site.writes[0][2]["details"]
+        self.assertEqual((details["unlisted"], details["allowComments"]), (True, True))
+        self.assertNotIn("license", site.writes[0][2])
+        self.assertNotIn("source", site.writes[0][2])
+
+    def test_only_keeps_the_live_value_of_other_fields(self) -> None:
+        site = FakeCurseForge()
+        self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "slug")
+        ((_method, _path, body),) = site.writes
+        self.assertEqual(list(body), ["details"])
+        self.assertEqual((body["details"]["slug"], body["details"]["summary"]), ("sample-mod", "Old summary"))
+
+    def test_save_that_curseforge_did_not_keep_fails(self) -> None:
+        site = FakeCurseForge(dropped=("slug",))
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "slug: has samplemod, sent sample-mod"):
+            self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "slug,summary")
+
+    def test_stale_rereads_are_retried_until_the_new_page_appears(self) -> None:
+        site = FakeCurseForge()
+        original = site.json_request
+
+        def save(method: str, path: str, value: dict) -> dict:
+            site.stale_reads = 3
+            return original(method, path, value)
+
+        site.json_request = save
+        with mock.patch.object(curseforge_sync, "REREAD_DEADLINE_SECONDS", 60):
+            text = self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "slug")
+        self.assertIn("Wrote and reread: slug", text)
+        self.assertEqual(site.stale_reads, 0)
+
+    def test_a_stale_copy_does_not_undo_a_recent_change(self) -> None:
+        site = FakeCurseForge()
+        site.page["project"]["slug"] = "sample-mod"
+        site.stale_reads = 3
+        self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "summary")
+        self.assertEqual(site.page["project"]["slug"], "sample-mod")
+
+    def test_an_origin_error_is_retried_for_reads_only(self) -> None:
+        site = FakeCurseForge()
+        answers = [site.answer({"cloudflare_error": True}, 502), site.answer([])]
+        site.request = mock.Mock(side_effect=answers)
+        site.json_request = mock.Mock(return_value=site.answer({"cloudflare_error": True}, 502))
+        client = curseforge_sync.CurseForgeClient(site)
+        with mock.patch.object(curseforge_sync, "ORIGIN_ERROR_WAIT_SECONDS", 0):
+            self.assertEqual(client.list_projects(), [])
+            with self.assertRaisesRegex(curseforge_sync.SyncError, "HTTP 502"):
+                client.save_project(123456, {"details": {}})
+        self.assertEqual(site.json_request.call_count, 1)
+
+    def test_unresolvable_copies_stop_the_save(self) -> None:
+        site = FakeCurseForge(stale_reads=4)
+        site.page["project"]["slug"] = "renamed-by-hand"
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "different copies .* slug"):
+            self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "summary")
+        self.assertEqual(site.writes, [])
+
+    def test_a_missing_project_needs_the_create_flag(self) -> None:
+        repo = str(make_repo(self.tmp / "mod"))
+        site = FakeCurseForge(projects=[])
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "--create"):
+            self.run_command(site, repo)
+        self.assertEqual(site.writes, [])
+        self.run_command(site, repo, "--create")
+        method, path, body = site.writes[1]
+        self.assertEqual((method, path, body["slug"], body["licenseId"]), ("POST", "/_api/projects", "sample-mod", 4))
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "already exists"):
+            self.run_command(FakeCurseForge(), repo, "--create")
+
+    def test_export_lists_the_live_pages(self) -> None:
+        site = FakeCurseForge(projects=recorded_live()["projects"][:1])
+        export = json.loads(self.run_command(site, "--export-json"))
+        (page,) = export["projects"]
+        self.assertEqual(
+            (page["repo"], page["slug"], page["status"], page["categories"], page["licence"], page["galleryCount"]),
+            ("Sample Mod", "samplemod", "new", ["API and Library", "Server Utility"], "MIT License", 1),
+        )
+        self.assertEqual(site.writes, [])
+
+    def test_signed_out_and_blocked_responses_name_the_cause(self) -> None:
+        response = json.loads((FIXTURES / "signed-out.json").read_text(encoding="utf-8"))
+        with self.assertRaisesRegex(curseforge_session.SignedOutError, "in Chrome and rerun"):
+            curseforge_sync.parse_json_response(response, "GET /_api/projects")
+        blocked = {"status": 403, "url": "", "contentType": "text/html", "mitigated": "challenge", "text": "<html>Just a moment"}
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "HTTP 403, cf-mitigated: challenge\n<html>Just a moment"):
+            curseforge_sync.parse_json_response(blocked, "GET /_api/projects")
+
+    def test_changed_endpoint_shape_names_the_missing_field(self) -> None:
+        site = FakeCurseForge()
+        del site.page["project"]["summary"]
+        with self.assertRaisesRegex(curseforge_sync.EndpointShapeError, "missing summary"):
+            self.run_command(site, str(make_repo(self.tmp / "mod")), "--dry-run")
+
+    def test_find_project_id_by_id_slug_and_normalized_name(self) -> None:
+        projects = recorded_live()["projects"]
+        desired = curseforge_sync.desired_project_from_repo(make_repo(self.tmp / "mod"))
+        self.assertEqual(curseforge_sync.find_project_id(projects, desired), 123456)
+        desired.project_id = 654321
+        self.assertEqual(curseforge_sync.find_project_id(projects, desired), 654321)
+        desired.project_id = None
+        desired.name = "Unrelated"
+        self.assertIsNone(curseforge_sync.find_project_id(projects, desired))
+
+    def test_avatar_upload_limit_and_png_validation(self) -> None:
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "not a PNG"):
+            curseforge_sync.validate_avatar_upload(b"not a png", Path("icon.png"))
+        big = png_bytes(400, 400, (255, 0, 0, 255)) + b"\x00" * 102401
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "102400"):
+            curseforge_sync.validate_avatar_upload(big, Path("icon.png"))
+
+
+@unittest.skipUnless(shutil.which("openssl"), "openssl encrypts the made-up cookies")
+class ChromeSessionTest(unittest.TestCase):
+    PASSWORD = b"made-up-wallet-password"
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.profile = Path(temporary.name)
+        wallet = self.profile / "bin/kwallet-query"
+        write(wallet, f"#!/bin/sh\necho {self.PASSWORD.decode()}\n")
+        wallet.chmod(0o755)
+        patch = mock.patch.dict(os.environ, {"PATH": f"{wallet.parent}:{os.environ['PATH']}"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def database(self, rows: list[tuple[str, str, bytes]], password: bytes = PASSWORD) -> None:
+        key = hashlib.pbkdf2_hmac("sha1", password, b"saltysalt", 1, 16)
+        connection = sqlite3.connect(self.profile / "Cookies")
+        connection.execute("CREATE TABLE meta (key TEXT, value TEXT)")
+        connection.execute("INSERT INTO meta VALUES ('version', '24')")
+        connection.execute(
+            "CREATE TABLE cookies (host_key TEXT, name TEXT, path TEXT, encrypted_value BLOB, "
+            "top_frame_site_key TEXT, has_expires INTEGER, expires_utc INTEGER)"
+        )
+        for host, name, value in rows:
+            encrypted = subprocess.run(
+                ["openssl", "enc", "-aes-128-cbc", "-K", key.hex(), "-iv", "20" * 16],
+                input=hashlib.sha256(host.encode()).digest() + value, capture_output=True, check=True,
+            ).stdout
+            connection.execute("INSERT INTO cookies VALUES (?, ?, '/', ?, '', 0, 0)", (host, name, b"v11" + encrypted))
+        connection.commit()
+        connection.close()
+
+    def test_sends_only_curseforge_cookies_and_does_not_follow_a_redirect(self) -> None:
+        seen: list[tuple[str, str | None]] = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                seen.append((self.path, self.headers["Cookie"]))
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.database(
+            [(".curseforge.com", "a", b"one"), ("authors.curseforge.com", "b", b"two"),
+             ("sso.curseforge.com", "c", b"three"), (".example.com", "d", b"four")]
+        )
+        with mock.patch.object(curseforge_session, "AUTHOR_ORIGIN", f"http://127.0.0.1:{server.server_port}"):
+            result = curseforge_session.ChromeSession(self.profile).request("GET", "/_api/projects")
+        self.assertEqual(seen, [("/_api/projects", "a=one; b=two")])
+        self.assertEqual((result["status"], result["url"]), (302, "/elsewhere"))
+
+    def test_errors_never_contain_the_cookie(self) -> None:
+        for rows, password, expected in (
+            ([(".curseforge.com", "a", b"bad\nvalue")], self.PASSWORD, "not allowed in a header"),
+            ([(".curseforge.com", "a", b"hidden")], b"another password", "does not decrypt"),
+            ([], self.PASSWORD, "Not signed in"),
+        ):
+            with self.subTest(expected):
+                (self.profile / "Cookies").unlink(missing_ok=True)
+                self.database(rows, password)
+                with self.assertRaisesRegex(curseforge_sync.SyncError, expected) as context:
+                    curseforge_session.ChromeSession(self.profile)
+                self.assertNotRegex(str(context.exception), "value|hidden|password")
+
+
+if __name__ == "__main__":
+    unittest.main()
