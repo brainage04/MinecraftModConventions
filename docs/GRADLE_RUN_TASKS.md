@@ -31,7 +31,7 @@ The `run*` and `record*` tasks a multi-loader mod gets from `io.github.brainage0
 | `:neoforge:runProductionServerGameTest` | NeoForge server GameTests on a real NeoForge server installed with the official installer, against the release jar; skipped when `neoForgeGameTests = false` |
 | `:fabric:runProduction<Name>GameTest` / `:neoforge:runProduction<Name>GameTest` | One integration GameTest suite on the same production servers as `runProductionServerGameTest`, with the suite's JAR and its extra mods added |
 
-There is no NeoForge client GameTest task: NeoForge has no client GameTest framework.
+NeoForge has no client GameTest framework. A mod that drives the client itself sets `neoForgeClientGameTest = true` and gets `:neoforge:runClientGameTest`, a real NeoForge client in the dev environment under Xvfb ([README](../README.md#neoforge-client-gametest)).
 
 Production GameTest runs and integration GameTest suite runs are never up to date: every invocation starts the game, so a changed environment (such as a test filter in `JAVA_TOOL_OPTIONS`) or a rerun after a flaky failure always runs the tests.
 
@@ -41,9 +41,9 @@ Fabric server GameTests start with a fresh world on every invocation: `runGameTe
 
 | Task | What it runs |
 |---|---|
-| `runAllGameTests` | Every GameTest run, one at a time even with `--parallel`: `:fabric:runGameTest`, `:neoforge:runGameTest`, each integration GameTest suite's `:fabric:run<Name>GameTest` and `:neoforge:run<Name>GameTest`, `:fabric:runProductionServerGameTest`, `:fabric:runProductionClientGameTest` (when enabled), `:neoforge:runProductionServerGameTest`, then each suite's `:fabric:runProduction<Name>GameTest` and `:neoforge:runProduction<Name>GameTest`. The Fabric server runs, including the suites' Fabric runs, are left out for `mod_side=client` and with `fabricServerGameTests = false`; the NeoForge runs, including the suites', are skipped with `neoForgeGameTests = false`. |
+| `runAllGameTests` | Every GameTest run, one at a time even with `--parallel`: `:fabric:runGameTest`, `:neoforge:runGameTest`, each integration GameTest suite's `:fabric:run<Name>GameTest` and `:neoforge:run<Name>GameTest`, `:fabric:runProductionServerGameTest`, `:fabric:runProductionClientGameTest` and `:neoforge:runClientGameTest` (when enabled), `:neoforge:runProductionServerGameTest`, then each suite's `:fabric:runProduction<Name>GameTest` and `:neoforge:runProduction<Name>GameTest`. The Fabric server runs, including the suites' Fabric runs, are left out for `mod_side=client` and with `fabricServerGameTests = false`; the NeoForge runs, including the suites', are skipped with `neoForgeGameTests = false`. |
 
-Each run has its own run directory: `fabric/build/run/gameTest`, `neoforge/run/gametest`, `fabric/build/run/productionServerGameTest`, `fabric/build/run/clientGameTest` and `neoforge/build/run/productionServerGameTest`; a suite's runs use `<loader>/build/run/<name>GameTest` and `<loader>/build/run/production<Name>GameTest`.
+Each run has its own run directory: `fabric/build/run/gameTest`, `neoforge/run/gametest`, `fabric/build/run/productionServerGameTest`, `fabric/build/run/clientGameTest`, `run/clientGameTest/neoforge` and `neoforge/build/run/productionServerGameTest`; a suite's runs use `<loader>/build/run/<name>GameTest` and `<loader>/build/run/production<Name>GameTest`.
 
 ## Tasks that do nothing
 
