@@ -1185,12 +1185,25 @@ class CaptionSpanTest(unittest.TestCase):
 class FrozenRunTest(unittest.TestCase):
     STAGES = [flipbook.Stage("a", 0, 100 * FRAME_MS)]
 
-    def check(self, diffs, stages=None, holds=(), frames=None):
+    def check(self, diffs, stages=None, holds=(), frames=None, cursor=()):
         rows = numbers(diffs)
         frame_ms = [i * FRAME_MS for i in range(len(rows))]
         segments = flipbook.segments_from(stages or self.STAGES)
         return flipbook.frozen_failures(rows, segments, flipbook.segment_of_frames(frame_ms, segments), frame_ms,
-                                        list(holds))
+                                        list(holds), flipbook.unseen_cursor_moves(cursor))
+
+    @staticmethod
+    def cursor(step, first=0, last=60):
+        return [{"event": "cursor", "time_millis": i * FRAME_MS, "x": step * min(max(i, first), last), "y": 0.0}
+                for i in range(100)]
+
+    def test_a_cursor_that_creeps_through_an_identical_run_is_not_frozen(self):
+        self.assertEqual(self.check(self.run_of(30), cursor=self.cursor(1.5)), [])
+
+    def test_a_cursor_that_rests_too_long_or_jumps_unseen_is_still_frozen(self):
+        self.assertEqual(len(self.check(self.run_of(30), cursor=self.cursor(0.0))), 1)
+        self.assertEqual(len(self.check(self.run_of(30), cursor=self.cursor(1.5, last=20))), 1)
+        self.assertEqual(len(self.check(self.run_of(30), cursor=self.cursor(20.0))), 1)
 
     def run_of(self, length, before=10, after=5):
         """A film that changes every frame, except for `length` identical frames starting at frame `before`."""
