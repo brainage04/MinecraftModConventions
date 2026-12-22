@@ -105,6 +105,14 @@ class CursorTest(unittest.TestCase):
                       for tick in range(ticks) for frame in range(3)] + [(at[-1], 0.0)]
             self.assertEqual(len(jerks(points)), 1, length)
 
+    def test_a_cursor_that_jumps_once_a_tick_fails_at_30_fps(self):
+        for length, ticks in ((54, 8), (108, 14), (324, 8)):
+            for share in (smoothstep, float):
+                cursors = [{"time_millis": frame * 100 / 3,
+                            "x": length * share(min(1.0, frame * 2 // 3 / ticks)), "y": 0.0}
+                           for frame in range(int(1.5 * ticks) + 3)]
+                self.assertEqual(len(film_checks.cursor_jerks(cursors, 100 / 3)), 1, (length, ticks, share))
+
     def test_a_drag_that_starts_at_full_speed_fails(self):
         self.assertEqual(jerks([(9.0 * frame, 0.0) for frame in range(13)]),
                          ["R14 FAIL the cursor jerks at 0.10 s: its speed changes by 9 pixels a frame"])

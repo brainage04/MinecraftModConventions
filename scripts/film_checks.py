@@ -149,9 +149,17 @@ def cursor_jerks(cursors: list[dict], frame_millis: float) -> list[tuple[float, 
         steps = [(0.0, 0.0), *((x, y) for _, x, y in move), (0.0, 0.0)]
         changes = [math.dist(first, second) for first, second in zip(steps, steps[1:])]
         jerk = max(changes)
-        fastest = max(math.hypot(x, y) for x, y in steps)
+        speeds = [math.hypot(x, y) for x, y in steps]
+        fastest = max(speeds)
         if jerk > max(CURSOR_JERK_PIXELS * longer ** 2, CURSOR_JERK * longer * fastest):
             found.append((move[min(changes.index(jerk), len(move) - 1)][0], jerk))
+            continue
+        # A hand never stands still halfway, so a stop there is one of a cursor moved only on game ticks.
+        moving = [index for index, speed in enumerate(speeds) if speed > CURSOR_REST_PIXELS]
+        stops = [index for index in range(moving[0], moving[-1]) if speeds[index] <= CURSOR_REST_PIXELS
+                 and max(changes[index - 1], changes[index]) > CURSOR_JERK_PIXELS]
+        if stops:
+            found.append((move[stops[0] - 1][0], max(changes[stops[0] - 1], changes[stops[0]])))
     return found
 
 
