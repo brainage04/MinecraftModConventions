@@ -12,6 +12,7 @@ the latest release, looked up on each run. A mod fails when:
 - it does not support both Fabric and NeoForge
 - a production manifest lacks a shared dependency entry or declares another range
 - LICENSE is missing or differs from the shared MIT text, or a manifest names another license
+- gradle.properties has no project_slug, or a second slug exists
 - shipped code uses reflection in a file without an exception
 - an exception matches nothing, or the file that proves its reason no longer has the quoted text
 
@@ -43,6 +44,7 @@ from typing import Any, Callable, Mapping, NamedTuple
 
 from mod_fleet import DEFAULT_MANIFEST, parse_properties
 
+MODRINTH_CONFIG = ".modrinth/project.json"
 CONFIG = Path(__file__).with_name("mod-consistency.json")
 LICENSE_NAME = "MIT"
 LICENSE_FILE = Path(__file__).parent.parent / "LICENSE"
@@ -78,16 +80,18 @@ LOADERS = ("fabric", "neoforge")
 MOD_VERSION_NAMES = ("mod_version", "mod.meta.version", "version")
 
 TEST_PARTS = frozenset((
-    "test", "tests", "gametest", "clientChecks", "recording", "gallery", "testworld", "testSupport", "test-fixtures",
+    "test", "tests", "gametest", "bmtest", "bottest", "clientChecks", "recording", "gallery", "testworld", "testSupport", "test-fixtures",
     "gradle-plugin", "buildSrc", "build", "run",
 ))
 SOURCE_ROOT = re.compile(r"/(?:java|kotlin|resources)/")
-SHIPPED_SOURCE = re.compile(r"(?:^|/)src/(?:main|client|server|shared|fabric|neoforge)/(?:java|kotlin)/.*\.(?:java|kt)$")
+SHIPPED_SOURCE = re.compile(r"(?:^|/)src/[^/]+/(?:java|kotlin)/.*\.(?:java|kt)$")
 FABRIC_MANIFEST = re.compile(r"(?:^|/)src/(?:main|fabric)/resources/fabric\.mod\.json$")
 NEOFORGE_MANIFEST = re.compile(r"(?:^|/)src/(?:main|neoforge)/resources/META-INF/neoforge\.mods\.toml$")
 REFLECTION = re.compile(
     r"Class\.forName"
-    r"|\.get(?:Declared)?(?:Fields?|Methods?|Constructors?)\("
+    r"|\.getDeclared(?:Fields?|Methods?|Constructors?)\("
+    r"|(?:\.class|getClass\(\))\s*\.get(?:Fields?|Methods?|Constructors?)\("
+    r"|\.get(?:Field|Method)\(\s*\""
     r"|\.setAccessible\(|\.isAccessible = true"
     r"|MethodHandles|ReflectionHelper"
     r"|java\.lang\.reflect\.(?:Method|Field|Constructor|InvocationTargetException)\b"
@@ -155,7 +159,7 @@ def read_files(clone: Path, rev: str, proofs: frozenset[str] = frozenset()) -> d
     with tarfile.open(fileobj=io.BytesIO(result.stdout)) as archive:
         for member in archive:
             path = member.name
-            wanted = path in ("LICENSE", "gradle.properties", "CHANGELOG.md") or path in proofs or (
+            wanted = path in ("LICENSE", "gradle.properties", "CHANGELOG.md", MODRINTH_CONFIG) or path in proofs or (
                 is_shipped(path)
                 and any(pattern.search(path) for pattern in (SHIPPED_SOURCE, FABRIC_MANIFEST, NEOFORGE_MANIFEST))
             )
@@ -231,14 +235,18 @@ def expected_neoforge(shared: Shared, uses_library: bool) -> dict[str, str]:
 
 
 def neoforge_depends(manifest: Mapping[str, Any]) -> dict[str, str]:
-    """What the mods in this manifest require, by mod id. An optional dependency is left out, so it counts as missing."""
+    """What every mod in this manifest requires, by mod id. An optional dependency is left out, so it counts as missing."""
     dependencies = manifest.get("dependencies", {})
-    return {
-        entry["modId"]: entry.get("versionRange", "any version")
+    per_mod = [
+        {
+            entry["modId"]: entry.get("versionRange", "any version")
+            for entry in dependencies.get(mod["modId"], [])
+            if entry.get("type", "required") == "required"
+        }
         for mod in manifest["mods"]
-        for entry in dependencies.get(mod["modId"], [])
-        if entry.get("type", "required") == "required"
-    }
+    ]
+    required_by_all = set.intersection(*(set(required) for required in per_mod))
+    return {name: " and ".join(sorted({required[name] for required in per_mod})) for name in sorted(required_by_all)}
 
 
 def read_manifests(files: Mapping[str, str], values: Mapping[str, str]) -> dict[str, dict[str, Any]]:
@@ -264,9 +272,10 @@ def dependency_problems(manifests: Mapping[str, dict[str, Any]], shared: Shared,
         expected = (expected_fabric if loader == "fabric" else expected_neoforge)(shared, uses_library)
         for dependency, version_range in expected.items():
             actual = manifest["depends"].get(dependency)
-            if actual != version_range:
-                found = "does not require it" if actual is None else f"has {actual}"
-                problems.append(Problem(f"depends.{loader}.{dependency}", f"{path} {found}: expected {dependency} {version_range}"))
+            if actual is None:
+                problems.append(Problem(f"missing.{loader}.{dependency}", f"{path} does not require {dependency}: expected {version_range}"))
+            elif actual != version_range:
+                problems.append(Problem(f"depends.{loader}.{dependency}", f"{path} requires {dependency} {actual}: expected {version_range}"))
     return problems
 
 
@@ -284,6 +293,17 @@ def license_problems(files: Mapping[str, str], manifests: Mapping[str, dict[str,
         for path, manifest in manifests.items()
         if manifest["license"] != LICENSE_NAME
     ]
+    return problems
+
+
+def slug_problems(files: Mapping[str, str], values: Mapping[str, str]) -> list[Problem]:
+    problems = []
+    if not values.get("project_slug"):
+        problems.append(Problem("release.slug", "gradle.properties has no project_slug"))
+    if "curseforge_project_slug" in values:
+        problems.append(Problem("release.slug_copy", "gradle.properties has curseforge_project_slug: project_slug is the only slug"))
+    if "slug" in json.loads(files.get(MODRINTH_CONFIG, "{}")):
+        problems.append(Problem("release.slug_copy", f"{MODRINTH_CONFIG} has a slug: project_slug in gradle.properties is the only slug"))
     return problems
 
 
@@ -397,6 +417,7 @@ def inspect(
         *version_problems(values, "neoforge" in loaders, shared),
         *dependency_problems(manifests, shared, uses_library),
         *license_problems(files, manifests, shared_license),
+        *slug_problems(files, values),
         *(Problem(f"reflection.{path}", f"{path} uses reflection") for path in reflection),
     ]
     if releases is not None:
@@ -405,6 +426,7 @@ def inspect(
         "name": name,
         "modVersion": mod_version,
         "versions": {key: first_value(values, version.names) for key, version in VERSIONS.items()},
+        "projectSlug": values.get("project_slug"),
         "loaders": loaders,
         "codeLines": code_lines(files),
         "manifests": manifests,

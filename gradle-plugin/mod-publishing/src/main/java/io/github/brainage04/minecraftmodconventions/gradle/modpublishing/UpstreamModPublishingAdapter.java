@@ -57,9 +57,6 @@ final class UpstreamModPublishingAdapter {
                 sourceJson,
                 configJson
         );
-        if (!configuration.projectSlug().isBlank()) {
-            extension.getModrinth().getProjectSlug().convention(configuration.projectSlug());
-        }
         if (!configuration.projectId().isBlank()) {
             extension.getModrinth().getProjectId().convention(configuration.projectId());
         }

@@ -158,15 +158,15 @@
           "path": "README.md",
           "quote": "- Java 8+"
         },
-        "depends.fabric.fabric-api": {
-          "reason": "speedrun rules ban the Fabric API, and the full edition requires only the module it uses",
-          "path": "docs/OVERVIEW.md",
-          "quote": "Speedrun rules ban Fabric API"
-        },
         "loader.neoforge": {
           "reason": "Minecraft 1.16.1 has no NeoForge",
           "path": "docs/DEVELOPMENT.md",
           "quote": "Minecraft 1.16.1 is obfuscated and has no NeoForge"
+        },
+        "missing.fabric.fabric-api": {
+          "reason": "speedrun rules ban the Fabric API, and the full edition requires only the module it uses",
+          "path": "docs/OVERVIEW.md",
+          "quote": "Speedrun rules ban Fabric API"
         }
       }
     },

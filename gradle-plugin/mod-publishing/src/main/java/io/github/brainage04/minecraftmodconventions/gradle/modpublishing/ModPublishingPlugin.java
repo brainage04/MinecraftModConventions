@@ -156,7 +156,7 @@ public final class ModPublishingPlugin implements Plugin<Project> {
                 providers.environmentVariable("MODRINTH_PROJECT_ID")
                         .orElse(providers.gradleProperty("modrinthProjectId"))
         );
-        extension.getModrinth().getProjectSlug().convention(providers.gradleProperty("mod_id"));
+        extension.getModrinth().getProjectSlug().convention(providers.gradleProperty("project_slug"));
         extension.getModrinth().getToken().convention(providers.environmentVariable("MODRINTH_TOKEN"));
         extension.getModrinth().getRepositoryDescription().convention(
                 providers.environmentVariable("GITHUB_REPOSITORY_DESCRIPTION")
@@ -168,7 +168,7 @@ public final class ModPublishingPlugin implements Plugin<Project> {
 
         extension.getCurseforge().getEnabled().convention(booleanProperty(project, "publishCurseforge"));
         extension.getCurseforge().getProjectId().convention(providers.gradleProperty("curseforgeProjectId"));
-        extension.getCurseforge().getProjectSlug().convention(providers.gradleProperty("curseforgeProjectSlug"));
+        extension.getCurseforge().getProjectSlug().convention(providers.gradleProperty("project_slug"));
         extension.getCurseforge().getToken().convention(providers.environmentVariable("CURSEFORGE_TOKEN"));
         extension.getCurseforge().getApiEndpoint().convention(
                 providers.gradleProperty("curseforgeApiEndpoint").orElse("https://minecraft.curseforge.com")
@@ -377,6 +377,7 @@ public final class ModPublishingPlugin implements Plugin<Project> {
                             extension.getModrinth().getRepositoryDescription().orElse("")
                     );
                     task.getDiscordUrl().convention(extension.getModrinth().getDiscordUrl());
+                    task.getProjectSlug().convention(extension.getModrinth().getProjectSlug().orElse(""));
                     task.getOutputFile().convention(
                             project.getLayout().getBuildDirectory().file("mod-publishing/modrinth-project-metadata.json")
                     );

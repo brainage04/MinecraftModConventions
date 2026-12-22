@@ -6,6 +6,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 **3.8.7 moves the template and the shared workflows to the latest versions.** Mods build on Fabric Loader 0.20.1, Fabric API 0.170.0+26.3 and NeoForge 26.3.0.119, and players need Fabric Loader 0.19.5 or NeoForge 26.3.0.99 at least. `scripts/conventions-template-ref` names the template commit that pins the workflows at 3.8.7. The new `scripts/mod_consistency.py` compares every mod with the latest versions (see [Mod consistency](#mod-consistency)).
 
+To move a mod to 3.8.7, put its store slug in `project_slug` in `gradle.properties` and remove `curseforge_project_slug` and the `slug` in `.modrinth/project.json`. Modrinth and CurseForge both use `project_slug`, and a `slug` in `.modrinth/project.json` now fails the build. The CurseForge workflow no longer has a `project_slug` input.
+
 **3.8.6 makes 60 frames a second on a graphics card the default recording rate.** A game capture on a card records at 60 fps by default, and the recorder's virtual display stays at 30 fps and rejects a higher explicit rate. `ShowcaseStandard.SHOWCASE_FPS` and `scripts/verify_recording.py` expect 60. On Linux, an unconfigured game capture starts `offscreen` on the card, with no window on any screen. `checkFilmSettings` fails the build on unexplained writes to locked film settings, and the gallery preset, `scripts/gallery_check.py` and `scripts/showcase_pregen.py` cover gallery captures. `NPCAddons` leaves the managed mod fleet.
 
 **3.8.5 unifies the showcase and delta films and trims the production source.** Showcase recordings share one standard (HUD scale, performance overlay, GPU diagnostics and an opt-in unique-FPS gate through `GTR_RECORDING_MIN_UNIQUE_FPS`), and `scripts/delta_film.py` reviews delta films with content-addressed approvals, a shared approval lock and OSError guards around lock setup and rollback. Production comments and duplicated quality source checks (the Fleet Bloat cleanup) are cut.
@@ -55,7 +57,6 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 | `client_gametest_profile` | `ci_client_gametest_profile` |
 | `publish_modrinth` | `ci_publish_modrinth` (default `false`) |
 | `publish_curseforge` | `ci_publish_curseforge` (default `false`) |
-| `curseforge_project_slug` | `curseforge_project_slug`, required when `ci_publish_curseforge=true` |
 | `additional_artifact_pattern` | derived: `<archives_base_name>-neoforge-*.jar` when the repo has a `neoforge` directory |
 | `release_name` | derived: `<mod_name> <tag>` |
 | `check_scripts`, `run_template_smoke` | derived: on only in `brainage04/ModernMinecraftModTemplate` |

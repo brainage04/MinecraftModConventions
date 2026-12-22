@@ -90,7 +90,6 @@ public final class ModrinthDependencyInference {
             throw new GradleException("The upstream Modrinth publisher only supports listed versions; configured status: " + status);
         }
         return new Configuration(
-                JsonValues.string(config, "slug"),
                 JsonValues.string(config, "project_id"),
                 strings(version, "game_versions"),
                 strings(version, "loaders"),
@@ -165,7 +164,6 @@ public final class ModrinthDependencyInference {
     }
 
     public record Configuration(
-            String projectSlug,
             String projectId,
             List<String> gameVersions,
             List<String> loaders,

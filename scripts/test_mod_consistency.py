@@ -30,6 +30,7 @@ minecraftmodconventions_version=3.8.7
 neoforge_version=26.3.0.119
 brainagelib_version=3.0.0
 mod_version=1.0.0
+project_slug=mod
 """
 FABRIC_PATH = "fabric/src/main/resources/fabric.mod.json"
 NEOFORGE_PATH = "neoforge/src/main/resources/META-INF/neoforge.mods.toml"
@@ -121,7 +122,7 @@ class RepoTest(unittest.TestCase):
             self.assertEqual(prefix, mod_consistency.neoforge_prefix(minecraft))
 
     def test_buildtools_property_names_are_read(self) -> None:
-        properties = "mod.lib.minecraft=26.3\nmod.lib.fabric.loader=0.20.1\nmod.lib.fabric.api=0.170.0+26.3\nminecraftmodconventions_version=3.8.7\n"
+        properties = "mod.lib.minecraft=26.3\nmod.lib.fabric.loader=0.20.1\nmod.lib.fabric.api=0.170.0+26.3\nminecraftmodconventions_version=3.8.7\nproject_slug=mod\n"
         fabric = json.dumps({"license": "MIT", "depends": {
             "fabricloader": ">=0.19.5", "minecraft": "~${lib_minecraft}", "java": ">=25", "fabric-api": "*"}})
         self.assertEqual(["loader.neoforge"], problems({"gradle.properties": properties, FABRIC_PATH: fabric, NEOFORGE_PATH: None, JAVA_PATH: None}))
@@ -133,23 +134,43 @@ class RepoTest(unittest.TestCase):
                 manifest["depends"][dependency] = ">=0.0.1"
                 self.assertEqual([f"depends.fabric.{dependency}"], problems({FABRIC_PATH: json.dumps(manifest)}))
                 del manifest["depends"][dependency]
-                self.assertEqual([f"depends.fabric.{dependency}"], problems({FABRIC_PATH: json.dumps(manifest)}))
+                self.assertEqual([f"missing.fabric.{dependency}"], problems({FABRIC_PATH: json.dumps(manifest)}))
         for dependency in mod_consistency.expected_neoforge(SHARED, True):
             with self.subTest(dependency):
                 before, entry = NEOFORGE.split(f'modId="{dependency}"\n')
                 optional = before + f'modId="{dependency}"\n' + entry.replace('type="required"', 'type="optional"', 1)
-                self.assertEqual([f"depends.neoforge.{dependency}"], problems({NEOFORGE_PATH: optional}))
+                self.assertEqual([f"missing.neoforge.{dependency}"], problems({NEOFORGE_PATH: optional}))
                 other = NEOFORGE.replace(f'modId="{dependency}"', 'modId="other"')
-                self.assertEqual([f"depends.neoforge.{dependency}"], problems({NEOFORGE_PATH: other}))
+                self.assertEqual([f"missing.neoforge.{dependency}"], problems({NEOFORGE_PATH: other}))
 
     def test_a_neoforge_dependency_without_a_type_is_required(self) -> None:
         self.assertEqual([], problems({NEOFORGE_PATH: NEOFORGE.replace('type="required"\n', "")}))
 
     def test_neoforge_dependencies_of_another_mod_do_not_count(self) -> None:
         self.assertEqual(
-            ["depends.neoforge.neoforge", "depends.neoforge.minecraft", "depends.neoforge.brainagelib"],
+            ["missing.neoforge.neoforge", "missing.neoforge.minecraft", "missing.neoforge.brainagelib"],
             problems({NEOFORGE_PATH: NEOFORGE.replace("dependencies.mod", "dependencies.oldmod")}),
         )
+
+    def test_every_mod_in_a_neoforge_manifest_needs_the_dependencies(self) -> None:
+        second = NEOFORGE + '[[mods]]\nmodId="second"\n[[dependencies.second]]\nmodId="neoforge"\nversionRange="[1,)"\n'
+        self.assertEqual(
+            ["depends.neoforge.neoforge", "missing.neoforge.minecraft", "missing.neoforge.brainagelib"],
+            problems({NEOFORGE_PATH: second}),
+        )
+
+    def test_a_range_exception_does_not_allow_a_missing_dependency(self) -> None:
+        manifest = json.loads(FABRIC)
+        manifest["depends"]["java"] = ">=8"
+        exception = {"depends.fabric.java": DECIDED}
+        self.assertEqual([], problems({FABRIC_PATH: json.dumps(manifest)}, exception))
+        del manifest["depends"]["java"]
+        self.assertIn("missing.fabric.java", problems({FABRIC_PATH: json.dumps(manifest)}, exception))
+
+    def test_project_slug_is_the_only_slug(self) -> None:
+        self.assertEqual(["release.slug"], problems({"gradle.properties": PROPERTIES.replace("project_slug=mod\n", "")}))
+        self.assertEqual(["release.slug_copy"], problems({"gradle.properties": PROPERTIES + "curseforge_project_slug=mod\n"}))
+        self.assertEqual(["release.slug_copy"], problems({".modrinth/project.json": '{"slug": "mod"}'}))
 
     def test_a_mod_without_a_manifest_fails(self) -> None:
         self.assertEqual(["manifest"], problems({FABRIC_PATH: None, NEOFORGE_PATH: None}))
@@ -164,10 +185,18 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(["license.metadata"], problems({NEOFORGE_PATH: NEOFORGE.replace("MIT", "GPL-3.0")}))
 
     def test_reflection_in_shipped_code_fails(self) -> None:
-        for call in ('Class.forName("a")', 'type.getDeclaredField("a")', "type.getMethods()", "field.setAccessible(true)",
+        for call in ('Class.forName("a")', 'type.getDeclaredField("a")', "type.getClass().getMethods()", "field.setAccessible(true)",
                      "import java.lang.reflect.Method;", "MethodHandles.lookup()"):
             with self.subTest(call):
                 self.assertEqual(["reflection.src/client/java/A.java"], problems({"src/client/java/A.java": call}))
+
+    def test_other_source_sets_are_shipped(self) -> None:
+        for source_set in ("core", "client-26", "screen-gui"):
+            path = f"src/{source_set}/java/A.java"
+            self.assertEqual([f"reflection.{path}"], problems({path: 'Class.forName("a")'}))
+
+    def test_ordinary_getters_are_not_reflection(self) -> None:
+        self.assertEqual([], problems({"src/main/java/A.java": "request.getMethod(); form.getField(name); table.getFields();"}))
 
     def test_gson_types_and_test_code_are_not_reflection(self) -> None:
         self.assertEqual([], problems({"src/main/java/A.java": "import java.lang.reflect.Type;"}))

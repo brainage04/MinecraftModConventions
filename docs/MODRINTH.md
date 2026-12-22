@@ -38,7 +38,7 @@ The workflow reads:
 
 Defaults:
 
-- The Modrinth slug is `fabric.mod.json.id`
+- The slug is `project_slug` in `gradle.properties`, which CurseForge uses too. A `slug` in `.modrinth/project.json` fails the build
 - The project is created as `draft`
 - The GitHub repo URL is used when `fabric.mod.json.contact.sources` is absent
 - The GitHub issues URL is used when `fabric.mod.json.contact.issues` is absent
@@ -52,7 +52,6 @@ Defaults:
 
 In practice, `.modrinth/project.json` can be kept very small. The template only needs it when you want to override defaults such as:
 
-- `slug`
 - `categories`
 - `additional_categories`
 - `wiki_url`
