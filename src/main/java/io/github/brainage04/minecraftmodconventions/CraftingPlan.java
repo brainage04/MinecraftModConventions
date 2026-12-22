@@ -12,7 +12,7 @@ import java.util.List;
  * skips a slot that already holds another item, so an ingredient placed early lets a later drag cross it.
  */
 final class CraftingPlan {
-    private static final int WIDTH = 3;
+    static final int WIDTH = 3;
     private static final int CELLS = WIDTH * WIDTH;
     private static final int PRESS_COST = 1000;
 
@@ -67,7 +67,12 @@ final class CraftingPlan {
         return List.copyOf(moves);
     }
 
-    private static int bit(int cell) {
+    /** Whether a drag of one item can cover this slot and one of the others. Slots 1 to 9, masks with slot 1 lowest. */
+    static boolean canDrag(int slot, int others, int filled) {
+        return (reachable(Integer.numberOfTrailingZeros(bit(slot)), bit(slot) | others | filled) & others) != 0;
+    }
+
+    static int bit(int cell) {
         if (cell < 1 || cell > CELLS) {
             throw new IllegalArgumentException("Grid slot " + cell + " is not between 1 and " + CELLS);
         }

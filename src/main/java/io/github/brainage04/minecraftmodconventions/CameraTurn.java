@@ -2,6 +2,7 @@ package io.github.brainage04.minecraftmodconventions;
 
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 
 /**
@@ -10,6 +11,10 @@ import net.minecraft.util.Mth;
  * times a second. This sets it after the entities tick, so every frame blends from the last tick's rotation.
  */
 final class CameraTurn {
+    // The second derivative of ease() at its start, where a turn gains speed fastest.
+    private static final double EASE_START = 6.0D;
+    private static final double GAINED_DEGREES_PER_TICK = 2.5D;
+
     private static boolean registered;
     private static float fromYaw;
     private static float fromPitch;
@@ -19,6 +24,15 @@ final class CameraTurn {
     private static int ticks;
 
     private CameraTurn() {
+    }
+
+    /** The ticks a turn to this view takes, so that a wide turn is no more abrupt than a small one. */
+    static int length(LocalPlayer player, float yaw, float pitch) {
+        return length(Math.hypot(Mth.wrapDegrees(yaw - player.getYRot()), pitch - player.getXRot()));
+    }
+
+    static int length(double degrees) {
+        return Math.max(1, Mth.ceil(Math.sqrt(EASE_START * degrees / GAINED_DEGREES_PER_TICK)));
     }
 
     static void start(Minecraft client, float yaw, float pitch, int length) {

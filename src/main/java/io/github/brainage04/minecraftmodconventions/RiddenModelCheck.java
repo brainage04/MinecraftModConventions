@@ -38,6 +38,8 @@ import org.joml.Quaternionf;
  */
 final class RiddenModelCheck implements SubmitNodeCollector, VertexConsumer {
     private static final double DEEPEST_ALLOWED = 1.0D / 16.0D;
+    // A higher block top is a wall beside the entity, not the ground it sank into.
+    private static final double DEEPEST_ORIGIN = 0.5D;
     private static final int FULL_LIGHT = 0xF000F0;
     private static final int NO_OVERLAY = 0;
     private static final int WHITE = -1;
@@ -92,7 +94,7 @@ final class RiddenModelCheck implements SubmitNodeCollector, VertexConsumer {
         if (!shape.isEmpty()) {
             for (AABB box : shape.toAabbs()) {
                 double top = block.getY() + box.maxY;
-                boolean isGround = top <= origin.y + DEEPEST_ALLOWED;
+                boolean isGround = top < origin.y + DEEPEST_ORIGIN;
                 if (isGround && box.contains(worldX - block.getX(), worldY - block.getY(), worldZ - block.getZ())) {
                     deepest = Math.max(deepest, top - worldY);
                 }

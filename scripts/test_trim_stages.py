@@ -165,6 +165,8 @@ class Fixture:
             if stage is not None:
                 line["stage_id"] = stage
             lines.append(line)
+        lines += [{"event": "view", "client_tick": 0, "time_millis": ms(frame / 30), "yaw": 0.0, "pitch": 0.0}
+                  for frame in range(FILM_SECONDS * 30)]
         lines.sort(key=lambda line: line["time_millis"])
         self.events.write_text("".join(json.dumps(line) + "\n" for line in lines))
 

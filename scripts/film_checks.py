@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Checks a film that `trim_stages.py` cut: R11, its stopwatch, and R12, a camera that turns in jumps.
 
-Prints one line per failure and exits 1, or exits 0. R11 reads the stopwatch off every frame. R12 finds a camera that is
-only moved on game ticks, because the picture then jumps on one frame and stands still until the next tick. The event
-log shows a turn made in a single tick inside a stage.
+Prints one line per failure and exits 1, or exits 0. R11 reads the stopwatch off every frame. R12 reads the view the
+recorder logged for every frame (`view` lines) and fails where the turning speed changes at once, inside footage the
+film shows without a cut.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
-import re
 import subprocess
 import sys
 from fractions import Fraction
@@ -18,14 +17,12 @@ from pathlib import Path
 
 from film_clock import CLOCK_COLOUR, CLOCK_MARGIN, clock_picture, clock_scale, clock_text, video_height_and_rate
 
-TICKS_PER_SECOND = 20
-# The middle of the picture, clear of the HUD panels.
-PICTURE = "crop=iw*0.6:ih*0.6:iw*0.2:ih*0.1,scale=480:-2:flags=area,format=gray"
-MOVED = 2.0
-STILL_SHARE = 0.1
-SHORTEST_RUN_TICKS = 4
-JUMP_DEGREES = 10.0
-JUMP_RATIO = 3.0
+# Degrees per frame gained or lost from one frame to the next. An eased turn of the shared code stays under 1 at 60 fps.
+JUMP_DEGREES = 3.0
+# One jump is felt as one, however many frames it takes to come to rest.
+SAME_JUMP_MILLIS = 500.0
+# The log rounds a frame's time down to a millisecond.
+LOG_ROUNDING_MILLIS = 1.0
 # The fastest ride in a film, the legendary Magic Carpet, covers 2.4 blocks a tick.
 TELEPORT_BLOCKS = 4.0
 # The clock's digits are white and the box behind them darkens even a white sky to 111 of 255.
@@ -34,61 +31,56 @@ MISREAD_CELLS = 2
 CLOCK_TOLERANCE_FRAMES = 1
 
 
-def frame_changes(video: Path) -> list[float]:
-    """The mean brightness difference, 0 to 255, between each frame and the one before it."""
-    printed = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(video), "-an", "-vf",
-         f"{PICTURE},tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
-         "-fps_mode", "passthrough", "-f", "null", "-"], capture_output=True, text=True, check=True).stdout
-    return [float(value) for value in re.findall(r"YAVG=([\d.]+)", printed)]
+def kept_footage(stages: list[dict], fps: Fraction) -> list[tuple[float, float, float]]:
+    """(source start, source end, film start), in milliseconds, of each piece the film shows without a cut."""
+    frame_millis = float(1000 / fps)
+    pieces = []
+    for stage in stages:
+        start = stage["sourceStartMillis"]
+        end = start + (stage["endFrameExclusive"] - stage["startFrame"]) * frame_millis
+        if pieces and abs(start - pieces[-1][1]) < frame_millis:
+            pieces[-1] = (pieces[-1][0], end, pieces[-1][2])
+        else:
+            pieces.append((start, end, stage["startFrame"] * frame_millis))
+    return pieces
 
 
-def stepped_runs(changes: list[float], frames_per_tick: int) -> list[tuple[int, int]]:
-    """(first frame, ticks) of each run in which the picture moves on one frame of a tick and stands still on the rest."""
-    runs = []
-    start = 0
-    while start < len(changes):
-        ticks = 0
-        while steps_once(changes[start + ticks * frames_per_tick:start + (ticks + 1) * frames_per_tick],
-                         frames_per_tick):
-            ticks += 1
-        if ticks >= SHORTEST_RUN_TICKS:
-            runs.append((start + 1, ticks))
-        start += max(1, ticks * frames_per_tick)
-    return runs
+def teleport_ticks(events: list[dict]) -> set[int]:
+    return {event["client_tick"] for event in events
+            if event["event"] == "tick" and (event.get("moved") or 0.0) >= TELEPORT_BLOCKS}
 
 
-def steps_once(tick: list[float], frames_per_tick: int) -> bool:
-    return (len(tick) == frames_per_tick and tick[0] >= MOVED
-            and all(change <= STILL_SHARE * tick[0] for change in tick[1:]))
-
-
-def turns(events: list[dict]) -> list[tuple[int, str, float]]:
-    """(client tick, stage, degrees turned) for each tick inside a stage. A stage's first tick follows a cut, so it
-    counts as no turn, and so does a teleport, which may set the view."""
+def turn_jumps(views: list[dict], teleports: set[int]) -> list[tuple[float, float]]:
+    """(source milliseconds, degrees per frame gained or lost) of each jump in views shown one after the other."""
     found = []
-    stage = None
-    before = None
-    for event in events:
-        kind = event["event"]
-        if kind in ("stage_start", "stage_end"):
-            stage = event["stage_id"] if kind == "stage_start" else None
-            before = None
-        elif kind == "tick" and stage is not None and event.get("yaw") is not None:
-            degrees = 0.0
-            if before is not None and (event.get("moved") or 0.0) < TELEPORT_BLOCKS:
-                yaw = (event["yaw"] - before["yaw"] + 180.0) % 360.0 - 180.0
-                degrees = math.hypot(yaw, event["pitch"] - before["pitch"])
-            found.append((event["client_tick"], stage, degrees))
-            before = event
+    speed = None
+    for before, after in zip(views, views[1:]):
+        # A teleport may set the view. It arrives in tick n, and the frames after that tick are logged under n + 1.
+        if {after["client_tick"], after["client_tick"] - 1} & teleports:
+            speed = None
+            continue
+        yaw = (after["yaw"] - before["yaw"] + 180.0) % 360.0 - 180.0
+        turned = (yaw, after["pitch"] - before["pitch"])
+        if speed is not None:
+            change = math.dist(turned, speed)
+            if change >= JUMP_DEGREES and (not found or after["time_millis"] - found[-1][0] > SAME_JUMP_MILLIS):
+                found.append((after["time_millis"], change))
+        speed = turned
     return found
 
 
-def jumps(ticks: list[tuple[int, str, float]]) -> list[tuple[int, str, float]]:
-    return [(tick, stage, degrees) for index, (tick, stage, degrees) in enumerate(ticks)
-            if degrees >= JUMP_DEGREES
-            and degrees > JUMP_RATIO * max((turned for _, _, turned in ticks[max(0, index - 1):index]
-                                            + ticks[index + 1:index + 2]), default=0.0)]
+def turn_failures(events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
+    views = [event for event in events if event["event"] == "view"]
+    teleports = teleport_ticks(events)
+    failures = []
+    for start, end, film_start in kept_footage(stages, fps):
+        shown = [view for view in views if start <= view["time_millis"] < end - LOG_ROUNDING_MILLIS]
+        if not shown:
+            failures.append(f"R12 FAIL the event log has no view for the footage at {film_start / 1000:.2f} s")
+        failures += [f"R12 FAIL the camera jumps at {(film_start + millis - start) / 1000:.2f} s: its turn changes by "
+                     f"{degrees:.0f} degrees from one frame to the next"
+                     for millis, degrees in turn_jumps(shown, teleports)]
+    return failures
 
 
 def clock_mask(cells: bytes) -> int:
@@ -125,39 +117,19 @@ def clock_failures(shown: list[int], fps: Fraction) -> list[str]:
             f"{clock_text(wrong[0] / fps)}"]
 
 
-def picture_failures(changes: list[float], fps: Fraction) -> list[str]:
-    frames_per_tick = int(fps / TICKS_PER_SECOND)
-    return [f"R12 FAIL the picture moves {TICKS_PER_SECOND} times a second from {float(first / fps):.2f} s "
-            f"to {float((first + ticks * frames_per_tick) / fps):.2f} s, so the turn looks jagged"
-            for first, ticks in stepped_runs(changes, frames_per_tick)]
-
-
-def turn_failures(events: list[dict]) -> list[str]:
-    return [f"R12 FAIL stage {stage}: the camera turns {degrees:.0f} degrees in client tick {tick}"
-            for tick, stage, degrees in jumps(turns(events))]
-
-
-def shows_steps(fps: Fraction) -> bool:
-    frames_per_tick = fps / TICKS_PER_SECOND
-    return frames_per_tick.denominator == 1 and frames_per_tick >= 2
-
-
-def film_failures(video: Path, events: list[dict]) -> list[str]:
+def film_failures(video: Path, events: list[dict], stages: list[dict]) -> list[str]:
     height, fps = video_height_and_rate(video)
-    failures = clock_failures(shown_clocks(video, height), fps)
-    if shows_steps(fps):
-        failures += picture_failures(frame_changes(video), fps)
-    else:
-        print(f"R12 not evaluated on the picture: at {float(fps):g} fps a tick is not a whole number of frames")
-    return failures + turn_failures(events)
+    return clock_failures(shown_clocks(video, height), fps) + turn_failures(events, stages, fps)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("video", type=Path)
+    parser.add_argument("video", type=Path, help="the cut film, with its .stages.json beside it")
     parser.add_argument("--events", required=True, type=Path, help="the take's .events.jsonl")
     args = parser.parse_args(argv)
-    failures = film_failures(args.video, [json.loads(line) for line in args.events.read_text().splitlines()])
+    events = [json.loads(line) for line in args.events.read_text().splitlines()]
+    stages = json.loads(args.video.with_suffix(".stages.json").read_text())
+    failures = film_failures(args.video, events, stages)
     print("\n".join(failures) if failures else "R11 and R12 pass.")
     return 1 if failures else 0
 

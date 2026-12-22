@@ -47,10 +47,10 @@ public final class ClientGameTestPlayerActions {
     private ClientGameTestPlayerActions() {
     }
 
+    /** Looks at a point: at once while a scene is being set up, with an ease in and out while a stage is filmed. */
     public static void lookAt(ClientGameTestContext context, Vec3 point) {
         Objects.requireNonNull(point, "point");
-        context.runOnClient(client -> turnTo(client.player, point));
-        context.waitTicks(AIM_SETTLE_TICKS);
+        look(context, player -> viewOf(player, point));
     }
 
     public static void lookAtBlock(ClientGameTestContext context, BlockPos pos) {
@@ -58,40 +58,47 @@ public final class ClientGameTestPlayerActions {
     }
 
     public static void lookStraightUp(ClientGameTestContext context) {
-        context.runOnClient(client -> {
-            LocalPlayer player = client.player;
-            player.setYRot(0.0F);
-            player.setXRot(-90.0F);
-            syncLook(player);
-        });
-        context.waitTicks(AIM_SETTLE_TICKS);
+        look(context, _ -> new View(0.0F, -90.0F));
     }
 
     public static void lookLevel(ClientGameTestContext context, Vec3 point) {
         Objects.requireNonNull(point, "point");
-        context.runOnClient(client -> {
+        look(context, player -> new View(viewOf(player, point).yaw(), 0.0F));
+    }
+
+    private static void look(ClientGameTestContext context, Function<LocalPlayer, View> aim) {
+        int ticks = context.computeOnClient(client -> {
             LocalPlayer player = client.player;
-            Vec3 eye = player.getEyePosition();
-            float yaw = (float) PlayerActionGeometry.yawTo(point.x - eye.x, point.z - eye.z);
-            player.setYRot(yaw);
-            player.setXRot(0.0F);
+            View view = aim.apply(player);
+            if (RuntimeChecks.isStageOpen()) {
+                int length = CameraTurn.length(player, view.yaw(), view.pitch());
+                CameraTurn.start(client, view.yaw(), view.pitch(), length);
+                return length;
+            }
+            player.setYRot(view.yaw());
+            player.setXRot(view.pitch());
             syncLook(player);
+            return 0;
         });
-        context.waitTicks(AIM_SETTLE_TICKS);
+        context.waitTicks(ticks + AIM_SETTLE_TICKS);
+    }
+
+    private record View(float yaw, float pitch) {
+    }
+
+    private static View viewOf(LocalPlayer player, Vec3 point) {
+        Vec3 eye = player.getEyePosition();
+        double dx = point.x - eye.x;
+        double dy = point.y - eye.y;
+        double dz = point.z - eye.z;
+        return new View((float) PlayerActionGeometry.yawTo(dx, dz), (float) PlayerActionGeometry.pitchTo(dy, dx, dz));
     }
 
     public static void turnTowards(ClientGameTestContext context, Vec3 point, int ticks) {
         Objects.requireNonNull(point, "point");
         context.runOnClient(client -> {
-            Vec3 eye = client.player.getEyePosition();
-            double dx = point.x - eye.x;
-            double dy = point.y - eye.y;
-            double dz = point.z - eye.z;
-            CameraTurn.start(
-                    client,
-                    (float) PlayerActionGeometry.yawTo(dx, dz),
-                    (float) PlayerActionGeometry.pitchTo(dy, dx, dz),
-                    ticks);
+            View view = viewOf(client.player, point);
+            CameraTurn.start(client, view.yaw(), view.pitch(), ticks);
         });
         context.waitTicks(ticks + AIM_SETTLE_TICKS);
     }
@@ -307,16 +314,6 @@ public final class ClientGameTestPlayerActions {
 
     private static double horizontalDistance(Vec3 from, Vec3 to) {
         return Math.sqrt(PlayerActionGeometry.horizontalDistanceSqr(to.x - from.x, to.z - from.z));
-    }
-
-    private static void turnTo(LocalPlayer player, Vec3 point) {
-        Vec3 eye = player.getEyePosition();
-        double dx = point.x - eye.x;
-        double dy = point.y - eye.y;
-        double dz = point.z - eye.z;
-        player.setYRot((float) PlayerActionGeometry.yawTo(dx, dz));
-        player.setXRot((float) PlayerActionGeometry.pitchTo(dy, dx, dz));
-        syncLook(player);
     }
 
     private static void syncLook(LocalPlayer player) {

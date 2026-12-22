@@ -115,6 +115,16 @@ public final class RecordingEvents {
         }
     }
 
+    /** The view of the frame about to be shown, blended between ticks as the renderer blends it. */
+    public static void view(final Minecraft client) {
+        final RecordingEventLog active = log;
+        final Entity camera = client.getCameraEntity();
+        if (active != null && client.level != null && camera != null) {
+            final float partialTick = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+            active.view(GameCapture.timeUs() / 1000L, camera.getViewYRot(partialTick), camera.getViewXRot(partialTick));
+        }
+    }
+
     static void craft(final List<Integer> cells, final boolean drag) {
         final RecordingEventLog active = log;
         if (active != null) {

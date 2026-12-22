@@ -26,7 +26,8 @@ final class RecordingEventLog {
                     "span",
                     "caption",
                     "setting_opt_out",
-                    "craft");
+                    "craft",
+                    "view");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";
@@ -40,6 +41,7 @@ final class RecordingEventLog {
     static final String EVENT_CAPTION = "caption";
     static final String EVENT_SETTING_OPT_OUT = "setting_opt_out";
     static final String EVENT_CRAFT = "craft";
+    static final String EVENT_VIEW = "view";
     static final String SCOPE_STAGE = "stage";
     static final String SCOPE_TAKE = "take";
     static final String EVENT_HOLD_START = "hold_start";
@@ -267,6 +269,18 @@ final class RecordingEventLog {
             this.line.append(",\"ticks\":").append(ticks);
         }
         this.end(timeMillis, true);
+    }
+
+    synchronized void view(final long timeMillis, final float yaw, final float pitch) {
+        if (this.closed) {
+            return;
+        }
+        this.begin(EVENT_VIEW, this.clientTicks + 1, timeMillis);
+        this.line.append(",\"yaw\":");
+        this.number(yaw);
+        this.line.append(",\"pitch\":");
+        this.number(pitch);
+        this.end(timeMillis, false);
     }
 
     synchronized void craft(final long timeMillis, final List<Integer> cells, final boolean drag) {

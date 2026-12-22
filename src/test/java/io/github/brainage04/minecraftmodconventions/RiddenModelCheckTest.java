@@ -37,6 +37,13 @@ final class RiddenModelCheckTest {
     }
 
     @Test
+    void anEntityThatSankItselfStillShowsTheGround() {
+        check.begin(new SandWithAWall(), new Vec3(0.5D, 63.75D, 0.5D));
+        check.addVertex(0.0F, 0.0F, 0.0F);
+        assertEquals(0.25D, check.deepest(), TOLERANCE);
+    }
+
+    @Test
     void aWallBesideTheEntityIsNotGround() {
         check.begin(new SandWithAWall(), ON_THE_GROUND);
         check.addVertex(1.0F, 0.5F, 0.0F);

@@ -595,7 +595,7 @@ def main(argv) -> int:
     print("wrote", out_path)
     failures += cut_failures(windows, source_end, video_end_seconds(out_path))
     failures += cut_frame_failures(merged, stages)
-    failures += film_checks.film_failures(out_path, events)
+    failures += film_checks.film_failures(out_path, events, stages)
     for failure in failures:
         print(failure)
     return RULE_FAILURE_STATUS if failures else 0

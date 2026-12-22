@@ -355,10 +355,20 @@ public final class RuntimeChecks {
         }
         Slot slot = slotIndex >= 0 && slotIndex < menu.slots.size() ? menu.getSlot(slotIndex) : null;
         ItemStack carried = menu.getCarried();
-        boolean takesOne = slot != null && slot.container instanceof CraftingContainer && !carried.isEmpty()
-                && (!slot.hasItem() || ItemStack.isSameItemSameComponents(slot.getItem(), carried));
-        RecordingFaults.note(RecordingFaults.Rule.R10, CRAFTING_CLICKS.click(input, button,
-                takesOne ? carried.getItem() : null, slot == null ? 0 : slot.x, slot == null ? 0 : slot.y));
+        if (slot != null && slot.container instanceof CraftingContainer grid && !carried.isEmpty()
+                && (!slot.hasItem() || ItemStack.isSameItemSameComponents(slot.getItem(), carried))) {
+            int filled = 0;
+            for (int cell = 0; cell < grid.getContainerSize(); cell++) {
+                filled |= grid.getItem(cell).isEmpty() ? 0 : CraftingPlan.bit(gridSlot(grid, cell));
+            }
+            RecordingFaults.note(RecordingFaults.Rule.R10, CRAFTING_CLICKS.place(
+                    input, button, carried.getItem(), gridSlot(grid, slot.getContainerSlot()), filled));
+        }
+    }
+
+    /** The slot's number, 1 to 9, in a crafting table's grid. The inventory's grid is its top left corner. */
+    private static int gridSlot(CraftingContainer grid, int cell) {
+        return cell / grid.getWidth() * CraftingPlan.WIDTH + cell % grid.getWidth() + 1;
     }
 
     static String verdictLine(String id, StageChecks.Verdict verdict) {

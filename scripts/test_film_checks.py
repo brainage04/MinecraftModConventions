@@ -1,3 +1,4 @@
+import math
 import unittest
 from fractions import Fraction
 
@@ -6,37 +7,61 @@ import film_checks
 FPS = Fraction(60)
 
 
-def stage(yaws):
-    ticks = [{"event": "tick", "client_tick": tick, "yaw": yaw, "pitch": 0.0} for tick, yaw in enumerate(yaws, 1)]
-    return [{"event": "stage_start", "stage_id": "ride"}, *ticks, {"event": "stage_end", "stage_id": "ride"}]
+MILLIS = 1000 / 60
+
+
+def views(yaws, start=0.0):
+    return [{"event": "view", "client_tick": 100 + frame // 3, "time_millis": int(start + frame * MILLIS), "yaw": yaw,
+             "pitch": 0.0} for frame, yaw in enumerate(yaws)]
+
+
+def clip(first, last, source):
+    return {"stage": "ride", "startFrame": first, "endFrameExclusive": last, "sourceStartMillis": source}
+
+
+def eased(degrees, ticks):
+    """A turn as the game shows it: eased from tick to tick and blended evenly over the frames between."""
+    at = [degrees * (tick / ticks) ** 2 * (3 - 2 * tick / ticks) for tick in range(ticks + 1)]
+    return [at[tick] + (at[tick + 1] - at[tick]) * frame / 3 for tick in range(ticks) for frame in range(3)]
+
+
+def failures(events, *clips):
+    return film_checks.turn_failures(events, list(clips), FPS)
 
 
 class CameraTest(unittest.TestCase):
-    def test_a_picture_that_moves_once_a_tick_fails_with_its_film_time(self):
-        changes = [0.1] * 60 + [22.0, 0.1, 0.1] * 8 + [0.1] * 60
-        self.assertEqual(film_checks.picture_failures(changes, FPS),
-                         ["R12 FAIL the picture moves 20 times a second from 1.02 s to 1.42 s, so the turn looks jagged"])
+    def test_a_turn_made_at_once_fails_with_its_film_time(self):
+        self.assertEqual(failures(views([0.0] * 60 + [68.0] * 60), clip(120, 240, 0.0)),
+                         ["R12 FAIL the camera jumps at 3.00 s: its turn changes by 68 degrees from one frame to the next"])
 
-    def test_a_smooth_turn_a_still_picture_and_one_cut_pass(self):
-        for changes in ([7.0, 7.5, 7.2] * 20, [0.1] * 60, [0.1] * 30 + [78.0] + [0.1] * 30):
-            self.assertEqual(film_checks.picture_failures(changes, FPS), [])
+    def test_a_turn_blended_over_one_tick_or_stepped_once_a_tick_fails(self):
+        blended = [0.0] * 30 + [22.7, 45.3] + [68.0] * 30
+        stepped = [0.0] * 30 + [7.0 * (frame // 3) for frame in range(30)]
+        for yaws in (blended, stepped):
+            self.assertEqual(len(failures(views(yaws), clip(0, len(yaws), 0.0))), 1)
 
-    def test_a_turn_made_in_one_tick_names_its_stage(self):
-        failures = film_checks.turn_failures(stage([170.0, 170.0, -122.0, -122.0]))
-        self.assertEqual(failures, ["R12 FAIL stage ride: the camera turns 68 degrees in client tick 3"])
+    def test_eased_turns_of_the_shared_length_pass(self):
+        for degrees in (5.0, 30.0, 68.0, 120.0, 180.0):
+            ticks = math.ceil(math.sqrt(6 * degrees / 2.5))
+            yaws = [0.0] * 30 + eased(degrees, ticks) + [degrees] * 30
+            self.assertEqual(failures(views(yaws), clip(0, len(yaws), 0.0)), [], degrees)
 
-    def test_an_eased_turn_and_a_new_view_at_a_stage_start_pass(self):
-        eased = [0.0, 4.0, 12.0, 24.0, 38.0, 50.0, 58.0, 62.0, 63.0]
-        self.assertEqual(film_checks.turn_failures(stage(eased) + stage([180.0, 180.0])), [])
+    def test_a_new_view_after_a_cut_passes_and_the_same_one_in_running_footage_fails(self):
+        events = views([0.0] * 60 + [90.0] * 60)
+        first = clip(0, 60, 0.0)
+        self.assertEqual(len(failures(events, first, clip(60, 120, 1000.0))), 1)
+        late = views([90.0] * 60, start=5000.0)
+        self.assertEqual(failures(events[:60] + late, first, clip(60, 120, 5000.0)), [])
 
     def test_a_teleport_may_turn_the_view(self):
-        events = stage([0.0, 180.0, 180.0])
-        events[2]["moved"] = 40.0
-        self.assertEqual(film_checks.turn_failures(events), [])
+        events = views([0.0] * 60 + [180.0] * 60)
+        teleport = {"event": "tick", "client_tick": 119, "moved": 40.0}
+        self.assertEqual(failures([*events, teleport], clip(0, 120, 0.0)), [])
+        self.assertEqual(len(failures([*events, {**teleport, "moved": 2.4}], clip(0, 120, 0.0))), 1)
 
-    def test_only_a_rate_with_whole_frames_per_tick_can_show_steps(self):
-        self.assertEqual([film_checks.shows_steps(Fraction(fps)) for fps in (20, 30, 40, 50, 60)],
-                         [False, False, True, False, True])
+    def test_a_log_without_views_fails(self):
+        self.assertEqual(failures([], clip(0, 60, 0.0)),
+                         ["R12 FAIL the event log has no view for the footage at 0.00 s"])
 
 
 class StopwatchTest(unittest.TestCase):
