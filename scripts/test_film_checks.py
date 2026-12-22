@@ -213,7 +213,7 @@ class ServerTest(unittest.TestCase):
     def test_a_server_that_falls_behind_fails_once_for_each_dip(self):
         tps = [20.0] * 30 + [19.4] * 30 + [13.8] * 30 + [17.0] * 10 + [20.0] * 80
         self.assertEqual(self.failures(self.readings(tps)),
-                         ["R16 FAIL the server falls to 13.8 of 20 ticks per second at 1.00 s"])
+                         ["R16 FAIL the server falls to 13.80 of 20 ticks per second at 1.00 s"])
 
     def test_the_limit_is_19_5_of_20(self):
         self.assertEqual(self.failures(self.readings([19.5] * 180)), [])
@@ -226,7 +226,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.failures(self.readings([20.0] * 180) + self.readings([5.0] * 60, start=4000.0)), [])
 
     def test_a_paused_server_has_no_reading_to_judge(self):
-        self.assertEqual(self.failures(self.readings([None] * 180, tick_rate=None)), [])
+        paused = self.readings([None] * 180)
+        self.assertEqual(self.failures(paused), [])
+        self.assertIsNone(film_checks.server_note(paused))
+
+    def test_a_server_that_cannot_be_measured_is_named_and_does_not_fail(self):
+        remote = self.readings([None] * 180, tick_rate=None)
+        self.assertEqual(self.failures(remote), [])
+        self.assertIn("not evaluated", film_checks.server_note(remote))
 
     def test_footage_without_readings_does_not_pass(self):
         for elsewhere in ([], self.readings([20.0] * 60, start=4000.0)):

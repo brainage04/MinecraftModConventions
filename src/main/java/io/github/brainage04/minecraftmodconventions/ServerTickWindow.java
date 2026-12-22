@@ -14,6 +14,7 @@ final class ServerTickWindow {
     private int tickCount = -1;
     private long countSeenNanos;
     private long lastTickNanos;
+    private double tickRate;
 
     Reading sample(
             final long now,
@@ -24,6 +25,11 @@ final class ServerTickWindow {
             this.ticks.clear();
             this.tickCount = Math.max(0, tickCount - 1);
             this.countSeenNanos = now;
+        }
+        // A tick is judged by the slot it ran in, so a new rate starts a new window.
+        if (tickRate != this.tickRate) {
+            this.ticks.clear();
+            this.tickRate = tickRate;
         }
         if (tickCount != this.tickCount) {
             for (int tick = Math.max(this.tickCount, tickCount - RECORDED_TICKS);

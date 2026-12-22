@@ -71,8 +71,10 @@ public final class RecordingPerformance {
         ServerTickWindow.Reading ticks = null;
         if (paused) {
             windowFor(server).paused(now);
+            RecordingEvents.server(Double.NaN, server.tickRateManager().tickrate());
+        } else if (server == null) {
             RecordingEvents.server(Double.NaN, Double.NaN);
-        } else if (server != null) {
+        } else {
             final double tickRate = server.tickRateManager().tickrate();
             ticks =
                     windowFor(server)
