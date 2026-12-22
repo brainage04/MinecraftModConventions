@@ -29,6 +29,7 @@ public final class ClientGameTestCrafting {
         int carried = -1;
         for (CraftingPlan.Move move : CraftingPlan.of(cells)) {
             if (move.stack() != carried) {
+                putBack(context, firstStackSlot + carried);
                 carried = move.stack();
                 clickSlot(context, firstStackSlot + carried, InputConstants.MOUSE_BUTTON_LEFT);
             }
@@ -39,6 +40,14 @@ public final class ClientGameTestCrafting {
                 RecordingEvents.craft(move.targets(), false);
                 ClientGameTestMouse.press(context, InputConstants.MOUSE_BUTTON_RIGHT);
             }
+        }
+        putBack(context, firstStackSlot + carried);
+    }
+
+    /** Returns what is left of a stack to its slot, because a carried item blocks the next stack and the result. */
+    private static void putBack(ClientGameTestContext context, int stackSlot) {
+        if (context.computeOnClient(client -> !client.player.containerMenu.getCarried().isEmpty())) {
+            clickSlot(context, stackSlot, InputConstants.MOUSE_BUTTON_LEFT);
         }
     }
 

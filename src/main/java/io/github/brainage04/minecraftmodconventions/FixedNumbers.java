@@ -8,7 +8,8 @@ import java.util.regex.Pattern;
 
 /** Splits a line at its numbers, so that each number keeps its own column and no label moves when a digit changes. */
 final class FixedNumbers {
-    private static final Pattern NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?");
+    // ">9999" is a reading too wide for its column.
+    private static final Pattern NUMBER = Pattern.compile(">?\\d+(?:\\.\\d+)?");
 
     private FixedNumbers() {
     }

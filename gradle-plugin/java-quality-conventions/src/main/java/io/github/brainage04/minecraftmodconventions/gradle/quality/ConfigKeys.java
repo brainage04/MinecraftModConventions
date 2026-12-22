@@ -427,7 +427,8 @@ public final class ConfigKeys {
     private void traceText(List<Token> tokens, Visit visit) {
         int index = visit.index();
         Token token = tokens.get(index);
-        if (!visit.shown() || token.kind() != Kind.IDENT || tokens.get(index + 1).is(".")) {
+        boolean readFrom = tokens.get(index + 1).is(".") && !TEXT_BUILDERS.contains(tokens.get(index + 2).text());
+        if (!visit.shown() || token.kind() != Kind.IDENT || readFrom) {
             return;
         }
         if (tokens.get(index + 1).is("(")) {

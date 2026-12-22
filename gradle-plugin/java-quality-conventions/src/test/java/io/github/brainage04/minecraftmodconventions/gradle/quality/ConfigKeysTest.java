@@ -187,7 +187,6 @@ class ConfigKeysTest {
                     }
                     static void tell(String text, Object... values) {
                         player.sendSystemMessage(Component.literal(text.formatted(values)));
-                        player.sendSystemMessage(Component.literal(text));
                     }
                 }
                 """));
