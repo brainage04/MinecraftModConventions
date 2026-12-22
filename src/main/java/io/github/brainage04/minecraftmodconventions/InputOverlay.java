@@ -107,6 +107,7 @@ public final class InputOverlay {
     }
 
     public static void onMouseButton(int button, int action) {
+        RuntimeChecks.mouseButton(button, action);
         onKey(InputConstants.Type.MOUSE.getOrCreate(button), action);
     }
 

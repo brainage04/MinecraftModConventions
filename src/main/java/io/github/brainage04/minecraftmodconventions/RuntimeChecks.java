@@ -66,6 +66,9 @@ public final class RuntimeChecks {
     }
 
     private static final CraftingClicks CRAFTING_CLICKS = new CraftingClicks();
+    // MouseHandler.isRightPressed keeps its value while a screen is open (MouseHandler.onButton in 26.3), so it stays
+    // true after the right click that opened a crafting table.
+    private static boolean rightButtonDown;
 
     private RuntimeChecks() {
     }
@@ -252,7 +255,7 @@ public final class RuntimeChecks {
         if (current.isOpen() && client != null && client.level != null) {
             RiddenModelCheck.measure(client);
             FilmChunks.checkPresent(client);
-            CRAFTING_CLICKS.moved(client.gui.screen() != null && client.mouseHandler.isRightPressed(),
+            CRAFTING_CLICKS.moved(client.gui.screen() != null && rightButtonDown,
                     client.mouseHandler.getScaledXPos(client.getWindow()),
                     client.mouseHandler.getScaledYPos(client.getWindow()));
         }
@@ -463,6 +466,12 @@ public final class RuntimeChecks {
     static void press(StageChecks.Kind kind, String key, int payload) {
         if (active) {
             checks.press(kind, key, true, payload);
+        }
+    }
+
+    static void mouseButton(int button, int action) {
+        if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
+            rightButtonDown = action != InputConstants.RELEASE;
         }
     }
 
