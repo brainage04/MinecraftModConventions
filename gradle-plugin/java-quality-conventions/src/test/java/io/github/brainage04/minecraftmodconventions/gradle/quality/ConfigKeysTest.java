@@ -203,6 +203,19 @@ class ConfigKeysTest {
         assertEquals(List.of(2, 3), lines(keys, keyNames));
     }
 
+    @Test
+    void aFieldBehindAParameterOfTheSameNameIsPlayerText() {
+        assertEquals(List.of(4), hits(CONFIG, """
+                class Replies {
+                    String hint;
+                    void reply(String hint) {
+                        this.hint = hint == null ? "Turn on auto_accept" : hint;
+                        FEEDBACK.success(source, this.hint);
+                    }
+                }
+                """));
+    }
+
     private static List<Integer> lines(ConfigKeys keys, String source) {
         return keys.inPlayerText(JavaTokens.lex(source).tokens()).stream().map(ConfigKeys.Mention::line).toList();
     }
