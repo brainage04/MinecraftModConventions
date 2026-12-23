@@ -53,17 +53,20 @@ final class ServerTickWindow {
         final double slotNanos = 1_000_000_000.0 / tickRate;
         final long running = now - this.countSeenNanos;
         final long stall = running > STALL_SLOTS * slotNanos ? running : 0;
+        final long shownNanos = stall > 0 ? stall : this.lastTickNanos;
         double busyNanos = stall;
-        long maxNanos = stall;
+        long minNanos = shownNanos;
+        long maxNanos = shownNanos;
         for (long[] tick : this.ticks) {
             busyNanos += Math.max(slotNanos, tick[1]);
+            minNanos = Math.min(minNanos, tick[1]);
             maxNanos = Math.max(maxNanos, tick[1]);
         }
         final double tps =
                 busyNanos == 0
                         ? tickRate
                         : Math.min(tickRate, this.ticks.size() * 1_000_000_000.0 / busyNanos);
-        return new Reading(tps, millis(stall > 0 ? stall : this.lastTickNanos), millis(maxNanos));
+        return new Reading(tps, millis(minNanos), millis(shownNanos), millis(maxNanos));
     }
 
     void paused(final long now) {
@@ -74,5 +77,7 @@ final class ServerTickWindow {
         return nanos / 1_000_000.0;
     }
 
-    record Reading(double tps, double mspt, double msptMax) {}
+    /** The tick rate, and the shortest, latest and longest tick of the last second, or three times the latest
+     * when none finished in it. */
+    record Reading(double tps, double msptMin, double mspt, double msptMax) {}
 }

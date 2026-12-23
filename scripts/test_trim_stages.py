@@ -869,10 +869,18 @@ class ClipJoinTimingTest(unittest.TestCase):
             [(onset, onset + AUDIO_TONE_DURATION_S) for onset in self.TONE_ONSETS_S]
         )
         fixture, _ = self.make_stage_fixture(audio_source=audio_source)
+        comment = '{ "mod": "SimpleTPA", "version": "1.2.0" }'
+        tagged = fixture.video.with_name("tagged.mp4")
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(fixture.video), "-c", "copy",
+                        "-metadata", f"comment={comment}", str(tagged)], check=True)
+        tagged.replace(fixture.video)
         fixture.cut = fixture.video
         status, printed = fixture.trim()
 
         self.assertEqual(status, 0, printed)
+        tag = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=comment", "-of",
+                              "default=nw=1:nk=1", str(fixture.cut)], check=True, capture_output=True, text=True).stdout
+        self.assertEqual(tag.strip(), comment)
         stages = json.loads(fixture.cut.with_suffix(".stages.json").read_text())
         self.assertEqual(trim_stages.frame_count(fixture.cut), stages[-1]["endFrameExclusive"])
         self.assertLess(trim_stages.frame_count(fixture.cut), fixture.count)

@@ -43,6 +43,7 @@ class ServerTickWindowTest {
         ServerTickWindow.Reading after = run(server, window, 3500 * MS).getLast();
         assertTrue(after.msptMax() >= 1000, "the finished stall stays as the second's peak: " + after);
         assertTrue(after.tps() < 20, after.toString());
+        assertEquals(5.0, after.msptMin(), 1e-9, "the short ticks of the same second");
 
         ServerTickWindow.Reading recovered = run(server, window, 4100 * MS).getLast();
         assertEquals(20.0, recovered.tps(), 1e-9);
@@ -60,6 +61,18 @@ class ServerTickWindowTest {
 
         assertEquals(20.0, window.sample(510 * MS, 8, times, 20.0).tps(), 1e-9);
         assertTrue(window.sample(570 * MS, 9, times, 20.0).tps() < 20);
+    }
+
+    @Test
+    void theShownTickLiesBetweenTheMinimumAndTheMaximum() {
+        long[] times = new long[100];
+        Arrays.setAll(times, tick -> (tick % 7 + 1) * MS);
+        ServerTickWindow window = new ServerTickWindow();
+        // One tick every two seconds leaves the last second without a finished tick.
+        for (int frame = 0; frame < 300; frame++) {
+            ServerTickWindow.Reading reading = window.sample(frame * FRAME, frame / 120 + 1, times, 0.5);
+            assertTrue(reading.msptMin() <= reading.mspt() && reading.mspt() <= reading.msptMax(), reading.toString());
+        }
     }
 
     @Test

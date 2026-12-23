@@ -41,6 +41,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 @DisableCachingByDefault(because = "The task controls external Minecraft, Xvfb, PulseAudio, and ffmpeg processes.")
@@ -137,6 +138,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (ClientGameTestRecorderPlugin.truthy(env("GTR_RECORDING_AUDIO_SET_DEFAULT", "false"))) {
             throw new GradleException("Changing the desktop default audio sink is prohibited; recording uses a dedicated route.");
         }
+        String commit = runCommand(List.of("git", "describe", "--always", "--dirty", "--abbrev=40", "--exclude=*")).output().strip();
         String safeRecordingName = sanitizePathComponent(recordingName);
         File output = new File(recordingDir, safeRecordingName + "-" + timestamp + ".mp4");
         File metadata = new File(recordingDir, safeRecordingName + "-" + timestamp + ".json");
@@ -469,7 +471,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (recordingStopObserved && rawCapture.isFile()) {
             try {
                 trimToWorldBoundaries(rawCapture, output, boundaryEvidence, prePadding, postPadding, frameRate,
-                        gpuDisplay != null && !gameCapture, failOnTornFrames, gameCapture ? rawCaptions : null, captions);
+                        gpuDisplay != null && !gameCapture, failOnTornFrames, gameCapture ? rawCaptions : null, captions,
+                        filmComment(boundaryEvidence, commit));
             } catch (RuntimeException exception) {
                 if (captureFailure == null) {
                     captureFailure = exception.toString();
@@ -568,6 +571,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
         Map<String, Object> metadataModel = new LinkedHashMap<>();
         metadataModel.put("name", recordingName);
+        metadataModel.put("film", film(boundaryEvidence, commit));
         metadataModel.put("profile", recordingProfile);
         metadataModel.put("trace", ClientGameTestRecorderPlugin.truthy(recordingTrace));
         metadataModel.put("startedAt", recordingStartedAt);
@@ -1207,6 +1211,23 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
     }
 
+    /** What the film shows, as the running game reported it. */
+    static Map<String, Object> film(Map<String, Object> evidence, String commit) {
+        Map<String, Object> film = new LinkedHashMap<>();
+        film.put("mod", evidence.get("filmMod"));
+        film.put("version", evidence.get("filmModVersion"));
+        film.put("commit", commit);
+        film.put("loader", evidence.get("filmLoader"));
+        film.put("minecraft", evidence.get("filmMinecraft"));
+        film.put("recorder", evidence.get("filmRecorder"));
+        return film;
+    }
+
+    // MP4 drops tags it does not know. ffmpeg copies the comment tag into every later cut.
+    private static String filmComment(Map<String, Object> evidence, String commit) {
+        return RecordingJson.pretty(film(evidence, commit)).lines().map(String::strip).collect(Collectors.joining(" "));
+    }
+
     private CommandResult runCommand(List<String> command) {
         return runCommand(command, Map.of(), false);
     }
@@ -1351,7 +1372,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     private void trimToWorldBoundaries(File raw, File output, Map<String, Object> evidence,
             double prePadding, double postPadding, int fps, boolean cardDisplay, boolean failOnTornFrames,
-            File rawCaptions, File captions) {
+            File rawCaptions, File captions, String filmComment) {
         double firstTick = Long.parseLong(evidence.get("firstWorldTickStartUs").toString()) / 1_000_000.0;
         double lastTick = Long.parseLong(evidence.get("lastWorldTickEndUs").toString()) / 1_000_000.0;
         double requestedStart = firstTick - prePadding;
@@ -1426,7 +1447,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 "-af", "atrim=start=" + start + ":end=" + end + ",asetpts=PTS-" + start + "/TB,volume=0.5",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
                 "-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "aac", "-b:a", "160k",
-                "-movflags", "+faststart", output.getAbsolutePath()));
+                "-metadata", "comment=" + filmComment, "-movflags", "+faststart", output.getAbsolutePath()));
         if (rawCaptions != null) {
             writeFrameCaptions(rawCaptions, captions, rawFrameSeconds, startIndex, endIndex, evidence, fps, torn);
         }

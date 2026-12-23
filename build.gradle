@@ -180,7 +180,8 @@ tasks.register('recordingViewFixture', Exec) {
     dependsOn 'jar', ':gradle-plugin:client-gametest-recorder:jar', ':gradle-plugin:production-gametests:jar'
     workingDir = file('test-fixtures/recording-view')
     inputs.dir('test-fixtures/recording-view/src')
-    inputs.files('test-fixtures/recording-view/build.gradle', 'test-fixtures/recording-view/settings.gradle')
+    inputs.files('test-fixtures/recording-view/build.gradle', 'test-fixtures/recording-view/settings.gradle',
+            'test-fixtures/recording-view/gradle.properties')
     inputs.files(tasks.named('jar'))
     inputs.dir('gradle-plugin/client-gametest-recorder/src')
     inputs.dir('gradle-plugin/production-gametests/src')

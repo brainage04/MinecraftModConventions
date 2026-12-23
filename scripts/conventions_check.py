@@ -16,6 +16,10 @@ CURSEFORGE.md), and no docs/ page that is a moved notice (at most 3 lines of tex
 headings and link targets, one saying has moved, moved to, now lives at, was renamed, replaced by or see instead).
 CHANGELOG.md is exempt.
 
+Always: every job that calls a reusable workflow of MinecraftModConventions or of the repository itself passes only
+inputs and secrets that this workflow defines, and all required ones. The shared definitions are the ones beside this script, so run the script from the
+version that the repository pins, as reusable-mod-build.yml does. All calls pin one version.
+
 With --template: the workflow files, the Gradle wrapper, LICENSE, .editorconfig, .gitattributes and
 .java-version are byte-identical to the template's, and the shared Gradle settings are the same. A repository that cannot follow one of them is
 listed with its reason in conventions-exceptions.json (next to this script) under NAME.
@@ -56,6 +60,14 @@ SHARED_SETTINGS = (
 )
 SETTING_LINE = re.compile(rf"[ \t\f]*(?P<key>{'|'.join(map(re.escape, SHARED_SETTINGS))})(?:(?:[ \t\f]*[=:]|[ \t\f]+)(?P<value>.*))?$")
 WORKFLOWS = (".github/workflows/build.yml", ".github/workflows/release.yml")
+WORKFLOW_DIRECTORY = ".github/workflows"
+OWN_WORKFLOWS = Path(__file__).resolve().parents[1] / WORKFLOW_DIRECTORY
+YAML_KEY = re.compile(r"""^["']?([\w.-]+)["']?\s*:(?:\s+(.*))?$""")
+YAML_ANCHOR = re.compile(r"^&\S+\s*")
+YAML_COMMENT = re.compile(r"(?:^|\s+)#.*$")
+WORKFLOW_CALL = re.compile(r"(?:[.$]/|brainage04/MinecraftModConventions/)\.github/workflows/([^@/\s]+)(?:@(\S+))?")
+WORKFLOW_STEP = re.compile(r"""(?:-\s+)?(?:\{(?:.*,)?\s*)?["']?uses["']?\s*:\s*["']?""" + WORKFLOW_CALL.pattern)
+WORKFLOW_REFERENCE = re.compile(r"[\w.$][^@\s]*(?:@\S+)?")
 LOCAL_LIST = re.compile(r"^(to-?do|notes?)([-_. ].*)?\.(md|txt|markdown)$", re.IGNORECASE)
 HISTORY_WORDS = frozenset((
     "migration", "migrations", "migrate", "migrating", "moved", "renamed", "history", "tombstone", "replaces",
@@ -151,6 +163,114 @@ def differences(repo: Path, template: Path) -> list[str]:
     return problems
 
 
+def yaml_block(lines: list[str]) -> dict[str, tuple[str, list[str]]]:
+    """Each key of a block mapping with its value on the line and the lines below it. Self-hosted runners have no YAML
+    parser, and this is all that a workflow call needs. Raises ValueError for an entry that it cannot read."""
+    entries: dict[str, tuple[str, list[str]]] = {}
+    indent = None
+    value = None
+    below: list[str] = []
+    for line in lines:
+        text = line.strip()
+        if not text or text.startswith("#"):
+            continue
+        depth = len(line) - len(line.lstrip())
+        indent = depth if indent is None else indent
+        key = YAML_KEY.match(text) if depth == indent else None
+        if key:
+            below = []
+            value = YAML_ANCHOR.sub("", YAML_COMMENT.sub("", key[2] or "")).strip("\"'")
+            entries[key[1]] = (value, below)
+        elif depth > indent or value == "" and all(item.lstrip().startswith("-") for item in [line, *below[:1]]):
+            below.append(line)
+        else:
+            raise ValueError(f"cannot read the line: {text}")
+    return entries
+
+
+def yaml_section(entries: dict[str, tuple[str, list[str]]], key: str) -> dict[str, tuple[str, list[str]]]:
+    value, lines = entries.get(key, ("", []))
+    if value:
+        raise ValueError(f"cannot read {key}: {value}, write its entries on the lines below it")
+    return yaml_block(lines)
+
+
+def yaml_below(lines: list[str], *keys: str) -> dict[str, tuple[str, list[str]]]:
+    entries = yaml_block(lines)
+    for key in keys:
+        entries = yaml_section(entries, key)
+    return entries
+
+
+def is_required(defined: dict[str, tuple[str, list[str]]], key: str) -> bool:
+    value = yaml_section(defined, key).get("required", ("false", []))[0].lower()
+    if value not in ("true", "false"):
+        raise ValueError(f"cannot read required: {value} of {key}")
+    return value == "true"
+
+
+def called_workflow(job: dict[str, tuple[str, list[str]]]) -> str | None:
+    for line in job.get("steps", ("", []))[1]:
+        if WORKFLOW_STEP.match(line.strip()):
+            raise ValueError(f"found a step that calls a workflow, only a job can: {line.strip()}")
+    if "uses" not in job:
+        return None
+    value, below = job["uses"]
+    if below or not WORKFLOW_REFERENCE.fullmatch(value):
+        raise ValueError(f"cannot read uses: {value}, write the workflow on the same line")
+    return value
+
+
+def call_problems(job: dict[str, tuple[str, list[str]]], definition: list[str]) -> list[str]:
+    problems = []
+    for passed_in, defined_in, kind in (("with", "inputs", "input"), ("secrets", "secrets", "secret")):
+        if passed_in == "secrets" and job.get(passed_in, ("", []))[0] == "inherit":
+            continue
+        passed = yaml_section(job, passed_in)
+        defined = yaml_below(definition, "on", "workflow_call", defined_in)
+        problems += [f"passes the {kind} {key}, which the workflow does not define" for key in passed if key not in defined]
+        problems += [
+            f"lacks the required {kind} {key}"
+            for key in defined
+            if is_required(defined, key) and key not in passed
+        ]
+    return problems
+
+
+def workflow_call_problems(repo: Path, version: str | None = None) -> list[str]:
+    """With a version, every shared workflow must be pinned to its tag."""
+    problems = []
+    pins = set()
+    for path in sorted((repo / WORKFLOW_DIRECTORY).glob("*.y*ml")):
+        relative = path.relative_to(repo)
+        lines = path.read_text(encoding="utf-8").splitlines()
+        try:
+            jobs = yaml_below(lines, "jobs")
+            for name, (value, _) in jobs.items():
+                if value.startswith("*"):
+                    continue  # The job that this alias repeats is checked itself.
+                job = yaml_section(jobs, name)
+                call = WORKFLOW_CALL.fullmatch(called_workflow(job) or "")
+                if not call:
+                    continue
+                workflow, pin = call.groups()
+                if pin:
+                    pins.add(pin)
+                definition = (OWN_WORKFLOWS if pin else repo / WORKFLOW_DIRECTORY) / workflow
+                if not definition.is_file():
+                    problems.append(f"{relative} job {name} calls {workflow}, which does not exist")
+                    continue
+                found = call_problems(job, definition.read_text(encoding="utf-8").splitlines())
+                problems += [f"{relative} job {name} ({workflow}) {problem}" for problem in found]
+        except ValueError as error:
+            problems.append(f"{relative}: this check {error}")
+    if version and pins - {f"v{version}"}:
+        problems.append(f"{WORKFLOW_DIRECTORY} pins MinecraftModConventions at {', '.join(sorted(pins))}, not at v{version}")
+    elif len(pins) > 1:
+        problems.append(f"{WORKFLOW_DIRECTORY} pins several MinecraftModConventions versions: {', '.join(sorted(pins))}")
+    return problems
+
+
 def check(
     repo: Path, name: str, template: Path | None, exceptions: dict[str, dict[str, str]], private: bool = False
 ) -> list[str]:
@@ -166,6 +286,7 @@ def check(
         f"{path} is a local to-do or notes file: open a GitHub issue for each open item and delete the file"
         for path in local_lists(repo)
     ]
+    problems += workflow_call_problems(repo)
     if name != MMC_REPO:
         problems += [problem for problem in history_docs(repo) if problem.split(" ", 1)[0] not in allowed]
     if template is not None:

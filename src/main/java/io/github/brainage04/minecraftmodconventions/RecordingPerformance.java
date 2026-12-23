@@ -15,7 +15,6 @@ public final class RecordingPerformance {
     private static volatile TrackedWindow tracked;
 
     private static volatile String cachedRendererName = "";
-    private static volatile String cachedRendererLine;
     private static volatile boolean cachedSoftwareRenderer;
     private static volatile boolean deviceResolved;
 
@@ -32,10 +31,6 @@ public final class RecordingPerformance {
 
     public static void forgetServer() {
         tracked = null;
-    }
-
-    static boolean isSoftwareRenderer() {
-        return cachedSoftwareRenderer;
     }
 
     private static void resolveDeviceIfNeeded() {
@@ -57,7 +52,6 @@ public final class RecordingPerformance {
         final String name = rawName.isEmpty() && software ? "CPU" : rawName;
         cachedRendererName = name;
         cachedSoftwareRenderer = software;
-        cachedRendererLine = RecordingPerformanceStats.formatRendererLine(name, software);
         deviceResolved = true;
     }
 
@@ -99,8 +93,7 @@ public final class RecordingPerformance {
                 ticks,
                 paused,
                 used,
-                runtime.maxMemory(),
-                cachedRendererLine);
+                runtime.maxMemory());
     }
 
     static ServerTickWindow windowFor(final Object server) {

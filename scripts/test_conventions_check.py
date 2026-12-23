@@ -15,7 +15,7 @@ def write(root: Path, files: dict[str, str]) -> None:
         path.write_text(text, encoding="utf-8")
 
 
-TEMPLATE_FILES = {relative: f"template {relative}" for relative in conventions_check.KEEP_IDENTICAL + conventions_check.WORKFLOWS}
+TEMPLATE_FILES = {relative: f"# template {relative}" for relative in conventions_check.KEEP_IDENTICAL + conventions_check.WORKFLOWS}
 
 
 class DescriptionTest(unittest.TestCase):
@@ -154,6 +154,120 @@ class HistoryDocsTest(unittest.TestCase):
             self.assertEqual([problem.split(" ", 1)[0] for problem in problems], [conventions_check.OWN_EXCEPTIONS, "docs/MODRINTH.md"])
 
 
+class WorkflowCallsTest(unittest.TestCase):
+    CALL = """name: release # a comment
+on:
+  push:
+    tags:
+    - 'v*'
+jobs:
+  other:
+    runs-on: ubuntu-24.04 # uses: ./.github/workflows/build.yml
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          made_up: true
+  store:
+    needs: other
+    with:
+      artifact_file: a.jar
+      # project_slug: a comment is no input
+      release_body: |
+        project_slug: text is no input
+      project_id: 1
+    secrets:
+      curseforge_token: ${{ secrets.CURSEFORGE_TOKEN }}
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1 # pinned
+"""
+
+    def problems(self, *edits: tuple[str, str], **files: str) -> list[str]:
+        text = self.CALL
+        for old, new in edits:
+            self.assertIn(old, text)
+            text = text.replace(old, new)
+        with tempfile.TemporaryDirectory() as tmp:
+            write(Path(tmp), {".github/workflows/release.yml": text} | {f".github/workflows/{name}.yml": body for name, body in files.items()})
+            return conventions_check.check(Path(tmp), "Mod", None, {})
+
+    def test_a_call_with_the_defined_inputs_and_secrets_passes(self) -> None:
+        self.assertEqual(self.problems(), [])
+        self.assertEqual(self.problems(("secrets:\n      curseforge_token: ${{ secrets.CURSEFORGE_TOKEN }}", "secrets: inherit")), [])
+
+    def test_an_input_or_secret_that_the_workflow_does_not_define_fails(self) -> None:
+        start = ".github/workflows/release.yml job store (reusable-publish-curseforge.yml) passes the "
+        self.assertEqual(
+            self.problems(("project_id: 1", "project_id: 1\n      project_slug: mod"), ("curseforge_token:", "store_token:")),
+            [start + "input project_slug, which the workflow does not define", start + "secret store_token, which the workflow does not define"],
+        )
+
+    def test_a_missing_required_input_fails(self) -> None:
+        found = self.problems(("      project_id: 1\n", ""))
+        self.assertEqual(len(found), 1)
+        self.assertIn("lacks the required input project_id", found[0])
+
+    def test_a_workflow_that_does_not_exist_fails(self) -> None:
+        self.assertIn("calls gone.yml, which does not exist", self.problems(("reusable-publish-curseforge.yml", "gone.yml"))[0])
+
+    def test_a_call_that_the_check_cannot_read_fails(self) -> None:
+        self.assertIn("cannot read the line: - uses: brain", self.problems(("    uses: brain", "    - uses: brain"))[0])
+        call = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"
+        for step in ("- uses: ", "- name: store\n        uses: ", "- {uses: ", "- {name: store, uses: "):
+            self.assertIn("a step that calls a workflow", self.problems(own="jobs:\n  one:\n    steps:\n      " + step + call + "\n")[0])
+        inline = "jobs:\n  store: {uses: " + call + ", with: {project_slug: mod}}\n"
+        self.assertIn("inline.yml: this check cannot read store: {uses:", self.problems(inline=inline)[0])
+        for folded in (">-\n      " + call, "\n      " + call, "*shared"):
+            self.assertIn("cannot read uses:", self.problems(("uses: " + call, "uses: " + folded))[0])
+        body = self.CALL.split("    with:\n")[-1].split("    secrets:")[0]
+        self.assertIn("cannot read with: {project_slug: mod}", self.problems(("    with:\n" + body, "    with: {project_slug: mod}\n"))[0])
+
+    def test_an_anchored_job_is_checked_and_its_alias_is_not_refused(self) -> None:
+        self.assertEqual(self.problems(("  store:\n", "  store: &store\n"), ("@v1 # pinned\n", "@v1\n  again: *store\n")), [])
+        steps = "    steps: &shared\n    - uses: actions/checkout@v5\n"
+        self.assertEqual(self.problems(own="jobs:\n  one:\n" + steps + "  two:\n    steps: *shared\n"), [])
+        self.assertIn("passes the input", self.problems(("  store:\n", "  store: &store\n"), ("project_id: 1", "project_id: 1\n      project_slug: mod"))[0])
+
+    def test_a_definition_that_the_check_cannot_read_fails(self) -> None:
+        shared = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"
+        for inputs in ("\n      artifact_file: {type: string, required: true}\n", " {artifact_file: {required: true}}\n"):
+            own = "on:\n  workflow_call:\n    inputs:" + inputs
+            self.assertIn("cannot read", self.problems((shared, "./.github/workflows/own.yml"), own=own)[0])
+
+    def test_a_pin_other_than_the_asked_version_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            write(repo, {".github/workflows/release.yml": self.CALL})
+            self.assertEqual(conventions_check.workflow_call_problems(repo, "1"), [])
+            self.assertIn("at v1, not at v2", conventions_check.workflow_call_problems(repo, "2")[0])
+
+    def test_an_input_with_a_space_before_its_colon_is_read(self) -> None:
+        found = self.problems(("project_id: 1", "project_id : 1\n      project_slug : mod"))
+        self.assertEqual([problem.split(") ")[1] for problem in found], ["passes the input project_slug, which the workflow does not define"])
+
+    def test_an_entry_that_the_check_cannot_read_fails(self) -> None:
+        self.assertIn("cannot read the line: ? project_slug", self.problems(("project_id: 1", "project_id: 1\n      ? project_slug"))[0])
+
+    def test_a_call_in_the_repository_itself_is_checked_against_its_own_workflow(self) -> None:
+        shared = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"
+        own = "on:\n  workflow_call:\n    inputs:\n      artifact_file:\n        required: true\n    secrets:\n      token:\n        required: true\n"
+        found = self.problems((shared, "$/.github/workflows/own.yml"), own=own)
+        self.assertEqual(self.problems((shared, "./.github/workflows/own.yml"), own=own), found)
+        self.assertEqual(
+            [problem.split("(own.yml) ")[1] for problem in found],
+            [
+                "passes the input release_body, which the workflow does not define",
+                "passes the input project_id, which the workflow does not define",
+                "passes the secret curseforge_token, which the workflow does not define",
+                "lacks the required secret token",
+            ],
+        )
+
+    def test_two_pinned_versions_fail(self) -> None:
+        self.assertIn("pins several MinecraftModConventions versions: v1, v2", self.problems(second=self.CALL.replace("@v1", "@v2"))[0])
+
+    def test_the_shared_workflows_call_each_other_correctly(self) -> None:
+        self.assertEqual(conventions_check.workflow_call_problems(Path(__file__).resolve().parents[1]), [])
+
+
 class DifferencesTest(unittest.TestCase):
     def test_a_changed_wrapper_or_workflow_is_reported_and_a_missing_one_too(self) -> None:
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
@@ -175,7 +289,7 @@ class DifferencesTest(unittest.TestCase):
             template, repo = Path(a), Path(b)
             write(template, TEMPLATE_FILES)
             write(repo, TEMPLATE_FILES)
-            write(repo, {".github/workflows/release.yml": "own", "LICENSE": "own", "todo.md": ""})
+            write(repo, {".github/workflows/release.yml": "# own", "LICENSE": "own", "todo.md": ""})
             problems = conventions_check.check(
                 repo, "Mod", template, {"Mod": {".github/workflows/release.yml": "own release flow"}}
             )

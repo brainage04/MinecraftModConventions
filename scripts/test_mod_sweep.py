@@ -12,7 +12,7 @@ from unittest.mock import patch
 import mod_sweep
 
 BASELINE = mod_sweep.load_json(mod_sweep.DEFAULT_MANIFEST)["baseline"]
-PIN = "uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v{}\n"
+PIN = "jobs:\n  build:\n    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v{}\n"
 
 
 def git(folder: Path, *arguments: str) -> str:
@@ -49,7 +49,7 @@ class ModSweepTest(unittest.TestCase):
         git(self.template, "add", "-A")
         git(self.template, "commit", "-qm", "Old template")
         for path in mod_sweep.KEEP_IDENTICAL + mod_sweep.WORKFLOWS:
-            (self.template / path).write_text("shared " + path)
+            (self.template / path).write_text("# shared " + path)
         for name, value in {
             "GIT_AUTHOR_NAME": "Test",
             "GIT_AUTHOR_EMAIL": "test@example.com",
@@ -59,6 +59,18 @@ class ModSweepTest(unittest.TestCase):
             change = patch.dict("os.environ", {name: value})
             change.start()
             self.addCleanup(change.stop)
+        self.own = self.root / "own"
+        (self.own / ".github/workflows").mkdir(parents=True)
+        (self.own / ".github/workflows/shared.yml").write_text("on: workflow_call\n")
+        (self.own / "gradle.properties").write_text("mod_version=3.11.0\n")
+        git(self.root, "init", "-q", "-b", "main", str(self.own))
+        git(self.own, "remote", "add", "origin", str(self.own))
+        git(self.own, "add", "-A")
+        git(self.own, "commit", "-qm", "Release")
+        git(self.own, "tag", "v3.11.0")
+        change = patch.object(mod_sweep, "OWN_CHECKOUT", self.own)
+        change.start()
+        self.addCleanup(change.stop)
 
     def write(self, source: Path, minecraft: str) -> None:
         (source / "gradle.properties").write_text(
@@ -94,10 +106,26 @@ class ModSweepTest(unittest.TestCase):
         self.assertIn("minecraftmodconventions_version=3.11.0", properties)
         self.assertIn("loader_version=0.20.1", properties)
         self.assertIn("mod_version=1.0.0", properties)
-        self.assertEqual(self.show("LICENSE"), "shared LICENSE")
+        self.assertEqual(self.show("LICENSE"), "# shared LICENSE")
         self.assertIn("@v3.11.0", self.show(".github/workflows/extra.yml"))
         self.assertIn("_version=3.11.0 test", self.show("test.sh"))
         self.assertEqual(self.show("waiting.txt"), "waiting")
+
+    def test_a_checkout_of_another_version_is_refused(self) -> None:
+        (self.own / "gradle.properties").write_text("mod_version=3.10.0\n")
+        self.assertEqual(self.sweep("--local-repository", str(self.root))[0], 2)
+        (self.own / ".github/workflows/new.yml").write_text("on: workflow_call\n")
+        self.assertEqual(self.sweep("--land")[0], 2)
+        (self.own / ".github/workflows/new.yml").unlink()
+        (self.own / ".github/workflows/shared.yml").write_text("on: push\n")
+        self.assertEqual(self.sweep("--land")[0], 2)
+        self.assertFalse((self.root / "work").exists())
+
+    def test_a_call_with_an_input_the_shared_workflow_lacks_is_not_landed(self) -> None:
+        (self.template / ".github/workflows/build.yml").write_text(PIN.format("3.10.0") + "    with:\n      project_slug: mod\n")
+        code, output = self.sweep("--land")
+        self.assertEqual(code, 1)
+        self.assertIn("passes the input project_slug", output)
 
     def test_the_version_wins_over_an_older_pin_in_the_template(self) -> None:
         (self.template / ".github/workflows/build.yml").write_text(PIN.format("3.10.0"))
@@ -106,7 +134,7 @@ class ModSweepTest(unittest.TestCase):
 
     def test_a_workflow_the_mod_wrote_itself_is_never_replaced(self) -> None:
         source = self.root / "source"
-        own = "nightly, self-hosted\n" + PIN
+        own = "name: nightly, self-hosted\n" + PIN
         (source / ".github/workflows/build.yml").write_text(own.format("3.9.0"))
         git(source, "commit", "-qam", "Own workflow")
         git(source, "push", "-q", str(self.origin), "main")
