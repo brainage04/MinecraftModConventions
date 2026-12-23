@@ -9,7 +9,7 @@ DIR defaults to VIDEO.flipbook beside the video. It holds the sheets (PNG), `ind
 repeated frames and every press while down) and `changed-pixels.csv` (the measurement behind every keep or drop).
 A sheet has up to ROWS rows of COLUMNS tiles, so at most TILES_PER_IMAGE changed frames. A row holds the tiles of one
 stretch, the rows of consecutive stretches follow each other down the sheets, and a band naming the stretch stands
-above its first row and above the first row of every sheet. Needs ffmpeg, ffprobe and Python 3.
+above its first row and above the first row of every sheet. Needs ffmpeg, ffprobe and Python 3 on Linux or macOS.
 
 Stages. The event log's `stage_start` and `stage_end` lines cut the film into stages. The frames before the first
 stage, between two stages and after the last one are stretches of their own, named `unstaged-N`, so every frame of
@@ -1174,7 +1174,7 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
     analysis_height = round(ANALYSIS_WIDTH * height / width)
     geometry = overlay_geometry(width, height, meta.get("profile", SHOWCASE_PROFILE), gui_scale, caps, caption)
     layout = g_layout(geometry, width, height)
-    workers = len(os.sched_getaffinity(0))
+    workers = os.cpu_count()
     # The recorder pipes this script into Python, so only a forked worker knows its functions.
     with ProcessPoolExecutor(workers, multiprocessing.get_context("fork")) as pool:
         kept_or_dropped = [pool.submit(classify_range, video, pts, ANALYSIS_WIDTH, analysis_height, segment_of, first,

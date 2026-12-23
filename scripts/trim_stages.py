@@ -348,8 +348,10 @@ def cut_frame_failures(clips: list, stages: list) -> list:
 
 
 def frame_count(video):
-    """The pictures in the video stream, one to a packet, counted without decoding them."""
-    return len(frame_times(video))
+    return int(subprocess.run([
+        "ffprobe", "-v", "error", "-threads", "0", "-count_frames", "-select_streams", "v:0",
+        "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(video),
+    ], check=True, capture_output=True, text=True).stdout.strip())
 
 
 def video_end_seconds(video) -> float:
@@ -556,6 +558,7 @@ def main(argv) -> int:
     part_windows = []
     counts = []
     with ThreadPoolExecutor(PARALLEL_CUTS) as cutters:
+        decoded = cutters.submit(frame_count, video_path)
         cuts = []
         for index, (clip, part) in enumerate(zip(merged, parts)):
             begin, finish, stage, _, last = clip[:5]
@@ -564,6 +567,9 @@ def main(argv) -> int:
             cuts.append(cutters.submit(cut_clip, video_path, begin, end, part))
         for cut in cuts:
             cut.result()
+    if len(pts) != decoded.result():
+        raise SystemExit(f"R5 not evaluated: {video_path} has {decoded.result()} frames but ffprobe lists {len(pts)} "
+                         "packets")
     for clip, part in zip(merged, parts):
         part_times = frame_times(part)
         part_end = video_end_seconds(part)

@@ -302,6 +302,14 @@ class RecordClientGameTestTaskTest {
         assertEquals(frames / 60.0, sound, 0.03);
     }
 
+    @Test
+    void onlyAPaddedFilmStartsOnAKeyframe() {
+        assertTrue(RecordClientGameTestTask.canCopy(0.5, 60));
+        assertTrue(RecordClientGameTestTask.canCopy(0.5, 30));
+        assertFalse(RecordClientGameTestTask.canCopy(0.5, 20));
+        assertFalse(RecordClientGameTestTask.canCopy(0, 60));
+    }
+
     private static List<String> pictures(String video) throws IOException, InterruptedException {
         return output(List.of("ffmpeg", "-v", "error", "-i", video, "-map", "0:v", "-fps_mode", "passthrough",
                 "-f", "framemd5", "-")).lines().filter(line -> !line.startsWith("#"))

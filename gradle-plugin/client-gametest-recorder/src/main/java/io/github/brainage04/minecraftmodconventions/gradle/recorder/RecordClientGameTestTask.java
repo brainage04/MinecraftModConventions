@@ -926,6 +926,11 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return command;
     }
 
+    /** A film without that much padding would show pictures from before the time it was asked to start at. */
+    static boolean canCopy(double prePadding, int fps) {
+        return prePadding * fps >= KEYFRAME_INTERVAL;
+    }
+
     /** Cuts whole pictures out of a game capture without compressing them again. {@code start} is a keyframe's time. */
     static List<String> copyCommand(String rawCapture, String output, double start, double end, long frames) {
         String from = String.format(Locale.ROOT, "%.6f", start);
@@ -1389,7 +1394,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         double requestedStart = firstTick - prePadding;
         double worldExit = Long.parseLong(evidence.get("worldClearedUs").toString()) / 1_000_000.0;
         double requestedEnd = (postPadding == 0 ? lastTick : Math.max(lastTick, worldExit)) + postPadding;
-        boolean copied = rawCaptions != null;
+        boolean copied = rawCaptions != null && canCopy(prePadding, fps);
         CommandResult probe = runCommand(copied
                 ? List.of("ffprobe", "-v", "error", "-select_streams", "v:0",
                         "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", raw.getAbsolutePath())
