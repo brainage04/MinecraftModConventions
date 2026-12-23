@@ -327,7 +327,10 @@ def motion_failures(changes: list[float], events: list[dict], stages: list[dict]
             if {b["client_tick"], b["client_tick"] - 1} & teleports:
                 previous = None
             turned = math.dist((a["yaw"], a["pitch"]), (b["yaw"], b["pitch"]))
-            if not (b["client_tick"] in moving_ticks or b.get("travel") or turned >= PIXEL_DEGREES):
+            tick = b["client_tick"]
+            # The first frame after a tick is still at, or a hair past, the position before it. So a start shows one later.
+            starts = tick in moving_ticks and tick - 1 not in moving_ticks and tick != a["client_tick"]
+            if turned < PIXEL_DEGREES and (starts or tick not in moving_ticks and not b.get("travel")):
                 continue
             first = previous[1] + 1 if previous and b["client_tick"] - previous[0] <= 1 else frame
             previous = b["client_tick"], frame
