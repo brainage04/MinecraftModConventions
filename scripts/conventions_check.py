@@ -63,9 +63,10 @@ WORKFLOWS = (".github/workflows/build.yml", ".github/workflows/release.yml")
 WORKFLOW_DIRECTORY = ".github/workflows"
 OWN_WORKFLOWS = Path(__file__).resolve().parents[1] / WORKFLOW_DIRECTORY
 YAML_KEY = re.compile(r"""^["']?([\w.-]+)["']?\s*:(?:\s+(.*))?$""")
-YAML_ANCHOR = re.compile(r"&\S+")
+YAML_ANCHOR = re.compile(r"^&\S+\s*")
 YAML_COMMENT = re.compile(r"(?:^|\s+)#.*$")
 WORKFLOW_CALL = re.compile(r"(?:[.$]/|brainage04/MinecraftModConventions/)\.github/workflows/([^@/\s]+)(?:@(\S+))?")
+WORKFLOW_STEP = re.compile(r"""(?:-\s+)?["']?uses["']?\s*:\s*["']?""" + WORKFLOW_CALL.pattern)
 WORKFLOW_REFERENCE = re.compile(r"[\w.$][^@\s]*(?:@\S+)?")
 LOCAL_LIST = re.compile(r"^(to-?do|notes?)([-_. ].*)?\.(md|txt|markdown)$", re.IGNORECASE)
 HISTORY_WORDS = frozenset((
@@ -178,7 +179,7 @@ def yaml_block(lines: list[str]) -> dict[str, tuple[str, list[str]]]:
         key = YAML_KEY.match(text) if depth == indent else None
         if key:
             below = []
-            value = YAML_COMMENT.sub("", key[2] or "").strip("\"'")
+            value = YAML_ANCHOR.sub("", YAML_COMMENT.sub("", key[2] or "")).strip("\"'")
             entries[key[1]] = (value, below)
         elif depth > indent or value == "" and all(item.lstrip().startswith("-") for item in [line, *below[:1]]):
             below.append(line)
@@ -189,7 +190,7 @@ def yaml_block(lines: list[str]) -> dict[str, tuple[str, list[str]]]:
 
 def yaml_section(entries: dict[str, tuple[str, list[str]]], key: str) -> dict[str, tuple[str, list[str]]]:
     value, lines = entries.get(key, ("", []))
-    if value and not YAML_ANCHOR.fullmatch(value):
+    if value:
         raise ValueError(f"cannot read {key}: {value}, write its entries on the lines below it")
     return yaml_block(lines)
 
@@ -209,6 +210,9 @@ def is_required(defined: dict[str, tuple[str, list[str]]], key: str) -> bool:
 
 
 def called_workflow(job: dict[str, tuple[str, list[str]]]) -> str | None:
+    for line in job.get("steps", ("", []))[1]:
+        if WORKFLOW_STEP.match(line.strip()):
+            raise ValueError(f"found a step that calls a workflow, only a job can: {line.strip()}")
     if "uses" not in job:
         return None
     value, below = job["uses"]

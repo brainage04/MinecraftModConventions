@@ -211,6 +211,8 @@ jobs:
     def test_a_call_that_the_check_cannot_read_fails(self) -> None:
         self.assertIn("cannot read the line: - uses: brain", self.problems(("    uses: brain", "    - uses: brain"))[0])
         call = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"
+        for step in ("- uses: ", "- name: store\n        uses: "):
+            self.assertIn("a step that calls a workflow", self.problems(own="jobs:\n  one:\n    steps:\n      " + step + call + "\n")[0])
         inline = "jobs:\n  store: {uses: " + call + ", with: {project_slug: mod}}\n"
         self.assertIn("inline.yml: this check cannot read store: {uses:", self.problems(inline=inline)[0])
         for folded in (">-\n      " + call, "\n      " + call, "*shared"):
@@ -219,7 +221,9 @@ jobs:
         self.assertIn("cannot read with: {project_slug: mod}", self.problems(("    with:\n" + body, "    with: {project_slug: mod}\n"))[0])
 
     def test_an_anchored_job_is_checked_and_its_alias_is_not_refused(self) -> None:
-        self.assertEqual(self.problems(("  store:\n", "  again: *store\n  store: &store\n")), [])
+        self.assertEqual(self.problems(("  store:\n", "  store: &store\n"), ("@v1 # pinned\n", "@v1\n  again: *store\n")), [])
+        steps = "    steps: &shared\n    - uses: actions/checkout@v5\n"
+        self.assertEqual(self.problems(own="jobs:\n  one:\n" + steps + "  two:\n    steps: *shared\n"), [])
         self.assertIn("passes the input", self.problems(("  store:\n", "  store: &store\n"), ("project_id: 1", "project_id: 1\n      project_slug: mod"))[0])
 
     def test_a_definition_that_the_check_cannot_read_fails(self) -> None:
