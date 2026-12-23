@@ -748,7 +748,8 @@ A gallery that adopts the preset shows the same view. `GalleryPreset` holds the 
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| Visible distance | 64 chunks | 32 vanilla chunks (`renderDistance`, `view-distance`), then a LOD renderer out to 64. |
+| Visible distance | 32 chunks | 32 vanilla chunks (`renderDistance`, `view-distance`), the most the game allows. |
+| Fog | on, full at 32 chunks | Complementary's border fog hides the line where the loaded chunks end. It is full 16 chunks before the LOD renderer's distance, so that is 48. A film has no fog (see [Fog](#fog)). |
 | Simulation distance | 8 chunks | Five of the six galleries that existed when the preset was written used 8. |
 | GUI scale, FOV | 3, 70 | `ShowcaseStandard`. |
 | Chat width | 1.0 | Full width, the game's default. |

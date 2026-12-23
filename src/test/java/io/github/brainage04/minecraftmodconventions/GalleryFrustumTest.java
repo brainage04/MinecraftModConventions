@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GalleryFrustumTest {
-    private static final int RADIUS = GalleryPreset.VISIBLE_DISTANCE_CHUNKS;
+    private static final int RADIUS = 64;
     private static final double FULL_CIRCLE = 360.0;
     private static final double QUARTER_CIRCLE = 90.0;
     private static final double DISC_AREA = Math.PI * RADIUS * RADIUS;

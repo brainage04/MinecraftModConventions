@@ -67,10 +67,8 @@ public final class NaturalGallery {
     // Its texture is drawn for slim arms, but its Mojang profile says wide, which leaves black seams.
     private static final String SLIM_ARMED_PLAYER = "Deluxe_Dave";
     private static final int MAX_PLAYERS = 20;
-    private static final int CHUNK_RADIUS = 12;
-    private static final int CHUNK_TIMEOUT_TICKS = 1800;
     private static final int RENDER_IDLE_TICKS = 12;
-    private static final int RENDER_TIMEOUT_TICKS = 600;
+    private static final int VIEW_TIMEOUT_TICKS = 6000;
     private static final int SETTLE_TICKS = 10;
     private static final int SYNC_TIMEOUT_TICKS = 160;
     private static final int SKIN_TIMEOUT_TICKS = 400;
@@ -320,8 +318,7 @@ public final class NaturalGallery {
     }
 
     public void settle() {
-        ClientGameTestWaits.waitForChunkWindow(context, CHUNK_RADIUS, CHUNK_TIMEOUT_TICKS);
-        ClientGameTestWaits.waitForRenderSettled(context, RENDER_IDLE_TICKS, RENDER_TIMEOUT_TICKS);
+        ClientGameTestWaits.waitForWholeView(context, RENDER_IDLE_TICKS, VIEW_TIMEOUT_TICKS);
         context.waitTicks(SETTLE_TICKS);
     }
 
