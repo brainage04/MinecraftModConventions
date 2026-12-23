@@ -12,7 +12,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.SharedConstants;
 import net.minecraft.world.level.ChunkPos;
 
-/** A client GameTest at 100 ticks per second: the same ticks in less time, and normal speed while chunks load. */
+/** At 100 ticks per second: the same ticks in less time, and normal speed while chunks load. At 20: real time. */
 public final class FastTest implements FabricClientGameTest {
     private static final int HOLD_MILLIS = 10_000;
     private static final int HOLD_TICKS = HOLD_MILLIS / SharedConstants.MILLIS_PER_TICK;
@@ -23,7 +23,7 @@ public final class FastTest implements FabricClientGameTest {
     private static final int LOOK_DOWN = 90;
 
     static boolean isSelected() {
-        return System.getProperty(ClientGameTestSpeed.TICKS_PER_SECOND_PROPERTY) != null;
+        return Boolean.getBoolean("fixture.fast");
     }
 
     private static void check(boolean condition, String message) {
@@ -34,15 +34,25 @@ public final class FastTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
-        if (!isSelected()) {
-            return;
-        }
         try (var world = context.worldBuilder().create()) {
             ClientGameTestWaits.waitForWholeView(context, IDLE_TICKS, LOAD_TICKS);
+            if (!isSelected()) {
+                holdsInRealTime(context);
+                return;
+            }
             holdsTheSameTicksInLessTime(context, world.getServer());
             screenshotShowsTheViewOfNow(context);
             loadsChunksAtNormalSpeed(context, world.getServer());
         }
+    }
+
+    private static void holdsInRealTime(ClientGameTestContext context) {
+        long start = System.nanoTime();
+        ClientGameTestWaits.holdFor(context, HOLD_MILLIS);
+        long millis = (System.nanoTime() - start) / NANOS_PER_MILLI;
+        System.out.println("FAST_TEST held " + HOLD_MILLIS + " ms in " + millis + " ms at normal speed");
+        check(!ClientGameTestSpeed.isFast(), "the test ran fast at 20 ticks per second");
+        check(millis >= HOLD_MILLIS, "a hold of " + HOLD_MILLIS + " ms took " + millis + " ms at 20 ticks per second");
     }
 
     private static void holdsTheSameTicksInLessTime(ClientGameTestContext context, TestServerContext server) {
