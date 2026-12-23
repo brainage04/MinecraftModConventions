@@ -634,7 +634,7 @@ Each wait fails the test naming what was still missing, so a frame is never film
 
 Allow at most half a second before the action and after the result, including the cut's trailing frames. Captions and chat lines add no reading time. R18 checks presses, releases, movement, camera turns, cursor motion and chat in the cut. A static shot of a changing world may need another visible action.
 
-Keep numbers out of plain captions. For a count, `FilmMeasurements.showValue(context, id, title, label, expected, readActual)` reads the count on the client, checks it and prints it beside the label. For a numbered name such as `Minecraft 26.3`, pass the exact name and a reason to `FilmMeasurements.showNamedStep(context, id, title, subtitle, detail, exactName, reason)`. The exception covers only that name.
+Keep numbers out of plain captions. For a count, `FilmMeasurements.showValue(context, id, title, label, expected, readActual)` reads the count on the client, checks it and prints it beside the label. It also reads a setting of the running mod, for example "Ore limit: 4". An overload takes a detail line without numbers for below the value. For a numbered name such as `Minecraft 26.3`, pass the exact name and a reason to `FilmMeasurements.showNamedStep(context, id, title, subtitle, detail, exactName, reason)`. The exception covers only that name.
 
 Use `FilmMeasurements.click(context, id, title, button, rate, count)` for a timed series. The interval must be a whole number of game ticks. The recorder writes the count and rate in the caption and checks the presses and the CPS counter.
 

@@ -39,13 +39,19 @@ public final class FilmMeasurements {
 
     public static void showValue(ClientGameTestContext context, String id, String title, String label,
                                  int expected, IntSupplier readActual) {
-        requireUnmeasured(ClientGameTestRecordingHud.captionOf(title, label));
+        showValue(context, id, title, label, "", expected, readActual);
+    }
+
+    /** Also shows {@code detail}, a line without a number, below the value. */
+    public static void showValue(ClientGameTestContext context, String id, String title, String label, String detail,
+                                 int expected, IntSupplier readActual) {
+        requireUnmeasured(ClientGameTestRecordingHud.captionOf(title, label, detail));
         context.runOnClient(_ -> {
             int actual = readActual.getAsInt();
             if (actual != expected) {
                 throw new AssertionError(label + ": " + actual + ", expected " + expected);
             }
-            ClientGameTestRecordingHud.measuredStep(id, title, label + ": " + actual, "");
+            ClientGameTestRecordingHud.measuredStep(id, title, label + ": " + actual, detail);
         });
     }
 
