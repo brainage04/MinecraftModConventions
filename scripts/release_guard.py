@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -47,7 +48,7 @@ def tag_text(tag: str) -> str:
     return json.loads(github("api", f"repos/{REPOSITORY}/git/tags/{target['sha']}"))["message"]
 
 
-def allowed(tag: str, text: str, skipped: set[str], public_only: bool) -> bool:
+def allowed(tag: str, text: str, skipped: dict[str, str], public_only: bool) -> bool:
     before = numbers(tag)
     exception = EXCEPTION.search(text)
     if exception:
@@ -55,14 +56,17 @@ def allowed(tag: str, text: str, skipped: set[str], public_only: bool) -> bool:
         return True
     refs = json.loads(github("api", f"repos/{REPOSITORY}/git/matching-refs/tags/v"))
     expected = version_before(tag, [ref["ref"].removeprefix("refs/tags/") for ref in refs])
-    # The workflow can run again after the first mods have moved. The tag itself is made before that.
-    accepted = {expected, ".".join(map(str, before))} if public_only else {expected}
+    # When the workflow runs again, the first mods can have moved already.
+    rerun = public_only and int(os.environ.get("GITHUB_RUN_ATTEMPT", "1")) > 1
+    accepted = {expected, ".".join(map(str, before))} if rerun else {expected}
     manifest = load_json(DEFAULT_MANIFEST)
     ignored = set(manifest["ignoredRepositories"])
     # The public mods count even when the plan skips one, since the workflow would stop at it later.
     versions = mod_versions(manifest["owner"], ignored, True)
     if not public_only:
-        versions |= mod_versions(manifest["owner"], skipped | ignored)
+        for name in sorted(skipped.keys() - versions.keys()):
+            print(f"Left out: {name}, {skipped[name]}")
+        versions |= mod_versions(manifest["owner"], skipped.keys() | ignored)
     if not versions:
         raise GitHubError("found no mods")
     behind = [f"{name} is on {version}, not {expected}" for name, version in versions.items() if version not in accepted]
@@ -82,12 +86,10 @@ def main(arguments: list[str]) -> int:
     try:
         if not args.commit:
             print("This checks the public mods. The private ones are checked before the tag is made.")
-            return 0 if allowed(args.tag, tag_text(args.tag), set(), True) else 1
+            return 0 if allowed(args.tag, tag_text(args.tag), {}, True) else 1
         plan = load_json(args.plan) if args.plan else {}
         skipped = {name: entry["skip"] for name, entry in plan.items() if "skip" in entry}
-        for name, reason in skipped.items():
-            print(f"Left out: {name}, {reason}")
-        if not allowed(args.tag, args.notes.read_text(encoding="utf-8"), set(skipped), False):
+        if not allowed(args.tag, args.notes.read_text(encoding="utf-8"), skipped, False):
             return 1
     except GitHubError as error:
         print(error, file=sys.stderr)

@@ -410,11 +410,15 @@ class ConfigKeysTest {
 
     @Test
     void aSerializedNameThatCannotBeReadFails() {
-        assertThrows(IllegalArgumentException.class, () -> ConfigKeys.read(List.of("""
-                final class ExampleConfig {
-                    @SerializedName(Other.KEY) private boolean autoAccept;
-                }
-                """)));
+        for (String name : List.of("Other.KEY", "\"auto\" + SUFFIX", "JOINED")) {
+            assertThrows(IllegalArgumentException.class, () -> ConfigKeys.read(List.of("""
+                    final class ExampleConfig {
+                        private static final String SUFFIX = "_accept";
+                        private static final String JOINED = "auto" + SUFFIX;
+                        @SerializedName(%s) private boolean autoAccept;
+                    }
+                    """.formatted(name))), name);
+        }
     }
 
     @Test

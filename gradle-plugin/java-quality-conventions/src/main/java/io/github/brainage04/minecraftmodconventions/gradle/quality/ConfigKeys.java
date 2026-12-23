@@ -155,7 +155,8 @@ public final class ConfigKeys {
                 if (tokens.get(member).is("{")) {
                     member = JavaTokens.matching(tokens, member);
                 } else if (tokens.get(member).is("String") && tokens.get(member + 1).kind() == Kind.IDENT
-                        && tokens.get(member + 2).is("=") && tokens.get(member + 3).kind() == Kind.STRING) {
+                        && tokens.get(member + 2).is("=") && tokens.get(member + 3).kind() == Kind.STRING
+                        && !tokens.get(member + 4).is("+")) {
                     constants.put(type.get().name() + "." + tokens.get(member + 1).text(),
                             tokens.get(member + 3).text());
                 }
@@ -281,7 +282,7 @@ public final class ConfigKeys {
     private Optional<String> serializedName(List<Token> tokens, int from, String typeName, Names names) {
         int index = tokens.get(from).is("value") ? from + 2 : from;
         if (tokens.get(index).kind() == Kind.STRING) {
-            return Optional.of(tokens.get(index).text());
+            return tokens.get(index + 1).is("+") ? Optional.empty() : Optional.of(tokens.get(index).text());
         }
         boolean qualified = tokens.get(index + 1).is(".");
         if (qualified) {

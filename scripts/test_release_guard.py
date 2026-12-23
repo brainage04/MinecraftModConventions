@@ -65,6 +65,13 @@ class ReleaseGuardTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("First is on 3.9.0, not 3.10.0", output)
 
+    def test_only_a_rerun_of_the_workflow_accepts_a_mod_that_moved(self) -> None:
+        self.public["First"] = "3.11.0"
+        with patch.dict("os.environ", {"GITHUB_RUN_ATTEMPT": "1"}):
+            self.assertEqual(self.run_guard()[0], 1)
+        with patch.dict("os.environ", {"GITHUB_RUN_ATTEMPT": "2"}):
+            self.assertEqual(self.run_guard()[0], 0)
+
     def test_an_empty_pin_is_behind(self) -> None:
         self.public["First"] = ""
         self.assertEqual(self.run_guard()[0], 1)

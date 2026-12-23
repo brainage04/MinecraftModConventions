@@ -123,6 +123,9 @@ def clone(name: str, target: Path, revision: str | None = None) -> Path:
 
 def prepare(name: str, args: argparse.Namespace, manifest: dict[str, Any], settings: dict[str, Any]) -> Path:
     home = args.work / name
+    # A library that the mod no longer needs must not stay beside it.
+    for folder in [path for path in home.iterdir() if path.is_dir()] if home.is_dir() else []:
+        shutil.rmtree(folder)
     repo = clone(f"{manifest['owner']}/{name}", home / name)
     for branch in settings.get("merge", []):
         git(repo, "merge", "--quiet", "--no-edit", f"origin/{branch}")
@@ -214,7 +217,8 @@ def sweep_mod(name: str, args: argparse.Namespace, manifest: dict[str, Any], set
         command = build_command(settings, repo, args.local_repository is not None)
         built = inputs(command, repo)
         log = args.work / name / "build.log"
-        if earlier.get("built") != built:
+        # The files of a copied sibling are not in the record, so such a mod is always built.
+        if settings.get("siblings") or earlier.get("built") != built:
             code = run_build(command, settings, repo, args, log)
             if code:
                 return name, f"build failed with exit code {code}: {log}"
