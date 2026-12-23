@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.client.Options;
 import net.minecraft.util.Util;
 
 /**
@@ -20,6 +21,9 @@ public final class ClientGameTestSpeed {
                     && TICKS_PER_SECOND != SharedConstants.TICKS_PER_SECOND;
 
     private static final long START_MILLIS = Util.getMillis();
+
+    /** Software rendering takes about 40 ms for the world, longer than a fast tick. */
+    private static final long WORLD_DRAW_INTERVAL_MILLIS = 200L;
 
     private static boolean gameLoopFrame;
     private static long lastWorldDrawMillis;
@@ -41,17 +45,22 @@ public final class ClientGameTestSpeed {
                 : normalNanos;
     }
 
+    /** Fabric runs at most one tick per frame, so a frame limit would limit the ticks. */
+    public static int framerateLimit(final int normalLimit) {
+        return ACTIVE ? Options.UNLIMITED_FRAMERATE_CUTOFF : normalLimit;
+    }
+
     public static void gameLoopFrame(final boolean drawing) {
         gameLoopFrame = drawing;
     }
 
-    /** The game loop draws the world 20 times a second at most. A screenshot always draws it. */
+    /** The game loop draws the world 5 times a second at most. A screenshot always draws it. */
     public static boolean drawsWorld() {
         if (!ACTIVE || !gameLoopFrame) {
             return true;
         }
         final long now = Util.getMillis();
-        if (now - lastWorldDrawMillis < SharedConstants.MILLIS_PER_TICK) {
+        if (now - lastWorldDrawMillis < WORLD_DRAW_INTERVAL_MILLIS) {
             return false;
         }
         lastWorldDrawMillis = now;

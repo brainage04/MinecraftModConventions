@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestSpeed;
@@ -10,6 +11,17 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(Minecraft.class)
 abstract class FastTestMinecraftMixin {
+    @ModifyExpressionValue(
+            method = "renderFrame",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target =
+                                    "Lcom/mojang/blaze3d/platform/FramerateLimitTracker;getFramerateLimit()I"))
+    private int renderFrame$getFramerateLimit(final int limit) {
+        return ClientGameTestSpeed.framerateLimit(limit);
+    }
+
     @WrapOperation(
             method = "renderFrame",
             at =
