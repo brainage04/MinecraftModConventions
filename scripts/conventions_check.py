@@ -64,7 +64,8 @@ WORKFLOW_DIRECTORY = ".github/workflows"
 OWN_WORKFLOWS = Path(__file__).resolve().parents[1] / WORKFLOW_DIRECTORY
 YAML_KEY = re.compile(r"""^["']?([\w.-]+)["']?\s*:(?:\s+(.*))?$""")
 YAML_COMMENT = re.compile(r"(?:^|\s+)#.*$")
-WORKFLOW_CALL = re.compile(r"(?:\./|brainage04/MinecraftModConventions/)\.github/workflows/([^@/\s]+)(?:@(\S+))?")
+WORKFLOW_CALL = re.compile(r"(?:[.$]/|brainage04/MinecraftModConventions/)\.github/workflows/([^@/\s]+)(?:@(\S+))?")
+WRITTEN_CALL = re.compile(r"""\buses["']?\s*:\s*["']?""" + WORKFLOW_CALL.pattern)
 LOCAL_LIST = re.compile(r"^(to-?do|notes?)([-_. ].*)?\.(md|txt|markdown)$", re.IGNORECASE)
 HISTORY_WORDS = frozenset((
     "migration", "migrations", "migrate", "migrating", "moved", "renamed", "history", "tombstone", "replaces",
@@ -235,7 +236,7 @@ def workflow_call_problems(repo: Path) -> list[str]:
         except ValueError as error:
             problems.append(f"{relative}: this check {error}")
             continue
-        written = sum(bool(WORKFLOW_CALL.search(line)) for line in lines if line.lstrip(" -").startswith("uses"))
+        written = sum(bool(WRITTEN_CALL.search(line)) for line in lines if not line.lstrip().startswith("#"))
         if written != read:
             problems.append(f"{relative} calls {written} workflows and this check could read {read}: write each as a job's own uses: line")
     if len(pins) > 1:

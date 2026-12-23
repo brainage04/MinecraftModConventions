@@ -59,9 +59,16 @@ class ModSweepTest(unittest.TestCase):
             change = patch.dict("os.environ", {name: value})
             change.start()
             self.addCleanup(change.stop)
-        self.own_properties = self.root / "gradle.properties"
-        self.own_properties.write_text("mod_version=3.11.0\n")
-        change = patch.object(mod_sweep, "OWN_PROPERTIES", self.own_properties)
+        self.own = self.root / "own"
+        (self.own / ".github/workflows").mkdir(parents=True)
+        (self.own / ".github/workflows/shared.yml").write_text("on: workflow_call\n")
+        (self.own / "gradle.properties").write_text("mod_version=3.11.0\n")
+        git(self.root, "init", "-q", "-b", "main", str(self.own))
+        git(self.own, "remote", "add", "origin", str(self.own))
+        git(self.own, "add", "-A")
+        git(self.own, "commit", "-qm", "Release")
+        git(self.own, "tag", "v3.11.0")
+        change = patch.object(mod_sweep, "OWN_CHECKOUT", self.own)
         change.start()
         self.addCleanup(change.stop)
 
@@ -105,7 +112,9 @@ class ModSweepTest(unittest.TestCase):
         self.assertEqual(self.show("waiting.txt"), "waiting")
 
     def test_a_checkout_of_another_version_is_refused(self) -> None:
-        self.own_properties.write_text("mod_version=3.10.0\n")
+        (self.own / "gradle.properties").write_text("mod_version=3.10.0\n")
+        self.assertEqual(self.sweep("--local-repository", str(self.root))[0], 2)
+        (self.own / ".github/workflows/shared.yml").write_text("on: push\n")
         self.assertEqual(self.sweep("--land")[0], 2)
         self.assertFalse((self.root / "work").exists())
 

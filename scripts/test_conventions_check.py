@@ -210,6 +210,9 @@ jobs:
 
     def test_a_call_that_the_check_cannot_read_fails(self) -> None:
         self.assertIn("could read 0", self.problems(("  store:\n", "  store: &store\n"), ("    uses: brain", "    - uses: brain"))[0])
+        call = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"
+        inline = "jobs:\n  store: {uses: " + call + ", with: {project_slug: mod}}\n"
+        self.assertIn("inline.yml calls 1 workflows and this check could read 0", self.problems(inline=inline)[0])
         body = self.CALL.split("    with:\n")[-1].split("    secrets:")[0]
         self.assertTrue(any("has with: on one line" in problem for problem in self.problems(("    with:\n" + body, "    with: {project_slug: mod}\n"))))
 
@@ -223,7 +226,8 @@ jobs:
     def test_a_call_in_the_repository_itself_is_checked_against_its_own_workflow(self) -> None:
         shared = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"
         own = "on:\n  workflow_call:\n    inputs:\n      artifact_file:\n        required: true\n    secrets:\n      token:\n        required: true\n"
-        found = self.problems((shared, "./.github/workflows/own.yml"), own=own)
+        found = self.problems((shared, "$/.github/workflows/own.yml"), own=own)
+        self.assertEqual(self.problems((shared, "./.github/workflows/own.yml"), own=own), found)
         self.assertEqual(
             [problem.split("(own.yml) ")[1] for problem in found],
             [

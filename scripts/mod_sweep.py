@@ -13,7 +13,8 @@ The mods are every repo that github_fleet.py finds. For each it makes a fresh cl
 5. commits, then builds and runs every GameTest
 6. with --land, pushes the commit to the default branch, if that branch has not moved
 
-VERSION is the version of the checkout that this script is in, because the shared workflows are read from there.
+The shared workflows are read from the checkout that this script is in. They have to be those of the tag of VERSION, or
+with --local-repository of the version that the checkout holds.
 
 --plan is a JSON object such as {"Telekinesis": {"merge": ["feat/json-settings"]}}. "siblings" there lists folders to
 copy beside the mod, for a library that is not on GitHub, and "skip" leaves a repo out. A mod's own "command" and
@@ -40,14 +41,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from conventions_check import EXCEPTIONS_FILE, KEEP_IDENTICAL, OWN_EXCEPTIONS, WORKFLOWS, shared_setting, shared_settings, workflow_call_problems
+from conventions_check import EXCEPTIONS_FILE, KEEP_IDENTICAL, OWN_EXCEPTIONS, WORKFLOW_DIRECTORY, WORKFLOWS, shared_setting, shared_settings, workflow_call_problems
 from github_fleet import VERSION_KEY, GitHubError, mod_versions
 from mod_fleet import DEFAULT_MANIFEST, load_json, parse_properties
 
 GITHUB = "https://github.com/"
 DEFAULT_COMMAND = "./gradlew --no-daemon --console=plain build runAllGameTests"
 DEFAULT_MEMORY = "7G"
-OWN_PROPERTIES = Path(__file__).resolve().parents[1] / "gradle.properties"
+OWN_CHECKOUT = Path(__file__).resolve().parents[1]
 DEFAULT_JOBS = 8
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 # Only for a mod on the baseline's Minecraft version.
@@ -76,6 +77,19 @@ def git(repo: Path, *arguments: str) -> str:
     if result.returncode:
         raise SweepError(f"git {arguments[0]}: {(result.stderr or result.stdout).strip()}")
     return result.stdout.strip()
+
+
+def require_workflows_of(version: str, published: bool) -> None:
+    if published:
+        tag = f"v{version}"
+        git(OWN_CHECKOUT, "fetch", "--quiet", "origin", "tag", tag)
+        changed = git(OWN_CHECKOUT, "diff", "--name-only", tag, "--", WORKFLOW_DIRECTORY)
+        if changed:
+            raise SweepError(f"run the script from a checkout of {tag}, this one has other workflows: {', '.join(changed.split())}")
+        return
+    own = parse_properties((OWN_CHECKOUT / "gradle.properties").read_text(encoding="utf-8"))["mod_version"]
+    if version != own:
+        raise SweepError(f"run the script from the checkout that built {version}, this one is {own}")
 
 
 def set_property(text: str, key: str, value: str) -> str:
@@ -290,9 +304,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    own_version = parse_properties(OWN_PROPERTIES.read_text(encoding="utf-8"))["mod_version"]
-    if args.version != own_version:
-        print(f"this checkout is version {own_version}: run the script from the checkout of {args.version}", file=sys.stderr)
+    try:
+        require_workflows_of(args.version, published=args.local_repository is None)
+    except SweepError as error:
+        print(error, file=sys.stderr)
         return 2
     args.work = args.work.resolve()
     manifest = load_json(args.manifest)
