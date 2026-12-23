@@ -655,10 +655,10 @@ class MultiLoaderModConventionsTest {
                 }
                 """);
 
-        String output = runGradle(":fabric:runGameTest", ":neoforge:runGameTest",
-                ":neoforge:runProductionServerGameTest").getOutput();
+        String output = runGradle(":fabric:runGameTest", ":fabric:runProductionServerGameTest",
+                ":neoforge:runGameTest", ":neoforge:runProductionServerGameTest").getOutput();
 
-        assertTrue(output.contains("SHARED TEST ON fabric WAITS FOR THE DISK false"), output);
+        assertEquals(3, output.split("SHARED TEST ON fabric WAITS FOR THE DISK false", -1).length, output);
         assertEquals(3, output.split("SHARED TEST ON neoforge WAITS FOR THE DISK false", -1).length, output);
         assertTrue(Files.readString(projectDir.resolve(
                 "neoforge/build/test-results/runProductionServerGameTest/TEST-gametest.xml"))
