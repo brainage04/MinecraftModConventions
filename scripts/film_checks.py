@@ -53,6 +53,8 @@ WORLD_SAMPLE = "crop=iw*0.6:ih*0.4:iw*0.2:ih*0.3,scale=160:90:flags=area"
 REPEAT_DIFF = 0.04
 # One pixel of a 1080p picture at the film's 70 degree field of view. A smaller turn need not change it.
 PIXEL_DEGREES = 70 / 1080
+# Blocks a tick, as the recorder's VISIBLE_STEP for each of its three frames.
+VISIBLE_BLOCKS = 0.012
 # The overlay's reading covers the last second, so one long tick shows in it for that long.
 SAME_DIP_MILLIS = 1000.0
 # The clock's digits are white and the box behind them darkens even a white sky to 111 of 255.
@@ -303,7 +305,7 @@ def motion_failures(changes: list[float], events: list[dict], stages: list[dict]
         views = in_footage(events, "view", start, end)
         # RecordingEventLog.view labels the frames after a tick with clientTicks + 1.
         moving_ticks = {e["client_tick"] + 1 for e in in_footage(events, "tick", start, end)
-                        if e.get("client_tick") is not None and 0 < (e["moved"] or 0) < TELEPORT_BLOCKS}
+                        if e.get("client_tick") is not None and VISIBLE_BLOCKS <= (e["moved"] or 0) < TELEPORT_BLOCKS}
         previous = None
         for a, b in zip(views, views[1:]):
             frame = round((offset + b["time_millis"] - start) * fps / 1000)

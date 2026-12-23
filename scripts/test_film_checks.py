@@ -54,6 +54,8 @@ class MotionTest(unittest.TestCase):
         self.assertEqual([], film_checks.motion_failures(
             changes, [dict(v, travel=i != 3) for i, v in enumerate(still)] + [jump], shot, FPS))
         self.assertEqual([], film_checks.motion_failures(changes, views([0, 0, 0, 0.01, 0.03, 0.06, 0.1]), shot, FPS))
+        bob = dict(event="tick", time_millis=0, client_tick=99, moved=0.0006)
+        self.assertEqual([], film_checks.motion_failures(changes, still + [bob], shot, FPS))
         cut = [clip(0, 3, 0), clip(3, 7, 1000)]
         self.assertEqual([], film_checks.motion_failures([0, 4, 4, 0, 4, 4, 4],
                                                          views(range(3)) + views(range(4), 1000), cut, FPS))
