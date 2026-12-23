@@ -7,8 +7,11 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ImageWidget;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
@@ -56,6 +59,7 @@ public final class UiChecksTest implements FabricClientGameTest {
         gaps();
         rightButtons();
         rightButtonsBesideInputs();
+        buttonPadding();
         texts();
         numbers();
         motion();
@@ -149,6 +153,28 @@ public final class UiChecksTest implements FabricClientGameTest {
 
     private static EditBox input(String name, int y, int width) {
         return new EditBox(Minecraft.getInstance().font, LEFT, y, width, 20, Component.literal(name));
+    }
+
+    private void buttonPadding() {
+        String warning = "cramped button labels: \"Save\"";
+        fails("Padding, tight", warning, screen ->
+                screen.button("Save", LEFT, 40, Minecraft.getInstance().font.width("Save") + 6), NOTHING);
+        passes("Padding, equal", screen -> {
+            var font = Minecraft.getInstance().font;
+            screen.button("Save", LEFT, 40, font.width("Save") + Button.DEFAULT_HEIGHT - font.lineHeight);
+        }, NOTHING);
+        fails("Padding, custom widget", warning, screen ->
+                screen.add(new AbstractWidget(LEFT, 40, 100, Button.DEFAULT_HEIGHT, Component.empty()) {
+                    @Override
+                    protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float tick) {
+                        screen.text(graphics, "Save", getX() + 2, getY() + 5);
+                    }
+
+                    @Override
+                    protected void updateWidgetNarration(NarrationElementOutput output) {
+                        defaultButtonNarrationText(output);
+                    }
+                }), NOTHING);
     }
 
     private void texts() {

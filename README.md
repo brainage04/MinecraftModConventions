@@ -1014,6 +1014,7 @@ The harness starts the server, connects the client, and always disconnects, fini
 - rows that do not start and end where the other rows do
 - gaps between neighbours that differ
 - right-hand buttons of different widths
+- labels closer to a button's side than the space above and below them, including on custom widgets. Widen the buttons to match their row or column. If they no longer fit, put equal buttons on the first row and let the next button span the whole row
 - text that is cut off, overlaps something or leaves the screen. A screen without the blur behind it must also stay clear of the registered HUD elements
 - a HUD element that moves or resizes when only its numbers change
 - a screen that moves by itself in its first second and has no setting that turns motion off

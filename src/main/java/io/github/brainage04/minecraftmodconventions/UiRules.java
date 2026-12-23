@@ -36,6 +36,7 @@ final class UiRules {
         ROW_EDGES("rows with different edges"),
         GAPS("uneven gaps"),
         RIGHT_BUTTONS("right-hand buttons of different widths"),
+        BUTTON_PADDING("cramped button labels"),
         TEXT("text cut off, overlapping or off the screen"),
         NUMBERS("moves when only its numbers change"),
         MOTION("moves with no setting to turn it off");
@@ -223,10 +224,24 @@ final class UiRules {
                     String name = quoted(text);
                     String subject = text.hud().isEmpty() ? name : text.hud() + " line " + lineOf(text, layout);
                     findings.add(new Finding(Rule.TEXT, subject + " " + fault.replaceAll("\\d+", "#"), name + " " + fault, List.of(text.shown())));
+                } else if (text.owner() != null && (text.owner().kind() == Kind.BUTTON || text.owner().kind() == Kind.CUSTOM)) {
+                    buttonPadding(text, findings);
                 }
             }
         }
         overlaps(layout, findings);
+    }
+
+    private static void buttonPadding(Text text, List<Finding> findings) {
+        Box button = text.owner().box();
+        Box label = text.whole();
+        int vertical = (button.height() - label.height()) / 2;
+        int side = Math.min(label.x() - button.x(), button.right() - label.right());
+        if (side < vertical) {
+            findings.add(new Finding(Rule.BUTTON_PADDING, quoted(text),
+                    "%s has %d at the side and needs at least %d".formatted(quoted(text), side, vertical),
+                    List.of(button, label)));
+        }
     }
 
     private static String fault(Text text, Box screen) {

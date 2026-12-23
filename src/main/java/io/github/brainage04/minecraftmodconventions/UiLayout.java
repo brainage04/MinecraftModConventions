@@ -80,7 +80,7 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
     }
 
     enum Kind {
-        BUTTON, INPUT, TEXT, OTHER
+        BUTTON, INPUT, TEXT, CUSTOM, OTHER
     }
 
     record Widget(Kind kind, Box box, String label, boolean fromMod) {
@@ -205,7 +205,7 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
             case AbstractButton _ -> Kind.BUTTON;
             case EditBox _, MultiLineEditBox _ -> Kind.INPUT;
             case AbstractStringWidget _ -> Kind.TEXT;
-            default -> Kind.OTHER;
+            default -> isVanilla(widget) ? Kind.OTHER : Kind.CUSTOM;
         };
     }
 
