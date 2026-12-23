@@ -4,8 +4,9 @@ import java.util.concurrent.ForkJoinPool;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
-import net.minecraft.core.SectionPos;
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.util.Util;
+import net.minecraft.world.level.ChunkPos;
 
 /**
  * Runs a client GameTest faster than 20 ticks per second. The client and the server both keep one tick per step, so a
@@ -57,12 +58,22 @@ public final class ClientGameTestSpeed {
                         && Util.backgroundExecutor().service() instanceof ForkJoinPool workers
                         && workers.isQuiescent()
                         && client.levelRenderer.hasRenderedAllSections()
-                        // The server sends no chunks at the rim of the view.
-                        && ClientGameTestWaits.chunkWindowLoaded(
-                                SectionPos.blockToSectionCoord(client.player.getX()),
-                                SectionPos.blockToSectionCoord(client.player.getZ()),
-                                client.options.getEffectiveRenderDistance() - 1,
-                                client.level::hasChunk);
+                        && chunksInViewLoaded(client);
+    }
+
+    private static boolean chunksInViewLoaded(final Minecraft client) {
+        final ChunkPos centre = client.player.chunkPosition();
+        final int distance = client.options.getEffectiveRenderDistance();
+        final int radius = distance + 1;
+        for (int x = -radius; x <= radius; x++) {
+            for (int z = -radius; z <= radius; z++) {
+                if (ChunkTrackingView.isInViewDistance(0, 0, distance, x, z)
+                        && !client.level.hasChunk(centre.x() + x, centre.z() + z)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     static long gameTimeMillis(final long realMillis) {
