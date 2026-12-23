@@ -1,6 +1,8 @@
 package io.github.brainage04.fixture;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
+import io.github.brainage04.minecraftmodconventions.FilmMeasurements;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import io.github.brainage04.minecraftmodconventions.RecordingView;
 import java.util.Properties;
@@ -27,6 +29,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int STRADDLE_HIGH_Y = 70;
     private static final int CURSOR_TICKS = 5;
     private static final int CURSOR_PIXEL = 300;
+    private static final int CLICK_RATE = 5;
+    private static final int CLICK_COUNT = 15;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
 
     private static FogData fog(ClientGameTestContext context) {
@@ -182,7 +186,13 @@ public final class RecordingViewTest implements FabricClientGameTest {
             System.out.println("VIEW blindEnd=" + blind.environmentalEnd);
             check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
             checkCursorWithoutKeyCaps(context, recording);
+            checkClickCounter(context);
         });
+    }
+
+    /** A series longer than a second, so that clicks leave the counter while others arrive. */
+    private static void checkClickCounter(ClientGameTestContext context) {
+        FilmMeasurements.click(context, "clicks", "A steady click series", InputConstants.MOUSE_BUTTON_LEFT, CLICK_RATE, CLICK_COUNT);
     }
 
     private static void checkCursorWithoutKeyCaps(ClientGameTestContext context, boolean recording) {

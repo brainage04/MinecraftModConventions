@@ -94,7 +94,15 @@ public final class InputOverlay {
     }
 
     static int currentClicks(Minecraft client, boolean attack) {
-        return clicksPerSecond(attack ? client.options.keyAttack : client.options.keyUse, clickTime());
+        return clicksPerSecond(attack ? client.options.keyAttack : client.options.keyUse, shownTime());
+    }
+
+    /**
+     * A film's click times are whole ticks, and the frames at the start of a tick are drawn before that tick's click
+     * arrives. A click from exactly one second earlier counts until then, or a steady rate would flicker one lower.
+     */
+    private static long shownTime() {
+        return RuntimeChecks.isFilmActive() ? clickTime() - 1L : clickTime();
     }
 
     private static long clickTime() {
@@ -145,7 +153,7 @@ public final class InputOverlay {
     }
 
     private static void renderKeys(GuiGraphicsExtractor graphics, Minecraft client) {
-        long now = clickTime();
+        long now = shownTime();
         long nowNanos = System.nanoTime();
         int performanceTop = performancePanelTop(client);
         List<Cap> caps = layout(client.font);
