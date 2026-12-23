@@ -648,7 +648,8 @@ class MultiLoaderModConventionsTest {
 
                     @ServerGameTest(maxTicks = 100)
                     public static void runsEverywhere(GameTestHelper helper) {
-                        System.out.println("SHARED TEST ON " + helper.getLevel().getServer().getServerModName());
+                        System.out.println("SHARED TEST ON " + helper.getLevel().getServer().getServerModName()
+                                + " WAITS FOR THE DISK " + helper.getLevel().getServer().forceSynchronousWrites());
                         helper.succeed();
                     }
                 }
@@ -657,8 +658,8 @@ class MultiLoaderModConventionsTest {
         String output = runGradle(":fabric:runGameTest", ":neoforge:runGameTest",
                 ":neoforge:runProductionServerGameTest").getOutput();
 
-        assertTrue(output.contains("SHARED TEST ON fabric"), output);
-        assertEquals(3, output.split("SHARED TEST ON neoforge", -1).length, output);
+        assertTrue(output.contains("SHARED TEST ON fabric WAITS FOR THE DISK false"), output);
+        assertEquals(3, output.split("SHARED TEST ON neoforge WAITS FOR THE DISK false", -1).length, output);
         assertTrue(Files.readString(projectDir.resolve(
                 "neoforge/build/test-results/runProductionServerGameTest/TEST-gametest.xml"))
                 .contains("name=\"fixturemod:runs_everywhere\""));

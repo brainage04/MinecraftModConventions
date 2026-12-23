@@ -73,10 +73,14 @@ class TestServerAgentTest {
                 Path.of(System.getProperty("java.home"), "bin", "java").toString()));
         command.addAll(jvmArguments);
         command.addAll(List.of("-cp", directory.toString(), "net.minecraft.gametest.framework.GameTestServer"));
-        Process process = new ProcessBuilder(command).start();
-        String output = new String(process.getInputStream().readAllBytes());
-        assertTrue(process.waitFor(1, TimeUnit.MINUTES));
+        Path output = directory.resolve("output.txt");
+        Process process = new ProcessBuilder(command).redirectOutput(output.toFile()).start();
+        try {
+            assertTrue(process.waitFor(1, TimeUnit.MINUTES));
+        } finally {
+            process.destroyForcibly();
+        }
         assertEquals(0, process.exitValue());
-        return output;
+        return Files.readString(output);
     }
 }

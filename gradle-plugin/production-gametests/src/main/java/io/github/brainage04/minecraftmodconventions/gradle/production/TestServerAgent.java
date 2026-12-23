@@ -11,8 +11,9 @@ import java.security.ProtectionDomain;
 /**
  * Runs inside the GameTest server's JVM, from a JAR that holds only this class, so it uses nothing but the JDK.
  *
- * <p>{@code MinecraftServer.forceSynchronousWrites} returns true and {@code GameTestServer} keeps that, so the server
- * waits for the disk twice per chunk when it saves the world that the next run deletes.
+ * <p>{@code MinecraftServer.forceSynchronousWrites} returns true (MinecraftServer.java:1956 in 26.3) and
+ * {@code GameTestServer} keeps that, so the server opens its region files with DSYNC (RegionFile.java:67) and waits for
+ * the disk on every write when it saves the world that the next run deletes.
  */
 public final class TestServerAgent implements ClassFileTransformer {
     static final String TARGET = "net/minecraft/gametest/framework/GameTestServer";
