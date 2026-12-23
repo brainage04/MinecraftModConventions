@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import net.minecraft.SharedConstants;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.util.Util;
 
@@ -20,7 +21,8 @@ public final class ClientGameTestSpeed {
                     && !GameTestRecorderEnvironment.isFilm()
                     && TICKS_PER_SECOND != SharedConstants.TICKS_PER_SECOND;
 
-    private static final long START_MILLIS = Util.getMillis();
+    private static volatile boolean fast;
+    private static volatile Clock clock = new Clock(Util.getMillis(), Util.getMillis());
 
     /** Software rendering takes about 40 ms for the world, longer than a fast tick. */
     private static final long WORLD_DRAW_INTERVAL_MILLIS = 200L;
@@ -30,24 +32,41 @@ public final class ClientGameTestSpeed {
 
     private ClientGameTestSpeed() {}
 
+    /**
+     * Called on the render thread as each frame starts. A test's tick limit on loading a world or its chunks counts on
+     * normal ticks, so those stay at 20 per second.
+     */
+    public static void startFrame(final long realMillis) {
+        if (!ACTIVE) {
+            return;
+        }
+        clock = new Clock(realMillis, gameTimeMillis(realMillis));
+        final Minecraft client = Minecraft.getInstance();
+        fast =
+                client.level != null
+                        && client.player != null
+                        && client.levelRenderer.hasRenderedAllSections();
+    }
+
     static long gameTimeMillis(final long realMillis) {
-        return ACTIVE
-                ? START_MILLIS
-                        + (realMillis - START_MILLIS)
-                                * TICKS_PER_SECOND
-                                / SharedConstants.TICKS_PER_SECOND
-                : realMillis;
+        if (!ACTIVE) {
+            return realMillis;
+        }
+        final Clock frame = clock;
+        final long elapsed = realMillis - frame.realMillis;
+        return frame.gameMillis
+                + (fast ? elapsed * TICKS_PER_SECOND / SharedConstants.TICKS_PER_SECOND : elapsed);
     }
 
     public static long serverTickNanos(final long normalNanos) {
-        return ACTIVE
+        return fast
                 ? normalNanos * SharedConstants.TICKS_PER_SECOND / TICKS_PER_SECOND
                 : normalNanos;
     }
 
     /** Fabric runs at most one tick per frame, so a frame limit would limit the ticks. */
     public static int framerateLimit(final int normalLimit) {
-        return ACTIVE ? Options.UNLIMITED_FRAMERATE_CUTOFF : normalLimit;
+        return fast ? Options.UNLIMITED_FRAMERATE_CUTOFF : normalLimit;
     }
 
     public static void gameLoopFrame(final boolean drawing) {
@@ -56,7 +75,7 @@ public final class ClientGameTestSpeed {
 
     /** The game loop draws the world 5 times a second at most. A screenshot always draws it. */
     public static boolean drawsWorld() {
-        if (!ACTIVE || !gameLoopFrame) {
+        if (!fast || !gameLoopFrame) {
             return true;
         }
         final long now = Util.getMillis();
@@ -66,4 +85,6 @@ public final class ClientGameTestSpeed {
         lastWorldDrawMillis = now;
         return true;
     }
+
+    private record Clock(long realMillis, long gameMillis) {}
 }

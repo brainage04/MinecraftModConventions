@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions.mixin;
 
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecordingSession;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestSpeed;
 import io.github.brainage04.minecraftmodconventions.GameCapture;
 import io.github.brainage04.minecraftmodconventions.RecordingEvents;
 import io.github.brainage04.minecraftmodconventions.RecordingHooks;
@@ -24,6 +25,7 @@ public abstract class RecordingMinecraftMixin {
                                     "Lnet/minecraft/client/DeltaTracker$Timer;advanceGameTime(J)I"),
             index = 0)
     private long recordingGameTime(final long realMillis) {
+        ClientGameTestSpeed.startFrame(realMillis);
         return GameCapture.gameTimeMillis(realMillis);
     }
 
