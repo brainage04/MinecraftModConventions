@@ -163,18 +163,28 @@ public final class UiChecksTest implements FabricClientGameTest {
             var font = Minecraft.getInstance().font;
             screen.button("Save", LEFT, 40, font.width("Save") + Button.DEFAULT_HEIGHT - font.lineHeight);
         }, NOTHING);
-        fails("Padding, custom widget", warning, screen ->
-                screen.add(new AbstractWidget(LEFT, 40, 100, Button.DEFAULT_HEIGHT, Component.empty()) {
-                    @Override
-                    protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float tick) {
-                        screen.text(graphics, "Save", getX() + 2, getY() + 5);
-                    }
+        fails("Padding, custom widget", warning, screen -> customLabel(screen, Button.DEFAULT_HEIGHT, 2, 5, "Save"), NOTHING);
+        passes("Padding, panel", screen -> customLabel(screen, 60, 2, 4, "Panel"), NOTHING);
+        passes("Padding, two lines", screen ->
+                customLabel(screen, 2 * Minecraft.getInstance().font.lineHeight + 12, 6, 6, "Save", "now"), NOTHING);
+    }
 
-                    @Override
-                    protected void updateWidgetNarration(NarrationElementOutput output) {
-                        defaultButtonNarrationText(output);
-                    }
-                }), NOTHING);
+    private static void customLabel(FixtureScreen screen, int height, int left, int top, String... lines) {
+        screen.add(new AbstractWidget(LEFT, 40, 100, height, Component.empty()) {
+            @Override
+            protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float tick) {
+                int y = getY() + top;
+                for (String line : lines) {
+                    screen.text(graphics, line, getX() + left, y);
+                    y += Minecraft.getInstance().font.lineHeight;
+                }
+            }
+
+            @Override
+            protected void updateWidgetNarration(NarrationElementOutput output) {
+                defaultButtonNarrationText(output);
+            }
+        });
     }
 
     private void texts() {

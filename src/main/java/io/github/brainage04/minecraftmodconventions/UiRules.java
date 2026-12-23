@@ -217,6 +217,7 @@ final class UiRules {
 
     private static void texts(UiLayout layout, List<Finding> findings) {
         Box screen = new Box(0, 0, layout.width(), layout.height());
+        Map<Widget, List<Text>> labels = new LinkedHashMap<>();
         for (Text text : layout.texts()) {
             if (text.fromMod() && !text.isTyped()) {
                 String fault = fault(text, screen);
@@ -225,21 +226,28 @@ final class UiRules {
                     String subject = text.hud().isEmpty() ? name : text.hud() + " line " + lineOf(text, layout);
                     findings.add(new Finding(Rule.TEXT, subject + " " + fault.replaceAll("\\d+", "#"), name + " " + fault, List.of(text.shown())));
                 } else if (text.owner() != null && (text.owner().kind() == Kind.BUTTON || text.owner().kind() == Kind.CUSTOM)) {
-                    buttonPadding(text, findings);
+                    labels.computeIfAbsent(text.owner(), _ -> new ArrayList<>()).add(text);
                 }
             }
         }
+        labels.forEach((widget, lines) -> buttonPadding(widget, lines, findings));
         overlaps(layout, findings);
     }
 
-    private static void buttonPadding(Text text, List<Finding> findings) {
-        Box button = text.owner().box();
-        Box label = text.whole();
-        int vertical = (button.height() - label.height()) / 2;
+    private static void buttonPadding(Widget widget, List<Text> lines, List<Finding> findings) {
+        Box button = widget.box();
+        Box label = lines.stream().map(Text::whole).reduce(Box::and).orElseThrow();
+        int above = label.y() - button.y();
+        int below = button.bottom() - label.bottom();
+        if (widget.kind() == Kind.CUSTOM && Math.abs(above - below) > 1) {
+            return;
+        }
+        int vertical = Math.min(above, below);
         int side = Math.min(label.x() - button.x(), button.right() - label.right());
         if (side < vertical) {
-            findings.add(new Finding(Rule.BUTTON_PADDING, quoted(text),
-                    "%s has %d at the side and needs at least %d".formatted(quoted(text), side, vertical),
+            String name = quoted(lines.getFirst());
+            findings.add(new Finding(Rule.BUTTON_PADDING, name,
+                    "%s has %d at the side and needs at least %d".formatted(name, side, vertical),
                     List.of(button, label)));
         }
     }
