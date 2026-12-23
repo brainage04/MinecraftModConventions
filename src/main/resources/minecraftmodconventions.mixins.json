@@ -6,6 +6,8 @@
     "CommandsAccessor",
     "CommandReplyMixin",
     "FastTestMinecraftServerMixin",
+    "FilmPaceConnectionMixin",
+    "FilmPaceMinecraftServerMixin",
     "PlayerAdvancementsMixin",
     "ServerGamePacketListenerImplMixin"
   ],
@@ -20,6 +22,8 @@
     "GuiTextAccessor",
     "FastTestGameRendererMixin",
     "FastTestMinecraftMixin",
+    "FilmPaceMinecraftMixin",
+    "FilmPaceUtilMixin",
     "FilmSectionMixin",
     "RecordingCarriedItemMixin",
     "RecordingChatScreenMixin",

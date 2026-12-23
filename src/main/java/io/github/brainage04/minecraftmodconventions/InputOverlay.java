@@ -155,7 +155,7 @@ public final class InputOverlay {
 
     private static void renderKeys(GuiGraphicsExtractor graphics, Minecraft client) {
         long now = shownTime();
-        long nowNanos = System.nanoTime();
+        long nowNanos = GameCapture.nanos();
         List<Cap> caps = layout(client.font);
         int[] origin = origin(client);
         renderCaps(graphics, client, caps, origin, now, nowNanos);

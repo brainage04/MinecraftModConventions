@@ -37,8 +37,8 @@ final class EffectiveFrameRate {
 
     static List<String> frameCountCommand(String videoPath) {
         return List.of(
-                "ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
-                "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", videoPath
+                "ffprobe", "-v", "error", "-count_packets", "-select_streams", "v:0",
+                "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", videoPath
         );
     }
 

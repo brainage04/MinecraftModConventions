@@ -394,7 +394,7 @@ class ColourAndSizeTest(unittest.TestCase):
     def decisions(self, video):
         width, height, pts = flipbook.probe(str(video))
         analysis_height = round(flipbook.ANALYSIS_WIDTH * height / width)
-        frames = list(flipbook.analysis_frames(str(video), flipbook.ANALYSIS_WIDTH, analysis_height))
+        frames = list(flipbook.analysis_frames(["-i", str(video)], flipbook.ANALYSIS_WIDTH, analysis_height))
         self.assertEqual(len(frames), 3)
         return [d.kept for d in flipbook.classify(frames, [0, 0, 0])]
 

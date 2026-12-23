@@ -51,12 +51,15 @@ import collections
 import contextlib
 import json
 import math
+import multiprocessing
 import operator
+import os
 import re
 import shutil
 import statistics
 import subprocess
 import sys
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, NamedTuple
 
@@ -69,6 +72,9 @@ ANALYSIS_WIDTH = 256
 PIXEL_DELTA = 12
 CHANGED_PIXELS = 1
 CHANNELS = 3
+DECODER_THREADS = 2
+MIN_RANGE_FRAMES = 120
+RANGES_PER_WORKER = 2
 
 LANE_HEIGHT = 24
 BAR_HEIGHT = 8
@@ -595,15 +601,46 @@ def probe(video):
     return size["width"], size["height"], sorted(float(p.strip(",")) for p in packets)
 
 
-def analysis_frames(video, width, height):
-    command = ["ffmpeg", "-v", "error", "-i", video, "-vf", f"scale={width}:{height}:flags=area,format=rgb24",
+def range_input(video, pts, first, count) -> list:
+    """ffmpeg's options to read `count` frames from frame `first` on."""
+    seek = ["-ss", f"{seek_of(pts, first):.6f}"] if first else []
+    return ["-threads", str(DECODER_THREADS), *seek, "-i", video, "-frames:v", str(count)]
+
+
+def classify_range(video, pts, width, height, segment_of, first, end, pixel_delta, min_changed) -> list:
+    """`classify` for the frames `first` to `end`, which must start a segment."""
+    frames = analysis_frames(range_input(video, pts, first, end - first), width, height)
+    return [Decision(kept, reference + first, changed)
+            for kept, reference, changed in classify(frames, segment_of[first:end], pixel_delta, min_changed)]
+
+
+def numbers_range(video, pts, layout, width, height, first, end) -> list:
+    """`frame_numbers` for the frames `first` to `end`. The frame before them is read too, to compare with."""
+    start = max(0, first - 1)
+    return list(frame_numbers(g_frames(range_input(video, pts, start, end - start), layout, width, height),
+                              layout))[first - start:]
+
+
+def segment_ranges(segment_of) -> list:
+    """The frames of each segment as (first, end)."""
+    starts = [i for i, segment in enumerate(segment_of) if i == 0 or segment != segment_of[i - 1]]
+    return list(zip(starts, [*starts[1:], len(segment_of)]))
+
+
+def even_ranges(count, parts) -> list:
+    size = max(MIN_RANGE_FRAMES, math.ceil(count / parts))
+    return [(first, min(first + size, count)) for first in range(0, count, size)]
+
+
+def analysis_frames(source, width, height):
+    command = ["ffmpeg", "-v", "error", *source, "-vf", f"scale={width}:{height}:flags=area,format=rgb24",
                "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     size = width * height * CHANNELS
     with subprocess.Popen(command, stdout=subprocess.PIPE) as ffmpeg:
         while len(frame := ffmpeg.stdout.read(size)) == size:
             yield frame
     if ffmpeg.returncode != 0:
-        raise SystemExit(f"ffmpeg failed reading {video} ({ffmpeg.returncode})")
+        raise SystemExit(f"ffmpeg failed reading {' '.join(source)} ({ffmpeg.returncode})")
 
 
 def find_font():
@@ -724,15 +761,16 @@ def g_graph(layout, width, height) -> str:
     return ";".join(parts)
 
 
-def g_frames(video, layout, width, height):
-    command = ["ffmpeg", "-v", "error", "-i", video, "-filter_complex", g_graph(layout, width, height), "-map", "[out]",
+def g_frames(source, layout, width, height):
+    command = ["ffmpeg", "-v", "error", *source, "-filter_complex", g_graph(layout, width, height), "-map", "[out]",
                "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"]
     size = layout.width * (layout.height + 1)
     with subprocess.Popen(command, stdout=subprocess.PIPE) as ffmpeg:
         while len(frame := ffmpeg.stdout.read(size)) == size:
             yield frame
     if ffmpeg.returncode != 0:
-        raise SystemExit(f"ffmpeg failed reading {video} for the frame numbers ({ffmpeg.returncode})")
+        raise SystemExit(f"ffmpeg failed reading {' '.join(source)} for the frame numbers "
+                         f"({ffmpeg.returncode})")
 
 
 class FrameNumbers(NamedTuple):
@@ -1134,12 +1172,21 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
         if missing:
             raise SystemExit(f"No recorded frames for stage: {', '.join(sorted(missing))}")
     analysis_height = round(ANALYSIS_WIDTH * height / width)
-    decisions = classify(analysis_frames(video, ANALYSIS_WIDTH, analysis_height), segment_of, pixel_delta, min_changed)
-    if len(decisions) != len(pts):
-        raise SystemExit(f"{video}: ffmpeg decoded {len(decisions)} frames but ffprobe lists {len(pts)} packets")
     geometry = overlay_geometry(width, height, meta.get("profile", SHOWCASE_PROFILE), gui_scale, caps, caption)
     layout = g_layout(geometry, width, height)
-    numbers = list(frame_numbers(g_frames(video, layout, width, height), layout))
+    workers = os.cpu_count()
+    # The recorder pipes this script into Python, so only a forked worker knows its functions.
+    forks = "fork" in multiprocessing.get_all_start_methods()
+    with ProcessPoolExecutor(workers, multiprocessing.get_context("fork")) if forks \
+            else ThreadPoolExecutor(workers) as pool:
+        kept_or_dropped = [pool.submit(classify_range, video, pts, ANALYSIS_WIDTH, analysis_height, segment_of, first,
+                                       end, pixel_delta, min_changed) for first, end in segment_ranges(segment_of)]
+        measured = [pool.submit(numbers_range, video, pts, layout, width, height, first, end)
+                    for first, end in even_ranges(len(pts), RANGES_PER_WORKER * workers)]
+        decisions = [decision for part in kept_or_dropped for decision in part.result()]
+        numbers = [number for part in measured for number in part.result()]
+    if len(decisions) != len(pts):
+        raise SystemExit(f"{video}: ffmpeg decoded {len(decisions)} frames but ffprobe lists {len(pts)} packets")
     if len(numbers) != len(pts):
         raise SystemExit(f"{video}: ffmpeg decoded {len(numbers)} frames for the frame numbers but ffprobe lists "
                          f"{len(pts)} packets")

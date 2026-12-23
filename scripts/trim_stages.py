@@ -23,6 +23,7 @@ import statistics
 import struct
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 
@@ -348,7 +349,7 @@ def cut_frame_failures(clips: list, stages: list) -> list:
 
 def frame_count(video):
     return int(subprocess.run([
-        "ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+        "ffprobe", "-v", "error", "-threads", "0", "-count_frames", "-select_streams", "v:0",
         "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(video),
     ], check=True, capture_output=True, text=True).stdout.strip())
 
@@ -380,6 +381,9 @@ def frame_times(video) -> list:
 
 
 VIDEO_CODEC_ARGS = ("-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p")
+# A part is read once more for the join, so it is lossless and the film is compressed once.
+PART_CODEC_ARGS = ("-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv420p")
+PARALLEL_CUTS = 4
 AUDIO_CODEC_ARGS = ("-c:a", "aac", "-b:a", "128k")
 # Seek this far outside each clip's video window when reading source audio so the AAC decoder has warm-up packets
 # before `atrim` starts and still covers the full final video frame.
@@ -448,7 +452,7 @@ def cut_clip(video, begin, finish, part):
     subprocess.run([
         "ffmpeg", "-v", "error", "-y",
         "-copyts", "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
-        "-an", *VIDEO_CODEC_ARGS, str(part),
+        "-an", *PART_CODEC_ARGS, str(part),
     ], check=True)
 
 
@@ -541,10 +545,7 @@ def main(argv) -> int:
     check_coverage(events, spans)
     pushes = caption_pushes(events)
     pts = frame_times(video_path)
-    frames = frame_count(video_path)
-    if len(pts) != frames:
-        raise SystemExit(f"R5 not evaluated: {video_path} has {frames} frames but ffprobe lists {len(pts)} packets")
-    record = read_caption_record(record_path_for(meta, meta_path), frames)
+    record = read_caption_record(record_path_for(meta, meta_path), len(pts))
     check_record_ids(record, pushes)
     frame_ms = [video_start_ms + p * MILLIS_PER_SECOND for p in pts]
     interval = frame_interval(pts)
@@ -553,22 +554,28 @@ def main(argv) -> int:
     windows, failures = windows_from(spans, lives, pushes, record, frame_ms, video_start_ms)
     merged = merge(windows)
 
-    parts = []
+    parts = [out_path.with_name(f"{out_path.stem}-part{index}.mp4") for index in range(len(merged))]
     part_windows = []
-    counts = []
-    for index, clip in enumerate(merged):
-        begin, finish, stage, _, last = clip[:5]
-        end = pts[last] + margin if 0 <= last < len(pts) else finish
-        print(f"clip {index}: {begin:.2f}s - {end:.2f}s ({end - begin:.2f}s) {stage}")
-        part = out_path.with_name(f"{out_path.stem}-part{index}.mp4")
-        cut_clip(video_path, begin, end, part)
-        parts.append(part)
+    with ThreadPoolExecutor(PARALLEL_CUTS) as cutters:
+        decoded = cutters.submit(frame_count, video_path)
+        cuts = []
+        for index, (clip, part) in enumerate(zip(merged, parts)):
+            begin, finish, stage, _, last = clip[:5]
+            end = pts[last] + margin if 0 <= last < len(pts) else finish
+            print(f"clip {index}: {begin:.2f}s - {end:.2f}s ({end - begin:.2f}s) {stage}")
+            cuts.append(cutters.submit(cut_clip, video_path, begin, end, part))
+        for cut in cuts:
+            cut.result()
+        counts = list(cutters.map(frame_count, parts))
+    if len(pts) != decoded.result():
+        raise SystemExit(f"R5 not evaluated: {video_path} has {decoded.result()} frames but ffprobe lists {len(pts)} "
+                         "packets")
+    for clip, part in zip(merged, parts):
         part_times = frame_times(part)
         part_end = video_end_seconds(part)
         if part_times and part_end <= part_times[-1]:
             part_end = part_times[-1] + interval
         part_windows.append((part_times[0], part_end) if part_times else (0.0, 0.0))
-        counts.append(frame_count(part))
         failures += endpoint_failures(clip, part_times, pts, pushes, record, frame_ms)
 
     # The join reads the source's audio, so it cannot write over the source itself (OUT.mp4 may be VIDEO.mp4).

@@ -8,6 +8,8 @@ import java.io.OutputStream;
 import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.channels.Channels;
+import java.nio.channels.WritableByteChannel;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -29,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GameCaptureVideoHandoffTest {
+    private static final int POOL_EXTRA_FRAMES = 2;
     private static final int WARMUP_FRAMES = 20_000;
     private static final int MEASURED_FRAMES = 3_000;
     private static final int FORCED_WAIT_FRAMES = 500;
@@ -56,11 +59,11 @@ class GameCaptureVideoHandoffTest {
             threads.setThreadAllocatedMemoryEnabled(true);
         }
 
-        int poolCapacity = GameCapture.QUEUED_FRAMES + GameCapture.POOL_EXTRA_FRAMES;
+        int poolCapacity = GameCapture.QUEUED_FRAMES + POOL_EXTRA_FRAMES;
         GameCapture.FrameRing spare = new GameCapture.FrameRing(poolCapacity);
         GameCapture.FrameRing frames = new GameCapture.FrameRing(GameCapture.QUEUED_FRAMES);
         for (int i = 0; i < poolCapacity; i++) {
-            spare.add(new GameCapture.Frame(new byte[TEST_FRAME_BYTES]));
+            spare.add(frameOf(TEST_FRAME_BYTES));
         }
 
         AtomicLong writerThreadId = new AtomicLong(-1L);
@@ -73,7 +76,7 @@ class GameCaptureVideoHandoffTest {
             writerThreadId.set(Thread.currentThread().threadId());
             writerStarted.countDown();
             try {
-                GameCapture.writeFrames(frames, spare, OutputStream.nullOutputStream(),
+                GameCapture.writeFrames(frames, spare, new NullChannel(),
                         OutputStream.nullOutputStream(), PERIOD_NANOS, onSlotWritten);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -216,13 +219,13 @@ class GameCaptureVideoHandoffTest {
 
     @Test
     void videoHandoffPreservesFifoOrderCaptionsAndReusesPooledFrames() throws Exception {
-        int poolCapacity = GameCapture.QUEUED_FRAMES + GameCapture.POOL_EXTRA_FRAMES;
+        int poolCapacity = GameCapture.QUEUED_FRAMES + POOL_EXTRA_FRAMES;
         GameCapture.FrameRing spare = new GameCapture.FrameRing(poolCapacity);
         GameCapture.FrameRing frames = new GameCapture.FrameRing(GameCapture.QUEUED_FRAMES);
         Set<GameCapture.Frame> pooled = Collections.newSetFromMap(new IdentityHashMap<>());
         int frameBytes = FIFO_FRAME_BYTES;
         for (int i = 0; i < poolCapacity; i++) {
-            GameCapture.Frame entry = new GameCapture.Frame(new byte[frameBytes]);
+            GameCapture.Frame entry = frameOf(frameBytes);
             pooled.add(entry);
             spare.add(entry);
         }
@@ -236,7 +239,7 @@ class GameCaptureVideoHandoffTest {
 
         Thread writer = new Thread(() -> {
             try {
-                GameCapture.writeFrames(frames, spare, videoOut, captionOut, PERIOD_NANOS, () -> {
+                GameCapture.writeFrames(frames, spare, Channels.newChannel(videoOut), captionOut, PERIOD_NANOS, () -> {
                     writtenSlots.incrementAndGet();
                     allWritten.countDown();
                 });
@@ -254,8 +257,8 @@ class GameCaptureVideoHandoffTest {
                 GameCapture.Frame frame = spare.poll(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 assertNotNull(frame);
                 assertTrue(pooled.contains(frame), "expected pooled Frame instance");
-                Arrays.fill(frame.bytes, (byte) (index + 1));
-                frame.bytes[0] = (byte) index;
+                Arrays.fill(frame.pixels.array(), (byte) (index + 1));
+                frame.pixels.put(0, (byte) index).rewind();
                 frame.captionId = FIRST_CAPTION_ID + index * CAPTION_ID_STEP;
                 assertTrue(frames.offer(frame, TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
             }
@@ -296,10 +299,10 @@ class GameCaptureVideoHandoffTest {
         long emptyElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - emptyStart);
         assertTrue(emptyElapsedMs >= SHORT_TIMEOUT_MS / 2, "poll returned too early without waiting: " + emptyElapsedMs + " ms");
 
-        GameCapture.Frame f0 = new GameCapture.Frame(new byte[TEST_FRAME_BYTES]);
-        GameCapture.Frame f1 = new GameCapture.Frame(new byte[TEST_FRAME_BYTES]);
-        GameCapture.Frame f2 = new GameCapture.Frame(new byte[TEST_FRAME_BYTES]);
-        GameCapture.Frame f3 = new GameCapture.Frame(new byte[TEST_FRAME_BYTES]);
+        GameCapture.Frame f0 = frameOf(TEST_FRAME_BYTES);
+        GameCapture.Frame f1 = frameOf(TEST_FRAME_BYTES);
+        GameCapture.Frame f2 = frameOf(TEST_FRAME_BYTES);
+        GameCapture.Frame f3 = frameOf(TEST_FRAME_BYTES);
         ring.add(f0);
         ring.add(f1);
         ring.add(f2);
@@ -368,7 +371,7 @@ class GameCaptureVideoHandoffTest {
     void writeFramesReturnsEntryToSpareWhenOutputFails() throws Exception {
         GameCapture.FrameRing spare = new GameCapture.FrameRing(1);
         GameCapture.FrameRing frames = new GameCapture.FrameRing(1);
-        GameCapture.Frame entry = new GameCapture.Frame(new byte[TEST_FRAME_BYTES]);
+        GameCapture.Frame entry = frameOf(TEST_FRAME_BYTES);
         frames.add(entry);
 
         OutputStream failing = new OutputStream() {
@@ -385,13 +388,37 @@ class GameCaptureVideoHandoffTest {
         AtomicInteger written = new AtomicInteger();
 
         IOException thrown = assertThrows(IOException.class, () ->
-                GameCapture.writeFrames(frames, spare, failing, OutputStream.nullOutputStream(),
+                GameCapture.writeFrames(frames, spare, Channels.newChannel(failing), OutputStream.nullOutputStream(),
                         PERIOD_NANOS, written::incrementAndGet));
         assertEquals("Broken pipe", thrown.getMessage());
         assertEquals(0, written.get());
         assertEquals(0, frames.size());
         assertEquals(1, spare.size());
         assertSame(entry, spare.poll(TEST_TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    private static GameCapture.Frame frameOf(int bytes) {
+        GameCapture.Frame frame = new GameCapture.Frame(0);
+        frame.pixels = ByteBuffer.allocate(bytes);
+        return frame;
+    }
+
+    private static final class NullChannel implements WritableByteChannel {
+        @Override
+        public int write(ByteBuffer source) {
+            int written = source.remaining();
+            source.position(source.limit());
+            return written;
+        }
+
+        @Override
+        public boolean isOpen() {
+            return true;
+        }
+
+        @Override
+        public void close() {
+        }
     }
 
     private static void awaitWritten(AtomicLong written, long expected) {

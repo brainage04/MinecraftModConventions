@@ -261,6 +261,7 @@ public final class ClientGameTestRecordingSession {
         evidence.putAll(PERFORMANCE.summary());
         evidence.putAll(FILM);
         GameCapture.describe(evidence);
+        RecordingHooks.describe(evidence);
         GameCaptureAudio.describe(evidence);
         try {
             final StringWriter text = new StringWriter();
