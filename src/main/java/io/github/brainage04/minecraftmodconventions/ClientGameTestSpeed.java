@@ -32,9 +32,8 @@ public final class ClientGameTestSpeed {
                     && TICKS_PER_SECOND != SharedConstants.TICKS_PER_SECOND;
 
     private static volatile boolean fast;
-    private static volatile Clock clock = new Clock(Util.getMillis(), Util.getMillis());
+    private static volatile Clock clock = new Clock(0L, 0L);
 
-    /** Software rendering takes about 40 ms for the world, longer than a fast tick. */
     private static final long WORLD_DRAW_INTERVAL_MILLIS = 200L;
 
     private static boolean gameLoopFrame;
@@ -50,7 +49,7 @@ public final class ClientGameTestSpeed {
         if (!ACTIVE) {
             return;
         }
-        clock = new Clock(realMillis, gameTimeMillis(realMillis));
+        clock = new Clock(realMillis, gameTime(realMillis));
         final Minecraft client = Minecraft.getInstance();
         fast =
                 client.level != null
@@ -82,10 +81,14 @@ public final class ClientGameTestSpeed {
         if (!ACTIVE) {
             return realMillis;
         }
+        return gameTime(realMillis) / SharedConstants.TICKS_PER_SECOND;
+    }
+
+    private static long gameTime(final long realMillis) {
         final Clock frame = clock;
-        final long elapsed = realMillis - frame.realMillis;
-        return frame.gameMillis
-                + (fast ? elapsed * TICKS_PER_SECOND / SharedConstants.TICKS_PER_SECOND : elapsed);
+        return frame.gameTime
+                + (realMillis - frame.realMillis)
+                        * (fast ? TICKS_PER_SECOND : SharedConstants.TICKS_PER_SECOND);
     }
 
     public static long serverTickNanos(final long normalNanos) {
@@ -116,5 +119,6 @@ public final class ClientGameTestSpeed {
         return true;
     }
 
-    private record Clock(long realMillis, long gameMillis) {}
+    /** {@code gameTime} is in 1/20 ms, so that no frame rounds its share away. */
+    private record Clock(long realMillis, long gameTime) {}
 }
