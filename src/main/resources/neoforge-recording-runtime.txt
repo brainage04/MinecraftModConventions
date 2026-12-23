@@ -20,6 +20,7 @@ io/github/brainage04/minecraftmodconventions/mixin/RecordingRenderRegionCacheMix
 io/github/brainage04/minecraftmodconventions/mixin/RecordingRenderSectionMixin.java
 io/github/brainage04/minecraftmodconventions/mixin/RecordingRenderSectionRegionMixin.java
 io/github/brainage04/minecraftmodconventions/mixin/RecordingMinecraftMixin.java
+io/github/brainage04/minecraftmodconventions/mixin/RecordingMinecraftServerMixin.java
 io/github/brainage04/minecraftmodconventions/mixin/RecordingSoundEngineMixin.java
 io/github/brainage04/minecraftmodconventions/mixin/RecordingSoundLibraryMixin.java
 io/github/brainage04/minecraftmodconventions/mixin/RecordingSoundEngineExecutorMixin.java

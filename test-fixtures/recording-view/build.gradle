@@ -30,6 +30,8 @@ java {
     targetCompatibility = JavaVersion.VERSION_25
 }
 clientGameTestRecorder {
+    // ClipMeasureTest measures the clip's cost with CLIP_MEASURE set, and films nothing.
+    realPace = false
     film = false
 }
 configurations.configureEach {

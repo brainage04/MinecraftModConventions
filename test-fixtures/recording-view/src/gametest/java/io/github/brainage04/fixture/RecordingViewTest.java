@@ -1,13 +1,18 @@
 package io.github.brainage04.fixture;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.brainage04.fixture.mixin.AutosaveTimerAccessor;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
 import io.github.brainage04.minecraftmodconventions.FilmMeasurements;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import io.github.brainage04.minecraftmodconventions.RecordingView;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicInteger;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.FogRenderer;
@@ -17,7 +22,8 @@ import net.minecraft.core.SectionPos;
 
 /**
  * Runs with the mixins of the recording view applied (a recording) or not (a plain run) and checks
- * what the game does: the fog distances, the blindness fog, the chunk sections below a clip and the cursor in a menu.
+ * what the game does: the fog distances, the blindness fog, the chunk sections below a clip, the cursor in a menu and
+ * the server's autosave.
  */
 public final class RecordingViewTest implements FabricClientGameTest {
     private static final int CLIP_Y = 64;
@@ -28,6 +34,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int STRADDLE_LOW_Y = 66;
     private static final int STRADDLE_HIGH_Y = 70;
     private static final int CURSOR_TICKS = 5;
+    private static final int AUTOSAVE_TICKS = 10;
+    private static final AtomicInteger SAVES = new AtomicInteger();
     private static final int CURSOR_PIXEL = 300;
     private static final int CLICK_RATE = 5;
     private static final int CLICK_COUNT = 15;
@@ -122,72 +130,93 @@ public final class RecordingViewTest implements FabricClientGameTest {
         }
         boolean recording = Boolean.parseBoolean(expected);
         BuildCount.reset();
+        ServerLifecycleEvents.BEFORE_SAVE.register((_, _, _) -> SAVES.incrementAndGet());
         check(RecordingView.active() == recording, "the recording view is active exactly when the run expects it");
         Properties properties = ClientGameTestServers.flatServerProperties();
         properties.setProperty("view-distance", Integer.toString(VIEW_DISTANCE));
-        ClientGameTestServers.withDedicatedServer(context, properties, "View", server -> {
-            server.runCommand("gamemode spectator @a");
-            server.runCommand("execute in minecraft:the_nether run tp @a 0 " + SPAWN_Y + " 0 -45 25");
-            context.waitTicks(SETTLE_TICKS);
+        ClientGameTestRecorder.startRecording(context);
+        try (TestDedicatedServerContext server = context.worldBuilder().createServer(properties)) {
+            ClientGameTestServers.connectToDedicatedServer(context, server, "View");
+            checkView(context, server, recording);
+            ClientGameTestServers.disconnectFromDedicatedServer(context);
+            ClientGameTestRecorder.stopRecording(context);
+            check(autosaves(context, server), "the server autosaves again after the recording");
+        }
+    }
 
-            FogData air = fog(context);
-            System.out.println("VIEW recording=" + recording + " airEnd=" + air.environmentalEnd + " renderEnd="
-                    + air.renderDistanceEnd + " skyEnd=" + air.skyEnd);
-            float[] distances = {air.environmentalStart, air.environmentalEnd, air.renderDistanceStart,
-                    air.renderDistanceEnd, air.skyEnd, air.cloudEnd};
-            for (float distance : distances) {
-                check(recording == (distance == Float.MAX_VALUE), "every atmospheric fog distance is off exactly in a recording");
-            }
+    /** Whether the server saves the world when its autosave is due. */
+    private static boolean autosaves(ClientGameTestContext context, TestDedicatedServerContext server) {
+        int before = SAVES.get();
+        server.runOnServer(running -> ((AutosaveTimerAccessor) running).setTicksUntilAutosave(1));
+        context.waitTicks(AUTOSAVE_TICKS);
+        int saves = SAVES.get() - before;
+        System.out.println("VIEW autosaves=" + saves);
+        return saves > 0;
+    }
 
-            int below = sectionsWithGeometryBelow(context, CLIP_Y);
-            check(below > 0, "the nether has sections below y " + CLIP_Y + " before the clip");
-            BuildCount.belowY = CLIP_Y;
-            context.runOnClient(client -> client.levelExtractor.allChanged());
-            context.waitTicks(SETTLE_TICKS);
-            check(BuildCount.BELOW.get() > 0, "the build counter sees sections below y " + CLIP_Y + " compile when nothing is clipped");
-            RecordingView.clipBelow(CLIP_Y);
-            context.waitTicks(SETTLE_TICKS);
-            if (recording) {
-                check(emptyMeshesBelow(context, CLIP_Y), "every section wholly below the clip holds the empty mesh");
-            }
-            int clipped = sectionsWithGeometryBelow(context, CLIP_Y);
-            System.out.println("VIEW sectionsWithGeometryBelow before=" + below + " after=" + clipped);
-            check(recording ? clipped == 0 : clipped > 0, "sections below the clip have geometry exactly outside a recording");
-            context.runOnClient(client -> {
-                BuildCount.BELOW.set(0);
-                client.levelExtractor.allChanged();
-            });
-            context.waitTicks(SETTLE_TICKS);
-            int rebuilt = BuildCount.BELOW.get();
-            System.out.println("VIEW compiles of sections wholly below the clip after a forced rebuild=" + rebuilt);
-            check(recording == (rebuilt == 0), "no section wholly below the clip is compiled exactly in a recording");
-            check(recording || rebuilt > 0, "a plain client compiles the sections below the clip");
-            BlockPos low = new BlockPos(0, STRADDLE_LOW_Y, 0);
-            BlockPos high = new BlockPos(0, STRADDLE_HIGH_Y, 0);
-            server.runCommand("execute in minecraft:the_nether run setblock 0 " + STRADDLE_LOW_Y + " 0 minecraft:stone");
-            server.runCommand("execute in minecraft:the_nether run setblock 0 " + STRADDLE_HIGH_Y + " 0 minecraft:stone");
-            server.runCommand("execute in minecraft:the_nether run setblock 1 " + STRADDLE_LOW_Y + " 0 minecraft:lava");
-            server.runCommand("execute in minecraft:the_nether run setblock 2 " + STRADDLE_LOW_Y + " 0 minecraft:chest");
-            context.waitTicks(SETTLE_TICKS);
-            RecordingView.clipBelow(STRADDLE_HIGH_Y);
-            context.waitTicks(SETTLE_TICKS);
-            check(solidAt(context, high), "the block at the clip height is read");
-            check(solidAt(context, low) != recording, "the block below the clip, in a section the clip straddles, is read exactly outside a recording");
-            check(fluidAt(context, new BlockPos(1, STRADDLE_LOW_Y, 0)) != recording, "fluid below the clip is read exactly outside a recording");
-            check(blockEntityAt(context, new BlockPos(2, STRADDLE_LOW_Y, 0)) != recording, "a block entity below the clip is read exactly outside a recording");
-            check(regionBuilt(context, new BlockPos(0, CLIP_Y - 1, 0)) != recording, "no region is copied for a section wholly below the clip exactly in a recording");
-            RecordingView.clearClip();
-            context.waitTicks(SETTLE_TICKS);
-            check(sectionsWithGeometryBelow(context, CLIP_Y) > 0, "sections below the clip come back");
+    private static void checkView(ClientGameTestContext context, TestDedicatedServerContext server, boolean recording) {
+        server.runCommand("gamemode spectator @a");
+        server.runCommand("execute in minecraft:the_nether run tp @a 0 " + SPAWN_Y + " 0 -45 25");
+        context.waitTicks(SETTLE_TICKS);
 
-            server.runCommand("effect give @a minecraft:blindness 60 0 true");
-            context.waitTicks(SETTLE_TICKS);
-            FogData blind = fog(context);
-            System.out.println("VIEW blindEnd=" + blind.environmentalEnd);
-            check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
-            checkCursorWithoutKeyCaps(context, recording);
-            checkClickCounter(context);
+        FogData air = fog(context);
+        System.out.println("VIEW recording=" + recording + " airEnd=" + air.environmentalEnd + " renderEnd="
+                + air.renderDistanceEnd + " skyEnd=" + air.skyEnd);
+        float[] distances = {air.environmentalStart, air.environmentalEnd, air.renderDistanceStart,
+                air.renderDistanceEnd, air.skyEnd, air.cloudEnd};
+        for (float distance : distances) {
+            check(recording == (distance == Float.MAX_VALUE), "every atmospheric fog distance is off exactly in a recording");
+        }
+
+        int below = sectionsWithGeometryBelow(context, CLIP_Y);
+        check(below > 0, "the nether has sections below y " + CLIP_Y + " before the clip");
+        BuildCount.belowY = CLIP_Y;
+        context.runOnClient(client -> client.levelExtractor.allChanged());
+        context.waitTicks(SETTLE_TICKS);
+        check(BuildCount.BELOW.get() > 0, "the build counter sees sections below y " + CLIP_Y + " compile when nothing is clipped");
+        RecordingView.clipBelow(CLIP_Y);
+        context.waitTicks(SETTLE_TICKS);
+        if (recording) {
+            check(emptyMeshesBelow(context, CLIP_Y), "every section wholly below the clip holds the empty mesh");
+        }
+        int clipped = sectionsWithGeometryBelow(context, CLIP_Y);
+        System.out.println("VIEW sectionsWithGeometryBelow before=" + below + " after=" + clipped);
+        check(recording ? clipped == 0 : clipped > 0, "sections below the clip have geometry exactly outside a recording");
+        context.runOnClient(client -> {
+            BuildCount.BELOW.set(0);
+            client.levelExtractor.allChanged();
         });
+        context.waitTicks(SETTLE_TICKS);
+        int rebuilt = BuildCount.BELOW.get();
+        System.out.println("VIEW compiles of sections wholly below the clip after a forced rebuild=" + rebuilt);
+        check(recording == (rebuilt == 0), "no section wholly below the clip is compiled exactly in a recording");
+        check(recording || rebuilt > 0, "a plain client compiles the sections below the clip");
+        BlockPos low = new BlockPos(0, STRADDLE_LOW_Y, 0);
+        BlockPos high = new BlockPos(0, STRADDLE_HIGH_Y, 0);
+        server.runCommand("execute in minecraft:the_nether run setblock 0 " + STRADDLE_LOW_Y + " 0 minecraft:stone");
+        server.runCommand("execute in minecraft:the_nether run setblock 0 " + STRADDLE_HIGH_Y + " 0 minecraft:stone");
+        server.runCommand("execute in minecraft:the_nether run setblock 1 " + STRADDLE_LOW_Y + " 0 minecraft:lava");
+        server.runCommand("execute in minecraft:the_nether run setblock 2 " + STRADDLE_LOW_Y + " 0 minecraft:chest");
+        context.waitTicks(SETTLE_TICKS);
+        RecordingView.clipBelow(STRADDLE_HIGH_Y);
+        context.waitTicks(SETTLE_TICKS);
+        check(solidAt(context, high), "the block at the clip height is read");
+        check(solidAt(context, low) != recording, "the block below the clip, in a section the clip straddles, is read exactly outside a recording");
+        check(fluidAt(context, new BlockPos(1, STRADDLE_LOW_Y, 0)) != recording, "fluid below the clip is read exactly outside a recording");
+        check(blockEntityAt(context, new BlockPos(2, STRADDLE_LOW_Y, 0)) != recording, "a block entity below the clip is read exactly outside a recording");
+        check(regionBuilt(context, new BlockPos(0, CLIP_Y - 1, 0)) != recording, "no region is copied for a section wholly below the clip exactly in a recording");
+        RecordingView.clearClip();
+        context.waitTicks(SETTLE_TICKS);
+        check(sectionsWithGeometryBelow(context, CLIP_Y) > 0, "sections below the clip come back");
+
+        server.runCommand("effect give @a minecraft:blindness 60 0 true");
+        context.waitTicks(SETTLE_TICKS);
+        FogData blind = fog(context);
+        System.out.println("VIEW blindEnd=" + blind.environmentalEnd);
+        check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
+        checkCursorWithoutKeyCaps(context, recording);
+        check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
+        checkClickCounter(context);
     }
 
     /** A series longer than a second, so that clicks leave the counter while others arrive. */

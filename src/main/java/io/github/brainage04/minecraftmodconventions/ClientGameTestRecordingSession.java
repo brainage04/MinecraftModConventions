@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Properties;
+import java.util.concurrent.TimeUnit;
 
 public final class ClientGameTestRecordingSession {
     private static final String PREFIX = "CLIENT_GAMETEST_RECORDING_";
@@ -48,6 +49,10 @@ public final class ClientGameTestRecordingSession {
         return armed;
     }
 
+    public static synchronized boolean isRecording() {
+        return ready && !finished;
+    }
+
     public static void start(final Runnable waitForClient) {
         start(waitForClient, null);
     }
@@ -73,7 +78,7 @@ public final class ClientGameTestRecordingSession {
         if (windowSignal != null && window != null && window.length == 4) {
             write(windowSignal, window[0] + " " + window[1] + " " + window[2] + " " + window[3]);
         }
-        await("READY_SIGNAL", waitForClient);
+        await("READY_SIGNAL", SIGNAL_TIMEOUT_NANOS, waitForClient);
         synchronized (ClientGameTestRecordingSession.class) {
             ready = true;
         }
@@ -212,6 +217,7 @@ public final class ClientGameTestRecordingSession {
             return;
         }
         final Properties evidence = new Properties();
+        final long filmNanos;
         synchronized (ClientGameTestRecordingSession.class) {
             if (finished) {
                 return;
@@ -225,6 +231,7 @@ public final class ClientGameTestRecordingSession {
                         "Recording must contain world ticks, presentations and an observed world clear before completion.");
             }
             finished = true;
+            filmNanos = TimeUnit.MICROSECONDS.toNanos(worldExitUs - firstTickUs);
             evidence.setProperty("schemaVersion", "1");
             evidence.setProperty(
                     "clock",
@@ -291,17 +298,19 @@ public final class ClientGameTestRecordingSession {
         }
         RecordingEvents.close();
         write(path("STOP_SIGNAL"), Long.toString(epochMicros()));
-        await("COMPLETE_SIGNAL", waitForClient);
+        // The recorder gives its video encoder as long as the film lasts.
+        await("COMPLETE_SIGNAL", SIGNAL_TIMEOUT_NANOS + filmNanos, waitForClient);
         System.out.println(
                 "[CLIENT_GAMETEST_BOUNDARY] CAPTURE_COMPLETE acknowledged; client may close");
     }
 
-    private static void await(final String signal, final Runnable waitForClient) {
+    private static void await(
+            final String signal, final long timeoutNanos, final Runnable waitForClient) {
         final Path file = path(signal);
         if (file == null) {
             throw new IllegalStateException("Missing recording protocol path: " + PREFIX + signal);
         }
-        final long deadline = System.nanoTime() + SIGNAL_TIMEOUT_NANOS;
+        final long deadline = System.nanoTime() + timeoutNanos;
         while (!Files.isRegularFile(file)) {
             if (System.nanoTime() >= deadline) {
                 throw new AssertionError("Timed out waiting for " + signal);

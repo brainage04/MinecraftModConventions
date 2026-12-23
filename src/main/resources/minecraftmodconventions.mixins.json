@@ -9,6 +9,7 @@
     "FilmPaceConnectionMixin",
     "FilmPaceMinecraftServerMixin",
     "PlayerAdvancementsMixin",
+    "RecordingMinecraftServerMixin",
     "ServerGamePacketListenerImplMixin"
   ],
   "client": [

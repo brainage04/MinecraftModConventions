@@ -2,6 +2,7 @@
   "required": true,
   "package": "io.github.brainage04.fixture.mixin",
   "compatibilityLevel": "JAVA_25",
+  "mixins": ["AutosaveTimerAccessor"],
   "client": ["RecordingCursorMixin", "SectionBuildCounterMixin"],
   "injectors": {"defaultRequire": 1}
 }
