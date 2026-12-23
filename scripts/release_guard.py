@@ -5,7 +5,7 @@ usage: release_guard.py TAG                                        the public mo
        release_guard.py TAG --commit SHA --notes FILE [--plan FILE]  all mods, then creates the annotated tag
 
 The mods are every repo that github_fleet.py finds. --plan is the plan of mod_sweep.py: a repo with "skip" there is left
-out, and its name and reason are printed. An urgent fix needs a line "Fleet-exception: <reason>" in the notes, which become the text of the tag.
+out if it is private, and its name and reason are printed. An urgent fix needs a line "Fleet-exception: <reason>" in the notes, which become the text of the tag.
 Exits 1 and names every mod that is behind.
 """
 
@@ -58,7 +58,11 @@ def allowed(tag: str, text: str, skipped: set[str], public_only: bool) -> bool:
     # The workflow can run again after the first mods have moved. The tag itself is made before that.
     accepted = {expected, ".".join(map(str, before))} if public_only else {expected}
     manifest = load_json(DEFAULT_MANIFEST)
-    versions = mod_versions(manifest["owner"], skipped | set(manifest["ignoredRepositories"]), public_only)
+    ignored = set(manifest["ignoredRepositories"])
+    # The public mods count even when the plan skips one, since the workflow would stop at it later.
+    versions = mod_versions(manifest["owner"], ignored, True)
+    if not public_only:
+        versions |= mod_versions(manifest["owner"], skipped | ignored)
     if not versions:
         raise GitHubError("found no mods")
     behind = [f"{name} is on {version}, not {expected}" for name, version in versions.items() if version not in accepted]
@@ -88,7 +92,7 @@ def main(arguments: list[str]) -> int:
     except GitHubError as error:
         print(error, file=sys.stderr)
         return 1
-    return subprocess.run(["git", "tag", "--annotate", args.tag, args.commit, "--file", str(args.notes)]).returncode
+    return subprocess.run(["git", "tag", "--annotate", "--cleanup=verbatim", args.tag, args.commit, "--file", str(args.notes)]).returncode
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ import org.gradle.work.DisableCachingByDefault;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,6 +25,7 @@ public abstract class RequireNewestConventionsTask extends DefaultTask {
     static final String VERSION_PROPERTY = "minecraftmodconventions_version";
     private static final String METADATA =
             "https://repo1.maven.org/maven2/io/github/brainage04/minecraftmodconventions/maven-metadata.xml";
+    private static final int TIMEOUT_MILLIS = 30_000;
     private static final Pattern RELEASE = Pattern.compile("<release>([^<]+)</release>");
     private static final Pattern VERSION = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)");
 
@@ -60,10 +62,15 @@ public abstract class RequireNewestConventionsTask extends DefaultTask {
     }
 
     private String newest() {
-        try (InputStream stream = getMetadata().get().toURL().openStream()) {
-            Matcher release = RELEASE.matcher(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
-            if (release.find()) {
-                return release.group(1);
+        try {
+            URLConnection connection = getMetadata().get().toURL().openConnection();
+            connection.setConnectTimeout(TIMEOUT_MILLIS);
+            connection.setReadTimeout(TIMEOUT_MILLIS);
+            try (InputStream stream = connection.getInputStream()) {
+                Matcher release = RELEASE.matcher(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+                if (release.find()) {
+                    return release.group(1);
+                }
             }
         } catch (IOException exception) {
             throw new GradleException("Can't read the newest version from " + getMetadata().get(), exception);

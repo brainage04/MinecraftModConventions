@@ -102,6 +102,9 @@ class ReleaseGuardTest(unittest.TestCase):
                 code, output = self.run_guard(*options, "--plan", str(repo / "plan"))
                 self.assertEqual(code, 0)
                 self.assertIn("Left out: Hidden, moves later", output)
+                (repo / "plan").write_text(json.dumps({"First": {"skip": "moves later"}}))
+                self.public["First"], self.private["Hidden"] = "3.9.0", "3.10.0"
+                self.assertEqual(self.run_guard(*options, "--plan", str(repo / "plan"))[0], 1)
                 self.assertEqual(subprocess.check_output([*git, "tag"], text=True), "v3.11.0\n")
 
 
