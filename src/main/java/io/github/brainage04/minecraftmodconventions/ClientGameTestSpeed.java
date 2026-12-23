@@ -4,6 +4,7 @@ import java.util.concurrent.ForkJoinPool;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.core.SectionPos;
 import net.minecraft.util.Util;
 
 /**
@@ -16,6 +17,13 @@ public final class ClientGameTestSpeed {
 
     private static final int TICKS_PER_SECOND =
             Integer.getInteger(TICKS_PER_SECOND_PROPERTY, SharedConstants.TICKS_PER_SECOND);
+
+    static {
+        if (TICKS_PER_SECOND <= 0) {
+            throw new IllegalArgumentException(
+                    TICKS_PER_SECOND_PROPERTY + " must be positive: " + TICKS_PER_SECOND);
+        }
+    }
 
     private static final boolean ACTIVE =
             GameTestRecorderEnvironment.isEnabled()
@@ -47,7 +55,14 @@ public final class ClientGameTestSpeed {
                 client.level != null
                         && client.player != null
                         && Util.backgroundExecutor().service() instanceof ForkJoinPool workers
-                        && workers.isQuiescent();
+                        && workers.isQuiescent()
+                        && client.levelRenderer.hasRenderedAllSections()
+                        // The server sends no chunks at the rim of the view.
+                        && ClientGameTestWaits.chunkWindowLoaded(
+                                SectionPos.blockToSectionCoord(client.player.getX()),
+                                SectionPos.blockToSectionCoord(client.player.getZ()),
+                                client.options.getEffectiveRenderDistance() - 1,
+                                client.level::hasChunk);
     }
 
     static long gameTimeMillis(final long realMillis) {
