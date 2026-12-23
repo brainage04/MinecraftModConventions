@@ -211,7 +211,7 @@ jobs:
     def test_a_call_that_the_check_cannot_read_fails(self) -> None:
         self.assertIn("cannot read the line: - uses: brain", self.problems(("    uses: brain", "    - uses: brain"))[0])
         call = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"
-        for step in ("- uses: ", "- name: store\n        uses: "):
+        for step in ("- uses: ", "- name: store\n        uses: ", "- {uses: ", "- {name: store, uses: "):
             self.assertIn("a step that calls a workflow", self.problems(own="jobs:\n  one:\n    steps:\n      " + step + call + "\n")[0])
         inline = "jobs:\n  store: {uses: " + call + ", with: {project_slug: mod}}\n"
         self.assertIn("inline.yml: this check cannot read store: {uses:", self.problems(inline=inline)[0])
