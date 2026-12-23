@@ -27,7 +27,7 @@ def github(*arguments: str) -> str:
 
 
 def version_of(repository: str) -> str | None:
-    """The version on the default branch, or None for a repo that doesn't use the conventions."""
+    """The version on the default branch, empty for an empty pin, or None for a repo without the property."""
     try:
         answer = json.loads(github("api", f"repos/{repository}/contents/gradle.properties"))
     except GitHubError as error:
@@ -45,4 +45,4 @@ def mod_versions(owner: str, skipped: Collection[str], public_only: bool = False
     names = sorted(set(names) - set(skipped), key=str.lower)
     with ThreadPoolExecutor(REQUESTS_AT_ONCE) as pool:
         versions = pool.map(lambda name: version_of(f"{owner}/{name}"), names)
-        return {name: version for name, version in zip(names, versions, strict=True) if version}
+        return {name: version for name, version in zip(names, versions, strict=True) if version is not None}

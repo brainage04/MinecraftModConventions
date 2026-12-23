@@ -1299,6 +1299,11 @@ def update_project(client: CurseForgeClient, project_id: int, desired: DesiredPr
             raise SyncError(
                 f"CurseForge would show the pictures in the wrong order; remove {', '.join(plan.misplaced)} on the site and run this again"
             )
+        if len(live.gallery) + len(plan.missing) > GALLERY_MAX_FILES:
+            raise SyncError(
+                f"CurseForge takes at most {GALLERY_MAX_FILES} gallery images: the page has {len(live.gallery)} and "
+                f"{len(plan.missing)} are new; remove some of {', '.join(plan.extra) or 'them'} on the site"
+            )
     avatar_url = live.avatar_url
     if "icon" in fields:
         avatar_url = client.upload_avatar(project_id, desired.icon_path, desired.icon_content)

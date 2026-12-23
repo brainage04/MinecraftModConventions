@@ -25,6 +25,7 @@ same commits.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import shlex
@@ -55,6 +56,8 @@ ARGUMENT_PIN = re.compile(rf"(-P{VERSION_KEY}=)\d+\.\d+\.\d+")
 WORKFLOW_PIN = re.compile(r"(MinecraftModConventions/\.github/workflows/[\w.-]+@v)\d+\.\d+\.\d+")
 LIBRARY_PIN = re.compile(r"([\w.-]+)@([0-9a-f]{40})")
 RESULT_FILE = "sweep-result.json"
+# Marks a folder that this script made, so that it deletes no other one.
+WORK_MARKER = ".mod-sweep"
 PASSED = "passed"
 LANDED = "landed"
 
@@ -71,7 +74,7 @@ def git(repo: Path, *arguments: str) -> str:
 
 
 def set_property(text: str, key: str, value: str) -> str:
-    return re.sub(rf"^{re.escape(key)}=.*$", lambda _: f"{key}={value}", text, flags=re.M)
+    return re.sub(rf"^[ \t]*{re.escape(key)}[ \t]*=.*$", lambda _: f"{key}={value}", text, flags=re.M)
 
 
 def set_versions(repo: Path, version: str, baseline: dict[str, str]) -> None:
@@ -85,7 +88,7 @@ def set_versions(repo: Path, version: str, baseline: dict[str, str]) -> None:
         for key, source in BASELINE_KEYS.items():
             text = set_property(text, key, baseline[source])
     path.write_text(text, encoding="utf-8")
-    for workflow in sorted((repo / ".github/workflows").glob("*.yml")):
+    for workflow in sorted((repo / ".github/workflows").glob("*.y*ml")):
         content = workflow.read_text(encoding="utf-8")
         workflow.write_text(WORKFLOW_PIN.sub(rf"\g<1>{version}", content), encoding="utf-8")
     scripts = subprocess.run(["git", "-C", str(repo), "grep", "-lIz", "-e", f"-P{VERSION_KEY}="], capture_output=True, text=True)
@@ -123,8 +126,9 @@ def prepare(name: str, args: argparse.Namespace, manifest: dict[str, Any], setti
     repo = clone(f"{manifest['owner']}/{name}", home / name)
     for branch in settings.get("merge", []):
         git(repo, "merge", "--quiet", "--no-edit", f"origin/{branch}")
-    set_versions(repo, args.version, manifest["baseline"])
     copy_shared_files(repo, args.template, own_files(repo, name, load_json(EXCEPTIONS_FILE)))
+    # After the template's workflows, which can pin another version.
+    set_versions(repo, args.version, manifest["baseline"])
     if git(repo, "status", "--porcelain"):
         git(repo, "commit", "--quiet", "--all", "--message", f"Build on MinecraftModConventions {args.version}")
     libraries = parse_properties((repo / "gradle.properties").read_text(encoding="utf-8")).get("ci_prepare_siblings", "")
@@ -169,8 +173,7 @@ def build_command(settings: dict[str, Any], repo: Path, local: bool) -> str:
     return " && ".join([*steps, command])
 
 
-def run_build(settings: dict[str, Any], repo: Path, args: argparse.Namespace, log: Path) -> int:
-    command = build_command(settings, repo, args.local_repository is not None)
+def run_build(command: str, settings: dict[str, Any], repo: Path, args: argparse.Namespace, log: Path) -> int:
     if args.runner:
         siblings = " ".join(
             f"--sibling {shlex.quote(str(path))}" for path in sorted(repo.parent.iterdir()) if path.is_dir() and path != repo
@@ -196,9 +199,11 @@ def land(repo: Path) -> None:
     git(repo, "push", "--quiet", "origin", f"HEAD:refs/heads/{branch}")
 
 
-def inputs(repo: Path, args: argparse.Namespace) -> str:
-    """The tree that was built, the version and where the version came from."""
-    return " ".join([args.version, git(repo, "rev-parse", "HEAD^{tree}"), str(args.local_repository or "Maven Central")])
+def inputs(command: str, repo: Path) -> str:
+    """Everything that decides the result: the command, and the files of the mod and of each folder beside it."""
+    folders = [repo, *sorted(path for path in repo.parent.iterdir() if (path / ".git").exists() and path != repo)]
+    states = [f"{folder.name} {git(folder, 'rev-parse', 'HEAD^{tree}')} {git(folder, 'diff', 'HEAD')}" for folder in folders]
+    return hashlib.sha256("\n".join([command, *states]).encode()).hexdigest()
 
 
 def sweep_mod(name: str, args: argparse.Namespace, manifest: dict[str, Any], settings: dict[str, Any]) -> tuple[str, str]:
@@ -206,10 +211,11 @@ def sweep_mod(name: str, args: argparse.Namespace, manifest: dict[str, Any], set
     earlier = load_json(record) if record.is_file() else {}
     try:
         repo = prepare(name, args, manifest, settings)
-        built = inputs(repo, args)
+        command = build_command(settings, repo, args.local_repository is not None)
+        built = inputs(command, repo)
         log = args.work / name / "build.log"
         if earlier.get("built") != built:
-            code = run_build(settings, repo, args, log)
+            code = run_build(command, settings, repo, args, log)
             if code:
                 return name, f"build failed with exit code {code}: {log}"
             record.write_text(json.dumps({"built": built}) + "\n", encoding="utf-8")
@@ -246,6 +252,12 @@ def main(argv: list[str] | None = None) -> int:
     args.work = args.work.resolve()
     manifest = load_json(args.manifest)
     plan = load_json(args.plan) if args.plan else {}
+    marker = args.work / WORK_MARKER
+    if args.work.exists() and any(args.work.iterdir()) and not marker.is_file():
+        print(f"{args.work} has files that this script did not make: choose an empty folder", file=sys.stderr)
+        return 2
+    args.work.mkdir(parents=True, exist_ok=True)
+    marker.touch()
     settings = {name: manifest["sweep"].get(name, {}) | plan.get(name, {}) for name in {*manifest["sweep"], *plan}}
     skipped = {name for name, entry in plan.items() if "skip" in entry}
     for name in sorted(skipped):

@@ -65,6 +65,10 @@ class ReleaseGuardTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("First is on 3.9.0, not 3.10.0", output)
 
+    def test_an_empty_pin_is_behind(self) -> None:
+        self.public["First"] = ""
+        self.assertEqual(self.run_guard()[0], 1)
+
     def test_a_mod_that_can_not_be_read_stops_the_release(self) -> None:
         self.public["First"] = "unreadable"
         code, output = self.run_guard()
@@ -92,6 +96,9 @@ class ReleaseGuardTest(unittest.TestCase):
                 options = ["--commit", "HEAD", "--notes", str(repo / "notes")]
                 self.assertEqual(self.run_guard(*options)[0], 1)
                 self.assertEqual(subprocess.check_output([*git, "tag"], text=True), "")
+                self.public["First"] = "3.11.0"
+                self.assertEqual(self.run_guard(*options, "--plan", str(repo / "plan"))[0], 1)
+                self.public["First"] = "3.10.0"
                 code, output = self.run_guard(*options, "--plan", str(repo / "plan"))
                 self.assertEqual(code, 0)
                 self.assertIn("Left out: Hidden, moves later", output)

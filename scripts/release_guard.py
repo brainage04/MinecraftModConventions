@@ -55,14 +55,14 @@ def allowed(tag: str, text: str, skipped: set[str], public_only: bool) -> bool:
         return True
     refs = json.loads(github("api", f"repos/{REPOSITORY}/git/matching-refs/tags/v"))
     expected = version_before(tag, [ref["ref"].removeprefix("refs/tags/") for ref in refs])
-    # A rerun after the first mods have moved must not fail on those.
-    accepted = {expected, ".".join(map(str, before))}
+    # The workflow can run again after the first mods have moved. The tag itself is made before that.
+    accepted = {expected, ".".join(map(str, before))} if public_only else {expected}
     manifest = load_json(DEFAULT_MANIFEST)
     versions = mod_versions(manifest["owner"], skipped | set(manifest["ignoredRepositories"]), public_only)
     if not versions:
         raise GitHubError("found no mods")
     behind = [f"{name} is on {version}, not {expected}" for name, version in versions.items() if version not in accepted]
-    print("\n".join(behind) or f"All {len(versions)} {'public ' if public_only else ''}mods are on {expected}")
+    print("\n".join(behind) or f"All {len(versions)} {'public ' if public_only else ''}mods are on {' or '.join(sorted(accepted))}")
     return not behind
 
 

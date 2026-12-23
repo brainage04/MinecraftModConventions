@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ConfigKeysTest {
     private static final String CONFIG = """
@@ -392,6 +393,28 @@ class ConfigKeysTest {
                 "gamerule.fixture.disable_attack_cooldown", "disable_attack_cooldown")).size());
         assertEquals(List.of(), keys.missingNames("fixture", Map.of("config.fixture.auto_accept", "Auto Accept",
                 "gamerule.fixture.disable_attack_cooldown", "Disable Attack Cooldown")));
+    }
+
+    @Test
+    void aNestedConfigReadsTheConstantsOfItsOuterClass() {
+        ConfigKeys keys = ConfigKeys.read(List.of("""
+                final class ExampleConfig {
+                    private static final String LIMIT_KEY = "maximum_homes";
+                    private static final class Settings {
+                        @SerializedName(LIMIT_KEY) private int limit;
+                    }
+                }
+                """));
+        assertEquals(Set.of("maximum_homes"), keys.keys());
+    }
+
+    @Test
+    void aSerializedNameThatCannotBeReadFails() {
+        assertThrows(IllegalArgumentException.class, () -> ConfigKeys.read(List.of("""
+                final class ExampleConfig {
+                    @SerializedName(Other.KEY) private boolean autoAccept;
+                }
+                """)));
     }
 
     @Test

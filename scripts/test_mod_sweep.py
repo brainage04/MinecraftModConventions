@@ -94,6 +94,18 @@ class ModSweepTest(unittest.TestCase):
         self.assertIn("_version=3.11.0 test", self.show("test.sh"))
         self.assertEqual(self.show("waiting.txt"), "waiting")
 
+    def test_the_version_wins_over_an_older_pin_in_the_template(self) -> None:
+        (self.template / ".github/workflows/build.yml").write_text(PIN.format("3.10.0"))
+        self.assertEqual(self.sweep("--land")[0], 0)
+        self.assertIn("@v3.11.0", self.show(".github/workflows/build.yml"))
+
+    def test_a_folder_with_other_files_is_left_alone(self) -> None:
+        other = self.root / "work/Mod/keep"
+        other.parent.mkdir(parents=True)
+        other.write_text("mine")
+        self.assertEqual(self.sweep()[0], 2)
+        self.assertEqual(other.read_text(), "mine")
+
     def test_a_failed_build_lands_nothing(self) -> None:
         before = git(self.origin, "rev-parse", "main")
         self.assertEqual(self.sweep("--land", command="false")[0], 1)
@@ -114,6 +126,8 @@ class ModSweepTest(unittest.TestCase):
         self.sweep(command=command)
         self.sweep(command=command)
         self.assertEqual(count.read_text().count("run"), 2)
+        self.sweep(command=f"{command}; true")
+        self.assertEqual(count.read_text().count("run"), 3)
 
 
 if __name__ == "__main__":

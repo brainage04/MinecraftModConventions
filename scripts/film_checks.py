@@ -278,7 +278,8 @@ def picture_changes(video: Path) -> list[float]:
 def stepped_motion(changes: list[float], fps: Fraction) -> list[str]:
     """Detect a camera that moves only on game ticks, including shots with a stationary camera entity."""
     second = round(fps)
-    for first in range(0, len(changes) - second + 1, second):
+    last = len(changes) - second
+    for first in [*range(0, last, second), last] if last >= 0 else []:
         window = changes[first:first + second]
         for stride in range(2, second // 10 + 1):
             for phase in range(stride):

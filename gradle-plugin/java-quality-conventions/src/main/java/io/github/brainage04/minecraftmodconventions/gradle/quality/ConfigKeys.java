@@ -266,10 +266,10 @@ public final class ConfigKeys {
     private void addKey(List<Token> tokens, int from, int nameEnd, String typeName, Names names) {
         for (int index = from; index + 2 < nameEnd; index++) {
             if (tokens.get(index).is("SerializedName") && tokens.get(index + 1).is("(")) {
-                serializedName(tokens, index + 2, typeName, names).ifPresent(key -> {
-                    keys.add(key);
-                    settings.add(key);
-                });
+                String key = serializedName(tokens, index + 2, typeName, names).orElseThrow(
+                        () -> new IllegalArgumentException("SerializedName needs a literal or a constant with one in " + typeName));
+                keys.add(key);
+                settings.add(key);
                 return;
             }
         }
@@ -288,7 +288,8 @@ public final class ConfigKeys {
             return Optional.ofNullable(constants.get(tokens.get(index).text() + "." + tokens.get(index + 2).text()));
         }
         String name = tokens.get(index).text();
-        String own = constants.get(typeName + "." + name);
+        String own = constants.getOrDefault(typeName + "." + name,
+                constants.get(topLevelTypes.get(typeName) + "." + name));
         return Optional.ofNullable(own == null ? constants.get(names.staticImports().get(name) + "." + name) : own);
     }
 
