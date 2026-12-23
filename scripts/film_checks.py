@@ -15,6 +15,7 @@ import json
 import math
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 
@@ -330,10 +331,13 @@ def motion_failures(changes: list[float], events: list[dict], stages: list[dict]
 
 def film_failures(video: Path, events: list[dict], stages: list[dict]) -> list[str]:
     height, fps = video_height_and_rate(video)
-    return (clock_failures(shown_clocks(video, height), fps) + turn_failures(events, stages, fps)
+    with ThreadPoolExecutor() as readers:
+        clocks = readers.submit(shown_clocks, video, height)
+        changes = readers.submit(picture_changes, video)
+    return (clock_failures(clocks.result(), fps) + turn_failures(events, stages, fps)
             + cursor_failures(events, stages, fps) + server_failures(events, stages, fps)
             + advancement_failures(events, stages, fps) + pacing_failures(events, stages, fps)
-            + motion_failures(picture_changes(video), events, stages, fps))
+            + motion_failures(changes.result(), events, stages, fps))
 
 
 def main(argv: list[str] | None = None) -> int:

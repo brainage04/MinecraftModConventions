@@ -216,6 +216,29 @@ public final class GameCapture {
                         + capture.presentationIndex * 1_000_000L / capture.clock.framesPerSecond();
     }
 
+    /** The recording's clock in nanoseconds, or the real one while nothing records. */
+    static long nanos() {
+        return active == null ? System.nanoTime() : TimeUnit.MICROSECONDS.toNanos(timeUs());
+    }
+
+    static boolean isCapturing() {
+        final GameCapture capture = active;
+        return capture != null && !capture.stopped && capture.failure == null;
+    }
+
+    static long frameNanos() {
+        return TimeUnit.SECONDS.toNanos(1) / active.clock.framesPerSecond();
+    }
+
+    /** {@code Util.getMillis} during a recording, so that what the game animates by it runs at the film's speed. */
+    public static long filmMillis(final long realMillis) {
+        final GameCapture capture = active;
+        return capture == null || capture.timerBaseMillis == Long.MIN_VALUE
+                ? realMillis
+                : capture.timerBaseMillis
+                        + capture.presentationIndex * 1000L / capture.clock.framesPerSecond();
+    }
+
     public static long frameEndExclusiveUs() {
         final GameCapture capture = active;
         return capture == null

@@ -5,6 +5,8 @@
   "mixins": [
     "CommandsAccessor",
     "CommandReplyMixin",
+    "FilmPaceConnectionMixin",
+    "FilmPaceMinecraftServerMixin",
     "PlayerAdvancementsMixin",
     "ServerGamePacketListenerImplMixin"
   ],
@@ -16,6 +18,8 @@
     "ContainerScreenAccessor",
     "PlayerInfoAccessor",
     "GuiTextAccessor",
+    "FilmPaceMinecraftMixin",
+    "FilmPaceUtilMixin",
     "FilmSectionMixin",
     "RecordingCarriedItemMixin",
     "RecordingChatComponentMixin",

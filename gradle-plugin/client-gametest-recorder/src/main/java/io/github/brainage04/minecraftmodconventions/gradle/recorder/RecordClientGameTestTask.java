@@ -36,11 +36,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 @DisableCachingByDefault(because = "The task controls external Minecraft, Xvfb, PulseAudio, and ffmpeg processes.")
@@ -50,6 +54,10 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     static final int PICTURE_SAMPLES = 8;
 
     static final int VIDEO_QUEUE_PACKETS = 4;
+
+    /** A quarter of a second at 60 fps. The film can start on any of these without being compressed again. */
+    static final int KEYFRAME_INTERVAL = 15;
+    private static final char KEYFRAME_FLAG = 'K';
     private static final int RAW_PROBE_BYTES = 32;
     private static final int RAW_ANALYSIS_MICROS = 1;
     private static final long CAPTURE_STOP_POLL_MS = 10L;
@@ -486,6 +494,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (videoSaved) {
             CommandResult audioProbe = runCommand(List.of("ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_type", "-of", "csv=p=0", output.getAbsolutePath()), Map.of(), true);
             audioSaved = audioProbe.status() == 0 && !audioProbe.output().trim().isBlank();
+            CompletableFuture<EffectiveFrameRate.Measurement> uniqueFrames = CompletableFuture.supplyAsync(
+                    () -> measureEffectiveFrameRate(output, uniqueFpsProbeError));
             CommandResult analysis = runCommand(List.of("ffmpeg", "-v", "info", "-i", output.getAbsolutePath(),
                     "-vn", "-af", "astats=metadata=0:reset=0", "-f", "null", "-"), Map.of(), true);
             audioDecoded = analysis.status() == 0
@@ -498,7 +508,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             } catch (IOException exception) {
                 throw new UncheckedIOException(exception);
             }
-            effectiveFrameRate = measureEffectiveFrameRate(output, uniqueFpsProbeError);
+            effectiveFrameRate = uniqueFrames.join();
             if (effectiveFrameRate != null) {
                 getLogger().lifecycle(
                         "Effective unique FPS: {} ({}/{} unique frames over {}s, nominal {} fps)",
@@ -898,11 +908,23 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 // setpts/asetpts shifts raw timestamps. -itsoffset leaves raw PCM at zero in ffmpeg 8.1.
                 "-vf", "vflip,setpts=PTS+" + startFrames, "-af", "asetpts=PTS+" + startSamples));
         command.addAll(encoder);
-        command.addAll(List.of("-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "pcm_s16le",
+        command.addAll(List.of("-g", Integer.toString(KEYFRAME_INTERVAL),
+                "-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "pcm_s16le",
                 "-stats_mux_pre:a:0", audioProgress,
                 "-stats_mux_pre_fmt:a:0", "{pts} {tb}",
                 "-thread_queue_size", Integer.toString(MUX_QUEUE_PACKETS), rawCapture));
         return command;
+    }
+
+    /** Cuts whole pictures out of a game capture without compressing them again. {@code start} is a keyframe's time. */
+    static List<String> copyCommand(String rawCapture, String output, double start, double end, long frames) {
+        String from = String.format(Locale.ROOT, "%.6f", start);
+        return List.of("ffmpeg", "-y", "-v", "error",
+                "-seek_timestamp", "1", "-ss", from, "-i", rawCapture,
+                "-seek_timestamp", "1", "-ss", from, "-i", rawCapture,
+                "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-frames:v", Long.toString(frames),
+                "-af", "atrim=end=" + String.format(Locale.ROOT, "%.6f", end - start) + ",volume=0.5",
+                "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", output);
     }
 
     static List<String> captureCommand(String fps, String videoSize, String display, String audioSource,
@@ -1357,8 +1379,12 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         double requestedStart = firstTick - prePadding;
         double worldExit = Long.parseLong(evidence.get("worldClearedUs").toString()) / 1_000_000.0;
         double requestedEnd = (postPadding == 0 ? lastTick : Math.max(lastTick, worldExit)) + postPadding;
-        CommandResult probe = runCommand(List.of("ffprobe", "-v", "error", "-select_streams", "v:0",
-                "-show_frames", "-show_entries", "frame=best_effort_timestamp_time", "-of", "csv=p=0", raw.getAbsolutePath()));
+        boolean copied = rawCaptions != null;
+        CommandResult probe = runCommand(copied
+                ? List.of("ffprobe", "-v", "error", "-select_streams", "v:0",
+                        "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", raw.getAbsolutePath())
+                : List.of("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
+                        "-show_entries", "frame=best_effort_timestamp_time", "-of", "csv=p=0", raw.getAbsolutePath()));
         double selectedStart = Double.NaN;
         double selectedEnd = Double.NaN;
         double previous = Double.NaN;
@@ -1394,7 +1420,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 largestGap = Math.max(largestGap, pts - previous);
             }
             previous = pts;
-            if (pts <= requestedStart) {
+            if (pts <= requestedStart && (!copied || line.indexOf(KEYFRAME_FLAG, comma) >= 0)) {
                 selectedStart = pts;
                 startIndex = frameIndex;
             }
@@ -1419,7 +1445,10 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (!torn.isEmpty()) {
             getLogger().lifecycle("Replacing {} torn frame(s) with the frame before each: {}", torn.size(), torn);
         }
-        runCommand(List.of("ffmpeg", "-y", "-copyts", "-i", raw.getAbsolutePath(),
+        runCommand(copied
+                ? copyCommand(raw.getAbsolutePath(), output.getAbsolutePath(), selectedStart, selectedEnd,
+                        endIndex - startIndex)
+                : List.of("ffmpeg", "-y", "-copyts", "-i", raw.getAbsolutePath(),
                 "-filter_complex", "[0:v]trim=start_frame=" + startIndex + ":end_frame=" + endIndex
                         + ",setpts=PTS-STARTPTS[trimmed];" + TornFrames.repairFilter("trimmed", "video", torn),
                 "-map", "[video]", "-map", "0:a:0",
@@ -1457,7 +1486,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         evidence.put("nominalFrameIntervalSeconds", 1.0 / fps);
         evidence.put("largestObservedRawFrameGapSeconds", largestGap);
         evidence.put("rawFrameTimestamps", frameTimes.getAbsolutePath());
-        evidence.put("boundaryPolicy", "Outward quantization to actual captured frame PTS. Start: first tick minus pre-padding. With positive post-padding: observed world clear plus padding, retaining all intervening presentations. With zero post-padding: last tick completion. End is exclusive at/after the requested bound. Zero padding includes intersecting frame intervals, not exact tick-aligned frames. GPU present call brackets are CPU timestamps, not GPU completion or X11 sampling timestamps.");
+        evidence.put("boundaryPolicy", "Outward quantization to actual captured frame PTS. Start: first tick minus pre-padding, in a game capture at the keyframe before it. With positive post-padding: observed world clear plus padding, retaining all intervening presentations. With zero post-padding: last tick completion. End is exclusive at/after the requested bound. Zero padding includes intersecting frame intervals, not exact tick-aligned frames. GPU present call brackets are CPU timestamps, not GPU completion or X11 sampling timestamps.");
         Map<String, Double> boundaryFrames = Map.of(
                 "first-world-tick", Math.max(0, firstTickFrame - selectedStart),
                 "last-world-tick", Math.max(0, lastTickFrame - selectedStart),
@@ -1465,8 +1494,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 "after-last-world-tick", Math.max(0, (Double.isNaN(afterLastTickFrame) ? lastTickFrame : afterLastTickFrame) - selectedStart));
         evidence.put("boundaryFrameVideoSeconds", boundaryFrames);
         evidence.put("boundaryFramePolicy", "First/last images use captured frames at or before each tick boundary. Adjacent images clamp to retained video when padding excludes the neighboring frame; inspect their actual PTS rather than assuming they lie outside the tick interval.");
-        Map<String, File> boundaryImages = new LinkedHashMap<>();
-        boundaryFrames.forEach((marker, seconds) -> boundaryImages.put(marker, saveBoundaryFrame(output, marker, seconds)));
+        Map<String, File> boundaryImages = new ConcurrentHashMap<>();
+        boundaryFrames.entrySet().parallelStream().forEach(frame ->
+                boundaryImages.put(frame.getKey(), saveBoundaryFrame(output, frame.getKey(), frame.getValue())));
         requireChangingPicture(output, selectedEnd - selectedStart, boundaryImages);
         getLogger().lifecycle("[CLIENT_GAMETEST_BOUNDARY] VIDEO_WINDOW pre={}s post={}s; raw frame interval [{}, {})",
                 firstTick - selectedStart, selectedEnd - lastTick, startIndex, endIndex);
@@ -1516,11 +1546,11 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (seconds < 3 || boundaryImages.size() < 2) {
             return;
         }
-        List<File> samples = new ArrayList<>();
+        List<File> samples = new CopyOnWriteArrayList<>();
         try {
-            for (int sample = 1; sample <= PICTURE_SAMPLES; sample++) {
-                samples.add(saveBoundaryFrame(video, "sample-" + sample, seconds * sample / (PICTURE_SAMPLES + 1.0)));
-            }
+            IntStream.rangeClosed(1, PICTURE_SAMPLES).parallel().forEach(sample ->
+                    samples.add(saveBoundaryFrame(video, "sample-" + sample,
+                            seconds * sample / (PICTURE_SAMPLES + 1.0))));
             Set<Integer> pictures = new HashSet<>();
             List<File> frames = new ArrayList<>(boundaryImages.values());
             frames.addAll(samples);

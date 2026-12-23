@@ -65,7 +65,7 @@ public final class RecordingPerformance {
         resolveDeviceIfNeeded();
         final IntegratedServer singleplayer = client.getSingleplayerServer();
         final MinecraftServer server = singleplayer != null ? singleplayer : dedicatedServer;
-        final long now = System.nanoTime();
+        final long now = GameCapture.nanos();
         // Singleplayer pause freezes IntegratedServer ticks (IntegratedServer.java:130-141), not a stall.
         final boolean paused = singleplayer != null && singleplayer.isPaused();
         ServerTickWindow.Reading ticks = null;
