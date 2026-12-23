@@ -55,6 +55,8 @@ public final class ClientGameTestSpeed {
         fast =
                 client.level != null
                         && client.player != null
+                        // Until then the player does not tick (LocalPlayer.java:232 in 26.3).
+                        && client.player.connection.hasClientLoaded()
                         && Util.backgroundExecutor().service() instanceof ForkJoinPool workers
                         && workers.isQuiescent()
                         && client.levelRenderer.hasRenderedAllSections()
