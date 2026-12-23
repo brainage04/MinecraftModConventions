@@ -142,16 +142,6 @@ class ClientGameTestRecordingHudTest {
     }
 
     @Test
-    void thePerformancePanelRectangleIsReadOnceAndThenForgotten() {
-        ClientGameTestRecordingHud.recordPerformancePanelRect(new int[] {500, 300, 130, 41});
-
-        assertArrayEquals(new int[] {500, 300, 130, 41}, ClientGameTestRecordingHud.consumePerformancePanelRect());
-        // A frame that skipped the HUD leaves nothing behind, so the input overlay is not pushed above a
-        // panel that is not on screen.
-        assertNull(ClientGameTestRecordingHud.consumePerformancePanelRect());
-    }
-
-    @Test
     void everyCaptionGetsTheNextIdAndAClearRestartsThem() {
         ClientGameTestRecordingHud.clear();
 
@@ -205,16 +195,27 @@ class ClientGameTestRecordingHudTest {
     }
 
     @Test
+    void aBottomRightOverlayStaysAboveTheKeysWithChatOpenOrClosed() {
+        int keysTop = SHOWCASE_GUI_HEIGHT - 5 - InputOverlay.panelHeight(InputOverlay.caps(InputOverlayLayoutTest.FONT_WIDTH));
+        for (boolean chatOpen : new boolean[] {false, true}) {
+            int[] position = ClientGameTestRecordingHud.performancePanel(true, PerformanceOverlayPlacement.BOTTOM_RIGHT,
+                    SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, ClientGameTestRecordingHud.NO_TABLE,
+                    OVERLAY_WIDTH, OVERLAY_HEIGHT, chatOpen, keysTop);
+            assertEquals(keysTop - 2, position[1] + OVERLAY_HEIGHT, "chat open " + chatOpen);
+        }
+    }
+
+    @Test
     void aTopLeftOverlaySitsUnderTheTablePanelWhenOneIsShowing() {
         int tableLines = 5;
         int tableBottom = 5 + ClientGameTestRecordingHud.panelHeight(tableLines);
         int[] underTable = ClientGameTestRecordingHud.performancePanel(true, PerformanceOverlayPlacement.TOP_LEFT,
                 SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, tableBottom,
-                OVERLAY_WIDTH, OVERLAY_HEIGHT, false);
+                OVERLAY_WIDTH, OVERLAY_HEIGHT, false, SHOWCASE_GUI_HEIGHT);
         assertArrayEquals(new int[] {5, tableBottom + 2}, underTable);
         int[] topRight = ClientGameTestRecordingHud.performancePanel(true, PerformanceOverlayPlacement.TOP_RIGHT,
                 SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, tableBottom,
-                OVERLAY_WIDTH, OVERLAY_HEIGHT, false);
+                OVERLAY_WIDTH, OVERLAY_HEIGHT, false, SHOWCASE_GUI_HEIGHT);
         assertArrayEquals(panel(PerformanceOverlayPlacement.TOP_RIGHT, false), topRight);
     }
 
@@ -223,13 +224,13 @@ class ClientGameTestRecordingHudTest {
         for (PerformanceOverlayPlacement placement : PerformanceOverlayPlacement.values()) {
             assertNull(ClientGameTestRecordingHud.performancePanel(false, placement, SHOWCASE_GUI_WIDTH,
                     SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, ClientGameTestRecordingHud.NO_TABLE,
-                    OVERLAY_WIDTH, OVERLAY_HEIGHT, false), placement.name());
+                    OVERLAY_WIDTH, OVERLAY_HEIGHT, false, SHOWCASE_GUI_HEIGHT), placement.name());
         }
     }
 
     private static int[] panel(PerformanceOverlayPlacement placement, boolean chatOpen) {
         return ClientGameTestRecordingHud.performancePanel(true, placement, SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT,
-                SHOWCASE_CAPTION_BOTTOM, ClientGameTestRecordingHud.NO_TABLE, OVERLAY_WIDTH, OVERLAY_HEIGHT, chatOpen);
+                SHOWCASE_CAPTION_BOTTOM, ClientGameTestRecordingHud.NO_TABLE, OVERLAY_WIDTH, OVERLAY_HEIGHT, chatOpen, SHOWCASE_GUI_HEIGHT);
     }
 
     @Test

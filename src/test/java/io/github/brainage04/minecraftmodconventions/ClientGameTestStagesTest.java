@@ -64,12 +64,12 @@ class ClientGameTestStagesTest {
     }
 
     @Test
-    void everySceneEndsWithOneSecondThatIncludesTheTrailAndKeepsItsOwnAfterWait() {
+    void everySceneWaitsOneSecondBeforeItsEndMarkerAndKeepsItsOwnAfterWait() {
         RecordingTestContext context = new RecordingTestContext();
 
         ClientGameTestStages.endStage(context, "iceskates.spawn", 6);
 
-        assertEquals(List.of(SharedConstants.TICKS_PER_SECOND - ClientGameTestStages.TRAIL_TICKS, 6), context.waits());
+        assertEquals(List.of(SharedConstants.TICKS_PER_SECOND, 6), context.waits());
     }
 
     @Test
@@ -221,8 +221,7 @@ class ClientGameTestStagesTest {
         ClientGameTestStages.endScenario(context, "magic_carpet.tiers");
 
         assertEquals(
-                List.of(ShowcaseStandard.END_OF_SCENARIO_FILLER_TICKS - ClientGameTestStages.TRAIL_TICKS,
-                        ClientGameTestStages.TRAIL_TICKS),
+                List.of(ShowcaseStandard.END_OF_SCENARIO_FILLER_TICKS, ClientGameTestStages.TRAIL_TICKS),
                 context.waits());
     }
 

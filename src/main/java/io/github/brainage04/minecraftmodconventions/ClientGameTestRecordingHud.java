@@ -61,7 +61,6 @@ public final class ClientGameTestRecordingHud {
     private static volatile PerformanceOverlayPlacement overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
     private static final AtomicInteger CAPTION_IDS = new AtomicInteger();
     private static volatile int drawnCaptionId = NO_CAPTION;
-    private static volatile int[] performancePanelRect;
     private static final AtomicReference<String> overlap = new AtomicReference<>();
     private static boolean registered;
     private static boolean scenic;
@@ -167,16 +166,6 @@ public final class ClientGameTestRecordingHud {
         return overlayPlacement;
     }
 
-    static void recordPerformancePanelRect(int[] rect) {
-        performancePanelRect = rect;
-    }
-
-    static int[] consumePerformancePanelRect() {
-        int[] rect = performancePanelRect;
-        performancePanelRect = null;
-        return rect;
-    }
-
     static String overlapOf(String firstName, int[] first, String secondName, int[] second) {
         if (first == null || second == null) {
             return null;
@@ -246,7 +235,6 @@ public final class ClientGameTestRecordingHud {
         CAPTION_IDS.set(0);
         drawnCaptionId = NO_CAPTION;
         overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
-        performancePanelRect = null;
         synchronized (LOG_LOCK) {
             LOG_LINES.clear();
         }
@@ -533,9 +521,8 @@ public final class ClientGameTestRecordingHud {
         int panelHeight = panelHeight(lines.size());
         int[] position = performancePanel(recording, overlayPlacement, client.getWindow().getGuiScaledWidth(),
                 client.getWindow().getGuiScaledHeight(), captionBottom, tableBottom, panelWidth, panelHeight,
-                client.gui.screen() instanceof ChatScreen);
+                client.gui.screen() instanceof ChatScreen, InputOverlay.top(client));
         int[] performanceRect = position == null ? null : new int[] {position[0], position[1], panelWidth, panelHeight};
-        recordPerformancePanelRect(performanceRect);
         if (position == null) {
             return;
         }
@@ -563,7 +550,7 @@ public final class ClientGameTestRecordingHud {
     }
 
     static int[] performancePanel(boolean recording, PerformanceOverlayPlacement placement, int guiWidth,
-            int guiHeight, int captionBottom, int tableBottom, int panelWidth, int panelHeight, boolean chatOpen) {
+            int guiHeight, int captionBottom, int tableBottom, int panelWidth, int panelHeight, boolean chatOpen, int keysTop) {
         if (!recording) {
             return null;
         }
@@ -575,7 +562,7 @@ public final class ClientGameTestRecordingHud {
             case TOP_RIGHT -> new int[] {right, captionBottom + LINE_GAP};
             case TOP_LEFT -> new int[] {left, topLeft};
             case BOTTOM_LEFT -> new int[] {left, bottom};
-            case BOTTOM_RIGHT -> new int[] {right, bottom};
+            case BOTTOM_RIGHT -> new int[] {right, Math.min(bottom, keysTop - panelHeight - LINE_GAP)};
             case HIDDEN -> null;
         };
     }

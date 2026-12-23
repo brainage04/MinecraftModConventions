@@ -122,7 +122,7 @@ public final class ClientGameTestStages {
             throw new IllegalArgumentException(
                     "holdAfterTicks must not be negative: " + holdAfterTicks);
         }
-        hold(context, END_OF_SCENARIO_FILLER_TICKS - TRAIL_TICKS);
+        hold(context, END_OF_SCENARIO_FILLER_TICKS);
         endStage(id);
         context.waitTicks(holdAfterTicks);
     }

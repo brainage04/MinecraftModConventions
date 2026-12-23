@@ -35,6 +35,7 @@ public final class FilmMeasurements {
         }
         MinecraftModConventions.LOGGER.info("[CLIENT_GAMETEST_RECORDER] {} | {}: {}", id, exactName, reason);
         context.runOnClient(_ -> ClientGameTestRecordingHud.measuredStep(id, title, subtitle, detail));
+        ClientGameTestStages.holdStartOfScenario(context);
     }
 
     public static void showValue(ClientGameTestContext context, String id, String title, String label,
@@ -53,6 +54,7 @@ public final class FilmMeasurements {
             }
             ClientGameTestRecordingHud.measuredStep(id, title, label + ": " + actual, detail);
         });
+        ClientGameTestStages.holdStartOfScenario(context);
     }
 
     static final class Clicks {
@@ -132,6 +134,7 @@ public final class FilmMeasurements {
             ClientGameTestRecordingHud.measuredStep(id, title, plan.caption(), "");
             clicks = plan;
         });
+        ClientGameTestStages.holdStartOfScenario(context);
         try {
             ClientGameTestStages.pressCadence(context, options -> plan.attack ? options.keyAttack : options.keyUse, plan.gap);
             for (int i = 0; i < count; i++) {

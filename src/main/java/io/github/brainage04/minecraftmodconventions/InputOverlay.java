@@ -34,7 +34,6 @@ public final class InputOverlay {
     static final int HOTBAR_HALF_WIDTH = 91 + 29;
 
     static final int SCREEN_MARGIN = ShowcaseStandard.SCREEN_MARGIN;
-    private static final int LINE_GAP = ShowcaseStandard.LINE_GAP;
 
     static final int BACKDROP_OPACITY = 100;
 
@@ -157,15 +156,8 @@ public final class InputOverlay {
     private static void renderKeys(GuiGraphicsExtractor graphics, Minecraft client) {
         long now = shownTime();
         long nowNanos = System.nanoTime();
-        int performanceTop = performancePanelTop(client);
         List<Cap> caps = layout(client.font);
-        int[] origin = panelOrigin(
-                graphics.guiWidth(),
-                graphics.guiHeight(),
-                layoutWidth,
-                layoutHeight,
-                performanceTop,
-                chatColumnWidth(client));
+        int[] origin = origin(client);
         renderCaps(graphics, client, caps, origin, now, nowNanos);
     }
 
@@ -430,23 +422,36 @@ public final class InputOverlay {
         return client.gui.screen() != null && !client.mouseHandler.isMouseGrabbed();
     }
 
+    private static int[] origin(Minecraft client) {
+        layout(client.font);
+        return panelOrigin(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
+                layoutWidth, layoutHeight, chatColumnWidth(client));
+    }
+
+    /** Whether the keys are in the picture. */
+    private static boolean isShown() {
+        return isEnabled() && !ClientGameTestRecordingHud.scenic();
+    }
+
+    /** The top edge of the keys, or the GUI's bottom edge while they are not in the picture. */
+    static int top(Minecraft client) {
+        return isShown() ? origin(client)[1] : client.getWindow().getGuiScaledHeight();
+    }
+
     static int[] panelOrigin(
-            int guiWidth, int guiHeight, int panelWidth, int panelHeight, int performanceTop, int chatColumn) {
+            int guiWidth, int guiHeight, int panelWidth, int panelHeight, int chatColumn) {
         int x = Math.max(SCREEN_MARGIN, guiWidth - panelWidth - SCREEN_MARGIN);
         if (fitsBesideChat(guiWidth, panelWidth, chatColumn)) {
             x = Math.max(x, chatColumn + SCREEN_MARGIN);
         }
         boolean besideHotbar = x >= guiWidth / 2 + HOTBAR_HALF_WIDTH;
         int y = guiHeight - panelHeight - SCREEN_MARGIN - (besideHotbar ? 0 : HOTBAR_HEIGHT);
-        if (performanceTop != Integer.MIN_VALUE) {
-            y = Math.max(SCREEN_MARGIN, Math.min(y, performanceTop - panelHeight - LINE_GAP));
-        }
         return new int[] {x, y};
     }
 
     /** Where an open chat's input bar ends, so that it stays left of the keys. */
     public static int chatInputRight(int guiWidth) {
-        if (!enabled || !ClientGameTestRecordingSession.isEnabled() || ClientGameTestRecordingHud.scenic()) {
+        if (!isShown()) {
             return guiWidth;
         }
         layout(Minecraft.getInstance().font);
@@ -455,19 +460,6 @@ public final class InputOverlay {
 
     static boolean fitsBesideChat(int guiWidth, int panelWidth, int chatColumn) {
         return chatColumn + SCREEN_MARGIN + panelWidth + SCREEN_MARGIN <= guiWidth;
-    }
-
-    private static int performancePanelTop(Minecraft client) {
-        if (!ClientGameTestRecordingSession.isEnabled()) {
-            return Integer.MIN_VALUE;
-        }
-        int[] performance = ClientGameTestRecordingHud.consumePerformancePanelRect();
-        if (performance == null) {
-            return Integer.MIN_VALUE;
-        }
-        boolean bottomRight = performance[0] > client.getWindow().getGuiScaledWidth() / 2
-                && performance[1] > client.getWindow().getGuiScaledHeight() / 2;
-        return bottomRight ? performance[1] : Integer.MIN_VALUE;
     }
 
     static int chatColumnWidth(double chatWidthPct, double chatScale) {
