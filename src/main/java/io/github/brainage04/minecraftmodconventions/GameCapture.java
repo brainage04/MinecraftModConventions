@@ -8,8 +8,12 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.WritableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.OptionalInt;
 import java.util.Properties;
@@ -23,11 +27,15 @@ public final class GameCapture {
 
     private static final Path CAPTIONS = path("CAPTURE_CAPTIONS");
 
-    private static final int BUFFERS = 4;
-
     static final int QUEUED_FRAMES = 3;
 
-    static final int POOL_EXTRA_FRAMES = 2;
+    /** The graphics card copies into at most three buffers at once, and the writer holds one beside its queue. */
+    private static final int BUFFERS = QUEUED_FRAMES + 5;
+
+    private static final int FREE = 0;
+    private static final int COPYING = 1;
+    private static final int COPIED = 2;
+    private static final int WRITING = 3;
 
     private static final long WRITER_WAIT_SECONDS = 10L;
 
@@ -53,7 +61,9 @@ public final class GameCapture {
     private final int[] states = new int[BUFFERS];
     private final int[] captionIds = new int[BUFFERS];
     private final long[] issued = new long[BUFFERS];
-    private final FrameRing spare = new FrameRing(QUEUED_FRAMES + POOL_EXTRA_FRAMES);
+    private final GpuBufferSlice.MappedView[] views = new GpuBufferSlice.MappedView[BUFFERS];
+    private final Frame[] slots = new Frame[BUFFERS];
+    private final FrameRing written = new FrameRing(BUFFERS);
     private final FrameRing frames = new FrameRing(QUEUED_FRAMES);
     private final Thread writer;
     private long frameCount;
@@ -75,11 +85,11 @@ public final class GameCapture {
                     RenderSystem.getDevice()
                             .createBuffer(
                                     () -> "Recording capture",
-                                    GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST,
+                                    GpuBuffer.USAGE_MAP_READ
+                                            | GpuBuffer.USAGE_HINT_CLIENT_STORAGE
+                                            | GpuBuffer.USAGE_COPY_DST,
                                     size);
-        }
-        for (int i = 0; i < QUEUED_FRAMES + POOL_EXTRA_FRAMES; i++) {
-            this.spare.add(new Frame(new byte[(int) size]));
+            this.slots[i] = new Frame(i);
         }
         this.writer = new Thread(this::write, "Recording capture writer");
         this.writer.setDaemon(true);
@@ -279,21 +289,24 @@ public final class GameCapture {
         if (this.stopped) {
             return;
         }
+        for (Frame done = this.written.poll(); done != null; done = this.written.poll()) {
+            this.release(done.slot);
+        }
         for (int pass = 0; pass < BUFFERS; pass++) {
             int oldest = -1;
             for (int i = 0; i < BUFFERS; i++) {
-                if (this.states[i] != 0 && (oldest < 0 || this.issued[i] < this.issued[oldest])) {
+                if ((this.states[i] == COPYING || this.states[i] == COPIED) && (oldest < 0 || this.issued[i] < this.issued[oldest])) {
                     oldest = i;
                 }
             }
-            if (oldest < 0 || this.states[oldest] != 2) {
+            if (oldest < 0 || this.states[oldest] != COPIED) {
                 break;
             }
             this.hand(oldest);
         }
         int slot = -1;
         for (int i = 0; i < BUFFERS; i++) {
-            if (this.states[i] == 0) {
+            if (this.states[i] == FREE) {
                 slot = i;
                 break;
             }
@@ -307,7 +320,7 @@ public final class GameCapture {
         }
         this.pictureRate.presented(renderedGameMillis);
         final int index = slot;
-        this.states[index] = 1;
+        this.states[index] = COPYING;
         this.captionIds[index] = captionId;
         this.issued[index] = this.frameCount;
         RenderSystem.getDevice()
@@ -318,35 +331,42 @@ public final class GameCapture {
                         0L,
                         () -> {
                             synchronized (this) {
-                                this.states[index] = 2;
+                                this.states[index] = COPIED;
                             }
                         },
                         0);
     }
 
+    /** The writer reads the mapped buffer itself, so the buffer stays mapped until the picture is written. */
     private void hand(final int index) {
-        final Frame frame = this.spare.poll();
+        final Frame frame = this.slots[index];
         final long start = System.nanoTime();
-        try (GpuBufferSlice.MappedView view = this.buffers[index].map(true, false)) {
-            view.data().get(0, frame.bytes);
-        }
+        this.views[index] = this.buffers[index].map(true, false);
         final long took = System.nanoTime() - start;
         this.readbacks++;
         this.readbackNanosTotal += took;
         this.readbackNanosMax = Math.max(this.readbackNanosMax, took);
+        frame.pixels = this.views[index].data();
         frame.captionId = this.captionIds[index];
+        this.states[index] = WRITING;
         try {
-            if (!this.frames.offer(frame, WRITER_WAIT_SECONDS, TimeUnit.SECONDS)) {
-                this.spare.add(frame);
-                this.dropped++;
-                this.fail("The recording video writer stopped accepting frames.");
+            if (this.frames.offer(frame, WRITER_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                return;
             }
+            this.dropped++;
+            this.fail("The recording video writer stopped accepting frames.");
         } catch (InterruptedException exception) {
-            this.spare.add(frame);
             Thread.currentThread().interrupt();
             this.fail("Interrupted while waiting for the recording video writer.");
         }
-        this.states[index] = 0;
+        this.release(index);
+    }
+
+    private void release(final int index) {
+        this.slots[index].pixels = null;
+        this.views[index].close();
+        this.views[index] = null;
+        this.states[index] = FREE;
     }
 
     /** Empty for a recording of the screen, which does not see the game's pictures one by one. */
@@ -393,12 +413,12 @@ public final class GameCapture {
 
     private void write() {
         final long periodNanos = 1_000_000_000L / this.clock.framesPerSecond();
-        try (OutputStream out = new FileOutputStream(VIDEO.toFile());
+        try (FileChannel out = FileChannel.open(VIDEO, StandardOpenOption.WRITE);
                 OutputStream captionOut =
                         CAPTIONS == null
                                 ? OutputStream.nullOutputStream()
                                 : new FileOutputStream(CAPTIONS.toFile())) {
-            writeFrames(this.frames, this.spare, out, captionOut, periodNanos, this::slotWritten);
+            writeFrames(this.frames, this.written, out, captionOut, periodNanos, this::slotWritten);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
         } catch (IOException exception) {
@@ -416,8 +436,8 @@ public final class GameCapture {
 
     static void writeFrames(
             final FrameRing frames,
-            final FrameRing spare,
-            final OutputStream out,
+            final FrameRing written,
+            final WritableByteChannel out,
             final OutputStream captionOut,
             final long periodNanos,
             final Runnable onSlotWritten)
@@ -429,11 +449,13 @@ public final class GameCapture {
                 continue;
             }
             try {
-                out.write(frame.bytes);
+                while (frame.pixels.hasRemaining()) {
+                    out.write(frame.pixels);
+                }
                 captions.append(frame.captionId);
                 onSlotWritten.run();
             } finally {
-                spare.add(frame);
+                written.add(frame);
             }
         }
     }
@@ -479,11 +501,12 @@ public final class GameCapture {
     }
 
     static final class Frame {
-        final byte[] bytes;
+        final int slot;
+        ByteBuffer pixels;
         int captionId;
 
-        Frame(final byte[] bytes) {
-            this.bytes = bytes;
+        Frame(final int slot) {
+            this.slot = slot;
         }
     }
 
