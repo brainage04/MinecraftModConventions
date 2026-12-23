@@ -12,8 +12,7 @@ import java.security.ProtectionDomain;
  * Runs inside the GameTest server's JVM, from a JAR that holds only this class, so it uses nothing but the JDK.
  *
  * <p>{@code MinecraftServer.forceSynchronousWrites} returns true and {@code GameTestServer} keeps that, so the server
- * waits for the disk twice per chunk when it saves the world that the next run deletes. Fabric turns the same writes off
- * for the servers of client GameTests ({@code sync-chunk-writes} in its {@code DedicatedServerImplUtil}).
+ * waits for the disk twice per chunk when it saves the world that the next run deletes.
  */
 public final class TestServerAgent implements ClassFileTransformer {
     static final String TARGET = "net/minecraft/gametest/framework/GameTestServer";

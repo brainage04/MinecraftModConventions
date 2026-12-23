@@ -62,7 +62,6 @@ public abstract class WriteTestServerAgentTask extends DefaultTask {
         });
     }
 
-    /** Loads the agent into the development GameTest server that the Loom task {@code runName} starts. */
     public static void loadIntoDevelopmentRun(Project project, String runName) {
         TaskProvider<WriteTestServerAgentTask> agent = agent(project);
         project.getTasks().withType(JavaExec.class).matching(run -> run.getName().equals(runName)).configureEach(run -> {
@@ -71,7 +70,6 @@ public abstract class WriteTestServerAgentTask extends DefaultTask {
         });
     }
 
-    /** Loads the agent into the production GameTest server that {@code run} starts. */
     public static <T extends Task> void loadIntoProductionRun(
             Project project,
             TaskProvider<T> run,
