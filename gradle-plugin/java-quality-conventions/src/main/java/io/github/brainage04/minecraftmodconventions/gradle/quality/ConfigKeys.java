@@ -285,6 +285,9 @@ public final class ConfigKeys {
             return tokens.get(index + 1).is("+") ? Optional.empty() : Optional.of(tokens.get(index).text());
         }
         boolean qualified = tokens.get(index + 1).is(".");
+        if (tokens.get(index + (qualified ? 3 : 1)).is("+")) {
+            return Optional.empty();
+        }
         if (qualified) {
             return Optional.ofNullable(constants.get(tokens.get(index).text() + "." + tokens.get(index + 2).text()));
         }

@@ -410,7 +410,7 @@ class ConfigKeysTest {
 
     @Test
     void aSerializedNameThatCannotBeReadFails() {
-        for (String name : List.of("Other.KEY", "\"auto\" + SUFFIX", "JOINED")) {
+        for (String name : List.of("Other.KEY", "\"auto\" + SUFFIX", "SUFFIX + SUFFIX", "JOINED")) {
             assertThrows(IllegalArgumentException.class, () -> ConfigKeys.read(List.of("""
                     final class ExampleConfig {
                         private static final String SUFFIX = "_accept";

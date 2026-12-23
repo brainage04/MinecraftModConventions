@@ -206,7 +206,8 @@ def inputs(command: str, repo: Path) -> str:
     """Everything that decides the result: the command, and the files of the mod and of each folder beside it."""
     folders = [repo, *sorted(path for path in repo.parent.iterdir() if (path / ".git").exists() and path != repo)]
     states = [f"{folder.name} {git(folder, 'rev-parse', 'HEAD^{tree}')} {git(folder, 'diff', 'HEAD')}" for folder in folders]
-    return hashlib.sha256("\n".join([command, *states]).encode()).hexdigest()
+    names = sorted(path.name for path in repo.parent.iterdir() if path.is_dir())
+    return hashlib.sha256("\n".join([command, *names, *states]).encode()).hexdigest()
 
 
 def sweep_mod(name: str, args: argparse.Namespace, manifest: dict[str, Any], settings: dict[str, Any]) -> tuple[str, str]:
