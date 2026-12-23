@@ -67,6 +67,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     static final String VIDEO_ENCODER_ENV = "GTR_RECORDING_VIDEO_ENCODER";
 
+    private static final String CARD_ENCODER = "h264_nvenc";
+    private static final String CPU_ENCODER = "libx264";
+
     static final String TEAR_CHECK_ENV = "GTR_RECORDING_TEAR_CHECK";
 
     static final String FLIPBOOK_ENV = "GTR_RECORDING_FLIPBOOK";
@@ -133,7 +136,13 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         String xvfbScreen = env(ClientGameTestOptions.RECORDER_SCREEN_ENV, ClientGameTestOptions.DEFAULT_RECORDER_SCREEN);
         double prePadding = parsePadding(env("GTR_RECORDING_PRE_PADDING_SECONDS", "0.5"));
         double postPadding = parsePadding(env("GTR_RECORDING_POST_PADDING_SECONDS", "0.5"));
-        String videoEncoderName = env(VIDEO_ENCODER_ENV, "libx264");
+        String videoEncoderName = env(VIDEO_ENCODER_ENV, "");
+        if (videoEncoderName.isEmpty()) {
+            videoEncoderName = gameCapture && !gpuDisplayRequest.isBlank()
+                    && runCommand(encoderProbeCommand(videoEncoder(CARD_ENCODER)), Map.of(), true).status() == 0
+                    ? CARD_ENCODER : CPU_ENCODER;
+        }
+        getLogger().lifecycle("Compressing the capture with {}.", videoEncoderName);
         List<String> videoEncoder = videoEncoder(videoEncoderName);
         boolean failOnTornFrames = failsOnTornFrames(env(TEAR_CHECK_ENV, "fail"));
         Double minUniqueFps = EffectiveFrameRate.parseMinUniqueFps(env(EffectiveFrameRate.MIN_UNIQUE_FPS_ENV, ""));
@@ -707,7 +716,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return switch (name) {
             case "libx264" -> List.of(
                     "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-crf", "18", "-pix_fmt", "yuv420p");
-            case "h264_nvenc" -> List.of("-c:v", "h264_nvenc", "-preset", "p4", "-rc", "constqp", "-qp", "18");
+            case "h264_nvenc" -> List.of("-c:v", "h264_nvenc", "-preset", "p4", "-rc", "constqp", "-qp", "18",
+                    "-bf", "0");
             default -> throw new GradleException(VIDEO_ENCODER_ENV + " must be libx264 or h264_nvenc, not " + name);
         };
     }
