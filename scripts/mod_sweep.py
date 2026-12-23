@@ -9,8 +9,11 @@ The mods are every repo that github_fleet.py finds. For each it makes a fresh cl
 2. sets the conventions version and the baseline versions of mod-fleet.json
 3. copies the template's shared files, except those in conventions-exceptions.json, and stops at a workflow that the mod
    wrote itself but does not list there
-4. commits, then builds and runs every GameTest
-5. with --land, pushes the commit to the default branch, if that branch has not moved
+4. stops at a job that calls a shared workflow with an input or secret that the workflow lacks, or without a required one
+5. commits, then builds and runs every GameTest
+6. with --land, pushes the commit to the default branch, if that branch has not moved
+
+VERSION is the version of the checkout that this script is in, because the shared workflows are read from there.
 
 --plan is a JSON object such as {"Telekinesis": {"merge": ["feat/json-settings"]}}. "siblings" there lists folders to
 copy beside the mod, for a library that is not on GitHub, and "skip" leaves a repo out. A mod's own "command" and
@@ -44,6 +47,7 @@ from mod_fleet import DEFAULT_MANIFEST, load_json, parse_properties
 GITHUB = "https://github.com/"
 DEFAULT_COMMAND = "./gradlew --no-daemon --console=plain build runAllGameTests"
 DEFAULT_MEMORY = "7G"
+OWN_PROPERTIES = Path(__file__).resolve().parents[1] / "gradle.properties"
 DEFAULT_JOBS = 8
 VERSION = re.compile(r"\d+\.\d+\.\d+")
 # Only for a mod on the baseline's Minecraft version.
@@ -286,6 +290,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
+    own_version = parse_properties(OWN_PROPERTIES.read_text(encoding="utf-8"))["mod_version"]
+    if args.version != own_version:
+        print(f"this checkout is version {own_version}: run the script from the checkout of {args.version}", file=sys.stderr)
+        return 2
     args.work = args.work.resolve()
     manifest = load_json(args.manifest)
     plan = load_json(args.plan) if args.plan else {}

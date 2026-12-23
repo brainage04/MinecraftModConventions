@@ -16,8 +16,8 @@ CURSEFORGE.md), and no docs/ page that is a moved notice (at most 3 lines of tex
 headings and link targets, one saying has moved, moved to, now lives at, was renamed, replaced by or see instead).
 CHANGELOG.md is exempt.
 
-Always: every job that calls a reusable workflow of MinecraftModConventions passes only inputs and secrets that this
-workflow defines, and all required ones. The definitions are the ones beside this script, so run the script from the
+Always: every job that calls a reusable workflow of MinecraftModConventions or of the repository itself passes only
+inputs and secrets that this workflow defines, and all required ones. The shared definitions are the ones beside this script, so run the script from the
 version that the repository pins, as reusable-mod-build.yml does. All calls pin one version.
 
 With --template: the workflow files, the Gradle wrapper, LICENSE, .editorconfig, .gitattributes and
@@ -62,9 +62,9 @@ SETTING_LINE = re.compile(rf"[ \t\f]*(?P<key>{'|'.join(map(re.escape, SHARED_SET
 WORKFLOWS = (".github/workflows/build.yml", ".github/workflows/release.yml")
 WORKFLOW_DIRECTORY = ".github/workflows"
 OWN_WORKFLOWS = Path(__file__).resolve().parents[1] / WORKFLOW_DIRECTORY
-YAML_KEY = re.compile(r"""^["']?([\w.-]+)["']?:(?:\s+(.*))?$""")
+YAML_KEY = re.compile(r"""^["']?([\w.-]+)["']?\s*:(?:\s+(.*))?$""")
 YAML_COMMENT = re.compile(r"(?:^|\s+)#.*$")
-WORKFLOW_CALL = re.compile(r"brainage04/MinecraftModConventions/\.github/workflows/([^@/\s]+)@(\S+)")
+WORKFLOW_CALL = re.compile(r"(?:\./|brainage04/MinecraftModConventions/)\.github/workflows/([^@/\s]+)(?:@(\S+))?")
 LOCAL_LIST = re.compile(r"^(to-?do|notes?)([-_. ].*)?\.(md|txt|markdown)$", re.IGNORECASE)
 HISTORY_WORDS = frozenset((
     "migration", "migrations", "migrate", "migrating", "moved", "renamed", "history", "tombstone", "replaces",
@@ -162,7 +162,7 @@ def differences(repo: Path, template: Path) -> list[str]:
 
 def yaml_block(lines: list[str]) -> dict[str, tuple[str, list[str]]]:
     """Each key of a block mapping with its value on the line and the lines below it. Self-hosted runners have no YAML
-    parser, and this is all that a workflow call needs."""
+    parser, and this is all that a workflow call needs. Raises ValueError for an entry that it cannot read."""
     entries: dict[str, tuple[str, list[str]]] = {}
     indent = None
     below: list[str] = []
@@ -176,8 +176,10 @@ def yaml_block(lines: list[str]) -> dict[str, tuple[str, list[str]]]:
         if key:
             below = []
             entries[key[1]] = (YAML_COMMENT.sub("", key[2] or "").strip("\"'"), below)
-        else:
+        elif depth > indent or text.startswith("-"):
             below.append(line)
+        else:
+            raise ValueError(f"cannot read the line: {text}")
     return entries
 
 
@@ -214,22 +216,28 @@ def workflow_call_problems(repo: Path) -> list[str]:
         relative = path.relative_to(repo)
         lines = path.read_text(encoding="utf-8").splitlines()
         read = 0
-        for name, (_, body) in yaml_below(lines, "jobs").items():
-            job = yaml_block(body)
-            call = WORKFLOW_CALL.fullmatch(job.get("uses", ("",))[0])
-            if not call:
-                continue
-            read += 1
-            pins.add(call[2])
-            definition = OWN_WORKFLOWS / call[1]
-            if not definition.is_file():
-                problems.append(f"{relative} job {name} calls {call[1]}, which does not exist")
-                continue
-            found = call_problems(job, definition.read_text(encoding="utf-8").splitlines())
-            problems += [f"{relative} job {name} ({call[1]}) {problem}" for problem in found]
-        written = sum(bool(WORKFLOW_CALL.search(line)) for line in lines if not line.lstrip().startswith("#"))
+        try:
+            for name, (_, body) in yaml_below(lines, "jobs").items():
+                job = yaml_block(body)
+                call = WORKFLOW_CALL.fullmatch(job.get("uses", ("",))[0])
+                if not call:
+                    continue
+                read += 1
+                workflow, pin = call.groups()
+                if pin:
+                    pins.add(pin)
+                definition = (OWN_WORKFLOWS if pin else repo / WORKFLOW_DIRECTORY) / workflow
+                if not definition.is_file():
+                    problems.append(f"{relative} job {name} calls {workflow}, which does not exist")
+                    continue
+                found = call_problems(job, definition.read_text(encoding="utf-8").splitlines())
+                problems += [f"{relative} job {name} ({workflow}) {problem}" for problem in found]
+        except ValueError as error:
+            problems.append(f"{relative}: this check {error}")
+            continue
+        written = sum(bool(WORKFLOW_CALL.search(line)) for line in lines if line.lstrip(" -").startswith("uses"))
         if written != read:
-            problems.append(f"{relative} calls {written} shared workflows and this check could read {read}: write each as a job's own uses: line")
+            problems.append(f"{relative} calls {written} workflows and this check could read {read}: write each as a job's own uses: line")
     if len(pins) > 1:
         problems.append(f"{WORKFLOW_DIRECTORY} pins several MinecraftModConventions versions: {', '.join(sorted(pins))}")
     return problems

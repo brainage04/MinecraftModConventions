@@ -15,7 +15,7 @@ def write(root: Path, files: dict[str, str]) -> None:
         path.write_text(text, encoding="utf-8")
 
 
-TEMPLATE_FILES = {relative: f"template {relative}" for relative in conventions_check.KEEP_IDENTICAL + conventions_check.WORKFLOWS}
+TEMPLATE_FILES = {relative: f"# template {relative}" for relative in conventions_check.KEEP_IDENTICAL + conventions_check.WORKFLOWS}
 
 
 class DescriptionTest(unittest.TestCase):
@@ -213,6 +213,27 @@ jobs:
         body = self.CALL.split("    with:\n")[-1].split("    secrets:")[0]
         self.assertTrue(any("has with: on one line" in problem for problem in self.problems(("    with:\n" + body, "    with: {project_slug: mod}\n"))))
 
+    def test_an_input_with_a_space_before_its_colon_is_read(self) -> None:
+        found = self.problems(("project_id: 1", "project_id : 1\n      project_slug : mod"))
+        self.assertEqual([problem.split(") ")[1] for problem in found], ["passes the input project_slug, which the workflow does not define"])
+
+    def test_an_entry_that_the_check_cannot_read_fails(self) -> None:
+        self.assertIn("cannot read the line: ? project_slug", self.problems(("project_id: 1", "project_id: 1\n      ? project_slug"))[0])
+
+    def test_a_call_in_the_repository_itself_is_checked_against_its_own_workflow(self) -> None:
+        shared = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"
+        own = "on:\n  workflow_call:\n    inputs:\n      artifact_file:\n        required: true\n    secrets:\n      token:\n        required: true\n"
+        found = self.problems((shared, "./.github/workflows/own.yml"), own=own)
+        self.assertEqual(
+            [problem.split("(own.yml) ")[1] for problem in found],
+            [
+                "passes the input release_body, which the workflow does not define",
+                "passes the input project_id, which the workflow does not define",
+                "passes the secret curseforge_token, which the workflow does not define",
+                "lacks the required secret token",
+            ],
+        )
+
     def test_two_pinned_versions_fail(self) -> None:
         self.assertIn("pins several MinecraftModConventions versions: v1, v2", self.problems(second=self.CALL.replace("@v1", "@v2"))[0])
 
@@ -241,7 +262,7 @@ class DifferencesTest(unittest.TestCase):
             template, repo = Path(a), Path(b)
             write(template, TEMPLATE_FILES)
             write(repo, TEMPLATE_FILES)
-            write(repo, {".github/workflows/release.yml": "own", "LICENSE": "own", "todo.md": ""})
+            write(repo, {".github/workflows/release.yml": "# own", "LICENSE": "own", "todo.md": ""})
             problems = conventions_check.check(
                 repo, "Mod", template, {"Mod": {".github/workflows/release.yml": "own release flow"}}
             )
