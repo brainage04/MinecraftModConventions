@@ -13,6 +13,7 @@
     "ChatComponentAccessor",
     "ClientAdvancementsMixin",
     "ClientGameTestInputMixin",
+    "ClientLevelAccessor",
     "ClientPacketListenerMixin",
     "ContainerScreenAccessor",
     "PlayerInfoAccessor",

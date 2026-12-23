@@ -1,25 +1,30 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 
 class ClientGameTestSpeedTest {
-    @ParameterizedTest
-    @CsvSource({
-        "true, false, false, 100, true",
-        "true, false, false, 20, false",
-        "true, true, false, 100, false",
-        "true, false, true, 100, false",
-        "false, false, false, 100, false"
-    })
-    void onlyAPlainClientGameTestChangesSpeed(
-            boolean clientGameTest, boolean film, boolean vanillaServer, int ticksPerSecond, boolean expected) {
-        assertEquals(
-                expected,
-                ClientGameTestSpeed.changesSpeed(clientGameTest, film, vanillaServer, ticksPerSecond));
+    @Test
+    void onlyAPlainClientGameTestChangesSpeed() {
+        assertTrue(ClientGameTestSpeed.changesSpeed(true, false, false, 100));
+        assertFalse(ClientGameTestSpeed.changesSpeed(true, false, false, 20), "normal speed");
+        assertFalse(ClientGameTestSpeed.changesSpeed(true, true, false, 100), "a film");
+        assertFalse(ClientGameTestSpeed.changesSpeed(true, false, true, 100), "against the vanilla server");
+        assertFalse(ClientGameTestSpeed.changesSpeed(false, false, false, 100), "outside a client GameTest");
+    }
+
+    @Test
+    void theClockLosesNoTimeToShortFramesOrAChangeOfSpeed() {
+        ClientGameTestSpeed.Clock clock = new ClientGameTestSpeed.Clock();
+        long start = clock.advance(1_000, 20);
+        for (long now = 1_001; now <= 1_100; now++) {
+            clock.advance(now, 30);
+        }
+        assertEquals(150, clock.advance(1_100, 30) - start);
+        assertEquals(250, clock.advance(1_200, 20) - start);
     }
 
     @Test

@@ -8,9 +8,22 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 @Mixin(Minecraft.class)
 abstract class FastTestMinecraftMixin {
+    @ModifyArg(
+            method = "runTick",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target =
+                                    "Lnet/minecraft/client/DeltaTracker$Timer;advanceGameTime(J)I"),
+            index = 0)
+    private long runTick$advanceGameTime(final long realMillis) {
+        return ClientGameTestSpeed.startFrame(realMillis);
+    }
+
     @ModifyExpressionValue(
             method = "renderFrame",
             at =

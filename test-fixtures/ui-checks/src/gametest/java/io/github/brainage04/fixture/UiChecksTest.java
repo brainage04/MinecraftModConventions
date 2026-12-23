@@ -55,6 +55,9 @@ public final class UiChecksTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (FastTest.isSelected()) {
+            return;
+        }
         rows();
         gaps();
         rightButtons();

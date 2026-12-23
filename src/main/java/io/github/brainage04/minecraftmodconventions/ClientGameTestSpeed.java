@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import io.github.brainage04.minecraftmodconventions.mixin.ClientLevelAccessor;
 import java.util.concurrent.ForkJoinPool;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
@@ -32,7 +33,7 @@ public final class ClientGameTestSpeed {
             TICKS_PER_SECOND);
 
     private static volatile boolean fast;
-    private static volatile Clock clock = new Clock(0L, 0L);
+    private static final Clock CLOCK = new Clock();
 
     private static final long WORLD_DRAW_INTERVAL_MILLIS = 200L;
 
@@ -47,6 +48,10 @@ public final class ClientGameTestSpeed {
         return clientGameTest && !film && !vanillaServer && ticksPerSecond != SharedConstants.TICKS_PER_SECOND;
     }
 
+    public static boolean isFast() {
+        return fast;
+    }
+
     static boolean isActive() {
         return ACTIVE;
     }
@@ -54,12 +59,13 @@ public final class ClientGameTestSpeed {
     /**
      * Called on the render thread as each frame starts. A test's tick limit on loading a world or its chunks counts on
      * normal ticks, so those stay at 20 per second.
+     *
+     * @return the time that the game's tick timer goes by
      */
-    public static void startFrame(final long realMillis) {
+    public static long startFrame(final long realMillis) {
         if (!ACTIVE) {
-            return;
+            return realMillis;
         }
-        clock = new Clock(realMillis, gameTime(realMillis));
         final Minecraft client = Minecraft.getInstance();
         fast =
                 client.level != null
@@ -68,22 +74,10 @@ public final class ClientGameTestSpeed {
                         && client.player.connection.hasClientLoaded()
                         && Util.backgroundExecutor().service() instanceof ForkJoinPool workers
                         && workers.isQuiescent()
+                        && ((ClientLevelAccessor) client.level).getLightUpdateQueue().isEmpty()
                         && client.levelRenderer.hasRenderedAllSections()
                         && FilmChunks.isWholeViewLoaded(client);
-    }
-
-    static long gameTimeMillis(final long realMillis) {
-        if (!ACTIVE) {
-            return realMillis;
-        }
-        return gameTime(realMillis) / SharedConstants.TICKS_PER_SECOND;
-    }
-
-    private static long gameTime(final long realMillis) {
-        final Clock frame = clock;
-        return frame.gameTime
-                + (realMillis - frame.realMillis)
-                        * (fast ? TICKS_PER_SECOND : SharedConstants.TICKS_PER_SECOND);
+        return CLOCK.advance(realMillis, fast ? TICKS_PER_SECOND : SharedConstants.TICKS_PER_SECOND);
     }
 
     public static long serverTickNanos(final long normalNanos) {
@@ -101,7 +95,7 @@ public final class ClientGameTestSpeed {
         gameLoopFrame = drawing;
     }
 
-    /** The game loop draws the world 5 times a second at most. A screenshot always draws it. */
+    /** The game loop draws the world 5 times a second at most. Fabric draws a screenshot outside the game loop. */
     public static boolean drawsWorld() {
         if (!fast || !gameLoopFrame) {
             return true;
@@ -114,6 +108,16 @@ public final class ClientGameTestSpeed {
         return true;
     }
 
-    /** {@code gameTime} is in 1/20 ms, so that no frame rounds its share away. */
-    private record Clock(long realMillis, long gameTime) {}
+    static final class Clock {
+        private long realMillis;
+
+        /** In 1/20 ms, so that no frame rounds its share away. */
+        private long gameTime;
+
+        long advance(final long nowMillis, final int ticksPerSecond) {
+            this.gameTime += (nowMillis - this.realMillis) * ticksPerSecond;
+            this.realMillis = nowMillis;
+            return this.gameTime / SharedConstants.TICKS_PER_SECOND;
+        }
+    }
 }

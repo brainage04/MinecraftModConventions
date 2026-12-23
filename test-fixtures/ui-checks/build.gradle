@@ -29,6 +29,11 @@ java {
     sourceCompatibility = JavaVersion.VERSION_25
     targetCompatibility = JavaVersion.VERSION_25
 }
+if (providers.gradleProperty('fastTest').isPresent()) {
+    loom.runs.named('clientGameTest') {
+        vmArg '-Dminecraftmodconventions.clientGameTestTicksPerSecond=100'
+    }
+}
 clientGameTestRecorder {
     film = false
 }
