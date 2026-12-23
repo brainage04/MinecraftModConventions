@@ -28,6 +28,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -929,13 +930,20 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return command;
     }
 
-    /** Whether the last picture at or before {@code start} is a keyframe, from ffprobe's {@code pts_time,flags} lines. */
-    static boolean startsOnKeyframe(String pictures, double start) {
-        return pictures.lines().map(line -> line.split(","))
-                .filter(fields -> Double.parseDouble(fields[0]) <= start)
-                .reduce((_, later) -> later)
-                .map(fields -> fields[1].indexOf(KEYFRAME_FLAG) >= 0)
-                .orElse(false);
+    /** The pictures from {@code start} up to, not including, {@code end}, as indices into the capture. */
+    record Window(int start, int end, boolean startsOnKeyframe) {
+        /** From the last picture at or before {@code from} to the first at or after {@code to}, or null. */
+        static Window of(List<Double> seconds, BitSet keyframes, double from, double to) {
+            int start = -1;
+            int end = 0;
+            while (end < seconds.size() && seconds.get(end) < to) {
+                if (seconds.get(end) <= from) {
+                    start = end;
+                }
+                end++;
+            }
+            return start < 0 || end == seconds.size() ? null : new Window(start, end, keyframes.get(start));
+        }
     }
 
     /** Cuts whole pictures out of a game capture without compressing them again. {@code start} is a keyframe's time. */
@@ -1407,8 +1415,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                         "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", raw.getAbsolutePath())
                 : List.of("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
                         "-show_entries", "frame=best_effort_timestamp_time", "-of", "csv=p=0", raw.getAbsolutePath()));
-        double selectedStart = Double.NaN;
-        double selectedEnd = Double.NaN;
         double previous = Double.NaN;
         double largestGap = 0;
         double firstTickFrame = Double.NaN;
@@ -1416,9 +1422,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         double lastTickFrame = Double.NaN;
         double afterLastTickFrame = Double.NaN;
         List<Double> rawFrameSeconds = new ArrayList<>();
-        long frameIndex = 0;
-        long startIndex = -1;
-        long endIndex = -1;
+        BitSet keyframes = new BitSet();
         for (var lines = probe.output().lines().iterator(); lines.hasNext();) {
             String line = lines.next();
             int comma = line.indexOf(',');
@@ -1427,6 +1431,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 continue;
             }
             double pts = Double.parseDouble(timestamp);
+            keyframes.set(rawFrameSeconds.size(), comma >= 0 && line.indexOf(KEYFRAME_FLAG, comma) >= 0);
             rawFrameSeconds.add(pts);
             if (pts <= firstTick) {
                 beforeFirstTickFrame = firstTickFrame;
@@ -1442,26 +1447,22 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 largestGap = Math.max(largestGap, pts - previous);
             }
             previous = pts;
-            if (pts <= requestedStart) {
-                selectedStart = pts;
-                startIndex = frameIndex;
-            }
-            if (pts >= requestedEnd && Double.isNaN(selectedEnd)) {
-                selectedEnd = pts;
-                endIndex = frameIndex;
-            }
-            frameIndex++;
         }
-        if (Double.isNaN(selectedStart) || Double.isNaN(selectedEnd) || selectedEnd <= selectedStart) {
+        Window window = Window.of(rawFrameSeconds, keyframes, requestedStart, requestedEnd);
+        if (window == null) {
             throw new GradleException("Raw capture does not cover requested actual-world boundaries and padding.");
         }
+        int startIndex = window.start();
+        int endIndex = window.end();
+        double selectedStart = rawFrameSeconds.get(startIndex);
+        double selectedEnd = rawFrameSeconds.get(endIndex);
         File frameTimes = new File(output.getParentFile(), output.getName() + "-raw-frame-times.csv");
         try {
             Files.writeString(frameTimes.toPath(), probe.output(), StandardCharsets.UTF_8);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
-        boolean copied = gameCapture && startsOnKeyframe(probe.output(), requestedStart);
+        boolean copied = gameCapture && window.startsOnKeyframe();
         String start = String.format(Locale.ROOT, "%.6f", selectedStart);
         String end = String.format(Locale.ROOT, "%.6f", selectedEnd);
         List<Integer> torn = tornFramesToReplace(cardDisplay, startIndex, endIndex, () -> tornFrames(raw));
