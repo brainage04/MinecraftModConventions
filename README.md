@@ -877,7 +877,7 @@ Every line is one JSON object with `tick`, `client_tick`, `time_millis` (epoch m
 | `cursor` | every frame that draws the arrow | `x`, `y` (the arrow's tip in video pixels, before it is rounded to a whole pixel) |
 | `craft` | `ClientGameTestCrafting.fillGrid` presses the right button | `cells` (the grid slots, 1 to 9, the press fills), `drag` (`true` when one drag fills them all) |
 | `server` | every frame for which the performance overlay is read | `tps` (the overlay's ticks per second), `tick_rate` (the rate `/tick rate` set, 20 by default), `tps` is `null` while the server is paused, and both are for a server outside the game's own process |
-| `view` | every frame with a world on screen | `yaw`, `pitch` of the main camera and `travel` (its position changed) |
+| `view` | every frame with a world on screen | `yaw`, `pitch` of the main camera and `travel` (it moved far enough to shift the picture) |
 
 - **Keys.** `down`, `press` and `release` hold key names such as `key.keyboard.w` and `key.mouse.left`, in the order they arrived. They come from the same call as the [input overlay](#input-overlay)'s press queue (`InputOverlay.onKey`), so a test's presses and a player's look the same. `press` lists every press since the previous tick, and `press_while_down` the ones that found the key already down: `"press":["key.mouse.left"],"press_while_down":["key.mouse.left"]` is a press of a button that was never released. A key repeat is not a press, and a release of a key that is not down is not an event. `press`, `press_while_down`, `release` and `caption` are left out when empty.
 - **Caption.** The current step's title, subtitle and detail joined by ` | `, as `showStep` set them.
