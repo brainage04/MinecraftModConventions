@@ -932,8 +932,26 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     /** The pictures from {@code start} up to, not including, {@code end}, as indices into the capture. */
     record Window(int start, int end, boolean startsOnKeyframe) {
+    }
+
+    record Pictures(List<Double> seconds, BitSet keyframes) {
+        /** Reads ffprobe's lines, a time and after a comma the packet's flags. */
+        static Pictures parse(String probe) {
+            Pictures pictures = new Pictures(new ArrayList<>(), new BitSet());
+            probe.lines().forEach(line -> {
+                int comma = line.indexOf(',');
+                String timestamp = (comma < 0 ? line : line.substring(0, comma)).strip();
+                if (timestamp.matches("[0-9]+(?:\\.[0-9]+)?")) {
+                    pictures.keyframes.set(pictures.seconds.size(),
+                            comma >= 0 && line.indexOf(KEYFRAME_FLAG, comma) >= 0);
+                    pictures.seconds.add(Double.parseDouble(timestamp));
+                }
+            });
+            return pictures;
+        }
+
         /** From the last picture at or before {@code from} to the first at or after {@code to}, or null. */
-        static Window of(List<Double> seconds, BitSet keyframes, double from, double to) {
+        Window window(double from, double to) {
             int start = -1;
             int end = 0;
             while (end < seconds.size() && seconds.get(end) < to) {
@@ -1421,18 +1439,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         double beforeFirstTickFrame = Double.NaN;
         double lastTickFrame = Double.NaN;
         double afterLastTickFrame = Double.NaN;
-        List<Double> rawFrameSeconds = new ArrayList<>();
-        BitSet keyframes = new BitSet();
-        for (var lines = probe.output().lines().iterator(); lines.hasNext();) {
-            String line = lines.next();
-            int comma = line.indexOf(',');
-            String timestamp = (comma < 0 ? line : line.substring(0, comma)).strip();
-            if (!timestamp.matches("[0-9]+(?:\\.[0-9]+)?")) {
-                continue;
-            }
-            double pts = Double.parseDouble(timestamp);
-            keyframes.set(rawFrameSeconds.size(), comma >= 0 && line.indexOf(KEYFRAME_FLAG, comma) >= 0);
-            rawFrameSeconds.add(pts);
+        Pictures pictures = Pictures.parse(probe.output());
+        List<Double> rawFrameSeconds = pictures.seconds();
+        for (double pts : rawFrameSeconds) {
             if (pts <= firstTick) {
                 beforeFirstTickFrame = firstTickFrame;
                 firstTickFrame = pts;
@@ -1448,7 +1457,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             }
             previous = pts;
         }
-        Window window = Window.of(rawFrameSeconds, keyframes, requestedStart, requestedEnd);
+        Window window = pictures.window(requestedStart, requestedEnd);
         if (window == null) {
             throw new GradleException("Raw capture does not cover requested actual-world boundaries and padding.");
         }

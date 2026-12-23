@@ -12,7 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -307,20 +306,20 @@ class RecordClientGameTestTaskTest {
 
     @Test
     void aFilmStartsOnThePictureBeforeTheRequestedTimeAndIsCopiedOnlyFromAKeyframe() {
-        List<Double> seconds = List.of(10.000, 10.017, 10.033, 10.050, 10.067);
-        BitSet keyframes = BitSet.valueOf(new long[] {0b01001});
+        RecordClientGameTestTask.Pictures pictures = RecordClientGameTestTask.Pictures.parse("""
+                10.000000,K__
+                10.017000,___
+                10.033000,_D_
+                10.050000,K_C
+                10.067000,___
+                """);
 
-        assertEquals(new RecordClientGameTestTask.Window(0, 4, true), window(seconds, keyframes, 10.010, 10.060));
-        assertEquals(new RecordClientGameTestTask.Window(1, 4, false), window(seconds, keyframes, 10.017, 10.060));
-        assertEquals(new RecordClientGameTestTask.Window(2, 3, false), window(seconds, keyframes, 10.040, 10.050));
-        assertEquals(new RecordClientGameTestTask.Window(3, 4, true), window(seconds, keyframes, 10.050, 10.060));
-        assertNull(window(seconds, keyframes, 9.0, 10.060));
-        assertNull(window(seconds, keyframes, 10.010, 11.0));
-    }
-
-    private static RecordClientGameTestTask.Window window(List<Double> seconds, BitSet keyframes, double from,
-            double to) {
-        return RecordClientGameTestTask.Window.of(seconds, keyframes, from, to);
+        assertEquals(new RecordClientGameTestTask.Window(0, 4, true), pictures.window(10.010, 10.060));
+        assertEquals(new RecordClientGameTestTask.Window(1, 4, false), pictures.window(10.017, 10.060));
+        assertEquals(new RecordClientGameTestTask.Window(2, 3, false), pictures.window(10.040, 10.050));
+        assertEquals(new RecordClientGameTestTask.Window(3, 4, true), pictures.window(10.050, 10.060));
+        assertNull(pictures.window(9.0, 10.060));
+        assertNull(pictures.window(10.010, 11.0));
     }
 
     private static List<String> pictures(String video) throws IOException, InterruptedException {
