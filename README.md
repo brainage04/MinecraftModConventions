@@ -544,7 +544,7 @@ A test can also show a table panel in the top-left corner, 5 pixels from the edg
 
 ### Faster client GameTests
 
-`-Dminecraftmodconventions.clientGameTestTicksPerSecond=100` in `productionGameTests.clientJvmArgs` runs the client and its server at up to 100 ticks per second. Each tick stays one step of the test, and `ClientGameTestWaits.holdFor` waits the same number of ticks. A recording and a film rehearsal ignore it. Leave it out for a mod whose tests measure a rate or real time.
+`-Dminecraftmodconventions.clientGameTestTicksPerSecond=100` in `productionGameTests.clientJvmArgs` runs the client and its server at up to 100 ticks per second. Each tick stays one step of the test, and `ClientGameTestWaits.holdFor` waits the same number of ticks. A recording, a film rehearsal and the vanilla server run ignore it. Leave it out for a mod whose tests measure a rate or real time.
 
 ### Film profile
 

@@ -4,9 +4,7 @@ import java.util.concurrent.ForkJoinPool;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
-import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.util.Util;
-import net.minecraft.world.level.ChunkPos;
 
 /**
  * Runs a client GameTest faster than 20 ticks per second. The client and the server both keep one tick per step, so a
@@ -17,7 +15,8 @@ public final class ClientGameTestSpeed {
             "minecraftmodconventions.clientGameTestTicksPerSecond";
 
     private static final int TICKS_PER_SECOND =
-            Integer.getInteger(TICKS_PER_SECOND_PROPERTY, SharedConstants.TICKS_PER_SECOND);
+            Integer.parseInt(System.getProperty(
+                    TICKS_PER_SECOND_PROPERTY, Integer.toString(SharedConstants.TICKS_PER_SECOND)));
 
     static {
         if (TICKS_PER_SECOND <= 0) {
@@ -26,10 +25,11 @@ public final class ClientGameTestSpeed {
         }
     }
 
-    private static final boolean ACTIVE =
-            GameTestRecorderEnvironment.isEnabled()
-                    && !GameTestRecorderEnvironment.isFilm()
-                    && TICKS_PER_SECOND != SharedConstants.TICKS_PER_SECOND;
+    private static final boolean ACTIVE = changesSpeed(
+            GameTestRecorderEnvironment.isEnabled(),
+            GameTestRecorderEnvironment.isFilm(),
+            System.getenv(VanillaServerClientGameTests.SERVER_ENV) != null,
+            TICKS_PER_SECOND);
 
     private static volatile boolean fast;
     private static volatile Clock clock = new Clock(0L, 0L);
@@ -40,6 +40,16 @@ public final class ClientGameTestSpeed {
     private static long lastWorldDrawMillis;
 
     private ClientGameTestSpeed() {}
+
+    /** The vanilla server is a process of its own that keeps 20 ticks per second. */
+    static boolean changesSpeed(
+            final boolean clientGameTest, final boolean film, final boolean vanillaServer, final int ticksPerSecond) {
+        return clientGameTest && !film && !vanillaServer && ticksPerSecond != SharedConstants.TICKS_PER_SECOND;
+    }
+
+    static boolean isActive() {
+        return ACTIVE;
+    }
 
     /**
      * Called on the render thread as each frame starts. A test's tick limit on loading a world or its chunks counts on
@@ -59,22 +69,7 @@ public final class ClientGameTestSpeed {
                         && Util.backgroundExecutor().service() instanceof ForkJoinPool workers
                         && workers.isQuiescent()
                         && client.levelRenderer.hasRenderedAllSections()
-                        && chunksInViewLoaded(client);
-    }
-
-    private static boolean chunksInViewLoaded(final Minecraft client) {
-        final ChunkPos centre = client.player.chunkPosition();
-        final int distance = client.options.getEffectiveRenderDistance();
-        final int radius = distance + 1;
-        for (int x = -radius; x <= radius; x++) {
-            for (int z = -radius; z <= radius; z++) {
-                if (ChunkTrackingView.isInViewDistance(0, 0, distance, x, z)
-                        && !client.level.hasChunk(centre.x() + x, centre.z() + z)) {
-                    return false;
-                }
-            }
-        }
-        return true;
+                        && FilmChunks.isWholeViewLoaded(client);
     }
 
     static long gameTimeMillis(final long realMillis) {

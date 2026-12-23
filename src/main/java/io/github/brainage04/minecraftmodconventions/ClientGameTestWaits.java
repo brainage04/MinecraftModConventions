@@ -2,6 +2,7 @@ package io.github.brainage04.minecraftmodconventions;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
+import net.minecraft.SharedConstants;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.Util;
@@ -116,10 +117,19 @@ public final class ClientGameTestWaits {
         if (millis < 0) {
             throw new IllegalArgumentException("millis must not be negative: " + millis);
         }
+        if (ClientGameTestSpeed.isActive()) {
+            // Fabric drops the ticks a slow frame missed, so only counted ticks are the ticks of this hold.
+            context.waitTicks(holdTicks(millis));
+            return;
+        }
         long end = GameCapture.gameTimeMillis(Util.getMillis()) + millis;
         while (GameCapture.gameTimeMillis(Util.getMillis()) < end) {
             context.waitTick();
         }
+    }
+
+    static int holdTicks(long millis) {
+        return Math.toIntExact(Math.ceilDiv(millis, SharedConstants.MILLIS_PER_TICK));
     }
 
     static boolean chunkWindowLoaded(int centreChunkX, int centreChunkZ, int radius, ChunkLoaded loaded) {
