@@ -30,7 +30,6 @@ record FilmVersion(String mod, String version, String loader, String minecraft, 
                 .getMetadata();
     }
 
-    /** One line, or two when one would be wider than {@code mostWidth}. */
     List<OverlayLine> lines(ToIntFunction<String> textWidth, int mostWidth) {
         String modAndVersion = mod + " " + version;
         String game = loader + " " + minecraft;
