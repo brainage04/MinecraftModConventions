@@ -24,6 +24,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
     public static final String VANILLA_SERVER_CLIENT_GAMETEST_TASK = "runVanillaServerClientGameTest";
     public static final String GAMETEST_SOURCE_SET = "gametest";
     public static final String RECORDING_SOURCE_SET = "recording";
+    private static final String DEVELOPMENT_GAMETEST_TASK = "runGameTest";
     private static final String RUNTIME_LIBRARIES_CONFIGURATION = "productionGameTestRuntimeLibraries";
     private static final String GALLERY_TERRAIN_PROPERTY = "galleryTerrain";
     private static final String CLIENT_GAMETEST_ENABLED_PROPERTY = "minecraftmodconventions.clientGameTest";
@@ -63,6 +64,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
             settings.getEnableClientGameTests().set(modSide != ModSide.SERVER && developmentClientRun);
             settings.getEula().set(modSide != ModSide.SERVER && developmentClientRun);
         });
+        WriteTestServerAgentTask.loadIntoDevelopmentRun(project, DEVELOPMENT_GAMETEST_TASK);
     }
 
     private static void configureProductionGameTests(Project project, ProductionGameTestExtension extension) {
@@ -243,7 +245,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
             TaskProvider<PrepareProductionGameTestRunsTask> prepareRuns,
             Configuration runtimeLibraries
     ) {
-        return project.getTasks().register(
+        TaskProvider<ServerGameTestProductionRunTask> run = project.getTasks().register(
                 "runProductionServerGameTest",
                 ServerGameTestProductionRunTask.class,
                 task -> {
@@ -265,6 +267,8 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     }
                 }
         );
+        WriteTestServerAgentTask.loadIntoProductionRun(project, run, ServerGameTestProductionRunTask::getJvmArgs);
+        return run;
     }
 
     private static TaskProvider<Jar> registerProductionGameTestJar(Project project) {

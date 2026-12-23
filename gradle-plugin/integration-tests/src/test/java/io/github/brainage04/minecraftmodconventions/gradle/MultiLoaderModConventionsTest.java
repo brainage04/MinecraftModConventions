@@ -250,6 +250,7 @@ class MultiLoaderModConventionsTest {
         BuildResult result = runner(":neoforge:runProductionServerGameTest").buildAndFail();
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":neoforge:installProductionServer").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, result.task(":neoforge:writeTestServerAgent").getOutcome());
         assertEquals(TaskOutcome.FAILED, result.task(":neoforge:runProductionServerGameTest").getOutcome());
         String output = result.getOutput();
         assertTrue(output.contains("1 required tests failed"), output);
@@ -265,6 +266,35 @@ class MultiLoaderModConventionsTest {
                 "neoforge/build/run/productionServerGameTest/mod-under-test/fixturemod-neoforge-1.2.3.jar")));
         assertTrue(Files.isRegularFile(projectDir.resolve(
                 "neoforge/build/run/productionServerGameTest/logs/latest.log")));
+    }
+
+    @Test
+    void theDiskWaitIsOffOnlyInGameTestServersAndNeverInAReleasedJar() throws IOException {
+        writeFixture("both", """
+                gradle.projectsEvaluated {
+                    tasks.register('verifyTestServerAgent') {
+                        dependsOn 'collectReleaseArtifacts'
+                        doLast {
+                            def agent = { task -> task.jvmArgs instanceof Provider ? task.jvmArgs.get() : task.allJvmArgs }
+                            def loaded = [project(':fabric'), project(':neoforge')].collectMany { loader ->
+                                loader.tasks.matching { it.name.startsWith('run') && it.hasProperty('jvmArgs') }
+                                        .findAll { task -> agent(task).any { it.contains('test-server-agent') } }*.path
+                            }.toSet()
+                            assert loaded == [
+                                    ':fabric:runGameTest', ':fabric:runProductionServerGameTest',
+                                    ':neoforge:runGameTest', ':neoforge:runProductionServerGameTest'].toSet()
+                            assert project(':fabric').tasks.findByName('runServer') != null
+                            assert project(':neoforge').tasks.findByName('runServer') != null
+                            def jars = fileTree('build/libs').matching { include '*.jar' }.files
+                            assert jars.size() == 2
+                            jars.each { jar -> zipTree(jar).visit { assert !it.name.contains('TestServerAgent') } }
+                        }
+                    }
+                }
+                """);
+        writeNeoForgeMod();
+
+        assertEquals(TaskOutcome.SUCCESS, runGradle("verifyTestServerAgent").task(":verifyTestServerAgent").getOutcome());
     }
 
     @Test
