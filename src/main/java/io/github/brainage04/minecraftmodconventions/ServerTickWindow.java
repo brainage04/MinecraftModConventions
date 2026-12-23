@@ -77,6 +77,7 @@ final class ServerTickWindow {
         return nanos / 1_000_000.0;
     }
 
-    /** The tick rate, and the shortest, latest and longest tick of the last second. */
+    /** The tick rate, and the shortest, latest and longest tick of the last second, or three times the latest
+     * when none finished in it. */
     record Reading(double tps, double msptMin, double mspt, double msptMax) {}
 }

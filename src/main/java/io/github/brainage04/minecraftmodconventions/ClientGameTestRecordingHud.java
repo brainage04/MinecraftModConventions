@@ -30,6 +30,8 @@ public final class ClientGameTestRecordingHud {
     static final int MIN_COLUMN_GAP = 8;
     static final int NO_TABLE = 0;
     private static final int MAX_WIDTH = 360;
+    private static final int VERSION_LINE_MAX_WIDTH = 210;
+    private static FilmVersion filmVersion;
     private static List<String> widestCaption = List.of();
     // scripts/film_clock.py draws the stopwatch in the top left corner of the cut film: 16 pixels of panel.
     static final int BELOW_STOPWATCH = SCREEN_MARGIN + 16 + LINE_GAP;
@@ -75,6 +77,10 @@ public final class ClientGameTestRecordingHud {
         }
 
         HudElementRegistry.attachElementBefore(VanillaHudElements.SCOREBOARD, HUD_ID, ClientGameTestRecordingHud::render);
+        if (ClientGameTestRecordingSession.isEnabled()) {
+            filmVersion = FilmVersion.ofRunningGame();
+            ClientGameTestRecordingSession.describeFilm(filmVersion.evidence());
+        }
         registered = true;
     }
 
@@ -512,7 +518,11 @@ public final class ClientGameTestRecordingHud {
     private static void renderPerformance(
             GuiGraphicsExtractor graphics, Font font, Minecraft client, int captionBottom, int tableBottom) {
         boolean recording = ClientGameTestRecordingSession.isEnabled();
-        List<OverlayLine> lines = recording ? RecordingPerformance.sample(client) : List.of();
+        List<OverlayLine> lines = new ArrayList<>();
+        if (recording) {
+            lines.addAll(RecordingPerformance.sample(client));
+            lines.addAll(filmVersion.lines(font::width, VERSION_LINE_MAX_WIDTH));
+        }
         int width = RecordingPerformanceStats.WIDEST_READING.width(font::width);
         for (OverlayLine line : lines) {
             width = Math.max(width, line.width(font::width));

@@ -21,6 +21,7 @@ public final class ClientGameTestRecordingSession {
     private static final StringBuilder SOUND_TRACE = new StringBuilder("playUs,sound\n");
 
     private static final RecordingPerformanceStats PERFORMANCE = new RecordingPerformanceStats();
+    private static final Properties FILM = new Properties();
     private static boolean armed;
     private static boolean ready;
     private static boolean finished;
@@ -148,6 +149,10 @@ public final class ClientGameTestRecordingSession {
         }
     }
 
+    static void describeFilm(final Properties film) {
+        FILM.putAll(film);
+    }
+
     static void recordPerformance(
             final int fps,
             final double frameTimeMs,
@@ -254,6 +259,7 @@ public final class ClientGameTestRecordingSession {
             }
         }
         evidence.putAll(PERFORMANCE.summary());
+        evidence.putAll(FILM);
         GameCapture.describe(evidence);
         GameCaptureAudio.describe(evidence);
         try {

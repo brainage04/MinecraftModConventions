@@ -113,6 +113,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
         project.getTasks().withType(ClientGameTestProductionRunTask.class).configureEach(task -> {
             task.getJvmArgs().add(runtimeProperty("inputOverlay", extension.effectiveInputOverlay().get()));
             task.getJvmArgs().add(runtimeProperty("film", extension.effectiveFilm().get()));
+            task.getJvmArgs().add(modId(project));
             task.getJvmArgs().add(advancements(project));
             ClientStartupDeadline.install(
                     task,
@@ -224,6 +225,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                 runtimeProperty("disableAdvancementChatMessages", extension.getDisableAdvancementChatMessages().get()),
                 runtimeProperty("inputOverlay", extension.effectiveInputOverlay().get()),
                 runtimeProperty("film", extension.effectiveFilm().get()),
+                modId(project),
                 advancements(project)
         ));
 
@@ -289,6 +291,11 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             }
         }
         return "-D" + RUNTIME_PROPERTY_PREFIX + "advancements=" + String.join(",", ids);
+    }
+
+    private static String modId(Project project) {
+        Object modId = project.findProperty("mod_id");
+        return "-D" + RUNTIME_PROPERTY_PREFIX + "modId=" + (modId == null ? "" : modId);
     }
 
     private static String runtimeProperty(String name, boolean value) {

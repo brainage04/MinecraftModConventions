@@ -63,10 +63,11 @@ class RecordingPerformanceStatsTest {
     @Test
     void aStallTooLongForItsColumnShowsThatItIsLonger() {
         var stalled = RecordingPerformanceStats.overlayLines(
-                new ServerTickWindow.Reading(0.1, 3.0, 34_271.0, 34_271.0), false, MB, MB).get(3);
-        assertEquals("Maximum MSPT >9999", stalled.text());
+                new ServerTickWindow.Reading(0.1, 3.0, 34_271.0, 34_271.0), false, MB, MB);
+        assertEquals("MSPT >9999", stalled.get(2).text());
+        assertEquals("Maximum MSPT >9999", stalled.get(3).text());
         assertEquals(List.of("Maximum MSPT", ">9999"),
-                FixedNumbers.placed(stalled, 100, String::length).stream().map(FixedNumbers.Part::text).toList());
+                FixedNumbers.placed(stalled.get(3), 100, String::length).stream().map(FixedNumbers.Part::text).toList());
     }
 
     @Test
