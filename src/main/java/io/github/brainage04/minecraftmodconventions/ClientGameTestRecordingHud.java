@@ -513,7 +513,7 @@ public final class ClientGameTestRecordingHud {
             GuiGraphicsExtractor graphics, Font font, Minecraft client, int captionBottom, int tableBottom) {
         boolean recording = ClientGameTestRecordingSession.isEnabled();
         List<OverlayLine> lines = recording ? RecordingPerformance.sample(client) : List.of();
-        int width = RecordingPerformanceStats.WIDEST_MSPT_LINE.width(font::width);
+        int width = 0;
         for (OverlayLine line : lines) {
             width = Math.max(width, line.width(font::width));
         }
@@ -539,7 +539,7 @@ public final class ClientGameTestRecordingHud {
                 panelX, panelY, panelWidth, panelHeight);
         for (OverlayLine line : lines) {
             int color = softwareRenderer && line.name().equals(RecordingPerformanceStats.GPU) ? STATUS_BAD_COLOR : LABEL_COLOR;
-            List<FixedNumbers.Part> parts = line.placed(panelWidth - 2 * PANEL_PADDING, font::width);
+            List<FixedNumbers.Part> parts = FixedNumbers.placed(line, panelWidth - 2 * PANEL_PADDING, font::width);
             for (FixedNumbers.Part part : parts) {
                 graphics.text(font, part.text(), panelX + PANEL_PADDING + part.x(), textY, color, true);
             }

@@ -16,7 +16,7 @@ class RecordingPerformanceStatsTest {
 
     @Test
     void theOverlayShowsTicksAndHeapButNotTheRecordingMachinesFrameRate() {
-        assertEquals(List.of("TPS 20.0", "mspt 12.5, max 31.0", "heap 1400/4096 MB"),
+        assertEquals(List.of("TPS 20.0", "mspt 12.5", "max mspt 31.0", "heap 1400/4096 MB"),
                 text(new ServerTickWindow.Reading(20.0, 12.5, 31.0), false, null));
         assertEquals("TPS -", text(null, false, null).get(0));
         assertEquals("TPS - (paused)", text(null, true, null).get(0));
@@ -65,15 +65,15 @@ class RecordingPerformanceStatsTest {
     void aStallTooLongForItsColumnShowsThatItIsLonger() {
         var stalled = RecordingPerformanceStats.overlayLines(
                 new ServerTickWindow.Reading(0.1, 34_271.0, 34_271.0), false, MB, MB, null).get(1);
-        assertEquals("mspt >9999, max >9999", stalled.text());
-        assertEquals(List.of("mspt", ">9999", ", max ", ">9999"),
-                stalled.placed(100, String::length).stream().map(FixedNumbers.Part::text).toList());
+        assertEquals("mspt >9999", stalled.text());
+        assertEquals(List.of("mspt", ">9999"),
+                FixedNumbers.placed(stalled, 100, String::length).stream().map(FixedNumbers.Part::text).toList());
     }
 
     @Test
     void namesStandAtTheLeftEdgeAndValuesAtTheRight() {
         for (var line : RecordingPerformanceStats.overlayLines(STEADY, false, 900 * MB, 4096 * MB, "GPU llvmpipe")) {
-            List<FixedNumbers.Part> parts = line.placed(200, String::length);
+            List<FixedNumbers.Part> parts = FixedNumbers.placed(line, 200, String::length);
             assertEquals(0, parts.getFirst().x(), line.name());
             assertEquals(200, parts.getLast().x() + parts.getLast().text().length(), line.name());
         }
@@ -98,7 +98,7 @@ class RecordingPerformanceStatsTest {
         String llvmpipeLine = RecordingPerformanceStats.formatRendererLine("llvmpipe (LLVM 21.1.8, 256 bits)", true);
         assertEquals("GPU llvmpipe (SOFTWARE)", llvmpipeLine);
 
-        assertEquals("GPU llvmpipe (SOFTWARE)", text(STEADY, false, llvmpipeLine).get(3));
+        assertEquals("GPU llvmpipe (SOFTWARE)", text(STEADY, false, llvmpipeLine).get(4));
 
         assertTrue(RecordingPerformanceStats.isSoftwareRenderer("llvmpipe (LLVM 21.1.8, 256 bits)"));
         assertTrue(RecordingPerformanceStats.isSoftwareRenderer("Mesa Offscreen"));

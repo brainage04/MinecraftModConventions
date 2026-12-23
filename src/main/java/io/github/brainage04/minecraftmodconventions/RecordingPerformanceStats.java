@@ -15,7 +15,6 @@ final class RecordingPerformanceStats {
 
     private static final double MOST_TPS_SHOWN = 99.9;
     private static final double MOST_MSPT_SHOWN = 9999.9;
-    static final OverlayLine WIDEST_MSPT_LINE = msptLine(MOST_MSPT_SHOWN, MOST_MSPT_SHOWN);
     private static final Pattern DRIVER_SUFFIX = Pattern.compile("\\s*/\\s*PCIe\\b");
 
     static final String GPU = "GPU";
@@ -178,17 +177,6 @@ final class RecordingPerformanceStats {
         int width(final ToIntFunction<String> textWidth) {
             return textWidth.applyAsInt(this.name) + NAME_GAP + textWidth.applyAsInt(this.widest);
         }
-
-        /** The name at the left edge and the value at the right edge of a line of this width. */
-        List<FixedNumbers.Part> placed(final int width, final ToIntFunction<String> textWidth) {
-            final int left = width - textWidth.applyAsInt(this.widest);
-            final List<FixedNumbers.Part> parts = new ArrayList<>();
-            parts.add(new FixedNumbers.Part(this.name, 0, false));
-            for (FixedNumbers.Part part : FixedNumbers.placed(this.value, this.widest, textWidth)) {
-                parts.add(new FixedNumbers.Part(part.text(), left + part.x(), part.number()));
-            }
-            return parts;
-        }
     }
 
     /**
@@ -203,8 +191,9 @@ final class RecordingPerformanceStats {
             final String rendererLine) {
         final List<OverlayLine> lines = new ArrayList<>();
         if (server != null) {
-            lines.add(new OverlayLine("TPS", shown(server.tps(), MOST_TPS_SHOWN), "" + MOST_TPS_SHOWN));
-            lines.add(msptLine(server.mspt(), server.msptMax()));
+            lines.add(reading("TPS", server.tps(), MOST_TPS_SHOWN));
+            lines.add(reading("mspt", server.mspt(), MOST_MSPT_SHOWN));
+            lines.add(reading("max mspt", server.msptMax(), MOST_MSPT_SHOWN));
         } else {
             lines.add(OverlayLine.fixed("TPS", serverPaused ? "- (paused)" : "-"));
         }
@@ -221,17 +210,10 @@ final class RecordingPerformanceStats {
         return lines;
     }
 
-    private static OverlayLine msptLine(final double mspt, final double msptMax) {
-        final String widest = shown(MOST_MSPT_SHOWN, MOST_MSPT_SHOWN);
-        return new OverlayLine(
-                "mspt",
-                shown(mspt, MOST_MSPT_SHOWN) + ", max " + shown(msptMax, MOST_MSPT_SHOWN),
-                widest + ", max " + widest);
-    }
-
     /** A reading too wide for its column shows as more than the column holds. */
-    private static String shown(final double reading, final double most) {
-        return reading > most ? ">" + (int) most : String.format(Locale.ROOT, "%.1f", reading);
+    private static OverlayLine reading(final String name, final double value, final double most) {
+        return new OverlayLine(
+                name, value > most ? ">" + (int) most : String.format(Locale.ROOT, "%.1f", value), "" + most);
     }
 
     synchronized Properties summary() {
