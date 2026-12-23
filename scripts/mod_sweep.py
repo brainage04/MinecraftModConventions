@@ -84,7 +84,8 @@ def require_workflows_of(version: str, published: bool) -> None:
         tag = f"v{version}"
         git(OWN_CHECKOUT, "fetch", "--quiet", "origin", "tag", tag)
         changed = git(OWN_CHECKOUT, "diff", "--name-only", tag, "--", WORKFLOW_DIRECTORY)
-        if changed:
+        changed += "\n" + git(OWN_CHECKOUT, "ls-files", "--others", "--", WORKFLOW_DIRECTORY)
+        if changed.strip():
             raise SweepError(f"run the script from a checkout of {tag}, this one has other workflows: {', '.join(changed.split())}")
         return
     own = parse_properties((OWN_CHECKOUT / "gradle.properties").read_text(encoding="utf-8"))["mod_version"]

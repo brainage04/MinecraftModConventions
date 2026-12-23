@@ -162,7 +162,7 @@ on:
     - 'v*'
 jobs:
   other:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04 # uses: ./.github/workflows/build.yml
     steps:
       - uses: actions/checkout@v5
         with:

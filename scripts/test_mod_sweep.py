@@ -114,6 +114,9 @@ class ModSweepTest(unittest.TestCase):
     def test_a_checkout_of_another_version_is_refused(self) -> None:
         (self.own / "gradle.properties").write_text("mod_version=3.10.0\n")
         self.assertEqual(self.sweep("--local-repository", str(self.root))[0], 2)
+        (self.own / ".github/workflows/new.yml").write_text("on: workflow_call\n")
+        self.assertEqual(self.sweep("--land")[0], 2)
+        (self.own / ".github/workflows/new.yml").unlink()
         (self.own / ".github/workflows/shared.yml").write_text("on: push\n")
         self.assertEqual(self.sweep("--land")[0], 2)
         self.assertFalse((self.root / "work").exists())

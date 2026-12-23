@@ -236,7 +236,7 @@ def workflow_call_problems(repo: Path) -> list[str]:
         except ValueError as error:
             problems.append(f"{relative}: this check {error}")
             continue
-        written = sum(bool(WRITTEN_CALL.search(line)) for line in lines if not line.lstrip().startswith("#"))
+        written = sum(bool(WRITTEN_CALL.search(YAML_COMMENT.sub("", line))) for line in lines)
         if written != read:
             problems.append(f"{relative} calls {written} workflows and this check could read {read}: write each as a job's own uses: line")
     if len(pins) > 1:
