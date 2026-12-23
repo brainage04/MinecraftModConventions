@@ -19,6 +19,7 @@ import java.util.OptionalInt;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.IntConsumer;
 
 public final class GameCapture {
     private static final String PREFIX = "CLIENT_GAMETEST_RECORDING_";
@@ -29,7 +30,6 @@ public final class GameCapture {
 
     static final int QUEUED_FRAMES = 3;
 
-    /** The graphics card copies into at most three buffers at once, and the writer holds one beside its queue. */
     private static final int BUFFERS = QUEUED_FRAMES + 5;
 
     private static final int FREE = 0;
@@ -65,6 +65,7 @@ public final class GameCapture {
     private final Frame[] slots = new Frame[BUFFERS];
     private final FrameRing written = new FrameRing(BUFFERS);
     private final FrameRing frames = new FrameRing(QUEUED_FRAMES);
+    private final IntConsumer releaseSlot = this::release;
     private final Thread writer;
     private long frameCount;
     private long dropped;
@@ -110,6 +111,7 @@ public final class GameCapture {
             return;
         }
         if (capture.stopped || capture.failure != null) {
+            capture.releaseWritten();
             capture.presentationIndex++;
             return;
         }
@@ -289,10 +291,8 @@ public final class GameCapture {
         if (this.stopped) {
             return;
         }
-        for (Frame done = this.written.poll(); done != null; done = this.written.poll()) {
-            this.release(done.slot);
-        }
-        for (int pass = 0; pass < BUFFERS; pass++) {
+        this.releaseWritten();
+        for (int pass = 0; pass < BUFFERS && !this.stopped; pass++) {
             int oldest = -1;
             for (int i = 0; i < BUFFERS; i++) {
                 if ((this.states[i] == COPYING || this.states[i] == COPIED) && (oldest < 0 || this.issued[i] < this.issued[oldest])) {
@@ -362,6 +362,31 @@ public final class GameCapture {
         this.release(index);
     }
 
+    private synchronized void releaseWritten() {
+        releaseWritten(this.written, this.frames, this.stopped, this.releaseSlot);
+    }
+
+    /** A stopped writer makes room, so that the game does not wait for it with a picture in hand. */
+    static void abandonQueue(final FrameRing frames, final FrameRing written) {
+        for (Frame left = frames.poll(); left != null; left = frames.poll()) {
+            written.add(left);
+        }
+    }
+
+    /** The game may have queued one more picture just after the writer stopped. */
+    static void releaseWritten(
+            final FrameRing written,
+            final FrameRing frames,
+            final boolean writerStopped,
+            final IntConsumer release) {
+        if (writerStopped) {
+            abandonQueue(frames, written);
+        }
+        for (Frame done = written.poll(); done != null; done = written.poll()) {
+            release.accept(done.slot);
+        }
+    }
+
     private void release(final int index) {
         this.slots[index].pixels = null;
         this.views[index].close();
@@ -427,6 +452,7 @@ public final class GameCapture {
                             + exception.getMessage());
         } finally {
             this.stopped = true;
+            abandonQueue(this.frames, this.written);
         }
     }
 
