@@ -54,6 +54,7 @@ SHARED_SETTINGS = (
     "org.gradle.vfs.watch",
     "org.gradle.daemon",
 )
+SETTING_LINE = re.compile(rf"[ \t\f]*(?P<key>{'|'.join(map(re.escape, SHARED_SETTINGS))})(?:[ \t\f]*[=:]|[ \t\f]+)(?P<value>.*)$")
 WORKFLOWS = (".github/workflows/build.yml", ".github/workflows/release.yml")
 LOCAL_LIST = re.compile(r"^(to-?do|notes?)([-_. ].*)?\.(md|txt|markdown)$", re.IGNORECASE)
 HISTORY_WORDS = frozenset((
@@ -114,11 +115,16 @@ def history_docs(repo: Path) -> list[str]:
     return found
 
 
+def shared_setting(line: str) -> tuple[str, str] | None:
+    """The key and value of a line that sets a shared setting, with any separator that a properties file allows."""
+    match = SETTING_LINE.match(line)
+    return (match["key"], match["value"].strip()) if match else None
+
+
 def shared_settings(repo: Path) -> dict[str, str]:
     path = repo / "gradle.properties"
     lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
-    settings = (line.split("=", 1) for line in lines if "=" in line and not line.lstrip().startswith("#"))
-    return {key.strip(): value.strip() for key, value in settings if key.strip() in SHARED_SETTINGS}
+    return dict(filter(None, map(shared_setting, lines)))
 
 
 def differences(repo: Path, template: Path) -> list[str]:

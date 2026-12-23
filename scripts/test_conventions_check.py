@@ -183,6 +183,17 @@ class DifferencesTest(unittest.TestCase):
             self.assertTrue(problems[0].startswith("todo.md"))
             self.assertTrue(problems[1].startswith("LICENSE"))
 
+    def test_a_setting_that_differs_from_the_template_needs_a_reason(self) -> None:
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            template, repo = Path(a), Path(b)
+            write(template, TEMPLATE_FILES | {"gradle.properties": "org.gradle.jvmargs=-Xmx1G\n"})
+            write(repo, TEMPLATE_FILES | {"gradle.properties": "org.gradle.jvmargs = -Xmx4G\norg.gradle.daemon: false\n"})
+            reason = {"Mod": {"gradle.properties:org.gradle.jvmargs": "builds many jars"}}
+            self.assertEqual(
+                conventions_check.check(repo, "Mod", template, reason),
+                ["gradle.properties:org.gradle.daemon is false, the template has no value"],
+            )
+
     def test_without_a_template_only_the_local_lists_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

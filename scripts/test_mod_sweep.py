@@ -108,12 +108,17 @@ class ModSweepTest(unittest.TestCase):
 
     def test_the_shared_settings_come_from_the_template(self) -> None:
         source = self.root / "source"
-        (source / "gradle.properties").write_text("org.gradle.jvmargs = -Xmx4G\norg.gradle.daemon=false\nmod_version=1.0.0\n")
-        (self.template / "gradle.properties").write_text("org.gradle.jvmargs=-Xmx1G\norg.gradle.parallel=true\n")
+        (source / "gradle.properties").write_text(
+            "org.gradle.jvmargs = -Xmx4G\norg.gradle.daemon: false\nmod_version=1.0.0\n"
+            "org.gradle.vfs.watch=true\norg.gradle.vfs.watch true\n"
+        )
+        (self.template / "gradle.properties").write_text(
+            "org.gradle.jvmargs=-Xmx1G\norg.gradle.parallel=true\norg.gradle.vfs.watch=false\n"
+        )
         mod_sweep.copy_shared_settings(source, self.template, {"gradle.properties:org.gradle.jvmargs"})
         self.assertEqual(
             (source / "gradle.properties").read_text(),
-            "org.gradle.parallel=true\norg.gradle.jvmargs = -Xmx4G\nmod_version=1.0.0\n",
+            "org.gradle.parallel=true\norg.gradle.jvmargs = -Xmx4G\nmod_version=1.0.0\norg.gradle.vfs.watch=false\n",
         )
 
     def test_a_failed_build_lands_nothing(self) -> None:
