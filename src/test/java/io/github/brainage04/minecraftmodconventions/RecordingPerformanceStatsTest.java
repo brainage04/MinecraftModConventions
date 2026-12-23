@@ -7,19 +7,18 @@ import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RecordingPerformanceStatsTest {
     private static final long MB = 1024L * 1024L;
-    private static final ServerTickWindow.Reading STEADY = new ServerTickWindow.Reading(20.0, 10.0, 12.0);
+    private static final ServerTickWindow.Reading STEADY = new ServerTickWindow.Reading(20.0, 8.0, 10.0, 12.0);
 
     @Test
     void theOverlayShowsTicksAndHeapButNotTheRecordingMachinesFrameRate() {
-        assertEquals(List.of("TPS 20.0", "mspt 12.5", "max mspt 31.0", "heap 1400/4096 MB"),
-                text(new ServerTickWindow.Reading(20.0, 12.5, 31.0), false, null));
-        assertEquals("TPS -", text(null, false, null).get(0));
-        assertEquals("TPS - (paused)", text(null, true, null).get(0));
+        assertEquals(List.of("TPS 20.0", "Minimum MSPT 4.2", "MSPT 12.5", "Maximum MSPT 31.0", "Heap 1400/4096 MB"),
+                text(new ServerTickWindow.Reading(20.0, 4.2, 12.5, 31.0), false));
+        assertEquals(List.of("TPS -", "Minimum MSPT -", "MSPT -", "Maximum MSPT -", "Heap 1400/4096 MB"), text(null, false));
+        assertEquals("TPS - (paused)", text(null, true).get(0));
     }
 
     @Test
@@ -64,49 +63,32 @@ class RecordingPerformanceStatsTest {
     @Test
     void aStallTooLongForItsColumnShowsThatItIsLonger() {
         var stalled = RecordingPerformanceStats.overlayLines(
-                new ServerTickWindow.Reading(0.1, 34_271.0, 34_271.0), false, MB, MB, null).get(1);
-        assertEquals("mspt >9999", stalled.text());
-        assertEquals(List.of("mspt", ">9999"),
+                new ServerTickWindow.Reading(0.1, 3.0, 34_271.0, 34_271.0), false, MB, MB).get(3);
+        assertEquals("Maximum MSPT >9999", stalled.text());
+        assertEquals(List.of("Maximum MSPT", ">9999"),
                 FixedNumbers.placed(stalled, 100, String::length).stream().map(FixedNumbers.Part::text).toList());
     }
 
     @Test
     void namesStandAtTheLeftEdgeAndValuesAtTheRight() {
-        for (var line : RecordingPerformanceStats.overlayLines(STEADY, false, 900 * MB, 4096 * MB, "GPU llvmpipe")) {
+        for (var line : RecordingPerformanceStats.overlayLines(STEADY, false, 900 * MB, 4096 * MB)) {
             List<FixedNumbers.Part> parts = FixedNumbers.placed(line, 200, String::length);
             assertEquals(0, parts.getFirst().x(), line.name());
             assertEquals(200, parts.getLast().x() + parts.getLast().text().length(), line.name());
         }
     }
 
-    private static List<String> text(ServerTickWindow.Reading server, boolean paused, String renderer) {
-        return RecordingPerformanceStats.overlayLines(server, paused, 1400 * MB, 4096 * MB, renderer).stream()
+    private static List<String> text(ServerTickWindow.Reading server, boolean paused) {
+        return RecordingPerformanceStats.overlayLines(server, paused, 1400 * MB, 4096 * MB).stream()
                 .map(RecordingPerformanceStats.OverlayLine::text).toList();
     }
 
     @Test
-    void theOverlayAddsAGpuRendererLineAndTagsSoftwareRasterizers() {
-        String nvidiaLine = RecordingPerformanceStats.formatRendererLine("NVIDIA GeForce RTX 3080 / PCIe / SSE2", false);
-        assertEquals("GPU NVIDIA GeForce RTX 3080", nvidiaLine);
-        assertEquals("GPU NVIDIA GeForce GTX 1070",
-                RecordingPerformanceStats.formatRendererLine("NVIDIA GeForce GTX 1070/PCIe/SSE2", false));
-        assertEquals("GPU NVIDIA GeForce RTX 4090 Laptop GPU",
-                RecordingPerformanceStats.formatRendererLine("NVIDIA GeForce RTX 4090 Laptop GPU/PCIe/SSE2", false));
-        assertEquals("GPU AMD Radeon R7/R9 Graphics",
-                RecordingPerformanceStats.formatRendererLine("AMD Radeon R7/R9 Graphics", false));
-
-        String llvmpipeLine = RecordingPerformanceStats.formatRendererLine("llvmpipe (LLVM 21.1.8, 256 bits)", true);
-        assertEquals("GPU llvmpipe (SOFTWARE)", llvmpipeLine);
-
-        assertEquals("GPU llvmpipe (SOFTWARE)", text(STEADY, false, llvmpipeLine).get(4));
-
-        assertTrue(RecordingPerformanceStats.isSoftwareRenderer("llvmpipe (LLVM 21.1.8, 256 bits)"));
-        assertTrue(RecordingPerformanceStats.isSoftwareRenderer("Mesa Offscreen"));
-        assertTrue(RecordingPerformanceStats.isSoftwareRenderer("softpipe"));
-        assertTrue(RecordingPerformanceStats.isSoftwareRenderer("Microsoft Basic Render Driver"));
+    void softwareRasterizersAreRecognisedByTheirNames() {
+        for (String name : List.of("llvmpipe (LLVM 21.1.8, 256 bits)", "Mesa Offscreen", "softpipe", "Microsoft Basic Render Driver")) {
+            assertTrue(RecordingPerformanceStats.isSoftwareRenderer(name), name);
+        }
         assertFalse(RecordingPerformanceStats.isSoftwareRenderer("NVIDIA GeForce RTX 3080"));
-        assertNull(RecordingPerformanceStats.formatRendererLine("   ", false));
-        assertEquals("GPU CPU (SOFTWARE)", RecordingPerformanceStats.formatRendererLine("   ", true));
     }
 
     @Test
@@ -140,14 +122,6 @@ class RecordingPerformanceStatsTest {
     }
 
     @Test
-    void aLongGpuNameIsShownWholeWithoutItsDriver() {
-        assertEquals("GPU AMD Radeon RX 7900 XTX Super Ultra Edition Extra Long Name",
-                RecordingPerformanceStats.formatRendererLine(
-                        "AMD Radeon RX 7900 XTX Super Ultra Edition Extra Long Name (radeonsi, navi31, LLVM 21.1.8)",
-                        false));
-    }
-
-    @Test
     void theSummaryKeepsMeansPercentilesPeaksAndEnvironmentDiagnostics() {
         RecordingPerformanceStats stats = new RecordingPerformanceStats();
         stats.recordEnvironment("NVIDIA GeForce RTX 3080", false, 3, 1920, 1080, 70, 0.0);
@@ -155,7 +129,7 @@ class RecordingPerformanceStatsTest {
             stats.add(100, 8.4, STEADY, 1000 * MB, 4096 * MB, 0);
         }
         for (int frame = 0; frame < 5; frame++) {
-            stats.add(40, 30.2, new ServerTickWindow.Reading(16.7, 60.0, 60.0), 1500 * MB, 4096 * MB, 0);
+            stats.add(40, 30.2, new ServerTickWindow.Reading(16.7, 60.0, 60.0, 60.0), 1500 * MB, 4096 * MB, 0);
         }
         Properties summary = stats.summary();
 
@@ -184,8 +158,8 @@ class RecordingPerformanceStatsTest {
         RecordingPerformanceStats stats = new RecordingPerformanceStats();
         stats.add(60, 5, STEADY, MB, MB, -1);
         stats.add(60, 5, STEADY, MB, MB, 0);
-        stats.add(60, 5, new ServerTickWindow.Reading(9.8, 512.0, 512.0), MB, MB, 2);
-        stats.add(60, 5, new ServerTickWindow.Reading(1.0, 1000.0, 1000.0), MB, MB, 2);
+        stats.add(60, 5, new ServerTickWindow.Reading(9.8, 512.0, 512.0, 512.0), MB, MB, 2);
+        stats.add(60, 5, new ServerTickWindow.Reading(1.0, 1000.0, 1000.0, 1000.0), MB, MB, 2);
         stats.add(60, 5, STEADY, MB, MB, 3);
 
         Properties summary = stats.summary();

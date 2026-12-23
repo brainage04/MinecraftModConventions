@@ -513,7 +513,7 @@ public final class ClientGameTestRecordingHud {
             GuiGraphicsExtractor graphics, Font font, Minecraft client, int captionBottom, int tableBottom) {
         boolean recording = ClientGameTestRecordingSession.isEnabled();
         List<OverlayLine> lines = recording ? RecordingPerformance.sample(client) : List.of();
-        int width = 0;
+        int width = RecordingPerformanceStats.WIDEST_READING.width(font::width);
         for (OverlayLine line : lines) {
             width = Math.max(width, line.width(font::width));
         }
@@ -533,15 +533,13 @@ public final class ClientGameTestRecordingHud {
         int panelY = position[1];
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
         int textY = panelY + PANEL_PADDING;
-        boolean softwareRenderer = RecordingPerformance.isSoftwareRenderer();
         OverlayStillness.Frame shown = new OverlayStillness.Frame("performance overlay",
                 List.of(overlayPlacement, captionBottom, tableBottom, client.gui.screen() instanceof ChatScreen),
                 panelX, panelY, panelWidth, panelHeight);
         for (OverlayLine line : lines) {
-            int color = softwareRenderer && line.name().equals(RecordingPerformanceStats.GPU) ? STATUS_BAD_COLOR : LABEL_COLOR;
             List<FixedNumbers.Part> parts = FixedNumbers.placed(line, panelWidth - 2 * PANEL_PADDING, font::width);
             for (FixedNumbers.Part part : parts) {
-                graphics.text(font, part.text(), panelX + PANEL_PADDING + part.x(), textY, color, true);
+                graphics.text(font, part.text(), panelX + PANEL_PADDING + part.x(), textY, LABEL_COLOR, true);
             }
             shown.line(parts, panelX + PANEL_PADDING, textY);
             textY += FONT_LINE_HEIGHT + LINE_GAP;

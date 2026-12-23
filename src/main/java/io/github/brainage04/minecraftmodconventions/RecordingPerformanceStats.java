@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.function.ToIntFunction;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 final class RecordingPerformanceStats {
@@ -15,13 +14,11 @@ final class RecordingPerformanceStats {
 
     private static final double MOST_TPS_SHOWN = 99.9;
     private static final double MOST_MSPT_SHOWN = 9999.9;
-    private static final Pattern DRIVER_SUFFIX = Pattern.compile("\\s*/\\s*PCIe\\b");
 
-    static final String GPU = "GPU";
-    private static final String RENDERER_PREFIX = GPU + " ";
     /** The space between a name and the widest value beside it. */
     static final int NAME_GAP = 8;
-    private static final String SOFTWARE_SUFFIX = " (SOFTWARE)";
+    /** Keeps the panel's width while the server has no reading. */
+    static final OverlayLine WIDEST_READING = reading("Maximum MSPT", MOST_MSPT_SHOWN, MOST_MSPT_SHOWN);
     private static final Pattern SOFTWARE_RENDERER =
             Pattern.compile(
                     "(?i)llvmpipe|mesa offscreen|softpipe|swrast|software rasterizer|microsoft basic render");
@@ -146,24 +143,6 @@ final class RecordingPerformanceStats {
         return rendererName != null && SOFTWARE_RENDERER.matcher(rendererName).find();
     }
 
-    static String formatRendererLine(final String rendererName, final boolean software) {
-        String cleaned = rendererName == null ? "" : rendererName.strip();
-        if (cleaned.isEmpty()) {
-            return software ? RENDERER_PREFIX + "CPU" + SOFTWARE_SUFFIX : null;
-        }
-        // OpenGL drivers add the bus and the CPU's instruction set: "GeForce GTX 1070/PCIe/SSE2".
-        final Matcher suffix = DRIVER_SUFFIX.matcher(cleaned);
-        if (suffix.find() && suffix.start() > 0) {
-            cleaned = cleaned.substring(0, suffix.start());
-        }
-        // Mesa adds its driver and versions: "AMD Radeon RX 6800 (radeonsi, navi21, LLVM 21.1.8)".
-        final int paren = cleaned.indexOf(" (");
-        if (paren > 0) {
-            cleaned = cleaned.substring(0, paren).strip();
-        }
-        return RENDERER_PREFIX + cleaned + (software ? SOFTWARE_SUFFIX : "");
-    }
-
     /** A name, its value and the value with the widest numbers it can show. */
     record OverlayLine(String name, String value, String widest) {
         static OverlayLine fixed(final String name, final String value) {
@@ -187,26 +166,26 @@ final class RecordingPerformanceStats {
             final ServerTickWindow.Reading server,
             final boolean serverPaused,
             final long usedBytes,
-            final long maxBytes,
-            final String rendererLine) {
+            final long maxBytes) {
         final List<OverlayLine> lines = new ArrayList<>();
+        GameCapture.pictureFps().ifPresent(fps -> lines.add(new OverlayLine("FPS", "" + fps, "999")));
         if (server != null) {
             lines.add(reading("TPS", server.tps(), MOST_TPS_SHOWN));
-            lines.add(reading("mspt", server.mspt(), MOST_MSPT_SHOWN));
-            lines.add(reading("max mspt", server.msptMax(), MOST_MSPT_SHOWN));
+            lines.add(reading("Minimum MSPT", server.msptMin(), MOST_MSPT_SHOWN));
+            lines.add(reading("MSPT", server.mspt(), MOST_MSPT_SHOWN));
+            lines.add(reading("Maximum MSPT", server.msptMax(), MOST_MSPT_SHOWN));
         } else {
             lines.add(OverlayLine.fixed("TPS", serverPaused ? "- (paused)" : "-"));
+            for (String name : List.of("Minimum MSPT", "MSPT", "Maximum MSPT")) {
+                lines.add(OverlayLine.fixed(name, "-"));
+            }
         }
         final String limit = String.format(Locale.ROOT, "%.0f", maxBytes / MEBIBYTE);
         lines.add(
                 new OverlayLine(
-                        "heap",
+                        "Heap",
                         String.format(Locale.ROOT, "%.0f/%s MB", usedBytes / MEBIBYTE, limit),
                         limit + "/" + limit + " MB"));
-        if (rendererLine != null && !rendererLine.isBlank()) {
-            lines.add(OverlayLine.fixed(GPU, rendererLine.substring(RENDERER_PREFIX.length())));
-        }
-        GameCapture.pictureFps().ifPresent(fps -> lines.add(new OverlayLine("FPS", "" + fps, "999")));
         return lines;
     }
 
