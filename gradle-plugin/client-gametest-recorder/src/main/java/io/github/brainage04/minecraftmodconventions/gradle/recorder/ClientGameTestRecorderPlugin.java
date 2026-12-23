@@ -77,9 +77,8 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             task.getRecordingDisplay().convention(recordingDisplay(project));
             task.getExpectedRenderer().convention(expectedRenderer(project));
             task.getRealPace().convention(extension.getRealPace());
-            task.getFilmClasses().from(project.provider(() -> hasRecordingSources(project)
-                    ? classes(project, SourceSet.MAIN_SOURCE_SET_NAME, "client", ProductionGameTestsPlugin.RECORDING_SOURCE_SET)
-                    : classes(project, SourceSet.MAIN_SOURCE_SET_NAME, "client", "gametest")));
+            task.getFilmClasses().from(project.provider(() -> classes(
+                    project, SourceSet.MAIN_SOURCE_SET_NAME, "client", ProductionGameTestsPlugin.RECORDING_SOURCE_SET)));
             task.getGameTestClasses().from(project.provider(() -> classes(project, "gametest")));
             task.getOutputs().upToDateWhen(_ -> false);
         });
@@ -103,13 +102,6 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             }
         }
         return classes;
-    }
-
-    /** Without its own source set, a film is code of the GameTests. */
-    private static boolean hasRecordingSources(Project project) {
-        SourceSet recording = project.getExtensions().getByType(SourceSetContainer.class)
-                .findByName(ProductionGameTestsPlugin.RECORDING_SOURCE_SET);
-        return recording != null && !recording.getJava().isEmpty();
     }
 
     static boolean drivesLoomClientGameTestRun(Project project) {

@@ -7,16 +7,19 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.MemberRefEntry;
 import java.lang.classfile.constantpool.PoolEntry;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -50,20 +53,31 @@ final class RealClockCalls {
     }
 
     /**
-     * @param film the classes a film runs
-     * @param gameTests the mod's GameTests, of which only the client GameTests can start a film
+     * @param film the mod's own code and its film's
+     * @param gameTests the mod's GameTests, of which a film runs the client GameTests and what they use
      */
     static Set<String> in(Iterable<File> film, Iterable<File> gameTests) {
         Set<String> calls = new TreeSet<>();
         classes(film).forEach(type -> addCalls(type, calls));
-        List<ClassModel> tests = classes(gameTests);
-        Set<String> clientTests = tests.stream()
-                .filter(type -> type.interfaces().stream().anyMatch(name -> CLIENT_GAME_TEST.equals(name.asInternalName())))
-                .map(type -> type.thisClass().asInternalName())
-                .collect(Collectors.toSet());
-        tests.stream()
-                .filter(type -> clientTests.contains(type.thisClass().asInternalName().split("\\$", 2)[0]))
-                .forEach(type -> addCalls(type, calls));
+        Map<String, ClassModel> tests = new HashMap<>();
+        classes(gameTests).forEach(type -> tests.put(type.thisClass().asInternalName(), type));
+        Deque<ClassModel> reached = new ArrayDeque<>();
+        for (ClassModel test : List.copyOf(tests.values())) {
+            if (test.interfaces().stream().anyMatch(name -> CLIENT_GAME_TEST.equals(name.asInternalName()))) {
+                reached.add(test);
+                tests.remove(test.thisClass().asInternalName());
+            }
+        }
+        while (!reached.isEmpty()) {
+            ClassModel type = reached.remove();
+            addCalls(type, calls);
+            for (PoolEntry entry : type.constantPool()) {
+                ClassModel used = entry instanceof ClassEntry name ? tests.remove(name.asInternalName()) : null;
+                if (used != null) {
+                    reached.add(used);
+                }
+            }
+        }
         return calls;
     }
 

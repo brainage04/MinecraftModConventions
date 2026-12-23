@@ -175,8 +175,7 @@ class MultiLoaderModConventionsTest {
         );
 
         assertEquals(
-                // The recording reads the compiled classes, and the GameTests among them are generated first.
-                Set.of(":fabric:runProductionClientGameTest", ":fabric:recordClientGameTest", ":fabric:generateSharedGameTests"),
+                Set.of(":fabric:runProductionClientGameTest", ":fabric:recordClientGameTest"),
                 result.getTasks().stream()
                         .map(BuildTask::getPath)
                         .filter(path -> path.contains("GameTest"))

@@ -73,15 +73,16 @@ class RealClockCallsTest {
     }
 
     @Test
-    void ofTheGameTestsOnlyClientTestsCountAndTheRecorderItselfNever() throws IOException {
+    void ofTheGameTestsOnlyWhatAClientTestUsesCountsAndTheRecorderItselfNever() throws IOException {
         String read = "long now() { return System.nanoTime(); }";
         this.compile("net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest", "interface", "");
         String clientTest = "class implements net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest";
-        this.compile("mod.FilmTest", clientTest, "static class Part { " + read + " }");
+        this.compile("mod.Stage", read);
+        this.compile("mod.FilmTest", clientTest, "static class Part { " + read + " }\nmod.Stage stage;\nObject part() { return new Part(); }\nObject stage() { return new mod.Stage(); }");
         this.compile("mod.ServerGameTests", read);
         this.compile("io.github.brainage04.minecraftmodconventions.GameCapture", clientTest, read);
 
-        assertEquals(Set.of("mod.FilmTest$Part calls System.nanoTime"), RealClockCalls.in(List.of(), this.film()));
+        assertEquals(Set.of("mod.FilmTest$Part calls System.nanoTime", "mod.Stage calls System.nanoTime"), RealClockCalls.in(List.of(), this.film()));
     }
 
     private List<File> film() {

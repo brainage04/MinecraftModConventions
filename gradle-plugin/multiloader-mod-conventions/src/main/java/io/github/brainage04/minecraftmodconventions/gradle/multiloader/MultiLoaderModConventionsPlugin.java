@@ -431,6 +431,10 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                     task.setGroup("verification");
                     task.setDescription("Does nothing: Fabric client GameTests are off.");
                 });
+                fabric.getTasks().named("recordClientGameTest", RecordClientGameTestTask.class).configure(task -> {
+                    task.getFilmClasses().setFrom();
+                    task.getGameTestClasses().setFrom();
+                });
             }
         });
     }
