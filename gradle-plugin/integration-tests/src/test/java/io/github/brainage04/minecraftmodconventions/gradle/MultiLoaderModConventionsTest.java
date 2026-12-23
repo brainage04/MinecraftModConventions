@@ -270,12 +270,19 @@ class MultiLoaderModConventionsTest {
 
     @Test
     void theDiskWaitIsOffOnlyInGameTestServersAndNeverInAReleasedJar() throws IOException {
+        Path stubRepository = projectDir.resolve("stub-repo");
+        writeRuntimeHelperStub(stubRepository);
         writeFixture("both", """
+                allprojects {
+                    repositories {
+                        maven { url = uri('%s') }
+                    }
+                }
                 gradle.projectsEvaluated {
                     tasks.register('verifyTestServerAgent') {
                         dependsOn 'collectReleaseArtifacts'
                         doLast {
-                            def agent = { task -> task.jvmArgs instanceof Provider ? task.jvmArgs.get() : task.allJvmArgs }
+                            def agent = { task -> task.jvmArgs instanceof Provider ? task.jvmArgs.get() : task.jvmArgs }
                             def loaded = [project(':fabric'), project(':neoforge')].collectMany { loader ->
                                 loader.tasks.matching { it.name.startsWith('run') && it.hasProperty('jvmArgs') }
                                         .findAll { task -> agent(task).any { it.contains('test-server-agent') } }*.path
@@ -291,7 +298,7 @@ class MultiLoaderModConventionsTest {
                         }
                     }
                 }
-                """);
+                """.formatted(stubRepository.toUri()));
         writeNeoForgeMod();
 
         assertEquals(TaskOutcome.SUCCESS, runGradle("verifyTestServerAgent").task(":verifyTestServerAgent").getOutcome());
