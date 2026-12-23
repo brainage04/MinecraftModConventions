@@ -2,18 +2,16 @@ package io.github.brainage04.fixture.mixin;
 
 import io.github.brainage04.minecraftmodconventions.GameCapture;
 import io.github.brainage04.minecraftmodconventions.VideoWriterStallProbe;
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
+import java.nio.channels.WritableByteChannel;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 @Mixin(value = GameCapture.class, remap = false)
 public abstract class VideoWriterStallMixin {
-    @Redirect(method = "write", at = @At(value = "NEW", target = "(Ljava/io/File;)Ljava/io/FileOutputStream;"))
-    private FileOutputStream blockOutput(File file) throws FileNotFoundException {
-        return VideoWriterStallProbe.ENABLED
-                ? new VideoWriterStallProbe(file, (GameCapture) (Object) this) : new FileOutputStream(file);
+    @ModifyArg(method = "write", index = 2, at = @At(value = "INVOKE",
+            target = "Lio/github/brainage04/minecraftmodconventions/GameCapture;writeFrames(Lio/github/brainage04/minecraftmodconventions/GameCapture$FrameRing;Lio/github/brainage04/minecraftmodconventions/GameCapture$FrameRing;Ljava/nio/channels/WritableByteChannel;Ljava/io/OutputStream;JLjava/lang/Runnable;)V"))
+    private WritableByteChannel blockOutput(WritableByteChannel video) {
+        return VideoWriterStallProbe.ENABLED ? new VideoWriterStallProbe(video, (GameCapture) (Object) this) : video;
     }
 }

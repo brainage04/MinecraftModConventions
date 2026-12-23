@@ -295,13 +295,16 @@ class RecordClientGameTestTaskTest {
                 "-enc_time_base:v", "demux", "-c:a", "pcm_s16le", raw));
         double start = Math.round((startFrames + first) * 1000.0 / 60) / 1000.0;
 
-        output(RecordClientGameTestTask.copyCommand(raw, film, start, start + frames / 60.0, frames));
+        String comment = "{ \"mod\": \"VeinMiner\", \"version\": \"1.0.0\" }";
+        output(RecordClientGameTestTask.copyCommand(raw, film, start, start + frames / 60.0, frames, comment));
 
         List<String> captured = pictures(raw);
         assertEquals(captured.subList(first, first + frames), pictures(film));
         double sound = Double.parseDouble(output(List.of("ffprobe", "-v", "error", "-select_streams", "a:0",
                 "-show_entries", "stream=duration", "-of", "csv=p=0", film)).strip());
         assertEquals(frames / 60.0, sound, 0.03);
+        assertEquals(comment, output(List.of("ffprobe", "-v", "error", "-show_entries", "format_tags=comment",
+                "-of", "default=nw=1:nk=1", film)).strip());
     }
 
     @Test

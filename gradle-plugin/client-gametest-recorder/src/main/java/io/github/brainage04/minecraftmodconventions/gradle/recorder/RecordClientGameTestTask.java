@@ -76,6 +76,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     /** A short film's encoder gets this long to finish on a busy disk. */
     static final long MIN_ENCODER_FINISH_SECONDS = 30L;
+
+    /** After a failure the client may keep the pipe open without writing, and ffmpeg then never finishes. */
+    private static final long FAILED_TAKE_ENCODER_SECONDS = 10L;
     private static final long KILLED_PROCESS_EXIT_SECONDS = 2L;
 
     static final String VIDEO_ENCODER_ENV = "GTR_RECORDING_VIDEO_ENCODER";
@@ -129,9 +132,13 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getFilmClasses();
 
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getGameTestClasses();
+
     @TaskAction
     public void record() {
-        RealClockCalls.requirePace(getRealPace().getOrNull(), getFilmClasses());
+        RealClockCalls.requirePace(getRealPace().getOrNull(), getFilmClasses(), getGameTestClasses());
         boolean gameCapture = capturesGame(env(CAPTURE_SOURCE_ENV, DEFAULT_CAPTURE_SOURCE));
         String requestedFps = env(ClientGameTestOptions.CAPTURE_FPS_ENV, "");
         int frameRate = captureFrameRate(gameCapture, requestedFps, true);
@@ -468,7 +475,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 if (!recordingStopObserved && !ffmpegProcess.isAlive()) {
                     ffmpegExitedBeforeShutdown = true;
                 }
-                stopFfmpeg(ffmpegProcess, MIN_ENCODER_FINISH_SECONDS);
+                stopFfmpeg(ffmpegProcess, FAILED_TAKE_ENCODER_SECONDS);
                 if (!ffmpegProcess.isAlive()) {
                     ffmpegStatus = ffmpegProcess.exitValue();
                 }
@@ -992,14 +999,15 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     }
 
     /** Cuts whole pictures out of a game capture without compressing them again. {@code start} is a keyframe's time. */
-    static List<String> copyCommand(String rawCapture, String output, double start, double end, long frames) {
+    static List<String> copyCommand(String rawCapture, String output, double start, double end, long frames,
+            String filmComment) {
         String from = String.format(Locale.ROOT, "%.6f", start);
         return List.of("ffmpeg", "-y", "-v", "error",
                 "-seek_timestamp", "1", "-ss", from, "-i", rawCapture,
                 "-seek_timestamp", "1", "-ss", from, "-i", rawCapture,
                 "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-frames:v", Long.toString(frames),
                 "-af", "atrim=end=" + String.format(Locale.ROOT, "%.6f", end - start) + ",volume=0.5",
-                "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", output);
+                "-c:a", "aac", "-b:a", "160k", "-metadata", "comment=" + filmComment, "-movflags", "+faststart", output);
     }
 
     static List<String> captureCommand(String fps, String videoSize, String display, String audioSource,
@@ -1524,7 +1532,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
         runCommand(copied
                 ? copyCommand(raw.getAbsolutePath(), output.getAbsolutePath(), selectedStart, selectedEnd,
-                        endIndex - startIndex)
+                        endIndex - startIndex, filmComment)
                 : List.of("ffmpeg", "-y", "-copyts", "-i", raw.getAbsolutePath(),
                 "-filter_complex", "[0:v]trim=start_frame=" + startIndex + ":end_frame=" + endIndex
                         + ",setpts=PTS-STARTPTS[trimmed];" + TornFrames.repairFilter("trimmed", "video", torn),

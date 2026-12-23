@@ -1,24 +1,24 @@
 package io.github.brainage04.minecraftmodconventions;
 
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.ByteBuffer;
+import java.nio.channels.WritableByteChannel;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.client.Minecraft;
 
-public final class VideoWriterStallProbe extends FileOutputStream {
+public final class VideoWriterStallProbe implements WritableByteChannel {
     public static final boolean ENABLED = Boolean.parseBoolean(System.getenv("AUDIO_CLOCK_VIDEO_STALL"));
     private static final int STALL_AFTER_WORLD_TICK = 30;
     private static final long FAILURE_BOUND_SECONDS = 20;
     private static final long POLL_MS = 10;
     private static final AtomicBoolean STALLED = new AtomicBoolean();
+    private final WritableByteChannel target;
     private final GameCapture capture;
 
-    public VideoWriterStallProbe(File file, GameCapture capture) throws FileNotFoundException {
-        super(file);
+    public VideoWriterStallProbe(WritableByteChannel target, GameCapture capture) {
+        this.target = target;
         this.capture = capture;
     }
 
@@ -54,26 +54,18 @@ public final class VideoWriterStallProbe extends FileOutputStream {
     }
 
     @Override
-    public void write(byte[] bytes) throws IOException {
+    public int write(ByteBuffer pixels) throws IOException {
         beforeWrite();
-        super.write(bytes);
+        return target.write(pixels);
     }
 
     @Override
-    public void write(byte[] bytes, int offset, int length) throws IOException {
-        beforeWrite();
-        super.write(bytes, offset, length);
+    public boolean isOpen() {
+        return target.isOpen();
     }
 
     @Override
     public void close() throws IOException {
-        try {
-            super.close();
-        } finally {
-            GameCapture.FrameRing spare = (GameCapture.FrameRing) field("spare");
-            GameCapture.FrameRing frames = (GameCapture.FrameRing) field("frames");
-            System.out.printf("[VIDEO_STREAM_CLOSED] accounted_frames=%d expected_frames=%d%n", spare.size() + frames.size(),
-                    GameCapture.QUEUED_FRAMES + GameCapture.POOL_EXTRA_FRAMES);
-        }
+        target.close();
     }
 }

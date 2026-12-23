@@ -36,6 +36,8 @@ public final class FilmPace {
 
     enum Wait {
         NOTHING,
+        /** The mod's build file asks for real pace. */
+        REAL_PACE,
         WORLD,
         /** A server in another process keeps to real time. */
         OTHER_SERVER,
@@ -54,7 +56,7 @@ public final class FilmPace {
 
     /** Takes the place of the frame limiter. False leaves the frame to vanilla's limiter. */
     public static boolean endFrame(final Minecraft client) {
-        if (!isActive()) {
+        if (!GameCapture.isCapturing()) {
             return false;
         }
         final long start = System.nanoTime();
@@ -80,6 +82,9 @@ public final class FilmPace {
     }
 
     private static Wait pending(final Minecraft client) {
+        if (!FAST) {
+            return Wait.REAL_PACE;
+        }
         if (client.level == null || client.player == null) {
             return Wait.WORLD;
         }

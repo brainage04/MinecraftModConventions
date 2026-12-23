@@ -11,9 +11,12 @@ import java.lang.classfile.constantpool.MemberRefEntry;
 import java.lang.classfile.constantpool.PoolEntry;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -37,50 +40,73 @@ final class RealClockCalls {
             Map.entry("com/mojang/blaze3d/Blaze3D", Set.of("getTime")),
             // Util.getMillis is not here: the recorder makes it follow the film's clock.
             Map.entry("net/minecraft/util/Util", Set.of("getNanos", "getEpochMillis", "timeSource")));
-    private static final String GIVEN_CLOCK = "Ljava/time/Clock;";
+    private static final String CLOCK = "Ljava/time/Clock;";
+    private static final String CLIENT_GAME_TEST = "net/fabricmc/fabric/api/client/gametest/v1/FabricClientGameTest";
+
+    /** A NeoForge mod compiles the recorder's own classes into its GameTests. */
+    private static final String RECORDER_RUNTIME = "io/github/brainage04/minecraftmodconventions/";
 
     private RealClockCalls() {
     }
 
-    static Set<String> in(Iterable<File> classesDirectories) {
+    /**
+     * @param film the classes a film runs
+     * @param gameTests the mod's GameTests, of which only the client GameTests can start a film
+     */
+    static Set<String> in(Iterable<File> film, Iterable<File> gameTests) {
         Set<String> calls = new TreeSet<>();
-        for (File directory : classesDirectories) {
+        classes(film).forEach(type -> addCalls(type, calls));
+        List<ClassModel> tests = classes(gameTests);
+        Set<String> clientTests = tests.stream()
+                .filter(type -> type.interfaces().stream().anyMatch(name -> CLIENT_GAME_TEST.equals(name.asInternalName())))
+                .map(type -> type.thisClass().asInternalName())
+                .collect(Collectors.toSet());
+        tests.stream()
+                .filter(type -> clientTests.contains(type.thisClass().asInternalName().split("\\$", 2)[0]))
+                .forEach(type -> addCalls(type, calls));
+        return calls;
+    }
+
+    private static List<ClassModel> classes(Iterable<File> directories) {
+        List<ClassModel> classes = new ArrayList<>();
+        for (File directory : directories) {
             if (!directory.isDirectory()) {
                 continue;
             }
             try (Stream<Path> files = Files.walk(directory.toPath())) {
-                files.filter(file -> file.toString().endsWith(".class")).forEach(file -> addCalls(file, calls));
+                for (Path file : (Iterable<Path>) files.filter(path -> path.toString().endsWith(".class"))::iterator) {
+                    classes.add(ClassFile.of().parse(file));
+                }
             } catch (IOException exception) {
                 throw new UncheckedIOException(exception);
             }
         }
-        return calls;
+        return classes;
     }
 
-    private static void addCalls(Path file, Set<String> calls) {
-        ClassModel type;
-        try {
-            type = ClassFile.of().parse(file);
-        } catch (IOException exception) {
-            throw new UncheckedIOException(exception);
+    private static void addCalls(ClassModel type, Set<String> calls) {
+        String reader = type.thisClass().asInternalName();
+        if (reader.startsWith(RECORDER_RUNTIME)) {
+            return;
         }
         for (PoolEntry entry : type.constantPool()) {
-            if (entry instanceof MemberRefEntry method
-                    && READS.getOrDefault(method.owner().asInternalName(), Set.of()).contains(method.name().stringValue())
-                    && !method.type().stringValue().contains(GIVEN_CLOCK)) {
+            if (entry instanceof MemberRefEntry method) {
                 String owner = method.owner().asInternalName();
-                calls.add(type.thisClass().asInternalName().replace('/', '.') + " calls "
-                        + owner.substring(owner.lastIndexOf('/') + 1) + "." + method.name().stringValue());
+                String name = method.name().stringValue();
+                boolean givenClock = method.type().stringValue().split("\\)", 2)[0].contains(CLOCK);
+                if (READS.getOrDefault(owner, Set.of()).contains(name) && !givenClock) {
+                    calls.add(reader.replace('/', '.') + " calls " + owner.substring(owner.lastIndexOf('/') + 1) + "." + name);
+                }
             }
         }
     }
 
     /** A film runs faster than real time, so a mod that reads the real clock has to say what that does to its film. */
-    static void requirePace(Boolean realPace, Iterable<File> classesDirectories) {
+    static void requirePace(Boolean realPace, Iterable<File> film, Iterable<File> gameTests) {
         if (realPace != null) {
             return;
         }
-        Set<String> calls = in(classesDirectories);
+        Set<String> calls = in(film, gameTests);
         if (!calls.isEmpty()) {
             throw new GradleException("This mod reads the real clock, and a film records faster than real time:\n  "
                     + String.join("\n  ", calls)

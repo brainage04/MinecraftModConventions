@@ -40,6 +40,8 @@ class RealClockCallsTest {
         this.compile("mod.Limit", "java.util.function.LongSupplier clock = System::nanoTime;");
         this.compile("mod.DateHud", "Object now() { return java.time.ZonedDateTime.now(); }");
         this.compile("mod.Pages", "long now() { return net.minecraft.util.Util.getNanos(); }");
+        this.compile("mod.Zone", "Object now() { return java.time.Clock.systemUTC().millis(); }");
+        this.compile("mod.Source", "java.util.function.Supplier<java.time.Clock> clock = java.time.Clock::systemDefaultZone;");
         this.compile("mod.Animation", """
                 // System.nanoTime() in a comment
                 String name = "System.nanoTime";
@@ -52,20 +54,34 @@ class RealClockCallsTest {
                 "mod.Clicks calls System.currentTimeMillis",
                 "mod.Limit calls System.nanoTime",
                 "mod.DateHud calls ZonedDateTime.now",
-                "mod.Pages calls Util.getNanos"), RealClockCalls.in(this.film()));
+                "mod.Pages calls Util.getNanos",
+                "mod.Zone calls Clock.systemUTC",
+                "mod.Source calls Clock.systemDefaultZone"), RealClockCalls.in(this.film(), List.of()));
     }
 
     @Test
     void aModThatReadsTheRealClockNeedsTheSettingAndAnyOtherModDoesNot() throws IOException {
-        assertDoesNotThrow(() -> RealClockCalls.requirePace(null, this.film()));
+        assertDoesNotThrow(() -> RealClockCalls.requirePace(null, this.film(), List.of()));
         this.compile("mod.Clicks", "long now() { return System.currentTimeMillis(); }");
 
-        String message = assertThrows(GradleException.class, () -> RealClockCalls.requirePace(null, this.film())).getMessage();
+        String message = assertThrows(GradleException.class, () -> RealClockCalls.requirePace(null, this.film(), List.of())).getMessage();
 
         assertTrue(message.contains("mod.Clicks calls System.currentTimeMillis"), message);
         assertTrue(message.contains("Set realPace in the clientGameTestRecorder block"), message);
-        assertDoesNotThrow(() -> RealClockCalls.requirePace(true, this.film()));
-        assertDoesNotThrow(() -> RealClockCalls.requirePace(false, this.film()));
+        assertDoesNotThrow(() -> RealClockCalls.requirePace(true, this.film(), List.of()));
+        assertDoesNotThrow(() -> RealClockCalls.requirePace(false, this.film(), List.of()));
+    }
+
+    @Test
+    void ofTheGameTestsOnlyClientTestsCountAndTheRecorderItselfNever() throws IOException {
+        String read = "long now() { return System.nanoTime(); }";
+        this.compile("net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest", "interface", "");
+        String clientTest = "class implements net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest";
+        this.compile("mod.FilmTest", clientTest, "static class Part { " + read + " }");
+        this.compile("mod.ServerGameTests", read);
+        this.compile("io.github.brainage04.minecraftmodconventions.GameCapture", clientTest, read);
+
+        assertEquals(Set.of("mod.FilmTest$Part calls System.nanoTime"), RealClockCalls.in(List.of(), this.film()));
     }
 
     private List<File> film() {
@@ -73,10 +89,14 @@ class RealClockCallsTest {
     }
 
     private void compile(String name, String body) throws IOException {
+        this.compile(name, "class", body);
+    }
+
+    private void compile(String name, String kind, String body) throws IOException {
         int dot = name.lastIndexOf('.');
         Path source = this.work.resolve("src").resolve(name.replace('.', '/') + ".java");
         Files.createDirectories(source.getParent());
-        Files.writeString(source, "package " + name.substring(0, dot) + ";\npublic class " + name.substring(dot + 1)
+        Files.writeString(source, "package " + name.substring(0, dot) + ";\npublic " + kind.replaceFirst("class|interface", "$0 " + name.substring(dot + 1))
                 + " {\n" + body + "\n}\n");
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null,
                 "-classpath", this.classes.toString(), "-d", this.classes.toString(), source.toString()));

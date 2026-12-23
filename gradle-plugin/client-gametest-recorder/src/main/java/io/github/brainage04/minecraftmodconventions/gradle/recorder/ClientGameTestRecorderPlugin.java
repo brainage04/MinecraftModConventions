@@ -77,7 +77,10 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             task.getRecordingDisplay().convention(recordingDisplay(project));
             task.getExpectedRenderer().convention(expectedRenderer(project));
             task.getRealPace().convention(extension.getRealPace());
-            task.getFilmClasses().from(project.provider(() -> filmClasses(project)));
+            task.getFilmClasses().from(project.provider(() -> hasRecordingSources(project)
+                    ? classes(project, SourceSet.MAIN_SOURCE_SET_NAME, "client", ProductionGameTestsPlugin.RECORDING_SOURCE_SET)
+                    : classes(project, SourceSet.MAIN_SOURCE_SET_NAME, "client", "gametest")));
+            task.getGameTestClasses().from(project.provider(() -> classes(project, "gametest")));
             task.getOutputs().upToDateWhen(_ -> false);
         });
         RequireNewestConventionsTask.requireFor(project, record);
@@ -87,16 +90,12 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                 .configureEach(task -> configureRunClientGameTest(project, extension, prepareTask, task)));
     }
 
-    /** The classes a film runs. The mod's other GameTests are not part of it. */
-    static List<FileCollection> filmClasses(Project project) {
+    private static List<FileCollection> classes(Project project, String... names) {
         List<FileCollection> classes = new ArrayList<>();
         Project common = project.getRootProject().findProject(":common");
         for (Project module : common == null ? List.of(project) : List.of(project, common)) {
             SourceSetContainer sourceSets = module.getExtensions().getByType(SourceSetContainer.class);
-            SourceSet recording = sourceSets.findByName(ProductionGameTestsPlugin.RECORDING_SOURCE_SET);
-            boolean ownFilmCode = recording != null && !recording.getJava().isEmpty();
-            for (String name : List.of(SourceSet.MAIN_SOURCE_SET_NAME, "client",
-                    ownFilmCode ? ProductionGameTestsPlugin.RECORDING_SOURCE_SET : "gametest")) {
+            for (String name : names) {
                 SourceSet sourceSet = sourceSets.findByName(name);
                 if (sourceSet != null) {
                     classes.add(sourceSet.getOutput().getClassesDirs());
@@ -104,6 +103,13 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             }
         }
         return classes;
+    }
+
+    /** Without its own source set, a film is code of the GameTests. */
+    private static boolean hasRecordingSources(Project project) {
+        SourceSet recording = project.getExtensions().getByType(SourceSetContainer.class)
+                .findByName(ProductionGameTestsPlugin.RECORDING_SOURCE_SET);
+        return recording != null && !recording.getJava().isEmpty();
     }
 
     static boolean drivesLoomClientGameTestRun(Project project) {
