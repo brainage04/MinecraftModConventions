@@ -50,6 +50,13 @@ class MotionTest(unittest.TestCase):
                        still + [dict(event="tick", time_millis=0, client_tick=99, moved=0.2)]):
             self.assertIn("repeated picture", film_checks.motion_failures(changes, events, shot, FPS)[0])
             self.assertEqual([], film_checks.motion_failures([0] + [4] * 6, events, shot, FPS))
+        jump = dict(event="tick", time_millis=0, client_tick=still[0]["client_tick"], moved=15.0)
+        for travelling, passes in (((3, 6), True), ((3, 5, 6), False)):
+            seat = [dict(v, travel=i in travelling) for i, v in enumerate(still)] + [jump]
+            self.assertEqual(passes, not film_checks.motion_failures(changes, seat, shot, FPS))
+        self.assertEqual([], film_checks.motion_failures(changes, views([0, 0, 0, 0.01, 0.03, 0.06, 0.1]), shot, FPS))
+        bob = dict(event="tick", time_millis=0, client_tick=99, moved=0.0006)
+        self.assertEqual([], film_checks.motion_failures(changes, still + [bob], shot, FPS))
         cut = [clip(0, 3, 0), clip(3, 7, 1000)]
         self.assertEqual([], film_checks.motion_failures([0, 4, 4, 0, 4, 4, 4],
                                                          views(range(3)) + views(range(4), 1000), cut, FPS))
@@ -253,18 +260,39 @@ class SceneEvidenceTest(unittest.TestCase):
             self.assertEqual(film_checks.advancement_failures(events, stages, FPS), [])
         self.assertIn("mod:root, mod:trigger", report.getvalue())
 
-    def test_reading_does_not_extend_either_edge_of_a_status_scene(self):
-        events = [{"event": "chat", "time_millis": 500}, {"event": "hold_end", "time_millis": 1500}]
-        self.assertEqual(film_checks.pacing_failures(events, [clip(0, 60, 0)], FPS), [])
-        self.assertIn("at the end", film_checks.pacing_failures(events, [clip(0, 90, 0)], FPS)[0])
-        events[0]["time_millis"] = 501
-        self.assertIn("at the start", film_checks.pacing_failures(events, [clip(0, 60, 0)], FPS)[0])
+    def edges(self, action, frames):
+        """The pacing failures of one scene whose only action comes at that time."""
+        return film_checks.pacing_failures([{"event": "chat", "time_millis": action}], [clip(0, frames, 0)], FPS)
 
-    def test_merged_scenes_do_not_hide_idle_time_in_the_middle(self):
-        events = [{"event": "chat", "time_millis": 10},
-                  {"event": "stage_start", "stage_id": "status", "time_millis": 1000},
-                  {"event": "chat", "time_millis": 1990}]
-        self.assertEqual(len(film_checks.pacing_failures(events, [clip(0, 120, 0)], FPS)), 2)
+    def test_a_scene_has_one_second_before_its_first_and_after_its_last_action(self):
+        self.assertEqual(self.edges(1000, 120), [])
+        self.assertEqual(self.edges(950, 117), [])
+        self.assertIn("only 949 ms without input at the start", self.edges(949, 120)[0])
+        self.assertIn("at the end", self.edges(1000, 116)[0])
+
+    def test_more_than_a_second_and_a_half_without_action_is_dead_time(self):
+        self.assertEqual(self.edges(1500, 180), [])
+        self.assertIn("at the start", self.edges(1501, 180)[0])
+        self.assertIn("at the end", self.edges(1000, 151)[0])
+
+    def test_a_scene_may_start_and_end_in_full_motion_but_not_with_an_input(self):
+        skating = [{"event": "tick", "time_millis": tick * 50, "client_tick": tick, "moved": 0.4} for tick in range(60)]
+        self.assertEqual(film_checks.pacing_failures(skating, [clip(0, 180, 0)], FPS), [])
+        skating[2]["press"] = "key.jump"
+        self.assertIn("only 100 ms without input at the start",
+                      film_checks.pacing_failures(skating, [clip(0, 180, 0)], FPS)[0])
+
+    def test_reading_is_not_an_action(self):
+        events = [{"event": "chat", "time_millis": 1000}, {"event": "hold_end", "time_millis": 2000}]
+        self.assertIn("at the end", film_checks.pacing_failures(events, [clip(0, 180, 0)], FPS)[0])
+
+    def test_merged_scenes_each_keep_their_own_edges(self):
+        events = [{"event": "chat", "time_millis": 1000},
+                  {"event": "stage_start", "stage_id": "status", "time_millis": 2000},
+                  {"event": "chat", "time_millis": 3000}]
+        self.assertEqual(film_checks.pacing_failures(events, [clip(0, 240, 0)], FPS), [])
+        events[0]["time_millis"], events[2]["time_millis"] = 10, 3990
+        self.assertEqual(len(film_checks.pacing_failures(events, [clip(0, 240, 0)], FPS)), 4)
 
 
 class ServerTest(unittest.TestCase):

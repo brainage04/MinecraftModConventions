@@ -45,7 +45,6 @@ class InputOverlayFlipbookGeometryTest {
                 VIDEO_HEIGHT / GUI_SCALE,
                 InputOverlay.panelWidth(caps),
                 InputOverlay.panelHeight(caps),
-                Integer.MIN_VALUE,
                 0);
         JsonObject video = cells.getAsJsonObject("video");
         for (InputOverlay.Cap cap : caps) {

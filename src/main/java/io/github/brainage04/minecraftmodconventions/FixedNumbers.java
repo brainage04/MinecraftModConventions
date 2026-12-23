@@ -55,6 +55,17 @@ final class FixedNumbers {
         return placed;
     }
 
+    /** A panel's line of this width with its name at the left edge and its value at the right edge. */
+    static List<Part> placed(RecordingPerformanceStats.OverlayLine line, int lineWidth, ToIntFunction<String> width) {
+        int left = lineWidth - width.applyAsInt(line.widest());
+        List<Part> parts = new ArrayList<>();
+        parts.add(new Part(line.name(), 0, false));
+        for (Part part : placed(line.value(), line.widest(), width)) {
+            parts.add(new Part(part.text(), left + part.x(), part.number()));
+        }
+        return parts;
+    }
+
     /** Each line with the widest numbers it has shown, or the lines themselves once their words change. */
     static List<String> widest(List<String> before, List<String> lines, ToIntFunction<String> width) {
         if (!before.stream().map(FixedNumbers::labels).toList().equals(lines.stream().map(FixedNumbers::labels).toList())) {

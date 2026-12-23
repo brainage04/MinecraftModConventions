@@ -48,46 +48,39 @@ class InputOverlayLayoutTest {
     private static final int CAPITAL_INK_ROWS = 7;
 
     @Test
-    void thePanelSitsAboveTheHotbarInTheBottomRight() {
-        int[] origin = InputOverlay.panelOrigin(
-                SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, 100, 20, Integer.MIN_VALUE, 0);
+    void thePanelIsAsFarFromTheRightEdgeAsFromTheBottomAtEveryGuiScale() {
+        List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
+        int width = InputOverlay.panelWidth(caps);
+        int height = InputOverlay.panelHeight(caps);
+        for (int scale = 1; scale <= 4; scale++) {
+            int guiWidth = 1920 / scale;
+            int guiHeight = 1080 / scale;
+            int[] origin = InputOverlay.panelOrigin(guiWidth, guiHeight, width, height, 0);
 
-        assertEquals(SHOWCASE_GUI_WIDTH - 100 - 5, origin[0]);
-        assertEquals(SHOWCASE_GUI_HEIGHT - 20 - 5 - InputOverlay.HOTBAR_HEIGHT, origin[1]);
+            assertEquals(5, guiWidth - origin[0] - width, "right at scale " + scale);
+            assertEquals(5, guiHeight - origin[1] - height, "bottom at scale " + scale);
+        }
     }
 
     @Test
-    void thePanelRisesAboveAPerformanceOverlayInTheSameCorner() {
-        int performanceTop = 300;
+    void thePanelNeverCoversTheHotbarOrItsOffhandSlot() {
+        List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
+        int width = InputOverlay.panelWidth(caps);
+        int height = InputOverlay.panelHeight(caps);
+        for (int guiWidth = 320; guiWidth <= 640; guiWidth++) {
+            int[] origin = InputOverlay.panelOrigin(guiWidth, 240, width, height, 0);
 
-        int[] origin = InputOverlay.panelOrigin(
-                SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, 100, 20, performanceTop, 0);
-
-        assertEquals(performanceTop - 20 - 2, origin[1]);
+            assertTrue(origin[0] >= guiWidth / 2 + 91 + 29 || origin[1] + height <= 240 - 24, "GUI width " + guiWidth);
+        }
     }
 
     @Test
     void thePanelIsPushedToTheLeftEdgeWhenItIsWiderThanTheGui() {
         // A panel wider than the GUI cannot fit; the clamp keeps its left edge on screen rather than
         // letting it start off the left side.
-        int[] origin = InputOverlay.panelOrigin(320, 240, 400, 20, Integer.MIN_VALUE, 0);
+        int[] origin = InputOverlay.panelOrigin(320, 240, 400, 20, 0);
 
         assertEquals(5, origin[0]);
-    }
-
-    @Test
-    void thePanelRisesAboveThePerformanceOverlayAndStaysOnScreen() {
-        int panelHeight = 20;
-        for (int performanceTop = 0; performanceTop < SHOWCASE_GUI_HEIGHT; performanceTop += 10) {
-            int[] origin = InputOverlay.panelOrigin(
-                    SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, 100, panelHeight, performanceTop, 0);
-
-            assertTrue(origin[1] >= 5, "panel top " + origin[1] + " is off screen");
-            if (performanceTop - panelHeight - 2 >= 5) {
-                assertTrue(origin[1] + panelHeight <= performanceTop,
-                        "panel bottom " + (origin[1] + panelHeight) + " over overlay top " + performanceTop);
-            }
-        }
     }
 
     @Test
@@ -99,7 +92,7 @@ class InputOverlayLayoutTest {
         int chatColumn = InputOverlay.chatColumnWidth(1.0, 1.0);
         for (int guiWidth : new int[] {SHOWCASE_GUI_WIDTH, 401, 400, 360, 320}) {
             int[] origin = InputOverlay.panelOrigin(
-                    guiWidth, SHOWCASE_GUI_HEIGHT, panelWidth, 20, Integer.MIN_VALUE, chatColumn);
+                    guiWidth, SHOWCASE_GUI_HEIGHT, panelWidth, 20, chatColumn);
 
             assertTrue(origin[0] + panelWidth <= guiWidth,
                     "panel right " + (origin[0] + panelWidth) + " off GUI " + guiWidth);

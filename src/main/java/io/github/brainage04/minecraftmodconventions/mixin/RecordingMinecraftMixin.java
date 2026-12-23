@@ -26,7 +26,7 @@ public abstract class RecordingMinecraftMixin {
             index = 0)
     private long recordingGameTime(final long realMillis) {
         ClientGameTestSpeed.startFrame(realMillis);
-        return GameCapture.gameTimeMillis(realMillis);
+        return GameCapture.advanceGameTime(realMillis);
     }
 
     @ModifyArg(

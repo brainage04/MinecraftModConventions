@@ -147,6 +147,7 @@ OVERLAY_ROWS = 6
 OVERLAY_HEIGHT = OVERLAY_ROWS * KEY_STEP - KEY_GAP
 SCREEN_MARGIN = 5
 HOTBAR_HEIGHT = 22
+HOTBAR_HALF_WIDTH = 91 + 29
 # The caps of the default font as (x, y, width) in GUI pixels from the overlay's top left corner, in the order of
 # `InputOverlay.caps` without the clicks row. `InputOverlayFlipbookGeometryTest` runs `overlay_cells` and fails when
 # the Java layout and these disagree, so the numbers above change together with `InputOverlay.KEY_SIZE` and
@@ -665,7 +666,8 @@ def overlay_geometry(width, height, profile, gui_scale=None, caps=None, caption=
     scale = gui_scale or effective_gui_scale(width, height)
     gui_width, gui_height = -(-width // scale), -(-height // scale)
     origin_x = gui_width - OVERLAY_SPAN - SCREEN_MARGIN
-    origin_y = gui_height - OVERLAY_HEIGHT - SCREEN_MARGIN - HOTBAR_HEIGHT
+    beside_hotbar = origin_x >= gui_width // 2 + HOTBAR_HALF_WIDTH
+    origin_y = gui_height - OVERLAY_HEIGHT - SCREEN_MARGIN - (0 if beside_hotbar else HOTBAR_HEIGHT)
     found = {name: ((origin_x + x) * scale, (origin_y + y) * scale, w * scale, KEY_SIZE * scale)
              for name, (x, y, w) in CAP_CELLS.items()}
     found.update(caps or {})

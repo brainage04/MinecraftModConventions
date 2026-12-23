@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import java.util.concurrent.ForkJoinPool;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
@@ -45,7 +46,8 @@ public final class ClientGameTestSpeed {
         fast =
                 client.level != null
                         && client.player != null
-                        && client.levelRenderer.hasRenderedAllSections();
+                        && Util.backgroundExecutor().service() instanceof ForkJoinPool workers
+                        && workers.isQuiescent();
     }
 
     static long gameTimeMillis(final long realMillis) {

@@ -21,6 +21,7 @@
     "FastTestMinecraftMixin",
     "FilmSectionMixin",
     "RecordingCarriedItemMixin",
+    "RecordingChatScreenMixin",
     "RecordingChatComponentMixin",
     "RecordingGuiGraphicsMixin",
     "RecordingGuiMixin",
