@@ -29,8 +29,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int STRADDLE_HIGH_Y = 70;
     private static final int CURSOR_TICKS = 5;
     private static final int CURSOR_PIXEL = 300;
-    private static final int CLICK_RATE = 2;
-    private static final int CLICK_COUNT = 6;
+    private static final int CLICK_RATE = 5;
+    private static final int CLICK_COUNT = 15;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
 
     private static FogData fog(ClientGameTestContext context) {
