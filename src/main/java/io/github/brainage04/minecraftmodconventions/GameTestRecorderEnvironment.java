@@ -13,6 +13,8 @@ public final class GameTestRecorderEnvironment {
 
     public static final String FILM_PROPERTY =
             "minecraftmodconventions.clientGameTestRecorder.film";
+    public static final String REAL_PACE_PROPERTY =
+            "minecraftmodconventions.clientGameTestRecorder.realPace";
 
     public static final String RECORDING_NAME_ENV = "CLIENT_GAMETEST_RECORDING_NAME";
     public static final String RECORDING_PROFILE_ENV = "CLIENT_GAMETEST_RECORDING_PROFILE";
@@ -35,6 +37,10 @@ public final class GameTestRecorderEnvironment {
 
     public static boolean isFilm() {
         return ClientGameTestRecordingSession.isEnabled() || Boolean.getBoolean(FILM_PROPERTY);
+    }
+
+    static boolean isRealPace() {
+        return Boolean.getBoolean(REAL_PACE_PROPERTY);
     }
 
     public static boolean disableUnsecureChatToast() {

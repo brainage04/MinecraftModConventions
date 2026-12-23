@@ -4,11 +4,16 @@ import io.github.brainage04.minecraftmodconventions.gradle.production.ClientGame
 import io.github.brainage04.minecraftmodconventions.gradle.production.ClientLaunchEnvironment;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
+import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
+import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
+import org.gradle.api.tasks.Optional;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.work.DisableCachingByDefault;
 import org.gradle.api.tasks.TaskAction;
 
@@ -69,6 +74,10 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     private static final long AUDIO_COVERAGE_TIMEOUT_SECONDS = 30L;
     private static final long AUDIO_COVERAGE_POLL_MS = 25L;
 
+    /** A short film's encoder gets this long to finish on a busy disk. */
+    static final long MIN_ENCODER_FINISH_SECONDS = 30L;
+    private static final long KILLED_PROCESS_EXIT_SECONDS = 2L;
+
     static final String VIDEO_ENCODER_ENV = "GTR_RECORDING_VIDEO_ENCODER";
 
     private static final String CARD_ENCODER = "h264_nvenc";
@@ -112,8 +121,17 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     @Internal
     public abstract ListProperty<String> getForwardedGradleArguments();
 
+    @Input
+    @Optional
+    public abstract Property<Boolean> getRealPace();
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getFilmClasses();
+
     @TaskAction
     public void record() {
+        RealClockCalls.requirePace(getRealPace().getOrNull(), getFilmClasses());
         boolean gameCapture = capturesGame(env(CAPTURE_SOURCE_ENV, DEFAULT_CAPTURE_SOURCE));
         String requestedFps = env(ClientGameTestOptions.CAPTURE_FPS_ENV, "");
         int frameRate = captureFrameRate(gameCapture, requestedFps, true);
@@ -418,7 +436,12 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 }
                 boundaryEvidence.put("audioCapturedThroughEpochSeconds",
                         waitForAudioCoverage(ffmpegProcess, audioProgress, stopAfterMs / 1000.0, clientCaptureFailure));
-                stopFfmpeg(ffmpegProcess);
+                double filmSeconds = (Long.parseLong(world.getProperty("worldClearedUs"))
+                        - Long.parseLong(world.getProperty("firstWorldTickStartUs"))) / 1_000_000.0;
+                long encoderFinishSeconds = encoderFinishSeconds(filmSeconds);
+                if (!stopFfmpeg(ffmpegProcess, encoderFinishSeconds)) {
+                    throw new GradleException(encoderTimeoutMessage(encoderFinishSeconds, filmSeconds));
+                }
                 if (ffmpegProcess.isAlive() || (ffmpegProcess.exitValue() != 0 && ffmpegProcess.exitValue() != 255)) {
                     throw new GradleException("Capture did not finalize successfully before client teardown.");
                 }
@@ -445,7 +468,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 if (!recordingStopObserved && !ffmpegProcess.isAlive()) {
                     ffmpegExitedBeforeShutdown = true;
                 }
-                stopFfmpeg(ffmpegProcess);
+                stopFfmpeg(ffmpegProcess, MIN_ENCODER_FINISH_SECONDS);
                 if (!ffmpegProcess.isAlive()) {
                     ffmpegStatus = ffmpegProcess.exitValue();
                 }
@@ -1737,16 +1760,36 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
     }
 
-    private void stopFfmpeg(Process ffmpegProcess) {
+    /** An encoder that keeps up with the game could compress the whole film again in this time. */
+    static long encoderFinishSeconds(double filmSeconds) {
+        return Math.max(MIN_ENCODER_FINISH_SECONDS, (long) Math.ceil(filmSeconds));
+    }
+
+    static String encoderTimeoutMessage(long finishSeconds, double filmSeconds) {
+        return String.format(Locale.ROOT, "The video encoder had not finished %d seconds after the end of this %.0f-second"
+                + " film, so it was stopped and the take is lost. The disk or the encoder of this host is too busy:"
+                + " record again when it is free.", finishSeconds, filmSeconds);
+    }
+
+    /** False when the encoder did not finish in time and was killed. */
+    static boolean stopFfmpeg(Process ffmpegProcess, long finishSeconds) {
         if (!ffmpegProcess.isAlive()) {
-            return;
+            return true;
         }
-        runCommand(List.of("kill", "-INT", Long.toString(ffmpegProcess.pid())), Map.of(), true);
-        waitForProcess(ffmpegProcess, 10, TimeUnit.SECONDS);
-        if (ffmpegProcess.isAlive()) {
-            ffmpegProcess.destroyForcibly();
-            waitForProcess(ffmpegProcess, 2, TimeUnit.SECONDS);
+        try {
+            new ProcessBuilder("kill", "-INT", Long.toString(ffmpegProcess.pid())).inheritIO().start().waitFor();
+            if (ffmpegProcess.waitFor(finishSeconds, TimeUnit.SECONDS)) {
+                return true;
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Could not ask the video encoder to finish.", exception);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new GradleException("Interrupted while the video encoder finished.", exception);
         }
+        ffmpegProcess.destroyForcibly();
+        waitForProcess(ffmpegProcess, KILLED_PROCESS_EXIT_SECONDS, TimeUnit.SECONDS);
+        return false;
     }
 
     private static void waitForProcess(Process process, long timeout, TimeUnit unit) {

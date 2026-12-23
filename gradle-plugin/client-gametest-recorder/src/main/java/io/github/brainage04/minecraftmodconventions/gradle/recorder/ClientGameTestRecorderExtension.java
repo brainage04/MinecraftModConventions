@@ -28,6 +28,7 @@ public abstract class ClientGameTestRecorderExtension {
     private final Provider<Boolean> effectiveInputOverlay;
     private final Property<Boolean> film;
     private final Provider<Boolean> effectiveFilm;
+    private final Property<Boolean> realPace;
 
     @Inject
     public ClientGameTestRecorderExtension(ObjectFactory objects, ProjectLayout layout, ProviderFactory providers) {
@@ -55,6 +56,7 @@ public abstract class ClientGameTestRecorderExtension {
                 .gradleProperty(FILM_PROPERTY)
                 .map(ClientGameTestRecorderPlugin::truthy)
                 .orElse(film);
+        realPace = objects.property(Boolean.class);
     }
 
     public Property<String> getRecordingAudioDeviceProperty() {
@@ -111,6 +113,11 @@ public abstract class ClientGameTestRecorderExtension {
 
     Provider<Boolean> effectiveFilm() {
         return effectiveFilm;
+    }
+
+    /** Without a value, a mod that reads the real clock cannot be recorded. See {@link RealClockCalls}. */
+    public Property<Boolean> getRealPace() {
+        return realPace;
     }
 
     public Property<String> getRuntimeHelperVersion() {

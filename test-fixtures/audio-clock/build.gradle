@@ -30,6 +30,8 @@ java {
     targetCompatibility = JavaVersion.VERSION_25
 }
 clientGameTestRecorder {
+    // AudioClockTest logs the time of each pulse.
+    realPace = true
     film = false
 }
 configurations.configureEach {

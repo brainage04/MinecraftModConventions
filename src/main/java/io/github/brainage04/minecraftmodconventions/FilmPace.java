@@ -7,6 +7,7 @@ import java.util.concurrent.locks.LockSupport;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.Util;
 
 /**
  * Runs a recording as fast as the machine draws it. The film's clock counts pictures, so a picture may follow the last one
@@ -14,8 +15,7 @@ import net.minecraft.server.MinecraftServer;
  * normal speed.
  */
 public final class FilmPace {
-    static final String PACE_ENV = "GTR_RECORDING_PACE";
-    private static final boolean FAST = isFast(System.getenv(PACE_ENV));
+    private static final boolean FAST = !GameTestRecorderEnvironment.isRealPace();
     private static final long CHECK_NANOS = 50_000L;
 
     /** Packets a side sent and the other side has not received yet, for the one connection of the recording client. */
@@ -47,16 +47,6 @@ public final class FilmPace {
     }
 
     private FilmPace() {}
-
-    static boolean isFast(final String pace) {
-        if (pace == null || pace.isBlank() || pace.equals("fast")) {
-            return true;
-        }
-        if (pace.equals("real")) {
-            return false;
-        }
-        throw new IllegalArgumentException(PACE_ENV + " must be fast or real, not " + pace);
-    }
 
     private static boolean isActive() {
         return FAST && GameCapture.isCapturing();
@@ -155,7 +145,8 @@ public final class FilmPace {
 
     /** A server that ran ahead of real time would otherwise sleep until real time caught up. */
     public static long nextServerTick(final long planned, final long tickNanos) {
-        return isActive() ? Math.min(planned, System.nanoTime() + tickNanos) : planned;
+        // The client replaces the game's clock with SDL's (Minecraft.java:453 in 26.3), so System.nanoTime does not fit.
+        return isActive() ? Math.min(planned, Util.getNanos() + tickNanos) : planned;
     }
 
     public static void sent(final boolean toClient) {

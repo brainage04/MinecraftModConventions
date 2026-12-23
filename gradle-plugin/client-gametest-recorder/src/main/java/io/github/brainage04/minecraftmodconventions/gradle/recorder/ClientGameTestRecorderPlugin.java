@@ -5,6 +5,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.production.ClientGame
 import io.github.brainage04.minecraftmodconventions.gradle.production.ClientLaunchEnvironment;
 import io.github.brainage04.minecraftmodconventions.gradle.production.PrepareProductionGameTestRunsTask;
 import io.github.brainage04.minecraftmodconventions.gradle.production.ProductionGameTestExtension;
+import io.github.brainage04.minecraftmodconventions.gradle.production.ProductionGameTestsPlugin;
 import io.github.brainage04.minecraftmodconventions.gradle.production.RequireNewestConventionsTask;
 import net.fabricmc.loom.api.LoomGradleExtensionAPI;
 import net.fabricmc.loom.task.AbstractRunTask;
@@ -12,9 +13,12 @@ import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
+import org.gradle.api.file.FileCollection;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
 import org.gradle.api.tasks.JavaExec;
+import org.gradle.api.tasks.SourceSet;
+import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
 
 import java.io.File;
@@ -72,6 +76,8 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             task.getForwardedGradleArguments().convention(forwardedGradleArguments(project, extension));
             task.getRecordingDisplay().convention(recordingDisplay(project));
             task.getExpectedRenderer().convention(expectedRenderer(project));
+            task.getRealPace().convention(extension.getRealPace());
+            task.getFilmClasses().from(project.provider(() -> filmClasses(project)));
             task.getOutputs().upToDateWhen(_ -> false);
         });
         RequireNewestConventionsTask.requireFor(project, record);
@@ -79,6 +85,25 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
         project.afterEvaluate(_ -> project.getTasks()
                 .matching(task -> task.getName().equals("runClientGameTest"))
                 .configureEach(task -> configureRunClientGameTest(project, extension, prepareTask, task)));
+    }
+
+    /** The classes a film runs. The mod's other GameTests are not part of it. */
+    static List<FileCollection> filmClasses(Project project) {
+        List<FileCollection> classes = new ArrayList<>();
+        Project common = project.getRootProject().findProject(":common");
+        for (Project module : common == null ? List.of(project) : List.of(project, common)) {
+            SourceSetContainer sourceSets = module.getExtensions().getByType(SourceSetContainer.class);
+            SourceSet recording = sourceSets.findByName(ProductionGameTestsPlugin.RECORDING_SOURCE_SET);
+            boolean ownFilmCode = recording != null && !recording.getJava().isEmpty();
+            for (String name : List.of(SourceSet.MAIN_SOURCE_SET_NAME, "client",
+                    ownFilmCode ? ProductionGameTestsPlugin.RECORDING_SOURCE_SET : "gametest")) {
+                SourceSet sourceSet = sourceSets.findByName(name);
+                if (sourceSet != null) {
+                    classes.add(sourceSet.getOutput().getClassesDirs());
+                }
+            }
+        }
+        return classes;
     }
 
     static boolean drivesLoomClientGameTestRun(Project project) {
@@ -113,6 +138,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
         project.getTasks().withType(ClientGameTestProductionRunTask.class).configureEach(task -> {
             task.getJvmArgs().add(runtimeProperty("inputOverlay", extension.effectiveInputOverlay().get()));
             task.getJvmArgs().add(runtimeProperty("film", extension.effectiveFilm().get()));
+            task.getJvmArgs().add(runtimeProperty("realPace", extension.getRealPace().getOrElse(false)));
             task.getJvmArgs().add(modId(project));
             task.getJvmArgs().add(advancements(project));
             ClientStartupDeadline.install(
@@ -225,6 +251,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                 runtimeProperty("disableAdvancementChatMessages", extension.getDisableAdvancementChatMessages().get()),
                 runtimeProperty("inputOverlay", extension.effectiveInputOverlay().get()),
                 runtimeProperty("film", extension.effectiveFilm().get()),
+                runtimeProperty("realPace", extension.getRealPace().getOrElse(false)),
                 modId(project),
                 advancements(project)
         ));

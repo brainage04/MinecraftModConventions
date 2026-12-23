@@ -607,4 +607,30 @@ class RecordClientGameTestTaskTest {
             assertTrue(new String(script.readAllBytes(), StandardCharsets.UTF_8).startsWith("#!/usr/bin/env python3"));
         }
     }
+
+    /** A take was lost on 24 December 2026 because the encoder had 10 seconds to finish, whatever the film's length. */
+    @Test
+    void theEncoderMayTakeAsLongAsTheFilmLasts() {
+        assertEquals(RecordClientGameTestTask.MIN_ENCODER_FINISH_SECONDS, RecordClientGameTestTask.encoderFinishSeconds(12.5));
+        assertEquals(268, RecordClientGameTestTask.encoderFinishSeconds(267.2));
+    }
+
+    @Test
+    void anEncoderThatDoesNotFinishInTimeIsStoppedAndOneThatDoesIsNot() throws Exception {
+        Process slow = shell("trap 'sleep 1; exit 0' INT; echo ready; while :; do sleep 0.05; done");
+        assertTrue(RecordClientGameTestTask.stopFfmpeg(slow, 20));
+        assertEquals(0, slow.exitValue());
+        Process stuck = shell("trap '' INT; echo ready; while :; do sleep 0.05; done");
+        assertFalse(RecordClientGameTestTask.stopFfmpeg(stuck, 1));
+        assertFalse(stuck.isAlive());
+        assertEquals("The video encoder had not finished 268 seconds after the end of this 267-second film, so it was"
+                + " stopped and the take is lost. The disk or the encoder of this host is too busy: record again when it"
+                + " is free.", RecordClientGameTestTask.encoderTimeoutMessage(268, 267.2));
+    }
+
+    private static Process shell(String script) throws IOException {
+        Process process = new ProcessBuilder("bash", "-c", script).start();
+        assertEquals("ready", process.inputReader().readLine());
+        return process;
+    }
 }
