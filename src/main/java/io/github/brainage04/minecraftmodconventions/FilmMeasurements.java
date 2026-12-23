@@ -35,6 +35,7 @@ public final class FilmMeasurements {
         }
         MinecraftModConventions.LOGGER.info("[CLIENT_GAMETEST_RECORDER] {} | {}: {}", id, exactName, reason);
         context.runOnClient(_ -> ClientGameTestRecordingHud.measuredStep(id, title, subtitle, detail));
+        ClientGameTestStages.holdStartOfScenario(context);
     }
 
     public static void showValue(ClientGameTestContext context, String id, String title, String label,
@@ -53,6 +54,7 @@ public final class FilmMeasurements {
             }
             ClientGameTestRecordingHud.measuredStep(id, title, label + ": " + actual, detail);
         });
+        ClientGameTestStages.holdStartOfScenario(context);
     }
 
     static final class Clicks {
@@ -122,7 +124,8 @@ public final class FilmMeasurements {
         }
         Clicks plan = new Clicks(button == InputConstants.MOUSE_BUTTON_LEFT, rate, count);
         for (int ticks = 0; context.computeOnClient(client -> InputOverlay.currentClicks(client, plan.attack)) > 0; ticks++) {
-            if (ticks >= SharedConstants.TICKS_PER_SECOND) {
+            // InputOverlay.shownTime counts a click for one tick more.
+            if (ticks > SharedConstants.TICKS_PER_SECOND) {
                 throw new AssertionError("The preceding clicks did not leave the CPS counter after one second");
             }
             context.waitTick();
@@ -131,6 +134,7 @@ public final class FilmMeasurements {
             ClientGameTestRecordingHud.measuredStep(id, title, plan.caption(), "");
             clicks = plan;
         });
+        ClientGameTestStages.holdStartOfScenario(context);
         try {
             ClientGameTestStages.pressCadence(context, options -> plan.attack ? options.keyAttack : options.keyUse, plan.gap);
             for (int i = 0; i < count; i++) {
@@ -195,10 +199,9 @@ public final class FilmMeasurements {
     public static void measure(ClientGameTestContext context, String id, String title, Quantity quantity,
                                double expected, Runnable action) {
         requireUnmeasured(title);
-        Sample start = context.computeOnClient(client -> {
-            ClientGameTestRecordingHud.measuredStep(id, title, "", "");
-            return Sample.start(client, quantity);
-        });
+        context.runOnClient(_ -> ClientGameTestRecordingHud.measuredStep(id, title, "", ""));
+        ClientGameTestStages.holdStartOfScenario(context);
+        Sample start = context.computeOnClient(client -> Sample.start(client, quantity));
         action.run();
         context.runOnClient(client -> ClientGameTestRecordingHud.measuredStep(
                 id, title, "", start.result(client, quantity, expected)));

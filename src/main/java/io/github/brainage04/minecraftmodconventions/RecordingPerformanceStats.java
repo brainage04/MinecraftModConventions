@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
+import java.util.function.ToIntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -14,10 +15,12 @@ final class RecordingPerformanceStats {
 
     private static final double MOST_TPS_SHOWN = 99.9;
     private static final double MOST_MSPT_SHOWN = 9999.9;
-    static final String WIDEST_SERVER_LINE = serverLine(MOST_TPS_SHOWN, MOST_MSPT_SHOWN, MOST_MSPT_SHOWN);
     private static final Pattern DRIVER_SUFFIX = Pattern.compile("\\s*/\\s*PCIe\\b");
 
-    private static final String RENDERER_PREFIX = "GPU ";
+    static final String GPU = "GPU";
+    private static final String RENDERER_PREFIX = GPU + " ";
+    /** The space between a name and the widest value beside it. */
+    static final int NAME_GAP = 8;
     private static final String SOFTWARE_SUFFIX = " (SOFTWARE)";
     private static final Pattern SOFTWARE_RENDERER =
             Pattern.compile(
@@ -161,10 +164,18 @@ final class RecordingPerformanceStats {
         return RENDERER_PREFIX + cleaned + (software ? SOFTWARE_SUFFIX : "");
     }
 
-    /** A line and the same line with the widest numbers it can show. */
-    record OverlayLine(String text, String widest) {
-        static OverlayLine fixed(final String text) {
-            return new OverlayLine(text, text);
+    /** A name, its value and the value with the widest numbers it can show. */
+    record OverlayLine(String name, String value, String widest) {
+        static OverlayLine fixed(final String name, final String value) {
+            return new OverlayLine(name, value, value);
+        }
+
+        String text() {
+            return this.name + " " + this.value;
+        }
+
+        int width(final ToIntFunction<String> textWidth) {
+            return textWidth.applyAsInt(this.name) + NAME_GAP + textWidth.applyAsInt(this.widest);
         }
     }
 
@@ -180,36 +191,29 @@ final class RecordingPerformanceStats {
             final String rendererLine) {
         final List<OverlayLine> lines = new ArrayList<>();
         if (server != null) {
-            lines.add(
-                    new OverlayLine(
-                            serverLine(server.tps(), server.mspt(), server.msptMax()), WIDEST_SERVER_LINE));
+            lines.add(reading("TPS", server.tps(), MOST_TPS_SHOWN));
+            lines.add(reading("mspt", server.mspt(), MOST_MSPT_SHOWN));
+            lines.add(reading("max mspt", server.msptMax(), MOST_MSPT_SHOWN));
         } else {
-            lines.add(OverlayLine.fixed(serverPaused ? "TPS - (paused)" : "TPS -"));
+            lines.add(OverlayLine.fixed("TPS", serverPaused ? "- (paused)" : "-"));
         }
         final String limit = String.format(Locale.ROOT, "%.0f", maxBytes / MEBIBYTE);
         lines.add(
                 new OverlayLine(
-                        String.format(Locale.ROOT, "heap %.0f/%s MB", usedBytes / MEBIBYTE, limit),
-                        "heap " + limit + "/" + limit + " MB"));
+                        "heap",
+                        String.format(Locale.ROOT, "%.0f/%s MB", usedBytes / MEBIBYTE, limit),
+                        limit + "/" + limit + " MB"));
         if (rendererLine != null && !rendererLine.isBlank()) {
-            lines.add(OverlayLine.fixed(rendererLine));
+            lines.add(OverlayLine.fixed(GPU, rendererLine.substring(RENDERER_PREFIX.length())));
         }
-        lines.add(new OverlayLine("FPS " + GameCapture.pictureFps(), "FPS 999"));
+        GameCapture.pictureFps().ifPresent(fps -> lines.add(new OverlayLine("FPS", "" + fps, "999")));
         return lines;
     }
 
-    private static String serverLine(final double tps, final double mspt, final double msptMax) {
-        return String.format(
-                Locale.ROOT,
-                "TPS %s, mspt %s, max %s",
-                shown(tps, MOST_TPS_SHOWN),
-                shown(mspt, MOST_MSPT_SHOWN),
-                shown(msptMax, MOST_MSPT_SHOWN));
-    }
-
     /** A reading too wide for its column shows as more than the column holds. */
-    private static String shown(final double reading, final double most) {
-        return reading > most ? ">" + (int) most : String.format(Locale.ROOT, "%.1f", reading);
+    private static OverlayLine reading(final String name, final double value, final double most) {
+        return new OverlayLine(
+                name, value > most ? ">" + (int) most : String.format(Locale.ROOT, "%.1f", value), "" + most);
     }
 
     synchronized Properties summary() {

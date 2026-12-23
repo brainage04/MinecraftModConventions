@@ -14,6 +14,11 @@ import net.minecraft.world.phys.Vec3;
 public final class RecordingEvents {
     private static volatile RecordingEventLog log;
     private static Vec3 cameraPosition;
+    /**
+     * Blocks the camera must move between two frames to shift what is four blocks away by a pixel of a 1080p picture. A
+     * happy ghast that rests bobs by less.
+     */
+    private static final double VISIBLE_STEP = 0.004D;
     private static Vec3 lastView;
 
     private RecordingEvents() {}
@@ -171,7 +176,7 @@ public final class RecordingEvents {
             final var camera = client.gameRenderer.mainCamera();
             final Vec3 position = camera.position();
             active.view(GameCapture.timeUs() / 1000L, camera.yRot(), camera.xRot(),
-                    lastView != null && !position.equals(lastView));
+                    lastView != null && position.distanceTo(lastView) >= VISIBLE_STEP);
             lastView = position;
         }
     }

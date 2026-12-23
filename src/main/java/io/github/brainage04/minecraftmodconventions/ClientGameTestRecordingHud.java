@@ -61,7 +61,6 @@ public final class ClientGameTestRecordingHud {
     private static volatile PerformanceOverlayPlacement overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
     private static final AtomicInteger CAPTION_IDS = new AtomicInteger();
     private static volatile int drawnCaptionId = NO_CAPTION;
-    private static volatile int[] performancePanelRect;
     private static final AtomicReference<String> overlap = new AtomicReference<>();
     private static boolean registered;
     private static boolean scenic;
@@ -167,16 +166,6 @@ public final class ClientGameTestRecordingHud {
         return overlayPlacement;
     }
 
-    static void recordPerformancePanelRect(int[] rect) {
-        performancePanelRect = rect;
-    }
-
-    static int[] consumePerformancePanelRect() {
-        int[] rect = performancePanelRect;
-        performancePanelRect = null;
-        return rect;
-    }
-
     static String overlapOf(String firstName, int[] first, String secondName, int[] second) {
         if (first == null || second == null) {
             return null;
@@ -246,7 +235,6 @@ public final class ClientGameTestRecordingHud {
         CAPTION_IDS.set(0);
         drawnCaptionId = NO_CAPTION;
         overlayPlacement = PerformanceOverlayPlacement.TOP_RIGHT;
-        performancePanelRect = null;
         synchronized (LOG_LOCK) {
             LOG_LINES.clear();
         }
@@ -329,10 +317,11 @@ public final class ClientGameTestRecordingHud {
         for (int index = 0; index < wrapped.size(); index++) {
             HudLine line = wrapped.get(index);
             List<FixedNumbers.Part> parts = FixedNumbers.placed(line.text(), widestCaption.get(index), font::width);
+            int textX = panelX + panelWidth - PANEL_PADDING - font.width(widestCaption.get(index));
             for (FixedNumbers.Part part : parts) {
-                graphics.text(font, part.text(), panelX + PANEL_PADDING + part.x(), textY, line.color(), true);
+                graphics.text(font, part.text(), textX + part.x(), textY, line.color(), true);
             }
-            shown.line(parts, panelX + PANEL_PADDING, textY);
+            shown.line(parts, textX, textY);
             textY += lineHeight;
         }
         OverlayStillness.drawn(shown);
@@ -524,21 +513,20 @@ public final class ClientGameTestRecordingHud {
             GuiGraphicsExtractor graphics, Font font, Minecraft client, int captionBottom, int tableBottom) {
         boolean recording = ClientGameTestRecordingSession.isEnabled();
         List<OverlayLine> lines = recording ? RecordingPerformance.sample(client) : List.of();
-        int width = font.width(RecordingPerformanceStats.WIDEST_SERVER_LINE);
+        int width = 0;
         for (OverlayLine line : lines) {
-            width = Math.max(width, font.width(line.widest()));
+            width = Math.max(width, line.width(font::width));
         }
         int panelWidth = panelWidth(width);
         int panelHeight = panelHeight(lines.size());
         int[] position = performancePanel(recording, overlayPlacement, client.getWindow().getGuiScaledWidth(),
                 client.getWindow().getGuiScaledHeight(), captionBottom, tableBottom, panelWidth, panelHeight,
-                client.gui.screen() instanceof ChatScreen);
+                client.gui.screen() instanceof ChatScreen, InputOverlay.top(client));
         int[] performanceRect = position == null ? null : new int[] {position[0], position[1], panelWidth, panelHeight};
-        recordPerformancePanelRect(performanceRect);
         if (position == null) {
             return;
         }
-        lines.forEach(line -> noteCutOff(line.text(), font.width(line.widest())));
+        lines.forEach(line -> noteCutOff(line.text(), line.width(font::width)));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("performance overlay", performanceRect, "caption", captionRect));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("performance overlay", performanceRect, "table", tableRect));
         int panelX = position[0];
@@ -550,8 +538,8 @@ public final class ClientGameTestRecordingHud {
                 List.of(overlayPlacement, captionBottom, tableBottom, client.gui.screen() instanceof ChatScreen),
                 panelX, panelY, panelWidth, panelHeight);
         for (OverlayLine line : lines) {
-            int color = softwareRenderer && line.text().startsWith("GPU ") ? STATUS_BAD_COLOR : LABEL_COLOR;
-            List<FixedNumbers.Part> parts = FixedNumbers.placed(line.text(), line.widest(), font::width);
+            int color = softwareRenderer && line.name().equals(RecordingPerformanceStats.GPU) ? STATUS_BAD_COLOR : LABEL_COLOR;
+            List<FixedNumbers.Part> parts = FixedNumbers.placed(line, panelWidth - 2 * PANEL_PADDING, font::width);
             for (FixedNumbers.Part part : parts) {
                 graphics.text(font, part.text(), panelX + PANEL_PADDING + part.x(), textY, color, true);
             }
@@ -562,7 +550,7 @@ public final class ClientGameTestRecordingHud {
     }
 
     static int[] performancePanel(boolean recording, PerformanceOverlayPlacement placement, int guiWidth,
-            int guiHeight, int captionBottom, int tableBottom, int panelWidth, int panelHeight, boolean chatOpen) {
+            int guiHeight, int captionBottom, int tableBottom, int panelWidth, int panelHeight, boolean chatOpen, int keysTop) {
         if (!recording) {
             return null;
         }
@@ -574,7 +562,7 @@ public final class ClientGameTestRecordingHud {
             case TOP_RIGHT -> new int[] {right, captionBottom + LINE_GAP};
             case TOP_LEFT -> new int[] {left, topLeft};
             case BOTTOM_LEFT -> new int[] {left, bottom};
-            case BOTTOM_RIGHT -> new int[] {right, bottom};
+            case BOTTOM_RIGHT -> new int[] {right, Math.min(bottom, keysTop - panelHeight - LINE_GAP)};
             case HIDDEN -> null;
         };
     }

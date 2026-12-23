@@ -24,7 +24,7 @@ public abstract class RecordingMinecraftMixin {
                                     "Lnet/minecraft/client/DeltaTracker$Timer;advanceGameTime(J)I"),
             index = 0)
     private long recordingGameTime(final long realMillis) {
-        return GameCapture.gameTimeMillis(realMillis);
+        return GameCapture.advanceGameTime(realMillis);
     }
 
     @ModifyArg(

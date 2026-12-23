@@ -16,40 +16,67 @@ class RecordingPerformanceStatsTest {
 
     @Test
     void theOverlayShowsTicksAndHeapButNotTheRecordingMachinesFrameRate() {
-        assertEquals(List.of("TPS 20.0, mspt 12.5, max 31.0", "heap 1400/4096 MB", "FPS 0"),
+        assertEquals(List.of("TPS 20.0", "mspt 12.5", "max mspt 31.0", "heap 1400/4096 MB"),
                 text(new ServerTickWindow.Reading(20.0, 12.5, 31.0), false, null));
         assertEquals("TPS -", text(null, false, null).get(0));
         assertEquals("TPS - (paused)", text(null, true, null).get(0));
     }
 
     @Test
-    void thePanelCountsNewWorldPicturesNotClockChangesOrRenderCalls() {
-        var rate = new GameCapture.PictureRate(new GameCapture.Clock(0, 60, 10, 10));
-        byte[] pixels = new byte[10 * 10 * 4];
-        int middle = (5 * 10 + 5) * 4;
+    void aStillViewShowsTheFullRateBecauseEveryPictureHasItsOwnTime() {
+        assertEquals(60, rateOf(60, 1));
+    }
+
+    @Test
+    void picturesShownThreeTimesShowAThirdOfTheRate() {
+        assertEquals(20, rateOf(60, 3));
+    }
+
+    @Test
+    void theFirstPictureAlreadyShowsAFullSecond() {
+        assertEquals(60, rateOf(1, 1));
+    }
+
+    @Test
+    void droppedPicturesLowerTheRateForOneSecond() {
+        var rate = new GameCapture.PictureRate(60);
         for (int frame = 0; frame < 60; frame++) {
-            pixels[0]++;
-            pixels[middle] = (byte) (frame / 3);
-            rate.accept(pixels);
+            rate.presented(frame);
         }
-        assertEquals(20, rate.fps());
-        for (int frame = 0; frame < 60; frame++) {
-            pixels[middle]++;
-            rate.accept(pixels);
+        for (int frame = 0; frame < 15; frame++) {
+            rate.dropped();
+        }
+        assertEquals(45, rate.fps());
+        for (int frame = 60; frame < 120; frame++) {
+            rate.presented(frame);
         }
         assertEquals(60, rate.fps());
-        for (int frame = 0; frame < 60; frame++) {
-            pixels[0]++;
-            rate.accept(pixels);
+    }
+
+    private static int rateOf(final int pictures, final int timesShown) {
+        var rate = new GameCapture.PictureRate(60);
+        for (int picture = 0; picture < pictures; picture++) {
+            rate.presented(picture / timesShown * 50L / 3L);
         }
-        assertEquals(0, rate.fps());
+        return rate.fps();
     }
 
     @Test
     void aStallTooLongForItsColumnShowsThatItIsLonger() {
-        String stalled = text(new ServerTickWindow.Reading(0.1, 34_271.0, 34_271.0), false, null).get(0);
-        assertEquals("TPS 0.1, mspt >9999, max >9999", stalled);
-        assertEquals(6, FixedNumbers.placed(stalled, RecordingPerformanceStats.WIDEST_SERVER_LINE, String::length).size());
+        var stalled = RecordingPerformanceStats.overlayLines(
+                new ServerTickWindow.Reading(0.1, 34_271.0, 34_271.0), false, MB, MB, null).get(1);
+        assertEquals("mspt >9999", stalled.text());
+        assertEquals(List.of("mspt", ">9999"),
+                FixedNumbers.placed(stalled, 100, String::length).stream().map(FixedNumbers.Part::text).toList());
+    }
+
+    @Test
+    void namesStandAtTheLeftEdgeAndValuesAtTheRight() {
+        for (var line : RecordingPerformanceStats.overlayLines(STEADY, false, 900 * MB, 4096 * MB, "GPU llvmpipe")) {
+            List<FixedNumbers.Part> parts = FixedNumbers.placed(line, 200, String::length);
+            assertEquals(0, parts.getFirst().x(), line.name());
+            assertEquals(200, parts.getLast().x() + parts.getLast().text().length(), line.name());
+        }
     }
 
     private static List<String> text(ServerTickWindow.Reading server, boolean paused, String renderer) {
@@ -71,7 +98,7 @@ class RecordingPerformanceStatsTest {
         String llvmpipeLine = RecordingPerformanceStats.formatRendererLine("llvmpipe (LLVM 21.1.8, 256 bits)", true);
         assertEquals("GPU llvmpipe (SOFTWARE)", llvmpipeLine);
 
-        assertEquals("GPU llvmpipe (SOFTWARE)", text(STEADY, false, llvmpipeLine).get(2));
+        assertEquals("GPU llvmpipe (SOFTWARE)", text(STEADY, false, llvmpipeLine).get(4));
 
         assertTrue(RecordingPerformanceStats.isSoftwareRenderer("llvmpipe (LLVM 21.1.8, 256 bits)"));
         assertTrue(RecordingPerformanceStats.isSoftwareRenderer("Mesa Offscreen"));
