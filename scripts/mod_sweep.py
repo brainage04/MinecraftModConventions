@@ -37,7 +37,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from conventions_check import EXCEPTIONS_FILE, KEEP_IDENTICAL, OWN_EXCEPTIONS, WORKFLOWS, shared_setting, shared_settings
+from conventions_check import EXCEPTIONS_FILE, KEEP_IDENTICAL, OWN_EXCEPTIONS, WORKFLOWS, shared_setting, shared_settings, workflow_call_problems
 from github_fleet import VERSION_KEY, GitHubError, mod_versions
 from mod_fleet import DEFAULT_MANIFEST, load_json, parse_properties
 
@@ -245,6 +245,8 @@ def sweep_mod(name: str, args: argparse.Namespace, manifest: dict[str, Any], set
     earlier = load_json(record) if record.is_file() else {}
     try:
         repo = prepare(name, args, manifest, settings)
+        if problems := workflow_call_problems(repo):
+            raise SweepError("; ".join(problems))
         command = build_command(settings, repo, args.local_repository is not None)
         built = inputs(command, repo)
         log = args.work / name / "build.log"

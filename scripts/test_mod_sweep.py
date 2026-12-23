@@ -12,7 +12,7 @@ from unittest.mock import patch
 import mod_sweep
 
 BASELINE = mod_sweep.load_json(mod_sweep.DEFAULT_MANIFEST)["baseline"]
-PIN = "uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v{}\n"
+PIN = "jobs:\n  build:\n    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v{}\n"
 
 
 def git(folder: Path, *arguments: str) -> str:
@@ -99,6 +99,12 @@ class ModSweepTest(unittest.TestCase):
         self.assertIn("_version=3.11.0 test", self.show("test.sh"))
         self.assertEqual(self.show("waiting.txt"), "waiting")
 
+    def test_a_call_with_an_input_the_shared_workflow_lacks_is_not_landed(self) -> None:
+        (self.template / ".github/workflows/build.yml").write_text(PIN.format("3.10.0") + "    with:\n      project_slug: mod\n")
+        code, output = self.sweep("--land")
+        self.assertEqual(code, 1)
+        self.assertIn("passes the input project_slug", output)
+
     def test_the_version_wins_over_an_older_pin_in_the_template(self) -> None:
         (self.template / ".github/workflows/build.yml").write_text(PIN.format("3.10.0"))
         self.assertEqual(self.sweep("--land")[0], 0)
@@ -106,7 +112,7 @@ class ModSweepTest(unittest.TestCase):
 
     def test_a_workflow_the_mod_wrote_itself_is_never_replaced(self) -> None:
         source = self.root / "source"
-        own = "nightly, self-hosted\n" + PIN
+        own = "name: nightly, self-hosted\n" + PIN
         (source / ".github/workflows/build.yml").write_text(own.format("3.9.0"))
         git(source, "commit", "-qam", "Own workflow")
         git(source, "push", "-q", str(self.origin), "main")

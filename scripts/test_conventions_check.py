@@ -154,6 +154,72 @@ class HistoryDocsTest(unittest.TestCase):
             self.assertEqual([problem.split(" ", 1)[0] for problem in problems], [conventions_check.OWN_EXCEPTIONS, "docs/MODRINTH.md"])
 
 
+class WorkflowCallsTest(unittest.TestCase):
+    CALL = """name: release # a comment
+on:
+  push:
+    tags:
+    - 'v*'
+jobs:
+  other:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          made_up: true
+  store:
+    needs: other
+    with:
+      artifact_file: a.jar
+      # project_slug: a comment is no input
+      release_body: |
+        project_slug: text is no input
+      project_id: 1
+    secrets:
+      curseforge_token: ${{ secrets.CURSEFORGE_TOKEN }}
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1 # pinned
+"""
+
+    def problems(self, *edits: tuple[str, str], **files: str) -> list[str]:
+        text = self.CALL
+        for old, new in edits:
+            self.assertIn(old, text)
+            text = text.replace(old, new)
+        with tempfile.TemporaryDirectory() as tmp:
+            write(Path(tmp), {".github/workflows/release.yml": text} | {f".github/workflows/{name}.yml": body for name, body in files.items()})
+            return conventions_check.check(Path(tmp), "Mod", None, {})
+
+    def test_a_call_with_the_defined_inputs_and_secrets_passes(self) -> None:
+        self.assertEqual(self.problems(), [])
+        self.assertEqual(self.problems(("secrets:\n      curseforge_token: ${{ secrets.CURSEFORGE_TOKEN }}", "secrets: inherit")), [])
+
+    def test_an_input_or_secret_that_the_workflow_does_not_define_fails(self) -> None:
+        start = ".github/workflows/release.yml job store (reusable-publish-curseforge.yml) passes the "
+        self.assertEqual(
+            self.problems(("project_id: 1", "project_id: 1\n      project_slug: mod"), ("curseforge_token:", "store_token:")),
+            [start + "input project_slug, which the workflow does not define", start + "secret store_token, which the workflow does not define"],
+        )
+
+    def test_a_missing_required_input_fails(self) -> None:
+        found = self.problems(("      project_id: 1\n", ""))
+        self.assertEqual(len(found), 1)
+        self.assertIn("lacks the required input project_id", found[0])
+
+    def test_a_workflow_that_does_not_exist_fails(self) -> None:
+        self.assertIn("calls gone.yml, which does not exist", self.problems(("reusable-publish-curseforge.yml", "gone.yml"))[0])
+
+    def test_a_call_that_the_check_cannot_read_fails(self) -> None:
+        self.assertIn("could read 0", self.problems(("  store:\n", "  store: &store\n"), ("    uses: brain", "    - uses: brain"))[0])
+        body = self.CALL.split("    with:\n")[-1].split("    secrets:")[0]
+        self.assertTrue(any("has with: on one line" in problem for problem in self.problems(("    with:\n" + body, "    with: {project_slug: mod}\n"))))
+
+    def test_two_pinned_versions_fail(self) -> None:
+        self.assertIn("pins several MinecraftModConventions versions: v1, v2", self.problems(second=self.CALL.replace("@v1", "@v2"))[0])
+
+    def test_the_shared_workflows_call_each_other_correctly(self) -> None:
+        self.assertEqual(conventions_check.workflow_call_problems(Path(__file__).resolve().parents[1]), [])
+
+
 class DifferencesTest(unittest.TestCase):
     def test_a_changed_wrapper_or_workflow_is_reported_and_a_missing_one_too(self) -> None:
         with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
