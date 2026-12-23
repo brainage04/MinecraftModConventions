@@ -749,7 +749,7 @@ def diff_project(
             "gallery",
             live_gallery_titles,
             desired_gallery_titles,
-            bool(gallery_plan.missing or gallery_plan.retitled or gallery_plan.ambiguous),
+            bool(gallery_plan.missing or gallery_plan.retitled or gallery_plan.ambiguous or gallery_plan.misplaced),
             gallery_plan.note,
         )
     )
@@ -762,6 +762,7 @@ class GalleryPlan:
     retitled: list[tuple[DesiredGalleryItem, dict[str, Any]]]
     extra: list[str]
     ambiguous: list[str] = field(default_factory=list)
+    misplaced: list[str] = field(default_factory=list)
 
     @property
     def note(self) -> str:
@@ -772,6 +773,7 @@ class GalleryPlan:
                 ("change the text of", [item.title for item, _live in self.retitled]),
                 ("only on CurseForge, never deleted here:", self.extra),
                 ("several copies on CurseForge, remove the extra ones on the site:", self.ambiguous),
+                ("wrong order, remove these on the site and run this again:", self.misplaced),
             )
             if names
         )
@@ -782,8 +784,14 @@ def _file_key(name: str) -> str:
 
 
 def plan_gallery(desired: DesiredProject, live: LiveProject, live_images: dict[int, bytes]) -> GalleryPlan:
-    """Pairs images by file name: CurseForge serves pic.jpg as .../pic-jpg.jpg. Looks alone never pair two images."""
+    """Pairs images by file name: CurseForge serves pic.jpg as .../pic-jpg.jpg. Looks alone never pair two images.
+
+    CurseForge lists images in upload order and gives new ones displayIndex 0, so an upload always lands last.
+    """
     remaining = list(live.gallery)
+    position = {int(entry["id"]): index for index, entry in enumerate(live.gallery)}
+    last = -1
+    in_order = True
     plan = GalleryPlan([], [], [])
     for item in desired.gallery:
         name = _file_key(item.path.name)
@@ -803,8 +811,13 @@ def plan_gallery(desired: DesiredProject, live: LiveProject, live_images: dict[i
         match = next(iter(same_text or matches), None)
         if match is None:
             plan.missing.append(item)
+            in_order = False
             continue
         remaining.remove(match)
+        in_order = in_order and position[int(match["id"])] > last
+        last = position[int(match["id"])]
+        if not in_order:
+            plan.misplaced.append(item.path.name)
         if (match["title"], match.get("description")) != (item.title, item.description):
             plan.retitled.append((item, match))
     plan.extra = [str(entry["title"]) for entry in remaining]
@@ -1282,6 +1295,10 @@ def update_project(client: CurseForgeClient, project_id: int, desired: DesiredPr
         plan = plan_gallery(desired, live, images)
         if plan.ambiguous:
             raise SyncError(f"CurseForge has several copies of {', '.join(plan.ambiguous)}; remove the extra ones on the site")
+        if plan.misplaced:
+            raise SyncError(
+                f"CurseForge would show the pictures in the wrong order; remove {', '.join(plan.misplaced)} on the site and run this again"
+            )
     avatar_url = live.avatar_url
     if "icon" in fields:
         avatar_url = client.upload_avatar(project_id, desired.icon_path, desired.icon_content)

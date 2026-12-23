@@ -177,7 +177,7 @@ class FakeCurseForge:
             url = f"https://media.forgecdn.net/attachments/1/{index}/{name}"
             self.images[url] = content
             self.page["gallery"].append(
-                {"id": 100 + index, "title": name, "description": name, "url": url, "type": 1}
+                {"id": 100 + len(self.page["gallery"]), "title": name, "description": name, "url": url, "type": 1}
             )
         return self.answer({"results": [{"fileName": name, "success": True} for name, _t, _c in files]})
 
@@ -477,6 +477,47 @@ class CurseForgeSyncTest(unittest.TestCase):
                 site.json_request = save
                 with self.assertRaisesRegex(curseforge_sync.SyncError, message):
                     self.run_command(site, str(make_repo(self.tmp / str(abs(hash(message))))), "--only", "description")
+
+    def gallery_repo(self, *names: str) -> Path:
+        repo = make_repo(self.tmp / "mod")
+        readme = repo / "README.md"
+        readme.write_text(readme.read_text().replace("gallery/pic.png", f"gallery/{names[0]}"))
+        (repo / "gallery/pic.png").unlink()
+        for index, name in enumerate(names):
+            write(repo / "gallery" / name, png_bytes(8, 8, (40 * index, 255 - 40 * index, 7, 255)))
+        return repo
+
+    def test_the_file_order_is_the_order_on_the_page(self) -> None:
+        site = FakeCurseForge()
+        site.page["gallery"] = []
+        repo = self.gallery_repo("10-last.png", "02-second.png", "01-first.png")
+        self.run_command(site, str(repo), "--only", "gallery")
+        self.assertEqual([item["title"] for item in site.page["gallery"]], ["01-first.png", "02-second.png", "10-last.png"])
+
+    def test_a_picture_that_would_land_after_a_later_one_is_refused_before_any_write(self) -> None:
+        site = FakeCurseForge()
+        site.page["gallery"] = []
+        repo = self.gallery_repo("01-first.png", "03-third.png")
+        self.run_command(site, str(repo), "--only", "gallery")
+        writes = len(site.writes)
+        write(repo / "gallery/04-fourth.png", png_bytes(8, 8, (9, 9, 200, 255)))
+        self.run_command(site, str(repo), "--only", "gallery")
+        self.assertGreater(len(site.writes), writes)
+        writes = len(site.writes)
+        write(repo / "gallery/02-second.png", png_bytes(8, 8, (200, 9, 9, 255)))
+        self.assertIn("wrong order", self.run_command(site, str(repo), "--dry-run"))
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "remove 03-third.png, 04-fourth.png on the site"):
+            self.run_command(site, str(repo), "--only", "gallery")
+        self.assertEqual(len(site.writes), writes)
+
+    def test_pictures_already_in_the_wrong_order_are_refused(self) -> None:
+        site = FakeCurseForge()
+        site.page["gallery"] = []
+        repo = self.gallery_repo("01-first.png", "02-second.png")
+        self.run_command(site, str(repo), "--only", "gallery")
+        site.page["gallery"].reverse()
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "remove 02-second.png on the site"):
+            self.run_command(site, str(repo), "--only", "gallery")
 
     def test_a_changed_caption_edits_the_image_instead_of_uploading_it_again(self) -> None:
         site = FakeCurseForge()
