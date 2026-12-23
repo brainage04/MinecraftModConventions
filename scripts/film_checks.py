@@ -15,6 +15,7 @@ import json
 import math
 import subprocess
 import sys
+from collections.abc import Iterable
 from fractions import Fraction
 from pathlib import Path
 
@@ -309,16 +310,22 @@ def stepped_motion(changes: list[float], fps: Fraction) -> list[str]:
     return []
 
 
+def moved_ticks(ticks: Iterable[dict]) -> set[int]:
+    # RecordingEventLog.view labels the frames after a tick with clientTicks + 1.
+    return {e["client_tick"] + 1 for e in ticks
+            if e.get("client_tick") is not None and VISIBLE_BLOCKS <= (e["moved"] or 0) < TELEPORT_BLOCKS}
+
+
 def motion_failures(changes: list[float], events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
     if not stages or len(changes) != stages[-1]["endFrameExclusive"]:
         return [f"R19 FAIL measured {len(changes)} pictures, expected the full cut"]
     failures = stepped_motion(changes, fps)
     teleports = teleport_ticks(events)
+    moving_in_take = moved_ticks(e for e in events if e["event"] == "tick")
     for start, end, offset in kept_footage(stages, fps):
         views = in_footage(events, "view", start, end)
-        # RecordingEventLog.view labels the frames after a tick with clientTicks + 1.
-        moving_ticks = {e["client_tick"] + 1 for e in in_footage(events, "tick", start, end)
-                        if e.get("client_tick") is not None and VISIBLE_BLOCKS <= (e["moved"] or 0) < TELEPORT_BLOCKS}
+        moving_ticks = moved_ticks(in_footage(events, "tick", start, end))
+        starting_frames = set()
         previous = None
         for a, b in zip(views, views[1:]):
             frame = round((offset + b["time_millis"] - start) * fps / 1000)
@@ -328,14 +335,17 @@ def motion_failures(changes: list[float], events: list[dict], stages: list[dict]
                 previous = None
             turned = math.dist((a["yaw"], a["pitch"]), (b["yaw"], b["pitch"]))
             tick = b["client_tick"]
-            # The first frame after a tick is still at, or a hair past, the position before it. So a start shows one later.
-            starts = tick in moving_ticks and tick - 1 not in moving_ticks and tick != a["client_tick"]
-            if turned < PIXEL_DEGREES and (starts or tick not in moving_ticks and not b.get("travel")):
-                continue
+            if turned < PIXEL_DEGREES:
+                # In the films checked so far, a movement showed only from the second frame after its first tick.
+                if tick in moving_ticks and tick - 1 not in moving_in_take and tick != a["client_tick"]:
+                    starting_frames.add(frame)
+                    continue
+                if tick not in moving_ticks and not b.get("travel"):
+                    continue
             first = previous[1] + 1 if previous and b["client_tick"] - previous[0] <= 1 else frame
             previous = b["client_tick"], frame
             for index in range(first, frame + 1):
-                if index >= len(changes) or changes[index] < REPEAT_DIFF:
+                if index not in starting_frames and (index >= len(changes) or changes[index] < REPEAT_DIFF):
                     failures.append(f"R19 FAIL repeated picture during motion at frame {index} ({float(index / fps):.3f} s)")
                     break
             else:

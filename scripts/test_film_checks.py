@@ -63,6 +63,14 @@ class MotionTest(unittest.TestCase):
                 self.assertEqual(passes, not film_checks.motion_failures(starting, events + start, shot, FPS))
         running = start + [dict(event="tick", time_millis=50, client_tick=101, moved=0.08)]
         self.assertIn("frame 6", film_checks.motion_failures([0, 0, 0, 0.03, 4, 4, 0.03], still + running, shot, FPS)[0])
+        turned_before = views([0, 0, 1, 1, 1, 1, 1]) + start
+        self.assertEqual([], film_checks.motion_failures([0, 0, 4, 0.03, 4, 4, 4], turned_before, shot, FPS))
+        self.assertIn("frame 4", film_checks.motion_failures([0, 0, 4, 0.03, 0.03, 4, 4], turned_before, shot, FPS)[0])
+        turned_at_start = views([0, 0, 0, 1, 1, 1, 1]) + start
+        self.assertIn("frame 3", film_checks.motion_failures([0, 0, 0, 0.03, 4, 4, 4], turned_at_start, shot, FPS)[0])
+        midway = still + [dict(event="tick", time_millis=0, client_tick=99, moved=0.2),
+                          dict(event="tick", time_millis=50, client_tick=100, moved=0.2)]
+        self.assertIn("frame 1", film_checks.motion_failures([0, 0.03, 4, 4, 4], midway, [clip(0, 5, 100 / 3)], FPS)[0])
         cut = [clip(0, 3, 0), clip(3, 7, 1000)]
         self.assertEqual([], film_checks.motion_failures([0, 4, 4, 0, 4, 4, 4],
                                                          views(range(3)) + views(range(4), 1000), cut, FPS))
