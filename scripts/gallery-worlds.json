@@ -58,7 +58,7 @@
       "id": "clearing-frozen-peak-ring",
       "archetype": "2-clearing",
       "seed": "975447",
-      "galleries": {"MagicCarpet": 6, "SimpleTPA": 5, "BrainageHUD": 5, "SpawnCommands": 4, "SimpleHomes": 4, "SmartTrades": 4, "FloodedEnd": 3, "Telekinesis": 4},
+      "galleries": {"MagicCarpet": 6, "SimpleTPA": 5, "BrainageHUD": 5, "SpawnCommands": 4, "SimpleHomes": 4, "SmartTrades": 5, "FloodedEnd": 3, "Telekinesis": 4},
       "biome_anchor": {
         "x": 0,
         "z": 0,

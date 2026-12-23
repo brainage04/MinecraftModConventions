@@ -1,9 +1,13 @@
 import groovy.json.JsonSlurper
 
-// Far clouds and fog stay thin enough to show the horizon, and shadows have no jagged edges (A-5944).
-def COMPLEMENTARY_SETTINGS = ['BORDER_FOG=false', 'ATM_FOG_MULT=0.50', 'ATM_FOG_DISTANCE=200', 'CLOUD_STYLE_DEFINE=50', 'SHADOW_QUALITY=5']
+// Far clouds and fog stay thin enough to show the horizon, and shadows have no jagged edges (A-5944). The border fog hides where the loaded chunks end.
+def COMPLEMENTARY_SETTINGS = ['BORDER_FOG=true', 'ATM_FOG_MULT=0.50', 'ATM_FOG_DISTANCE=200', 'CLOUD_STYLE_DEFINE=50', 'SHADOW_QUALITY=5']
 
 // Use scripts/gallery-headless [--server-egl | --vulkan-loader FILE] gamescope ./gradlew --no-daemon -I ../MinecraftModConventions/scripts/gallery.init.gradle.
+// Complementary's border fog is full 16 chunks before Voxy's distance (common.glsl: vxRenderDistance * 16.0 - 256.0), so 48 ends the view at the 32 chunks the server always loads.
+def LOD_CHUNKS = 48
+// Voxy multiplies section_render_distance by 32 to get chunks (VoxyUniforms.vxRenderDistance).
+def CHUNKS_PER_LOD_SECTION = 32
 // PC gamescope 3.16.23 needs --vulkan-loader with its own libvulkan.so.1 ahead of NVIDIA EGL.
 gradle.projectsEvaluated {
     if (gradle.parent != null) return
@@ -28,7 +32,7 @@ gradle.projectsEvaluated {
     fabric.sourceSets.recording.resources.srcDir(new File(scripts, 'gallery/resources'))
     fabric.sourceSets.recording.compileClasspath += jars
     gallery.mods.from(jars)
-    gallery.jvmArgs.addAll("-Dgallery.seed=${world.seed}", "-Dgallery.region=${region}", "-Dgallery.shader=${pack.name}", "-Dgallery.radius=${radius}",
+    gallery.jvmArgs.addAll("-Dgallery.seed=${world.seed}", "-Dgallery.region=${region}", "-Dgallery.shader=${pack.name}", "-Dgallery.radius=${radius}", "-Dgallery.lod_chunks=${LOD_CHUNKS}",
             "-Dgallery.roster=${roster.path}", "-Dgallery.shots=${fabric.providers.gradleProperty('galleryShots').getOrElse('')}")
     gallery.programArgs.addAll('--username', new JsonSlurper().parse(roster).owner)
     def output = fabric.layout.buildDirectory.dir('gallery').get().asFile
@@ -59,9 +63,9 @@ gradle.projectsEvaluated {
         }
         new File(config, 'iris.properties').text = "enableShaders=true\nshaderPack=${pack.name}\n"
         new File(config, 'voxy-config.json').text = groovy.json.JsonOutput.toJson([
-            enabled:true, enable_rendering:true, ingest_enabled:true, section_render_distance:radius / 16, fog_mode:'FOG_AND_FADE'])
+            enabled:true, enable_rendering:true, ingest_enabled:true, section_render_distance:LOD_CHUNKS / CHUNKS_PER_LOD_SECTION, fog_mode:'FOG_AND_FADE'])
         checkOptions(run)
-        logger.lifecycle("Gallery ${world.id} seed=${world.seed} chatWidth=1.0 renderDistance=32 Voxy=${radius} Iris=${pack.name}")
+        logger.lifecycle("Gallery ${world.id} seed=${world.seed} chatWidth=1.0 renderDistance=32 Voxy=${LOD_CHUNKS} Iris=${pack.name}")
     }
     gallery.doLast {
         def fresh = fabric.fileTree(output) { include '*.png' }.files.findAll { it.lastModified() >= started }
@@ -70,7 +74,7 @@ gradle.projectsEvaluated {
         checkOptions(run)
         def log = new File(run, 'logs/latest.log')
         if (log.lastModified() < started || !log.readLines().any {
-            it.contains('Gallery: imported ') && it.endsWith("Voxy=${radius} Iris=${pack.name}")
+            it.contains('Gallery: imported ') && it.endsWith("Voxy=${LOD_CHUNKS} Iris=${pack.name}")
         }) throw new GradleException("No successful GalleryTerrain import in ${log}")
         def pictures = world.galleries[rootProject.name]
         // A requested before picture brings its after picture along.

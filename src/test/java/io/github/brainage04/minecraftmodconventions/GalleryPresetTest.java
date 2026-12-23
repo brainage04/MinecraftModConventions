@@ -25,8 +25,6 @@ class GalleryPresetTest {
     @Test
     void theVanillaPartOfTheDistanceIsTheLargestOneTheGameAccepts() {
         assertEquals(SharedConstants.MAX_RENDER_DISTANCE, GalleryPreset.VANILLA_DISTANCE_CHUNKS);
-        assertEquals(64, GalleryPreset.VISIBLE_DISTANCE_CHUNKS);
-        assertEquals(GalleryPreset.VANILLA_DISTANCE_CHUNKS, GalleryPreset.LOD_INNER_RADIUS_CHUNKS);
     }
 
     @Test
@@ -54,7 +52,6 @@ class GalleryPresetTest {
     void theGradlePluginWritesTheSameValuesTheRuntimeApplies() throws IOException {
         String plugin = Files.readString(Path.of(PLUGIN_OPTIONS));
 
-        assertEquals(GalleryPreset.VISIBLE_DISTANCE_CHUNKS, integer(plugin, "GALLERY_VISIBLE_DISTANCE_CHUNKS"));
         assertEquals(GalleryPreset.VANILLA_DISTANCE_CHUNKS, integer(plugin, "GALLERY_VANILLA_DISTANCE_CHUNKS"));
         assertEquals(GalleryPreset.SIMULATION_DISTANCE_CHUNKS, integer(plugin, "GALLERY_SIMULATION_DISTANCE_CHUNKS"));
         assertEquals(GalleryPreset.CHAT_WIDTH, Double.parseDouble(string(plugin, "GALLERY_CHAT_WIDTH")));

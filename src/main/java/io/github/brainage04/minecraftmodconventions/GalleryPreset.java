@@ -7,9 +7,7 @@ import net.minecraft.client.Options;
 import java.util.Properties;
 
 public final class GalleryPreset {
-    public static final int VISIBLE_DISTANCE_CHUNKS = 64;
     public static final int VANILLA_DISTANCE_CHUNKS = SharedConstants.MAX_RENDER_DISTANCE;
-    public static final int LOD_INNER_RADIUS_CHUNKS = VANILLA_DISTANCE_CHUNKS;
     public static final int SIMULATION_DISTANCE_CHUNKS = 8;
     public static final int GUI_SCALE = ShowcaseStandard.SHOWCASE_GUI_SCALE;
     public static final int FOV = ShowcaseStandard.DEFAULT_FOV;

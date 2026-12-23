@@ -28,7 +28,6 @@ public final class ClientGameTestOptions {
     public static final String SHOWCASE_GUI_SCALE = "3";
     public static final String TEST_GUI_SCALE = "2";
     public static final String OPTIONS_VERSION = "5023";
-    public static final int GALLERY_VISIBLE_DISTANCE_CHUNKS = 64;
     public static final int GALLERY_VANILLA_DISTANCE_CHUNKS = 32;
     public static final int GALLERY_SIMULATION_DISTANCE_CHUNKS = 8;
     public static final String GALLERY_CHAT_WIDTH = "1.0";
