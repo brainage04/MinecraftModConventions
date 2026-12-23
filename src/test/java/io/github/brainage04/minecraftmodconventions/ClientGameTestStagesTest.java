@@ -191,7 +191,7 @@ class ClientGameTestStagesTest {
     void theFirstStepOfASceneHoldsUntilOneSecondHasPassedAndLaterStepsDoNot() {
         RecordingTestContext context = new RecordingTestContext();
         RuntimeChecks.beginFilm();
-        capture(() -> ClientGameTestStages.markStage("iceskates.spawn"));
+        capture(() -> ClientGameTestStages.markStage("iceskates.spawn", StageOptions.DEFAULT.withLiveCaption()));
         ticks(3);
 
         capture(() -> ClientGameTestRecorder.showStep(context, "iceskates.spawn", "Skating on ice", ""));
