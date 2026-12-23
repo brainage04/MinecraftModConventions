@@ -209,7 +209,7 @@ jobs:
         self.assertIn("calls gone.yml, which does not exist", self.problems(("reusable-publish-curseforge.yml", "gone.yml"))[0])
 
     def test_a_call_that_the_check_cannot_read_fails(self) -> None:
-        self.assertIn("cannot read store: &store", self.problems(("  store:\n", "  store: &store\n"))[0])
+        self.assertIn("cannot read the line: - uses: brain", self.problems(("    uses: brain", "    - uses: brain"))[0])
         call = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"
         inline = "jobs:\n  store: {uses: " + call + ", with: {project_slug: mod}}\n"
         self.assertIn("inline.yml: this check cannot read store: {uses:", self.problems(inline=inline)[0])
@@ -217,6 +217,10 @@ jobs:
             self.assertIn("cannot read uses:", self.problems(("uses: " + call, "uses: " + folded))[0])
         body = self.CALL.split("    with:\n")[-1].split("    secrets:")[0]
         self.assertIn("cannot read with: {project_slug: mod}", self.problems(("    with:\n" + body, "    with: {project_slug: mod}\n"))[0])
+
+    def test_an_anchored_job_is_checked_and_its_alias_is_not_refused(self) -> None:
+        self.assertEqual(self.problems(("  store:\n", "  again: *store\n  store: &store\n")), [])
+        self.assertIn("passes the input", self.problems(("  store:\n", "  store: &store\n"), ("project_id: 1", "project_id: 1\n      project_slug: mod"))[0])
 
     def test_a_definition_that_the_check_cannot_read_fails(self) -> None:
         shared = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"

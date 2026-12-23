@@ -63,6 +63,7 @@ WORKFLOWS = (".github/workflows/build.yml", ".github/workflows/release.yml")
 WORKFLOW_DIRECTORY = ".github/workflows"
 OWN_WORKFLOWS = Path(__file__).resolve().parents[1] / WORKFLOW_DIRECTORY
 YAML_KEY = re.compile(r"""^["']?([\w.-]+)["']?\s*:(?:\s+(.*))?$""")
+YAML_ANCHOR = re.compile(r"&\S+")
 YAML_COMMENT = re.compile(r"(?:^|\s+)#.*$")
 WORKFLOW_CALL = re.compile(r"(?:[.$]/|brainage04/MinecraftModConventions/)\.github/workflows/([^@/\s]+)(?:@(\S+))?")
 WORKFLOW_REFERENCE = re.compile(r"[\w.$][^@\s]*(?:@\S+)?")
@@ -166,6 +167,7 @@ def yaml_block(lines: list[str]) -> dict[str, tuple[str, list[str]]]:
     parser, and this is all that a workflow call needs. Raises ValueError for an entry that it cannot read."""
     entries: dict[str, tuple[str, list[str]]] = {}
     indent = None
+    value = None
     below: list[str] = []
     for line in lines:
         text = line.strip()
@@ -176,8 +178,9 @@ def yaml_block(lines: list[str]) -> dict[str, tuple[str, list[str]]]:
         key = YAML_KEY.match(text) if depth == indent else None
         if key:
             below = []
-            entries[key[1]] = (YAML_COMMENT.sub("", key[2] or "").strip("\"'"), below)
-        elif depth > indent or text.startswith("-"):
+            value = YAML_COMMENT.sub("", key[2] or "").strip("\"'")
+            entries[key[1]] = (value, below)
+        elif depth > indent or value == "" and all(item.lstrip().startswith("-") for item in [line, *below[:1]]):
             below.append(line)
         else:
             raise ValueError(f"cannot read the line: {text}")
@@ -186,7 +189,7 @@ def yaml_block(lines: list[str]) -> dict[str, tuple[str, list[str]]]:
 
 def yaml_section(entries: dict[str, tuple[str, list[str]]], key: str) -> dict[str, tuple[str, list[str]]]:
     value, lines = entries.get(key, ("", []))
-    if value:
+    if value and not YAML_ANCHOR.fullmatch(value):
         raise ValueError(f"cannot read {key}: {value}, write its entries on the lines below it")
     return yaml_block(lines)
 
@@ -239,7 +242,9 @@ def workflow_call_problems(repo: Path, version: str | None = None) -> list[str]:
         lines = path.read_text(encoding="utf-8").splitlines()
         try:
             jobs = yaml_below(lines, "jobs")
-            for name in jobs:
+            for name, (value, _) in jobs.items():
+                if value.startswith("*"):
+                    continue  # The job that this alias repeats is checked itself.
                 job = yaml_section(jobs, name)
                 call = WORKFLOW_CALL.fullmatch(called_workflow(job) or "")
                 if not call:
