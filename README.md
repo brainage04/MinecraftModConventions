@@ -540,6 +540,10 @@ Every recording is 1920x1080 with GUI scale 3, a 640x360 GUI (`ClientGameTestOpt
 
 A test can also show a table panel in the top-left corner, 5 pixels from the edge, with `ClientGameTestRecorder.showTable` and remove it with `ClientGameTestRecorder.clearTable`. It uses the caption panel's background, padding, line gap and fonts, with a cyan header line, a grey column-heading row, white body rows and an optional status line in green (good) or red (bad). Every column is left-aligned. In a table of two or more columns, any spare width inside the panel spreads evenly across the gaps between columns, so the last column's widest cell ends at the inner right edge. A single column stays at the left edge. When the performance overlay is placed `TOP_LEFT` while a table is showing, the overlay sits right under the table.
 
+### Faster client GameTests
+
+`-Dminecraftmodconventions.clientGameTestTicksPerSecond=100` in `productionGameTests.clientJvmArgs` runs the client and its server at up to 100 ticks per second. Each tick stays one step of the test, and `ClientGameTestWaits.holdFor` waits the same number of ticks. A recording and a film rehearsal ignore it. Leave it out for a mod whose tests measure a rate or real time.
+
 ### Film profile
 
 Every film holds one set of client settings, from `startRecording` to `stopRecording`, so every scenario of every video looks alike unless a film says why it must differ. `ClientGameTestRecorder.startRecording` applies the profile in its client callback, before the first stage, in a recording and in a film rehearsal (`GameTestRecorderEnvironment.isFilm`). From then on every client tick compares each setting with its profile value (`RuntimeChecks.startClientTick`). A setting that differs is put back at once, and R6 fails the stage it happened in. The server keeps the render distance and the particle status from the client's last information packet (`Options.buildPlayerInformation`), so a put-back of either is broadcast with `Options.broadcastOptions`.

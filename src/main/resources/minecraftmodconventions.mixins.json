@@ -5,6 +5,7 @@
   "mixins": [
     "CommandsAccessor",
     "CommandReplyMixin",
+    "FastTestMinecraftServerMixin",
     "PlayerAdvancementsMixin",
     "ServerGamePacketListenerImplMixin"
   ],
@@ -16,6 +17,8 @@
     "ContainerScreenAccessor",
     "PlayerInfoAccessor",
     "GuiTextAccessor",
+    "FastTestGameRendererMixin",
+    "FastTestMinecraftMixin",
     "FilmSectionMixin",
     "RecordingCarriedItemMixin",
     "RecordingChatComponentMixin",

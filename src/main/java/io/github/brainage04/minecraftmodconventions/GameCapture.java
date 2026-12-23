@@ -228,7 +228,7 @@ public final class GameCapture {
     public static long gameTimeMillis(final long realMillis) {
         final GameCapture capture = RenderSystem.isOnRenderThread() ? capture() : active;
         if (capture == null) {
-            return realMillis;
+            return ClientGameTestSpeed.gameTimeMillis(realMillis);
         }
         final long offset = capture.presentationIndex * 1000L / capture.clock.framesPerSecond();
         long base = capture.timerBaseMillis;
