@@ -9,7 +9,7 @@ DIR defaults to VIDEO.flipbook beside the video. It holds the sheets (PNG), `ind
 repeated frames and every press while down) and `changed-pixels.csv` (the measurement behind every keep or drop).
 A sheet has up to ROWS rows of COLUMNS tiles, so at most TILES_PER_IMAGE changed frames. A row holds the tiles of one
 stretch, the rows of consecutive stretches follow each other down the sheets, and a band naming the stretch stands
-above its first row and above the first row of every sheet. Needs ffmpeg, ffprobe and Python 3 on Linux or macOS.
+above its first row and above the first row of every sheet. Needs ffmpeg, ffprobe and Python 3.
 
 Stages. The event log's `stage_start` and `stage_end` lines cut the film into stages. The frames before the first
 stage, between two stages and after the last one are stretches of their own, named `unstaged-N`, so every frame of
@@ -59,7 +59,7 @@ import shutil
 import statistics
 import subprocess
 import sys
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, NamedTuple
 
@@ -1176,7 +1176,9 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
     layout = g_layout(geometry, width, height)
     workers = os.cpu_count()
     # The recorder pipes this script into Python, so only a forked worker knows its functions.
-    with ProcessPoolExecutor(workers, multiprocessing.get_context("fork")) as pool:
+    forks = "fork" in multiprocessing.get_all_start_methods()
+    with ProcessPoolExecutor(workers, multiprocessing.get_context("fork")) if forks \
+            else ThreadPoolExecutor(workers) as pool:
         kept_or_dropped = [pool.submit(classify_range, video, pts, ANALYSIS_WIDTH, analysis_height, segment_of, first,
                                        end, pixel_delta, min_changed) for first, end in segment_ranges(segment_of)]
         measured = [pool.submit(numbers_range, video, pts, layout, width, height, first, end)

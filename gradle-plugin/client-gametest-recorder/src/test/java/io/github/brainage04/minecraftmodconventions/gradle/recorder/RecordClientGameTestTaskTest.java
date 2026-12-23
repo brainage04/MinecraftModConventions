@@ -280,16 +280,18 @@ class RecordClientGameTestTaskTest {
     }
 
     @Test
-    void theFilmHoldsTheCapturesOwnPicturesFromTheKeyframeOn(@TempDir Path dir) throws Exception {
+    void theFilmHoldsTheCapturesOwnPicturesFromAnyOpeningPictureOn(@TempDir Path dir) throws Exception {
         long startFrames = 107_881_318_647L;
-        int first = 6 * RecordClientGameTestTask.KEYFRAME_INTERVAL;
+        int first = 97;
         int frames = 100;
         String raw = dir.resolve("raw.mkv").toString();
         String film = dir.resolve("film.mp4").toString();
         output(List.of("ffmpeg", "-v", "error", "-copyts", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=60:d=4",
                 "-f", "lavfi", "-i", "sine=r=48000:d=4", "-vf", "setpts=PTS+" + startFrames,
                 "-af", "asetpts=PTS+" + startFrames * 800, "-c:v", "libx264", "-tune", "zerolatency",
-                "-g", Integer.toString(RecordClientGameTestTask.KEYFRAME_INTERVAL), "-fps_mode", "passthrough",
+                "-g", Integer.toString(RecordClientGameTestTask.KEYFRAME_INTERVAL),
+                "-force_key_frames", "expr:lt(n," + RecordClientGameTestTask.OPENING_KEYFRAMES + ")",
+                "-fps_mode", "passthrough",
                 "-enc_time_base:v", "demux", "-c:a", "pcm_s16le", raw));
         double start = Math.round((startFrames + first) * 1000.0 / 60) / 1000.0;
 
@@ -300,14 +302,6 @@ class RecordClientGameTestTaskTest {
         double sound = Double.parseDouble(output(List.of("ffprobe", "-v", "error", "-select_streams", "a:0",
                 "-show_entries", "stream=duration", "-of", "csv=p=0", film)).strip());
         assertEquals(frames / 60.0, sound, 0.03);
-    }
-
-    @Test
-    void onlyAPaddedFilmStartsOnAKeyframe() {
-        assertTrue(RecordClientGameTestTask.canCopy(0.5, 60));
-        assertTrue(RecordClientGameTestTask.canCopy(0.5, 30));
-        assertFalse(RecordClientGameTestTask.canCopy(0.5, 20));
-        assertFalse(RecordClientGameTestTask.canCopy(0, 60));
     }
 
     private static List<String> pictures(String video) throws IOException, InterruptedException {

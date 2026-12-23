@@ -55,8 +55,10 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
     static final int VIDEO_QUEUE_PACKETS = 4;
 
-    /** A quarter of a second at 60 fps. The film can start on any of these without being compressed again. */
     static final int KEYFRAME_INTERVAL = 15;
+
+    /** Every picture this early is a keyframe, so that the film can start on any of them without being compressed again. */
+    static final int OPENING_KEYFRAMES = 600;
     private static final char KEYFRAME_FLAG = 'K';
     private static final int RAW_PROBE_BYTES = 32;
     private static final int RAW_ANALYSIS_MICROS = 1;
@@ -717,7 +719,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             case "libx264" -> List.of(
                     "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-crf", "18", "-pix_fmt", "yuv420p");
             case "h264_nvenc" -> List.of("-c:v", "h264_nvenc", "-preset", "p4", "-rc", "constqp", "-qp", "18",
-                    "-bf", "0");
+                    "-bf", "0", "-forced-idr", "1");
             default -> throw new GradleException(VIDEO_ENCODER_ENV + " must be libx264 or h264_nvenc, not " + name);
         };
     }
@@ -919,16 +921,12 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 "-vf", "vflip,setpts=PTS+" + startFrames, "-af", "asetpts=PTS+" + startSamples));
         command.addAll(encoder);
         command.addAll(List.of("-g", Integer.toString(KEYFRAME_INTERVAL),
+                "-force_key_frames", "expr:lt(n," + OPENING_KEYFRAMES + ")",
                 "-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "pcm_s16le",
                 "-stats_mux_pre:a:0", audioProgress,
                 "-stats_mux_pre_fmt:a:0", "{pts} {tb}",
                 "-thread_queue_size", Integer.toString(MUX_QUEUE_PACKETS), rawCapture));
         return command;
-    }
-
-    /** A film without that much padding would show pictures from before the time it was asked to start at. */
-    static boolean canCopy(double prePadding, int fps) {
-        return prePadding * fps >= KEYFRAME_INTERVAL;
     }
 
     /** Cuts whole pictures out of a game capture without compressing them again. {@code start} is a keyframe's time. */
@@ -1394,12 +1392,13 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         double requestedStart = firstTick - prePadding;
         double worldExit = Long.parseLong(evidence.get("worldClearedUs").toString()) / 1_000_000.0;
         double requestedEnd = (postPadding == 0 ? lastTick : Math.max(lastTick, worldExit)) + postPadding;
-        boolean copied = rawCaptions != null && canCopy(prePadding, fps);
-        CommandResult probe = runCommand(copied
+        boolean gameCapture = rawCaptions != null;
+        CommandResult probe = runCommand(gameCapture
                 ? List.of("ffprobe", "-v", "error", "-select_streams", "v:0",
                         "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", raw.getAbsolutePath())
                 : List.of("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
                         "-show_entries", "frame=best_effort_timestamp_time", "-of", "csv=p=0", raw.getAbsolutePath()));
+        boolean copied = false;
         double selectedStart = Double.NaN;
         double selectedEnd = Double.NaN;
         double previous = Double.NaN;
@@ -1435,8 +1434,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 largestGap = Math.max(largestGap, pts - previous);
             }
             previous = pts;
-            if (pts <= requestedStart && (!copied || line.indexOf(KEYFRAME_FLAG, comma) >= 0)) {
+            if (pts <= requestedStart) {
                 selectedStart = pts;
+                copied = gameCapture && line.indexOf(KEYFRAME_FLAG, comma) >= 0;
                 startIndex = frameIndex;
             }
             if (pts >= requestedEnd && Double.isNaN(selectedEnd)) {
@@ -1501,7 +1501,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         evidence.put("nominalFrameIntervalSeconds", 1.0 / fps);
         evidence.put("largestObservedRawFrameGapSeconds", largestGap);
         evidence.put("rawFrameTimestamps", frameTimes.getAbsolutePath());
-        evidence.put("boundaryPolicy", "Outward quantization to actual captured frame PTS. Start: first tick minus pre-padding, in a game capture at the keyframe before it. With positive post-padding: observed world clear plus padding, retaining all intervening presentations. With zero post-padding: last tick completion. End is exclusive at/after the requested bound. Zero padding includes intersecting frame intervals, not exact tick-aligned frames. GPU present call brackets are CPU timestamps, not GPU completion or X11 sampling timestamps.");
+        evidence.put("boundaryPolicy", "Outward quantization to actual captured frame PTS. Start: first tick minus pre-padding. With positive post-padding: observed world clear plus padding, retaining all intervening presentations. With zero post-padding: last tick completion. End is exclusive at/after the requested bound. Zero padding includes intersecting frame intervals, not exact tick-aligned frames. GPU present call brackets are CPU timestamps, not GPU completion or X11 sampling timestamps.");
         Map<String, Double> boundaryFrames = Map.of(
                 "first-world-tick", Math.max(0, firstTickFrame - selectedStart),
                 "last-world-tick", Math.max(0, lastTickFrame - selectedStart),

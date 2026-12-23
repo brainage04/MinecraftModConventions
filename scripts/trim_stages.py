@@ -556,7 +556,6 @@ def main(argv) -> int:
 
     parts = [out_path.with_name(f"{out_path.stem}-part{index}.mp4") for index in range(len(merged))]
     part_windows = []
-    counts = []
     with ThreadPoolExecutor(PARALLEL_CUTS) as cutters:
         decoded = cutters.submit(frame_count, video_path)
         cuts = []
@@ -567,6 +566,7 @@ def main(argv) -> int:
             cuts.append(cutters.submit(cut_clip, video_path, begin, end, part))
         for cut in cuts:
             cut.result()
+        counts = list(cutters.map(frame_count, parts))
     if len(pts) != decoded.result():
         raise SystemExit(f"R5 not evaluated: {video_path} has {decoded.result()} frames but ffprobe lists {len(pts)} "
                          "packets")
@@ -576,7 +576,6 @@ def main(argv) -> int:
         if part_times and part_end <= part_times[-1]:
             part_end = part_times[-1] + interval
         part_windows.append((part_times[0], part_end) if part_times else (0.0, 0.0))
-        counts.append(len(part_times))
         failures += endpoint_failures(clip, part_times, pts, pushes, record, frame_ms)
 
     # The join reads the source's audio, so it cannot write over the source itself (OUT.mp4 may be VIDEO.mp4).
