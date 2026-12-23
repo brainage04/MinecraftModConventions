@@ -44,6 +44,11 @@ class ModSweepTest(unittest.TestCase):
         (self.template / ".github/workflows").mkdir(parents=True)
         for path in mod_sweep.KEEP_IDENTICAL + mod_sweep.WORKFLOWS:
             (self.template / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.template / path).write_text("old")
+        git(self.root, "init", "-q", "-b", "main", str(self.template))
+        git(self.template, "add", "-A")
+        git(self.template, "commit", "-qm", "Old template")
+        for path in mod_sweep.KEEP_IDENTICAL + mod_sweep.WORKFLOWS:
             (self.template / path).write_text("shared " + path)
         for name, value in {
             "GIT_AUTHOR_NAME": "Test",
@@ -98,6 +103,22 @@ class ModSweepTest(unittest.TestCase):
         (self.template / ".github/workflows/build.yml").write_text(PIN.format("3.10.0"))
         self.assertEqual(self.sweep("--land")[0], 0)
         self.assertIn("@v3.11.0", self.show(".github/workflows/build.yml"))
+
+    def test_a_workflow_the_mod_wrote_itself_is_never_replaced(self) -> None:
+        source = self.root / "source"
+        own = "nightly, self-hosted\n" + PIN
+        (source / ".github/workflows/build.yml").write_text(own.format("3.9.0"))
+        git(source, "commit", "-qam", "Own workflow")
+        git(source, "push", "-q", str(self.origin), "main")
+        code, output = self.sweep("--land")
+        self.assertEqual(code, 1)
+        self.assertIn(".github/workflows/build.yml was never the template's", output)
+        (source / ".github/conventions-exceptions.json").write_text('{".github/workflows/build.yml": "runs nightly"}')
+        git(source, "add", "-A")
+        git(source, "commit", "-qm", "Say why")
+        git(source, "push", "-q", str(self.origin), "main")
+        self.assertEqual(self.sweep("--land")[0], 0)
+        self.assertEqual(self.show(".github/workflows/build.yml"), own.format("3.11.0").strip())
 
     def test_a_folder_with_other_files_is_left_alone(self) -> None:
         other = self.root / "work/Mod/keep"

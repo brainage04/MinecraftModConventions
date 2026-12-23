@@ -7,7 +7,8 @@ usage: mod_sweep.py VERSION --template DIR --work DIR [--plan FILE] [--runner CO
 The mods are every repo that github_fleet.py finds. For each it makes a fresh clone of the default branch in --work, then:
 1. merges the branches that --plan lists for the mod
 2. sets the conventions version and the baseline versions of mod-fleet.json
-3. copies the template's shared files, except those in conventions-exceptions.json
+3. copies the template's shared files, except those in conventions-exceptions.json, and stops at a workflow that the mod
+   wrote itself but does not list there
 4. commits, then builds and runs every GameTest
 5. with --land, pushes the commit to the default branch, if that branch has not moved
 
@@ -97,11 +98,25 @@ def set_versions(repo: Path, version: str, baseline: dict[str, str]) -> None:
         (repo / script).write_text(ARGUMENT_PIN.sub(rf"\g<1>{version}", content), encoding="utf-8")
 
 
+def without_pins(workflow: str) -> str:
+    return WORKFLOW_PIN.sub(r"\g<1>", workflow).strip()
+
+
+def came_from_template(workflow: Path, template: Path, relative: str) -> bool:
+    """Whether the file is a version that the template has or had, whatever conventions version it pins."""
+    content = without_pins(workflow.read_text(encoding="utf-8"))
+    commits = git(template, "log", "--format=%H", "--diff-filter=d", "--", relative).split()
+    return any(without_pins(git(template, "show", f"{commit}:{relative}")) == content for commit in commits)
+
+
 def copy_shared_files(repo: Path, template: Path, own: set[str]) -> None:
     for relative in KEEP_IDENTICAL + WORKFLOWS:
         target = repo / relative
-        if relative not in own and target.is_file():
-            shutil.copyfile(template / relative, target)
+        if relative in own or not target.is_file():
+            continue
+        if relative in WORKFLOWS and not came_from_template(target, template, relative):
+            raise SweepError(f"{relative} was never the template's: list it with a reason in {OWN_EXCEPTIONS}, or delete it")
+        shutil.copyfile(template / relative, target)
 
 
 def copy_shared_settings(repo: Path, template: Path, own: set[str]) -> None:
