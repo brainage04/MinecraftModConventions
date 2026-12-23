@@ -7,6 +7,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.production.ClientGame
 import io.github.brainage04.minecraftmodconventions.gradle.production.ClientLaunchEnvironment;
 import io.github.brainage04.minecraftmodconventions.gradle.production.ProductionGameTestExtension;
 import io.github.brainage04.minecraftmodconventions.gradle.production.ProductionGameTestsPlugin;
+import io.github.brainage04.minecraftmodconventions.gradle.production.WriteTestServerAgentTask;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.CentralRepositories;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.CodeConventionsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.DeprecatedGameTestApiCheck;
@@ -521,6 +522,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         );
         neoForge.getTasks().matching(task -> task.getName().equals(DEVELOPMENT_GAMETEST_TASK))
                 .configureEach(task -> task.onlyIf(spec -> fleetExtension.getNeoForgeGameTests().get()));
+        WriteTestServerAgentTask.loadIntoDevelopmentRun(neoForge, DEVELOPMENT_GAMETEST_TASK);
         neoForge.afterEvaluate(_ -> integrationGameTestSuites(neoForge).forEach(suite -> neoForge.getTasks()
                 .named(suite.getRunTaskName())
                 .configure(task -> task.onlyIf(spec -> fleetExtension.getNeoForgeGameTests().get()))));
@@ -667,7 +669,8 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             Provider<Boolean> enabled
     ) {
         void register(String taskName, String description, FileCollection extraMods, List<String> programArgs) {
-            neoForge.getTasks().register(taskName, NeoForgeServerGameTestProductionRunTask.class, task -> {
+            TaskProvider<NeoForgeServerGameTestProductionRunTask> run = neoForge.getTasks().register(
+                    taskName, NeoForgeServerGameTestProductionRunTask.class, task -> {
                 task.setGroup("verification");
                 task.setDescription(description);
                 task.getServerDirectory().set(install.flatMap(InstallNeoForgeServerTask::getServerDirectory));
@@ -684,6 +687,8 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                         .file("test-results/" + taskName + "/TEST-gametest.xml"));
                 task.onlyIf("NeoForge GameTests are enabled", spec -> enabled.get());
             });
+            WriteTestServerAgentTask.loadIntoProductionRun(
+                    neoForge, run, NeoForgeServerGameTestProductionRunTask::getJvmArgs);
         }
     }
 

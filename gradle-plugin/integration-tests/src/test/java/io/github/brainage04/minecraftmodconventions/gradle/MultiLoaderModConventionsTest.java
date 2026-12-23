@@ -250,6 +250,7 @@ class MultiLoaderModConventionsTest {
         BuildResult result = runner(":neoforge:runProductionServerGameTest").buildAndFail();
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":neoforge:installProductionServer").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, result.task(":neoforge:writeTestServerAgent").getOutcome());
         assertEquals(TaskOutcome.FAILED, result.task(":neoforge:runProductionServerGameTest").getOutcome());
         String output = result.getOutput();
         assertTrue(output.contains("1 required tests failed"), output);
@@ -265,6 +266,42 @@ class MultiLoaderModConventionsTest {
                 "neoforge/build/run/productionServerGameTest/mod-under-test/fixturemod-neoforge-1.2.3.jar")));
         assertTrue(Files.isRegularFile(projectDir.resolve(
                 "neoforge/build/run/productionServerGameTest/logs/latest.log")));
+    }
+
+    @Test
+    void theDiskWaitIsOffOnlyInGameTestServersAndNeverInAReleasedJar() throws IOException {
+        Path stubRepository = projectDir.resolve("stub-repo");
+        writeRuntimeHelperStub(stubRepository);
+        writeFixture("both", """
+                allprojects {
+                    repositories {
+                        maven { url = uri('%s') }
+                    }
+                }
+                gradle.projectsEvaluated {
+                    tasks.register('verifyTestServerAgent') {
+                        dependsOn 'collectReleaseArtifacts'
+                        doLast {
+                            def agent = { task -> task.jvmArgs instanceof Provider ? task.jvmArgs.get() : task.jvmArgs }
+                            def loaded = [project(':fabric'), project(':neoforge')].collectMany { loader ->
+                                loader.tasks.matching { it.name.startsWith('run') && it.hasProperty('jvmArgs') }
+                                        .findAll { task -> agent(task).any { it.contains('test-server-agent') } }*.path
+                            }.toSet()
+                            assert loaded == [
+                                    ':fabric:runGameTest', ':fabric:runProductionServerGameTest',
+                                    ':neoforge:runGameTest', ':neoforge:runProductionServerGameTest'].toSet()
+                            assert project(':fabric').tasks.findByName('runServer') != null
+                            assert project(':neoforge').tasks.findByName('runServer') != null
+                            def jars = fileTree('build/libs').matching { include '*.jar' }.files
+                            assert jars.size() == 2
+                            jars.each { jar -> zipTree(jar).visit { assert !it.name.contains('TestServerAgent') } }
+                        }
+                    }
+                }
+                """.formatted(stubRepository.toUri()));
+        writeNeoForgeMod();
+
+        assertEquals(TaskOutcome.SUCCESS, runGradle("verifyTestServerAgent").task(":verifyTestServerAgent").getOutcome());
     }
 
     @Test
@@ -611,17 +648,18 @@ class MultiLoaderModConventionsTest {
 
                     @ServerGameTest(maxTicks = 100)
                     public static void runsEverywhere(GameTestHelper helper) {
-                        System.out.println("SHARED TEST ON " + helper.getLevel().getServer().getServerModName());
+                        System.out.println("SHARED TEST ON " + helper.getLevel().getServer().getServerModName()
+                                + " WAITS FOR THE DISK " + helper.getLevel().getServer().forceSynchronousWrites());
                         helper.succeed();
                     }
                 }
                 """);
 
-        String output = runGradle(":fabric:runGameTest", ":neoforge:runGameTest",
-                ":neoforge:runProductionServerGameTest").getOutput();
+        String output = runGradle(":fabric:runGameTest", ":fabric:runProductionServerGameTest",
+                ":neoforge:runGameTest", ":neoforge:runProductionServerGameTest").getOutput();
 
-        assertTrue(output.contains("SHARED TEST ON fabric"), output);
-        assertEquals(3, output.split("SHARED TEST ON neoforge", -1).length, output);
+        assertEquals(3, output.split("SHARED TEST ON fabric WAITS FOR THE DISK false", -1).length, output);
+        assertEquals(3, output.split("SHARED TEST ON neoforge WAITS FOR THE DISK false", -1).length, output);
         assertTrue(Files.readString(projectDir.resolve(
                 "neoforge/build/test-results/runProductionServerGameTest/TEST-gametest.xml"))
                 .contains("name=\"fixturemod:runs_everywhere\""));
