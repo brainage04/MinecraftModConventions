@@ -304,6 +304,22 @@ class RecordClientGameTestTaskTest {
         assertEquals(frames / 60.0, sound, 0.03);
     }
 
+    @Test
+    void aFilmThatStartsBetweenKeyframesIsNotCopied() {
+        String pictures = """
+                10.000000,K__
+                10.017000,___
+                10.033000,___
+                10.050000,K__
+                """;
+
+        assertTrue(RecordClientGameTestTask.startsOnKeyframe(pictures, 10.010));
+        assertFalse(RecordClientGameTestTask.startsOnKeyframe(pictures, 10.017));
+        assertFalse(RecordClientGameTestTask.startsOnKeyframe(pictures, 10.040));
+        assertTrue(RecordClientGameTestTask.startsOnKeyframe(pictures, 10.060));
+        assertFalse(RecordClientGameTestTask.startsOnKeyframe(pictures, 9.0));
+    }
+
     private static List<String> pictures(String video) throws IOException, InterruptedException {
         return output(List.of("ffmpeg", "-v", "error", "-i", video, "-map", "0:v", "-fps_mode", "passthrough",
                 "-f", "framemd5", "-")).lines().filter(line -> !line.startsWith("#"))

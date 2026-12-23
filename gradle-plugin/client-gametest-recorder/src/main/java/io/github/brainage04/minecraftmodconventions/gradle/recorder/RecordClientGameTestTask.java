@@ -929,6 +929,15 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return command;
     }
 
+    /** Whether the last picture at or before {@code start} is a keyframe, from ffprobe's {@code pts_time,flags} lines. */
+    static boolean startsOnKeyframe(String pictures, double start) {
+        return pictures.lines().map(line -> line.split(","))
+                .filter(fields -> Double.parseDouble(fields[0]) <= start)
+                .reduce((_, later) -> later)
+                .map(fields -> fields[1].indexOf(KEYFRAME_FLAG) >= 0)
+                .orElse(false);
+    }
+
     /** Cuts whole pictures out of a game capture without compressing them again. {@code start} is a keyframe's time. */
     static List<String> copyCommand(String rawCapture, String output, double start, double end, long frames) {
         String from = String.format(Locale.ROOT, "%.6f", start);
@@ -1398,7 +1407,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                         "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", raw.getAbsolutePath())
                 : List.of("ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
                         "-show_entries", "frame=best_effort_timestamp_time", "-of", "csv=p=0", raw.getAbsolutePath()));
-        boolean copied = false;
         double selectedStart = Double.NaN;
         double selectedEnd = Double.NaN;
         double previous = Double.NaN;
@@ -1436,7 +1444,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             previous = pts;
             if (pts <= requestedStart) {
                 selectedStart = pts;
-                copied = gameCapture && line.indexOf(KEYFRAME_FLAG, comma) >= 0;
                 startIndex = frameIndex;
             }
             if (pts >= requestedEnd && Double.isNaN(selectedEnd)) {
@@ -1454,6 +1461,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+        boolean copied = gameCapture && startsOnKeyframe(probe.output(), requestedStart);
         String start = String.format(Locale.ROOT, "%.6f", selectedStart);
         String end = String.format(Locale.ROOT, "%.6f", selectedEnd);
         List<Integer> torn = tornFramesToReplace(cardDisplay, startIndex, endIndex, () -> tornFrames(raw));
