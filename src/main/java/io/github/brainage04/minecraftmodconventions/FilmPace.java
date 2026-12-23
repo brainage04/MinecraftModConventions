@@ -106,7 +106,7 @@ public final class FilmPace {
         if (running.getPendingTasksCount() > 0) {
             return Wait.SERVER_TASKS;
         }
-        final SectionRenderDispatcher sections = client.levelRenderer.getSectionRenderDispatcher();
+        final SectionRenderDispatcher sections = client.levelRenderer.sectionRenderDispatcher();
         if (sections != null) {
             final int free = sections.getFreeBufferCount();
             sectionBuffers = Math.max(sectionBuffers, free);
