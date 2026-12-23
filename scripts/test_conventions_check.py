@@ -193,6 +193,9 @@ class DifferencesTest(unittest.TestCase):
                 conventions_check.check(repo, "Mod", template, reason),
                 ["gradle.properties:org.gradle.daemon is false, the template has no value"],
             )
+            self.assertEqual(conventions_check.shared_setting("org.gradle.daemon"), ("org.gradle.daemon", ""))
+            with self.assertRaisesRegex(ValueError, "org.gradle.jvmargs on one line"):
+                conventions_check.shared_setting("org.gradle.jvmargs=-Xmx4G \\")
 
     def test_without_a_template_only_the_local_lists_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

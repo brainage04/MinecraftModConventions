@@ -54,7 +54,7 @@ SHARED_SETTINGS = (
     "org.gradle.vfs.watch",
     "org.gradle.daemon",
 )
-SETTING_LINE = re.compile(rf"[ \t\f]*(?P<key>{'|'.join(map(re.escape, SHARED_SETTINGS))})(?:[ \t\f]*[=:]|[ \t\f]+)(?P<value>.*)$")
+SETTING_LINE = re.compile(rf"[ \t\f]*(?P<key>{'|'.join(map(re.escape, SHARED_SETTINGS))})(?:(?:[ \t\f]*[=:]|[ \t\f]+)(?P<value>.*))?$")
 WORKFLOWS = (".github/workflows/build.yml", ".github/workflows/release.yml")
 LOCAL_LIST = re.compile(r"^(to-?do|notes?)([-_. ].*)?\.(md|txt|markdown)$", re.IGNORECASE)
 HISTORY_WORDS = frozenset((
@@ -118,7 +118,12 @@ def history_docs(repo: Path) -> list[str]:
 def shared_setting(line: str) -> tuple[str, str] | None:
     """The key and value of a line that sets a shared setting, with any separator that a properties file allows."""
     match = SETTING_LINE.match(line)
-    return (match["key"], match["value"].strip()) if match else None
+    if not match:
+        return None
+    value = (match["value"] or "").strip()
+    if value.endswith("\\"):
+        raise ValueError(f"gradle.properties: write {match['key']} on one line")
+    return match["key"], value
 
 
 def shared_settings(repo: Path) -> dict[str, str]:
