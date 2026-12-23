@@ -36,7 +36,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from conventions_check import EXCEPTIONS_FILE, KEEP_IDENTICAL, OWN_EXCEPTIONS, WORKFLOWS
+from conventions_check import EXCEPTIONS_FILE, KEEP_IDENTICAL, OWN_EXCEPTIONS, SHARED_SETTINGS, WORKFLOWS, shared_settings
 from github_fleet import VERSION_KEY, GitHubError, mod_versions
 from mod_fleet import DEFAULT_MANIFEST, load_json, parse_properties
 
@@ -104,6 +104,22 @@ def copy_shared_files(repo: Path, template: Path, own: set[str]) -> None:
             shutil.copyfile(template / relative, target)
 
 
+def copy_shared_settings(repo: Path, template: Path, own: set[str]) -> None:
+    path = repo / "gradle.properties"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for key, value in shared_settings(template).items():
+        if f"gradle.properties:{key}" in own:
+            continue
+        places = [index for index, line in enumerate(lines) if re.match(rf"[ \t]*{re.escape(key)}[ \t]*=", line)]
+        if places:
+            lines[places[0]] = f"{key}={value}"
+        else:
+            lines.insert(0, f"{key}={value}")
+    unwanted = [key for key in SHARED_SETTINGS if key not in shared_settings(template) and f"gradle.properties:{key}" not in own]
+    lines = [line for line in lines if line.split("=", 1)[0].strip() not in unwanted]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def own_files(repo: Path, name: str, exceptions: dict[str, dict[str, str]]) -> set[str]:
     listed = repo / OWN_EXCEPTIONS
     return set(exceptions.get(name, {})) | (set(load_json(listed)) if listed.is_file() else set())
@@ -129,7 +145,9 @@ def prepare(name: str, args: argparse.Namespace, manifest: dict[str, Any], setti
     repo = clone(f"{manifest['owner']}/{name}", home / name)
     for branch in settings.get("merge", []):
         git(repo, "merge", "--quiet", "--no-edit", f"origin/{branch}")
-    copy_shared_files(repo, args.template, own_files(repo, name, load_json(EXCEPTIONS_FILE)))
+    own = own_files(repo, name, load_json(EXCEPTIONS_FILE))
+    copy_shared_files(repo, args.template, own)
+    copy_shared_settings(repo, args.template, own)
     # After the template's workflows, which can pin another version.
     set_versions(repo, args.version, manifest["baseline"])
     if git(repo, "status", "--porcelain"):

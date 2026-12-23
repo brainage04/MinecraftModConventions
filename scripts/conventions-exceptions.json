@@ -14,7 +14,8 @@
   },
   "ActionAssist": {
     ".github/workflows/build.yml": "builds one jar pair per Minecraft target",
-    ".github/workflows/release.yml": "releases one jar pair per Minecraft target"
+    ".github/workflows/release.yml": "releases one jar pair per Minecraft target",
+    "gradle.properties:org.gradle.jvmargs": "builds 18 jars for nine Minecraft versions in one run"
   },
   "AutoSleep": {
     ".github/workflows/build.yml": "is also called by the release workflow as its verify job",

@@ -106,6 +106,16 @@ class ModSweepTest(unittest.TestCase):
         self.assertEqual(self.sweep()[0], 2)
         self.assertEqual(other.read_text(), "mine")
 
+    def test_the_shared_settings_come_from_the_template(self) -> None:
+        source = self.root / "source"
+        (source / "gradle.properties").write_text("org.gradle.jvmargs = -Xmx4G\norg.gradle.daemon=false\nmod_version=1.0.0\n")
+        (self.template / "gradle.properties").write_text("org.gradle.jvmargs=-Xmx1G\norg.gradle.parallel=true\n")
+        mod_sweep.copy_shared_settings(source, self.template, {"gradle.properties:org.gradle.jvmargs"})
+        self.assertEqual(
+            (source / "gradle.properties").read_text(),
+            "org.gradle.parallel=true\norg.gradle.jvmargs = -Xmx4G\nmod_version=1.0.0\n",
+        )
+
     def test_a_failed_build_lands_nothing(self) -> None:
         before = git(self.origin, "rev-parse", "main")
         self.assertEqual(self.sweep("--land", command="false")[0], 1)

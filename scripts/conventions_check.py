@@ -17,7 +17,7 @@ headings and link targets, one saying has moved, moved to, now lives at, was ren
 CHANGELOG.md is exempt.
 
 With --template: the workflow files, the Gradle wrapper, LICENSE, .editorconfig, .gitattributes and
-.java-version are byte-identical to the template's. A repository that cannot follow one of them is
+.java-version are byte-identical to the template's, and the shared Gradle settings are the same. A repository that cannot follow one of them is
 listed with its reason in conventions-exceptions.json (next to this script) under NAME.
 
 With --private: the repository is private, so its exceptions come only from its own
@@ -45,6 +45,14 @@ KEEP_IDENTICAL = (
     ".editorconfig",
     ".gitattributes",
     ".java-version",
+)
+# Gradle settings that no mod has a reason to choose for itself. An exception is named "gradle.properties:KEY".
+SHARED_SETTINGS = (
+    "org.gradle.jvmargs",
+    "org.gradle.parallel",
+    "org.gradle.configuration-cache",
+    "org.gradle.vfs.watch",
+    "org.gradle.daemon",
 )
 WORKFLOWS = (".github/workflows/build.yml", ".github/workflows/release.yml")
 LOCAL_LIST = re.compile(r"^(to-?do|notes?)([-_. ].*)?\.(md|txt|markdown)$", re.IGNORECASE)
@@ -106,8 +114,20 @@ def history_docs(repo: Path) -> list[str]:
     return found
 
 
+def shared_settings(repo: Path) -> dict[str, str]:
+    path = repo / "gradle.properties"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+    settings = (line.split("=", 1) for line in lines if "=" in line and not line.lstrip().startswith("#"))
+    return {key.strip(): value.strip() for key, value in settings if key.strip() in SHARED_SETTINGS}
+
+
 def differences(repo: Path, template: Path) -> list[str]:
-    problems = []
+    actual_settings, expected_settings = shared_settings(repo), shared_settings(template)
+    problems = [
+        f"gradle.properties:{key} is {actual_settings.get(key, 'not set')}, the template has {expected_settings.get(key, 'no value')}"
+        for key in SHARED_SETTINGS
+        if actual_settings.get(key) != expected_settings.get(key)
+    ]
     for relative in KEEP_IDENTICAL + WORKFLOWS:
         expected = template / relative
         actual = repo / relative
