@@ -327,7 +327,10 @@ def motion_failures(changes: list[float], events: list[dict], stages: list[dict]
             if {b["client_tick"], b["client_tick"] - 1} & teleports:
                 previous = None
             turned = math.dist((a["yaw"], a["pitch"]), (b["yaw"], b["pitch"]))
-            if not (b["client_tick"] in moving_ticks or b.get("travel") or turned >= PIXEL_DEGREES):
+            tick = b["client_tick"]
+            # The first frame after a tick shows where the player was before it, so a start shows one frame later.
+            starts = tick != a["client_tick"] and tick - 1 not in moving_ticks
+            if not (tick in moving_ticks and not starts or b.get("travel") or turned >= PIXEL_DEGREES):
                 continue
             first = previous[1] + 1 if previous and b["client_tick"] - previous[0] <= 1 else frame
             previous = b["client_tick"], frame
