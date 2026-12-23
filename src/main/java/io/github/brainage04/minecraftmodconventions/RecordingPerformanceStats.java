@@ -194,6 +194,7 @@ final class RecordingPerformanceStats {
         if (rendererLine != null && !rendererLine.isBlank()) {
             lines.add(OverlayLine.fixed(rendererLine));
         }
+        lines.add(new OverlayLine("FPS " + GameCapture.pictureFps(), "FPS 999"));
         return lines;
     }
 

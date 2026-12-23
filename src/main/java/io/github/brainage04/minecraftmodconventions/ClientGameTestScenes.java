@@ -149,10 +149,15 @@ public final class ClientGameTestScenes {
         AbstractArrow arrow = spectral
                 ? new SpectralArrow(level, from.x, from.y, from.z, new ItemStack(Items.SPECTRAL_ARROW), bow)
                 : new Arrow(level, from.x, from.y, from.z, new ItemStack(Items.ARROW), bow);
-        Vec3 direction = to.subtract(from).normalize();
+        Vec3 direction = to.subtract(from).normalize().add(0.0D, ARROW_DROP, 0.0D);
+        float yaw = GalleryView.yawTowards(Vec3.ZERO, direction);
+        shooter.setYRot(yaw);
+        shooter.setYHeadRot(yaw);
+        shooter.setYBodyRot(yaw);
+        shooter.setXRot(GalleryView.pitchTowards(Vec3.ZERO, direction));
         arrow.setOwner(shooter);
         arrow.setCritArrow(true);
-        arrow.shoot(direction.x, direction.y + ARROW_DROP, direction.z, speed, 0.0F);
+        arrow.shoot(direction.x, direction.y, direction.z, speed, 0.0F);
         level.addFreshEntity(arrow);
     }
 

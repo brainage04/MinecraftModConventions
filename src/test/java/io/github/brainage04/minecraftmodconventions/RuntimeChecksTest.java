@@ -5,6 +5,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -1397,22 +1398,12 @@ class RuntimeChecksTest {
     @Test
     void aChunkThatNeverArrivesIsAHoleInTheScene() {
         ChunkPos player = new ChunkPos(3, -4);
-        assertNull(FilmChunks.hole((x, z) -> true, player, 180.0F, 32));
-        assertEquals(new ChunkPos(3, -20), FilmChunks.hole((x, z) -> x != 3 || z != -20, player, 180.0F, 32));
-        assertNull(FilmChunks.hole((x, z) -> z < 13, player, 180.0F, 32), "only chunks behind the camera are missing");
-        assertNotNull(FilmChunks.hole((x, z) -> z < 13, player, 0.0F, 32), "the camera turned to them");
-    }
-
-    @Test
-    void aChunkCountsInViewOrAroundThePlayer() {
-        float north = 180.0F;
-        assertTrue(FilmChunks.counts(0, -23, north, 32), "in view");
-        assertFalse(FilmChunks.counts(0, -24, north, 32), "at the far edge");
-        assertFalse(FilmChunks.counts(0, 17, north, 32), "behind the camera");
-        assertTrue(FilmChunks.counts(0, 17, 0.0F, 32), "the same chunk with the camera turned to it");
-        assertTrue(FilmChunks.counts(0, 6, north, 32), "around the player");
-        assertFalse(FilmChunks.counts(-23, -23, north, 32), "the corner of the square, 32 chunks away");
-        assertTrue(FilmChunks.counts(0, 0, north, 32), "under the player");
+        assertNull(FilmChunks.hole((x, z) -> true, player, 32));
+        for (ChunkPos missing : List.of(player, new ChunkPos(3, -20), new ChunkPos(3, 13),
+                new ChunkPos(3, -36), new ChunkPos(35, -4))) {
+            assertEquals(missing, FilmChunks.hole((x, z) -> x != missing.x() || z != missing.z(), player, 32));
+        }
+        assertNull(FilmChunks.hole((x, z) -> x != 35 || z != 28, player, 32), "outside the tracking circle");
     }
 
     @Test

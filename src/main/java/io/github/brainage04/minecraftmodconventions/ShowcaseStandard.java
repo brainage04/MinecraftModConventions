@@ -1,7 +1,5 @@
 package io.github.brainage04.minecraftmodconventions;
 
-import net.minecraft.SharedConstants;
-
 public final class ShowcaseStandard {
     public static final String OVERLAY_STANDARD_VERSION = "2";
 
@@ -15,7 +13,7 @@ public final class ShowcaseStandard {
     public static final int SHOWCASE_FPS = 60;
     public static final int DEFAULT_FOV = 70;
 
-    public static final int END_OF_SCENARIO_FILLER_TICKS = SharedConstants.TICKS_PER_SECOND;
+    public static final int END_OF_SCENARIO_FILLER_TICKS = StepPacing.STEP_BASE_HOLD;
 
     private ShowcaseStandard() {}
 }

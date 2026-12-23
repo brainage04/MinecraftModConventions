@@ -5,6 +5,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.production.ClientGame
 import io.github.brainage04.minecraftmodconventions.gradle.production.ClientLaunchEnvironment;
 import io.github.brainage04.minecraftmodconventions.gradle.production.PrepareProductionGameTestRunsTask;
 import io.github.brainage04.minecraftmodconventions.gradle.production.ProductionGameTestExtension;
+import io.github.brainage04.minecraftmodconventions.gradle.production.RequireNewestConventionsTask;
 import net.fabricmc.loom.api.LoomGradleExtensionAPI;
 import net.fabricmc.loom.task.AbstractRunTask;
 import org.gradle.api.GradleException;
@@ -21,6 +22,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.TreeSet;
 
 public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
     public static final String PLUGIN_ID = "io.github.brainage04.client-gametest-recorder";
@@ -59,7 +62,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
         );
         prepareTask.configure(task -> task.mustRunAfter(project.getTasks().matching(candidate -> candidate.getName().equals("deleteGameTestRunDir"))));
 
-        project.getTasks().register("recordClientGameTest", RecordClientGameTestTask.class, task -> {
+        TaskProvider<RecordClientGameTestTask> record = project.getTasks().register("recordClientGameTest", RecordClientGameTestTask.class, task -> {
             task.setGroup("verification");
             task.setDescription("Runs the Fabric client GameTest task under a recorded Xvfb/PipeWire/ffmpeg session.");
             task.getProjectDirectory().convention(project.getRootProject().getLayout().getProjectDirectory());
@@ -71,6 +74,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             task.getExpectedRenderer().convention(expectedRenderer(project));
             task.getOutputs().upToDateWhen(_ -> false);
         });
+        RequireNewestConventionsTask.requireFor(project, record);
 
         project.afterEvaluate(_ -> project.getTasks()
                 .matching(task -> task.getName().equals("runClientGameTest"))
@@ -109,6 +113,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
         project.getTasks().withType(ClientGameTestProductionRunTask.class).configureEach(task -> {
             task.getJvmArgs().add(runtimeProperty("inputOverlay", extension.effectiveInputOverlay().get()));
             task.getJvmArgs().add(runtimeProperty("film", extension.effectiveFilm().get()));
+            task.getJvmArgs().add(advancements(project));
             ClientStartupDeadline.install(
                     task,
                     readyFile(project, task),
@@ -218,7 +223,8 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                 runtimeProperty("disableAdvancementToasts", extension.getDisableAdvancementToasts().get()),
                 runtimeProperty("disableAdvancementChatMessages", extension.getDisableAdvancementChatMessages().get()),
                 runtimeProperty("inputOverlay", extension.effectiveInputOverlay().get()),
-                runtimeProperty("film", extension.effectiveFilm().get())
+                runtimeProperty("film", extension.effectiveFilm().get()),
+                advancements(project)
         ));
 
         String openAlDrivers = project.getProviders()
@@ -259,6 +265,30 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
     static Provider<List<String>> forwardedGradleArguments(Project project, ClientGameTestRecorderExtension extension) {
         return project.getProviders().provider(() -> ChildBuildArguments.from(
                 project, extension.getRecordingAudioDeviceProperty().get(), extension.getRuntimeHelperVersion().getOrNull()));
+    }
+
+    static String advancements(Project project) {
+        var ids = new TreeSet<String>();
+        for (Project module : project.getRootProject().getAllprojects()) {
+            for (String directory : List.of("resources", "generated")) {
+                var data = module.fileTree("src/main/" + directory + "/data");
+                data.include("*/advancement/**/*.json").exclude("*/advancement/recipes/**");
+                data.visit(file -> {
+                    if (!file.isDirectory()) {
+                        String path = file.getRelativePath().getPathString();
+                        String id = path.substring(0, path.length() - ".json".length()).replaceFirst("/advancement/", ":");
+                        Object json = new groovy.json.JsonSlurper().parse(file.getFile(), "UTF-8");
+                        if (!(json instanceof Map<?, ?> advancement)) {
+                            throw new GradleException("Expected an advancement object in " + file.getFile());
+                        }
+                        boolean announced = advancement.get("display") instanceof Map<?, ?> display
+                                && !Boolean.FALSE.equals(display.get("announce_to_chat"));
+                        ids.add(announced ? id : "!" + id);
+                    }
+                });
+            }
+        }
+        return "-D" + RUNTIME_PROPERTY_PREFIX + "advancements=" + String.join(",", ids);
     }
 
     private static String runtimeProperty(String name, boolean value) {

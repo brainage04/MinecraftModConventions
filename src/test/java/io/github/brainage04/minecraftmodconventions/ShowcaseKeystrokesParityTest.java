@@ -90,7 +90,7 @@ class ShowcaseKeystrokesParityTest {
     void hudAndOverlayShareSingleShowcaseStandardConstants() throws IOException {
         assertEquals(ShowcaseStandard.SCREEN_MARGIN, InputOverlay.SCREEN_MARGIN);
         assertEquals(ShowcaseStandard.DEFAULT_FOV, (int) FilmProfile.FOV.value());
-        assertEquals(SharedConstants.TICKS_PER_SECOND, ShowcaseStandard.END_OF_SCENARIO_FILLER_TICKS);
+        assertEquals(SharedConstants.TICKS_PER_SECOND / 2, ShowcaseStandard.END_OF_SCENARIO_FILLER_TICKS);
 
         String optionsSource = Files.readString(Path.of(
                 "gradle-plugin/production-gametests/src/main/java/io/github/brainage04/"

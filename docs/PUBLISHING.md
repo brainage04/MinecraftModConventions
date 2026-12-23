@@ -50,6 +50,8 @@ Pushing a tag that starts with `v` publishes the release. `.github/workflows/rel
 
 Before pushing the tag, `main` carries the release commit and `gradle.properties` has the version. A published version cannot be changed or removed from Central, so a broken release is fixed with the next version.
 
+Make the tag with `scripts/release_guard.py v3.12.0 --commit SHA --notes FILE`, then push it. The script makes no tag while a mod is not on the version before the new one, and it finds the mods on GitHub itself. The release workflow repeats the check for the public mods before it publishes anything. For an urgent fix, add a line `Fleet-exception: <reason>` to the notes.
+
 ## Publish from a workstation (fallback)
 
 Use this only when the tag workflow cannot publish. On a workstation with these helpers installed, unlock once and then run as many publishing commands as needed:

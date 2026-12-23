@@ -13,7 +13,19 @@ permissions:
   contents: read
 
 jobs:
+  fleet:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v5
+
+      - name: require every public mod on the version before
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/release_guard.py "$GITHUB_REF_NAME"
+
   prepare:
+    needs: fleet
     permissions:
       contents: write
     uses: ./.github/workflows/reusable-release-prepare.yml

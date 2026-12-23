@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.CRC32C;
 
 public final class GameCapture {
     private static final String PREFIX = "CLIENT_GAMETEST_RECORDING_";
@@ -42,6 +43,7 @@ public final class GameCapture {
     private static volatile String startFailure;
 
     private final Clock clock;
+    private final PictureRate pictureRate;
     private final Object timerLock = new Object();
     private volatile long timerBaseMillis = Long.MIN_VALUE;
     private volatile long presentationIndex;
@@ -64,6 +66,7 @@ public final class GameCapture {
 
     private GameCapture(final Clock clock) {
         this.clock = clock;
+        this.pictureRate = new PictureRate(clock);
         final long size = (long) clock.width() * clock.height() * BYTES_PER_PIXEL;
         for (int i = 0; i < BUFFERS; i++) {
             this.buffers[i] =
@@ -298,6 +301,7 @@ public final class GameCapture {
         this.readbacks++;
         this.readbackNanosTotal += took;
         this.readbackNanosMax = Math.max(this.readbackNanosMax, took);
+        this.pictureRate.accept(frame.bytes);
         frame.captionId = this.captionIds[index];
         try {
             if (!this.frames.offer(frame, WRITER_WAIT_SECONDS, TimeUnit.SECONDS)) {
@@ -311,6 +315,52 @@ public final class GameCapture {
             this.fail("Interrupted while waiting for the recording video writer.");
         }
         this.states[index] = 0;
+    }
+
+    static int pictureFps() {
+        final GameCapture capture = active;
+        return capture == null ? 0 : capture.pictureRate.fps();
+    }
+
+    static final class PictureRate {
+        private final CRC32C checksum = new CRC32C();
+        private final boolean[] changes;
+        private final int stride;
+        private final int left;
+        private final int width;
+        private final int top;
+        private final int bottom;
+        private int index;
+        private int count;
+        private long previous = -1;
+
+        PictureRate(final Clock clock) {
+            this.changes = new boolean[clock.framesPerSecond()];
+            this.stride = clock.width() * BYTES_PER_PIXEL;
+            this.left = clock.width() / 5 * BYTES_PER_PIXEL;
+            this.width = this.stride - 2 * this.left;
+            this.top = clock.height() * 3 / 10;
+            this.bottom = clock.height() - this.top;
+        }
+
+        void accept(final byte[] pixels) {
+            this.checksum.reset();
+            for (int row = this.top; row < this.bottom; row++) {
+                this.checksum.update(pixels, row * this.stride + this.left, this.width);
+            }
+            final long current = this.checksum.getValue();
+            final boolean changed = this.previous != current;
+            if (this.changes[this.index] != changed) {
+                this.count += changed ? 1 : -1;
+                this.changes[this.index] = changed;
+            }
+            this.index = (this.index + 1) % this.changes.length;
+            this.previous = current;
+        }
+
+        int fps() {
+            return this.count;
+        }
     }
 
     private void write() {

@@ -5,6 +5,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.quality.CodeConventio
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -322,7 +323,7 @@ class ConfigKeysTest {
 
     @Test
     void aSuggestionToRunTheConfigCommandDoesNotExcuseTheRestOfTheReply() {
-        assertEquals(List.of(3), hits(CONFIG, """
+        assertEquals(List.of(3, 4), hits(CONFIG, """
                 class Replies {
                     void reply() {
                         FEEDBACK.failure(source, "auto_accept is off. Ask an admin to use /simpletpa config");
@@ -333,13 +334,13 @@ class ConfigKeysTest {
     }
 
     @Test
-    void theConfigCommandItsHelpLogsAndExceptionsMayNameKeys() {
-        assertEquals(List.of(), hits(CONFIG, """
+    void onlyLogsAndExceptionsMayNameKeys() {
+        assertEquals(List.of(2), hits(CONFIG, """
                 class SimpleTPAConfigCommand {
                     void reply() { FEEDBACK.success(source, "auto_accept is now on"); }
                 }
                 """));
-        assertEquals(List.of(), hits(CONFIG, """
+        assertEquals(List.of(3, 5), hits(CONFIG, """
                 class ModCommands {
                     void register() {
                         help.line("/simpletpa config auto_accept [status] - show whether requests are instant");
@@ -379,10 +380,37 @@ class ConfigKeysTest {
     }
 
     @Test
-    void languageFileValuesAreReadAndConfigCommandEntriesPass() {
+    void namesMustCoverSettingsAndRulesInTheModNamespace() {
+        ConfigKeys keys = ConfigKeys.read(List.of(CONFIG, """
+                class Rules {
+                    static final GameRuleSet RULES = new GameRuleSet(ID);
+                    static final GameRule<Boolean> COOLDOWN = RULES.bool("disable_attack_cooldown", CATEGORY, false);
+                }
+                """));
+        assertEquals(2, keys.missingNames("fixture", Map.of()).size());
+        assertEquals(2, keys.missingNames("fixture", Map.of("config.fixture.auto_accept", " ",
+                "gamerule.fixture.disable_attack_cooldown", "disable_attack_cooldown")).size());
+        assertEquals(List.of(), keys.missingNames("fixture", Map.of("config.fixture.auto_accept", "Auto Accept",
+                "gamerule.fixture.disable_attack_cooldown", "Disable Attack Cooldown")));
+    }
+
+    @Test
+    void anInternalFieldOfAConfigClassNeedsNoName() {
+        ConfigKeys keys = ConfigKeys.read(List.of("""
+                final class ExampleConfig {
+                    @SerializedName("auto_accept") private boolean autoAccept;
+                    private final Path file;
+                    private boolean readable;
+                }
+                """));
+        assertEquals(1, keys.missingNames("fixture", Map.of()).size());
+    }
+
+    @Test
+    void languageFileValuesIncludeConfigCommandEntries() {
         ConfigKeys keys = ConfigKeys.read(List.of(CONFIG));
 
-        assertEquals(List.of(new ConfigKeys.Mention(3, "auto_accept")), keys.inLanguageFile("""
+        assertEquals(List.of(new ConfigKeys.Mention(3, "auto_accept"), new ConfigKeys.Mention(4, "auto_accept")), keys.inLanguageFile("""
                 {
                   "simpletpa.auto_accept": "Accept at once",
                   "simpletpa.no_effect": "No effect while \\"auto_accept\\" is off",

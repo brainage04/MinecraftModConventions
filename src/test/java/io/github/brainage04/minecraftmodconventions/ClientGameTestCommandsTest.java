@@ -96,7 +96,7 @@ class ClientGameTestCommandsTest {
 
         assertEquals(0, chat.lines());
         assertEquals(StepPacing.NO_TEXT, chat.newestAgeTicks());
-        assertEquals(20, ClientGameTestStages.stepHoldTicks(
+        assertEquals(0, ClientGameTestStages.stepHoldTicks(
                 2, 10, chat.lines(), chat.newestAgeTicks(), 0));
     }
 

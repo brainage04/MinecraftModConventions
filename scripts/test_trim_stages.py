@@ -145,10 +145,11 @@ class Fixture:
 
     def write_events(self, tick_from_s, tick_until_s):
         lines = [{"tick": 0, "client_tick": 0, "time_millis": START_MS, "event": "manifest",
-                  "streams": ["ticks", "caption"]}]
+                  "streams": ["ticks", "caption"]},
+                 {"event": "advancements", "time_millis": START_MS, "text": ""}]
         t = tick_from_s
         while t <= tick_until_s:
-            tick = {"event": "tick", "time_millis": ms(t)}
+            tick = {"event": "tick", "time_millis": ms(t), "moved": 0.1}
             on_screen = [caption for caption in sorted(self.captions, key=lambda c: c[1]) if caption[1] <= t]
             if on_screen:
                 tick["caption"] = on_screen[-1][3] if len(on_screen[-1]) > 3 else f"caption {on_screen[-1][0]}"

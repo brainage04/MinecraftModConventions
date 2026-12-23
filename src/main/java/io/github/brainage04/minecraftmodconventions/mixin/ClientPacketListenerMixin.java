@@ -2,6 +2,8 @@ package io.github.brainage04.minecraftmodconventions.mixin;
 
 import io.github.brainage04.minecraftmodconventions.FilmChunks;
 import io.github.brainage04.minecraftmodconventions.GameTestRecorderEnvironment;
+import io.github.brainage04.minecraftmodconventions.RecordingEvents;
+import net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.RecipeToast;
 import net.minecraft.client.gui.components.toasts.Toast;
@@ -46,12 +48,17 @@ abstract class ClientPacketListenerMixin {
         }
     }
 
+    @Inject(method = "handleUpdateAdvancementsPacket", at = @At("RETURN"))
+    private void handleUpdateAdvancementsPacket$record(ClientboundUpdateAdvancementsPacket packet, CallbackInfo callback) {
+        RecordingEvents.advancements(packet);
+    }
+
     @Inject(method = "handleSystemChat", at = @At("HEAD"), cancellable = true)
     private void minecraftModConventions$suppressAdvancementChat(
             ClientboundSystemChatPacket packet,
             CallbackInfo callback
     ) {
-        if (GameTestRecorderEnvironment.disableAdvancementChatMessages()
+        if (!GameTestRecorderEnvironment.isFilm() && GameTestRecorderEnvironment.disableAdvancementChatMessages()
                 && isAdvancementAnnouncement(packet.content())) {
             callback.cancel();
         }

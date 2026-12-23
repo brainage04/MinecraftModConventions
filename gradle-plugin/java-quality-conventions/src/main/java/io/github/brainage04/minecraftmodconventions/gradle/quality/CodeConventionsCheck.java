@@ -27,12 +27,13 @@ public final class CodeConventionsCheck {
                     task.getModId().set(project.getProviders().gradleProperty(MOD_ID_PROPERTY));
                     for (String sourceSet : SourceCheckSupport.MOD_SOURCE_SETS) {
                         // A message in one loader's module can name a key of the config class in common.
-                        project.getRootProject().getAllprojects().forEach(module ->
-                                task.getConfigSources().from(module.file("src/" + sourceSet + "/java")));
-                        for (String resources : List.of("resources", "generated")) {
-                            task.getLanguageFiles().from(project.fileTree("src/" + sourceSet + "/" + resources,
-                                    tree -> tree.include("assets/*/lang/*.json")));
-                        }
+                        project.getRootProject().getAllprojects().forEach(module -> {
+                            task.getConfigSources().from(module.file("src/" + sourceSet + "/java"));
+                            for (String resources : List.of("resources", "generated")) {
+                                task.getLanguageFiles().from(module.fileTree("src/" + sourceSet + "/" + resources,
+                                        tree -> tree.include("assets/*/lang/*.json")));
+                            }
+                        });
                     }
                     task.getReport().set(project.getLayout().getBuildDirectory().file(REPORT_PATH));
                     task.onlyIf(_ -> strictQuality.get());

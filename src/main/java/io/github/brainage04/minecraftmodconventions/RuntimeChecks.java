@@ -771,6 +771,12 @@ public final class RuntimeChecks {
         return -1;
     }
 
+    public static void advancementAwarded(UUID player, net.minecraft.resources.Identifier id) {
+        if (active && player.equals(filmingPlayer)) {
+            RecordingEvents.award(id.toString());
+        }
+    }
+
     public static void inputPacketArrived(UUID player, int inputBits) {
         arrival(player, StageChecks.Kind.MOVE, inputBits);
     }

@@ -69,7 +69,7 @@ class ClientGameTestStagesTest {
 
         ClientGameTestStages.endStage(context, "iceskates.spawn", 6);
 
-        assertEquals(List.of(StepPacing.holdTicks(0), 6), context.waits());
+        assertEquals(List.of(StepPacing.holdTicks(0) - ClientGameTestStages.TRAIL_TICKS, 6), context.waits());
     }
 
     @Test
@@ -79,8 +79,9 @@ class ClientGameTestStagesTest {
 
         ClientGameTestStages.endStage(context, "iceskates.spawn");
 
-        assertEquals(List.of(StepPacing.holdTicks(2), ClientGameTestStages.TRAIL_TICKS), context.waits());
-        assertEquals(30, StepPacing.holdTicks(2));
+        assertEquals(List.of(StepPacing.holdTicks(2) - ClientGameTestStages.TRAIL_TICKS,
+                ClientGameTestStages.TRAIL_TICKS), context.waits());
+        assertEquals(10, StepPacing.holdTicks(2));
     }
 
     @Test
@@ -90,13 +91,14 @@ class ClientGameTestStagesTest {
 
         ClientGameTestStages.endStage(context, "iceskates.spawn");
 
-        assertEquals(List.of(StepPacing.holdTicks(1), ClientGameTestStages.TRAIL_TICKS), context.waits());
+        assertEquals(List.of(StepPacing.holdTicks(1) - ClientGameTestStages.TRAIL_TICKS,
+                ClientGameTestStages.TRAIL_TICKS), context.waits());
     }
 
     @Test
     void aStepHoldIsTheFullRuleForTextThatJustAppearedWhenTheExplicitHoldIsShorter() {
         assertEquals(StepPacing.holdTicks(5), ClientGameTestStages.stepHoldTicks(2, 0, 3, 0, 0));
-        assertEquals(60, ClientGameTestStages.stepHoldTicks(2, 0, 3, 0, 15));
+        assertEquals(15, ClientGameTestStages.stepHoldTicks(2, 0, 3, 0, 15));
     }
 
     @Test
@@ -108,24 +110,25 @@ class ClientGameTestStagesTest {
 
     @Test
     void aStepHoldIsWhatIsLeftOfTheRuleSinceTheCaptionAppeared() {
-        assertEquals(18, ClientGameTestStages.stepHoldTicks(2, 12, 0, StepPacing.NO_TEXT, 0));
+        assertEquals(0, ClientGameTestStages.stepHoldTicks(2, 12, 0, StepPacing.NO_TEXT, 0));
         assertEquals(0, ClientGameTestStages.stepHoldTicks(2, 30, 0, StepPacing.NO_TEXT, 0));
     }
 
     @Test
     void aChatLineThatJustArrivedHoldsEveryBlockMinusItsAgeOverAnOldCaption() {
-        assertEquals(55, ClientGameTestStages.stepHoldTicks(2, 100, 3, 5, 0));
+        assertEquals(5, ClientGameTestStages.stepHoldTicks(2, 100, 3, 5, 0));
     }
 
     @Test
     void endStageHoldsOnlyWhatIsLeftOfTheRuleSinceTheCaptionAppeared() {
         RecordingTestContext context = new RecordingTestContext();
         ClientGameTestRecordingHud.showStep("iceskates.spawn", "Rule on: the bed explodes", "Drops go to your inventory");
-        ticks(12);
+        ticks(5);
 
         ClientGameTestStages.endStage(context, "iceskates.spawn");
 
-        assertEquals(List.of(StepPacing.holdTicks(2) - 12, ClientGameTestStages.TRAIL_TICKS), context.waits());
+        assertEquals(List.of(StepPacing.holdTicks(2) - 5 - ClientGameTestStages.TRAIL_TICKS,
+                ClientGameTestStages.TRAIL_TICKS), context.waits());
     }
 
     @Test
@@ -242,13 +245,13 @@ class ClientGameTestStagesTest {
     }
 
     @Test
-    void holdEndOfScenarioWaitsTheStandardOneSecondFillerBeat() {
+    void holdEndOfScenarioWaitsHalfASecond() {
         RecordingTestContext context = new RecordingTestContext();
 
         ClientGameTestStages.holdEndOfScenario(context);
 
         assertEquals(ShowcaseStandard.END_OF_SCENARIO_FILLER_TICKS, context.waitedTicks());
-        assertEquals(SharedConstants.TICKS_PER_SECOND, ClientGameTestStages.END_OF_SCENARIO_FILLER_TICKS);
+        assertEquals(SharedConstants.TICKS_PER_SECOND / 2, ClientGameTestStages.END_OF_SCENARIO_FILLER_TICKS);
     }
 
     @Test
@@ -260,18 +263,20 @@ class ClientGameTestStagesTest {
         ClientGameTestStages.endScenario(context, "magic_carpet.tiers");
 
         assertEquals(
-                List.of(ShowcaseStandard.END_OF_SCENARIO_FILLER_TICKS, ClientGameTestStages.TRAIL_TICKS),
+                List.of(ShowcaseStandard.END_OF_SCENARIO_FILLER_TICKS - ClientGameTestStages.TRAIL_TICKS,
+                        ClientGameTestStages.TRAIL_TICKS),
                 context.waits());
     }
 
     @Test
-    void endScenarioKeepsLongerStepPacingHoldWhenCaptionJustAppeared() {
+    void endScenarioDoesNotAddReadingTimeWhenCaptionJustAppeared() {
         RecordingTestContext context = new RecordingTestContext();
         ClientGameTestRecordingHud.showStep("magic_carpet.tiers", "Three carpet tiers", "Side by side");
 
         ClientGameTestStages.endScenario(context, "magic_carpet.tiers");
 
-        assertEquals(List.of(StepPacing.holdTicks(2), ClientGameTestStages.TRAIL_TICKS), context.waits());
+        assertEquals(List.of(StepPacing.holdTicks(2) - ClientGameTestStages.TRAIL_TICKS,
+                ClientGameTestStages.TRAIL_TICKS), context.waits());
     }
 
     @Test

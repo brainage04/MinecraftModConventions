@@ -14,10 +14,14 @@ import net.minecraft.world.phys.Vec3;
 public final class RecordingEvents {
     private static volatile RecordingEventLog log;
     private static Vec3 cameraPosition;
+    private static Vec3 lastView;
 
     private RecordingEvents() {}
 
     static void open(final Path file, final String takeId) {
+        if (RecordingHooks.installed()) {
+            FilmAdvancements.reset();
+        }
         try {
             Files.createDirectories(file.toAbsolutePath().getParent());
             log =
@@ -28,12 +32,16 @@ public final class RecordingEvents {
         } catch (IOException exception) {
             throw new AssertionError("Could not open the recording's event log " + file, exception);
         }
+        if (RecordingHooks.installed()) {
+            FilmAdvancements.required(log, GameCapture.timeUs() / 1000L);
+        }
     }
 
     static void close() {
         final RecordingEventLog closing = log;
         log = null;
         cameraPosition = null;
+        lastView = null;
         if (closing != null) {
             closing.close((GameCapture.timeUs() / 1000L));
         }
@@ -76,7 +84,34 @@ public final class RecordingEvents {
     public static void chat(final Component message) {
         final RecordingEventLog active = log;
         if (active != null) {
-            active.chat((GameCapture.timeUs() / 1000L), message.getString());
+            final long time = GameCapture.timeUs() / 1000L;
+            active.chat(time, message.getString());
+            FilmAdvancements.chat(message);
+        }
+    }
+
+    public static void chatDrawn(final java.util.List<net.minecraft.client.multiplayer.chat.GuiMessage.Line> lines,
+                                 final int offset, final int count) {
+        final RecordingEventLog active = log;
+        if (active == null || !FilmAdvancements.pending()) {
+            return;
+        }
+        for (int i = offset; i < Math.min(lines.size(), offset + count); i++) {
+            FilmAdvancements.drawn(active, lines.get(i).parent().content(), GameCapture.timeUs() / 1000L);
+        }
+    }
+
+    static void award(final String id) {
+        final RecordingEventLog active = log;
+        if (active != null) {
+            active.textEvent("award", GameCapture.timeUs() / 1000L, id);
+        }
+    }
+
+    public static void advancements(final net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket packet) {
+        final RecordingEventLog active = log;
+        if (active != null && !packet.shouldReset()) {
+            FilmAdvancements.progress(active, packet);
         }
     }
 
@@ -132,10 +167,12 @@ public final class RecordingEvents {
     /** The view of the frame about to be shown, blended between ticks as the renderer blends it. */
     public static void view(final Minecraft client) {
         final RecordingEventLog active = log;
-        final Entity camera = client.getCameraEntity();
-        if (active != null && client.level != null && camera != null) {
-            final float partialTick = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-            active.view(GameCapture.timeUs() / 1000L, camera.getViewYRot(partialTick), camera.getViewXRot(partialTick));
+        if (active != null && client.level != null && client.getCameraEntity() != null) {
+            final var camera = client.gameRenderer.mainCamera();
+            final Vec3 position = camera.position();
+            active.view(GameCapture.timeUs() / 1000L, camera.yRot(), camera.xRot(),
+                    lastView != null && !position.equals(lastView));
+            lastView = position;
         }
     }
 

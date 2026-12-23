@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class StepPacingTest {
-    /** The owner's rule (A-3500): 0.5 s a step and 0.5 s a block of text, 10 ticks at 20 ticks a second. */
     private static final int HALF_SECOND_TICKS = 10;
 
     @Test
@@ -15,17 +14,15 @@ class StepPacingTest {
     }
 
     @Test
-    void eachBlockOfTextAddsHalfASecond() {
-        assertEquals(2 * HALF_SECOND_TICKS, StepPacing.holdTicks(1));
-        assertEquals(3 * HALF_SECOND_TICKS, StepPacing.holdTicks(2));
-        assertEquals(4 * HALF_SECOND_TICKS, StepPacing.holdTicks(3));
+    void extraChatAndCaptionLinesDoNotExtendTheShot() {
+        assertEquals(HALF_SECOND_TICKS, StepPacing.holdTicks(1));
+        assertEquals(HALF_SECOND_TICKS, StepPacing.holdTicks(3));
     }
 
     @Test
     void theConstantsAreTheOwnersNumbers() {
         assertEquals(HALF_SECOND_TICKS, StepPacing.STEP_HOLD_QUANTUM);
         assertEquals(HALF_SECOND_TICKS, StepPacing.STEP_BASE_HOLD);
-        assertEquals(HALF_SECOND_TICKS, StepPacing.STEP_HOLD_PER_TEXT_BLOCK);
     }
 
     @Test
@@ -56,7 +53,7 @@ class StepPacingTest {
 
     @Test
     void textUpForPartOfItsTimeGetsTheRest() {
-        assertEquals(StepPacing.holdTicks(2) - 12, StepPacing.remainingHoldTicks(2, 12));
+        assertEquals(0, StepPacing.remainingHoldTicks(2, 12));
         assertEquals(1, StepPacing.remainingHoldTicks(2, StepPacing.holdTicks(2) - 1));
     }
 

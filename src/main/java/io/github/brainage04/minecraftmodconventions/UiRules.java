@@ -146,20 +146,24 @@ final class UiRules {
 
     private static void gaps(List<Row> rows, UiLayout layout, List<Finding> findings) {
         List<Gap> down = new ArrayList<>();
+        List<Gap> across = new ArrayList<>();
         for (int index = 0; index < rows.size(); index++) {
             Row row = rows.get(index);
-            List<Gap> across = new ArrayList<>();
+            boolean centred = isVanillaCentred(row, layout.width());
+            List<Gap> rowGaps = centred ? new ArrayList<>() : across;
             for (int next = 1; next < row.widgets().size(); next++) {
                 Widget left = row.widgets().get(next - 1);
                 Widget right = row.widgets().get(next);
                 if (!row.hasLabelBetween(left, right)) {
-                    across.add(new Gap(right.box().x() - left.box().right(),
+                    rowGaps.add(new Gap(right.box().x() - left.box().right(),
                             "\"%s\" and \"%s\"".formatted(left.label(), right.label()), left.box().and(right.box())));
                 }
             }
-            uneven("side by side", across, findings);
+            if (centred) {
+                uneven("side by side", rowGaps, findings);
+            }
             // The game pins the last buttons to the bottom of the screen, however far the rows above reach.
-            boolean pinned = index == rows.size() - 1 && isVanillaCentred(row, layout.width());
+            boolean pinned = index == rows.size() - 1 && centred;
             if (index > 0 && !pinned) {
                 Row above = rows.get(index - 1);
                 int top = above.box().bottom();
@@ -171,6 +175,7 @@ final class UiRules {
                 }
             }
         }
+        uneven("side by side", across, findings);
         uneven("above each other", down, findings);
     }
 
@@ -193,7 +198,10 @@ final class UiRules {
         for (Row row : rows) {
             Widget last = row.widgets().getLast();
             Widget before = row.widgets().size() > 1 ? row.widgets().get(row.widgets().size() - 2) : null;
-            boolean besideInput = before != null && before.kind() != Kind.BUTTON;
+            boolean afterStepper = before != null && last.box().width() != last.box().height()
+                    && before.box().width() == before.box().height()
+                    && row.widgets().stream().anyMatch(widget -> widget.kind() == Kind.INPUT);
+            boolean besideInput = before != null && (before.kind() != Kind.BUTTON || afterStepper);
             boolean standsApart = besideInput || before == null
                     ? besideInput || row.labels().stream().anyMatch(label -> label.whole().x() < last.box().x())
                     : row.hasLabelBetween(before, last) || last.box().x() - before.box().right() >= SECTION_GAP;

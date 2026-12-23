@@ -49,6 +49,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.ServiceLoader;
 import java.util.Set;
@@ -84,6 +85,7 @@ public final class NaturalGallery {
     private final List<String> requestedShots;
     private final Set<String> offeredShots = new LinkedHashSet<>();
     private final Set<String> missingShots = new LinkedHashSet<>();
+    private final List<String> misaimed = new ArrayList<>();
     private final List<GalleryBot> bots = new ArrayList<>();
 
     private NaturalGallery(
@@ -183,6 +185,8 @@ public final class NaturalGallery {
                 "Asked for " + requestedShots + ", but galleryShots takes " + offeredShots
                         + ", or nothing for every picture");
         ClientGameTestScenes.require(missingShots.isEmpty(), "These pictures were not taken: " + missingShots);
+        ClientGameTestScenes.require(misaimed.isEmpty(),
+                "Whoever shoots or hits must look at its target:\n" + String.join("\n", misaimed));
     }
 
     public ServerPlayer viewer(MinecraftServer minecraftServer) {
@@ -332,6 +336,10 @@ public final class NaturalGallery {
     }
 
     public void capture(String name) {
+        Map<Integer, Integer> targets = server.computeOnServer(
+                minecraftServer -> GalleryAim.targets(viewer(minecraftServer).level()));
+        context.computeOnClient(client -> GalleryAim.faults(client, targets))
+                .forEach(fault -> misaimed.add(name + ": " + fault));
         context.takeScreenshot(TestScreenshotOptions.of(name)
                 .disableCounterPrefix()
                 .withSize(ShowcaseStandard.SHOWCASE_WIDTH, ShowcaseStandard.SHOWCASE_HEIGHT)

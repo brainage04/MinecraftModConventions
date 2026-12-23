@@ -44,6 +44,10 @@ public final class RecordingHooks {
         source = Objects.requireNonNull(installed, "installed");
     }
 
+    static boolean installed() {
+        return source != NONE;
+    }
+
     static int consumeDrawnCaptionId() {
         return source.consumeDrawnCaptionId();
     }

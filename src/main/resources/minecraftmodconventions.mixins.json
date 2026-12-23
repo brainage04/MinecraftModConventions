@@ -3,6 +3,9 @@
   "package": "io.github.brainage04.minecraftmodconventions.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "CommandsAccessor",
+    "CommandReplyMixin",
+    "PlayerAdvancementsMixin",
     "ServerGamePacketListenerImplMixin"
   ],
   "client": [
@@ -13,6 +16,7 @@
     "ContainerScreenAccessor",
     "PlayerInfoAccessor",
     "GuiTextAccessor",
+    "FilmSectionMixin",
     "RecordingCarriedItemMixin",
     "RecordingChatComponentMixin",
     "RecordingGuiGraphicsMixin",

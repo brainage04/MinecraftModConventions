@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions.gradle.quality;
 
+import com.google.gson.JsonParser;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.ConfigurableFileCollection;
@@ -23,6 +24,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 
 @DisableCachingByDefault(because = "It scans source lines and rewrites a small report; a cache entry saves nothing.")
 public abstract class CheckCodeConventionsTask extends DefaultTask {
@@ -33,8 +36,7 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
               - an injection callback is named `target$purpose`, such as `update$head`
               - a method of a `...Extension` interface starts with `modid$`; an ordinary utility interface keeps plain names
               - an internal id is lowercase with underscores between words, as vanilla's are
-            Text shown to players says what a setting does and never names its config key. Only the config command, its \
-            help lines, log lines and exceptions may name keys.
+            Give every setting and game rule an English name. Use the name in player text, including command replies.
             `// convention: <reason>` on the line, or on the line above it, silences it; a marker without a reason still reports. \
             Fastutil candidates only warn.""";
 
@@ -49,7 +51,6 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
     public abstract ConfigurableFileCollection getConfigSources();
 
     @InputFiles
-    @SkipWhenEmpty
     @IgnoreEmptyDirectories
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getLanguageFiles();
@@ -69,13 +70,26 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
         for (File file : SourceCheckSupport.sortedJavaFiles(getConfigSources())) {
             configSources.add(Files.readString(file.toPath(), StandardCharsets.UTF_8));
         }
-        CodeConventionsScanner scanner =
-                new CodeConventionsScanner(getModId().get(), ConfigKeys.read(configSources));
+        ConfigKeys keys = ConfigKeys.read(configSources);
+        String modId = getModId().get();
+        CodeConventionsScanner scanner = new CodeConventionsScanner(modId, keys);
         Path projectDir = Path.of(getProjectDirectory().get());
         List<File> files = new ArrayList<>(SourceCheckSupport.sortedJavaFiles(getSources()));
         List<File> languageFiles = getLanguageFiles().getFiles().stream().sorted().toList();
         files.addAll(languageFiles);
-        List<String> failures = new ArrayList<>();
+        Map<String, String> english = new HashMap<>();
+        for (File file : languageFiles) {
+            if (file.toPath().endsWith(Path.of("assets", modId, "lang", "en_us.json"))) {
+                var entries = JsonParser.parseString(Files.readString(file.toPath())).getAsJsonObject();
+                entries.entrySet().forEach(entry -> {
+                    var value = entry.getValue();
+                    if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isString()) {
+                        english.put(entry.getKey(), value.getAsString());
+                    }
+                });
+            }
+        }
+        List<String> failures = keys.missingNames(modId, english);
         List<String> hints = new ArrayList<>();
         for (File file : files) {
             String path = projectDir.relativize(file.toPath().toAbsolutePath()).toString();

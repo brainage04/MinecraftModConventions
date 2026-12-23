@@ -35,6 +35,27 @@ def failures(events, *clips):
     return film_checks.turn_failures(events, list(clips), FPS)
 
 
+class MotionTest(unittest.TestCase):
+    def test_per_tick_free_camera_and_an_intentionally_static_picture(self):
+        self.assertIn("every 3 frames", film_checks.stepped_motion([1.94, 0.04, 0.13, 1.90, 0.02, 0.25] * 10, FPS)[0])
+        self.assertEqual([], film_checks.stepped_motion([0.0] * 60, FPS))
+        self.assertEqual([], film_checks.stepped_motion([1.9, 1.7, 1.8] * 20, FPS))
+
+    def test_a_stuttering_camera_and_a_walking_player_fail_but_a_still_shot_and_a_cut_do_not(self):
+        changes = [0, 0.01, 0.02, 4, 0.01, 0.02, 4]
+        still = views([0] * len(changes))
+        shot = [clip(0, len(changes), 0)]
+        self.assertEqual([], film_checks.motion_failures(changes, still, shot, FPS))
+        for events in (views([0, 0, 0, 1, 1, 1, 2]), [dict(v, travel=True) for v in still],
+                       still + [dict(event="tick", time_millis=0, client_tick=99, moved=0.2)]):
+            self.assertIn("repeated picture", film_checks.motion_failures(changes, events, shot, FPS)[0])
+            self.assertEqual([], film_checks.motion_failures([0] + [4] * 6, events, shot, FPS))
+        cut = [clip(0, 3, 0), clip(3, 7, 1000)]
+        self.assertEqual([], film_checks.motion_failures([0, 4, 4, 0, 4, 4, 4],
+                                                         views(range(3)) + views(range(4), 1000), cut, FPS))
+        self.assertIn("full cut", film_checks.motion_failures([], still, shot, FPS)[0])
+
+
 class CameraTest(unittest.TestCase):
     def test_a_turn_made_at_once_fails_with_its_film_time(self):
         self.assertEqual(failures(views([0.0] * 60 + [68.0] * 60), clip(120, 240, 0.0)),
@@ -205,6 +226,47 @@ class StopwatchTest(unittest.TestCase):
                              ["R11 FAIL the stopwatch is missing or wrong on 10 of 10 frames, first at 00:00.00"])
 
 
+class SceneEvidenceTest(unittest.TestCase):
+    def test_ice_skates_must_earn_each_advancement_in_the_cut(self):
+        stages = [clip(0, 60, 1000)]
+        events = [{"event": "advancements", "text": "ice_skates:root,ice_skates:skate_by_shooting"},
+                  {"event": "earned", "time_millis": 1200, "text": "ice_skates:root"},
+                  {"event": "earned", "time_millis": 2000, "text": "ice_skates:skate_by_shooting"}]
+        self.assertIn("ice_skates:skate_by_shooting", film_checks.advancement_failures(events, stages, FPS)[0])
+        events[-1]["time_millis"] = 1999
+        self.assertEqual(film_checks.advancement_failures(events, stages, FPS), [])
+        self.assertTrue(film_checks.advancement_failures(events[1:], stages, FPS))
+
+    def test_silent_awards_must_be_earned_in_the_cut_and_are_named_without_chat(self):
+        stages = [clip(0, 60, 1000)]
+        events = [{"event": "advancements", "text": "!mod:root,!mod:trigger,mod:visible"},
+                  {"event": "award", "time_millis": 1200, "text": "mod:root"},
+                  {"event": "award", "time_millis": 2000, "text": "mod:trigger"},
+                  {"event": "award", "time_millis": 1300, "text": "mod:visible"}]
+        with contextlib.redirect_stdout(io.StringIO()) as report:
+            failures = film_checks.advancement_failures(events, stages, FPS)
+            self.assertEqual(len(failures), 2)
+            self.assertIn("mod:visible", failures[0])
+            self.assertIn("mod:trigger", failures[1])
+            events[2]["time_millis"] = 1999
+            events.append({"event": "earned", "time_millis": 1400, "text": "mod:visible"})
+            self.assertEqual(film_checks.advancement_failures(events, stages, FPS), [])
+        self.assertIn("mod:root, mod:trigger", report.getvalue())
+
+    def test_reading_does_not_extend_either_edge_of_a_status_scene(self):
+        events = [{"event": "chat", "time_millis": 500}, {"event": "hold_end", "time_millis": 1500}]
+        self.assertEqual(film_checks.pacing_failures(events, [clip(0, 60, 0)], FPS), [])
+        self.assertIn("at the end", film_checks.pacing_failures(events, [clip(0, 90, 0)], FPS)[0])
+        events[0]["time_millis"] = 501
+        self.assertIn("at the start", film_checks.pacing_failures(events, [clip(0, 60, 0)], FPS)[0])
+
+    def test_merged_scenes_do_not_hide_idle_time_in_the_middle(self):
+        events = [{"event": "chat", "time_millis": 10},
+                  {"event": "stage_start", "stage_id": "status", "time_millis": 1000},
+                  {"event": "chat", "time_millis": 1990}]
+        self.assertEqual(len(film_checks.pacing_failures(events, [clip(0, 120, 0)], FPS)), 2)
+
+
 class ServerTest(unittest.TestCase):
     STAGES = [clip(0, 180, 0.0)]
 
@@ -227,6 +289,7 @@ class ServerTest(unittest.TestCase):
 
     def test_a_planned_tick_rate_passes(self):
         self.assertEqual(self.failures(self.readings([12.0] * 180, tick_rate=12.0)), [])
+        self.assertEqual(len(self.failures(self.readings([20.0] * 180, tick_rate=40.0))), 1)
 
     def test_a_dip_that_was_cut_out_passes(self):
         self.assertEqual(self.failures(self.readings([20.0] * 180) + self.readings([5.0] * 60, start=4000.0)), [])
@@ -247,7 +310,8 @@ class ServerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             video = Path(folder) / "film.mp4"
             video.with_suffix(".stages.json").write_text(json.dumps(self.STAGES))
-            for tick_rate, summary in ((20.0, "R11, R12, R14 and R16 pass."), (None, "R11, R12 and R14 pass.")):
+            for tick_rate, summary in ((20.0, "R11, R12, R14, R16, R17, R18 and R19 pass."),
+                                       (None, "R11, R12, R14, R17, R18 and R19 pass.")):
                 log = Path(folder) / "film.events.jsonl"
                 log.write_text("\n".join(map(json.dumps, self.readings([tick_rate] * 180, tick_rate=tick_rate))))
                 with mock.patch.object(film_checks, "video_height_and_rate", return_value=(1080, FPS)), \

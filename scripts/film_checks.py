@@ -6,6 +6,7 @@ Prints one line per failure and exits 1, or exits 0. R11 reads the stopwatch off
 recorder logged for every frame (`view` lines) and fails where the turning speed changes at once, inside footage the
 film shows without a cut. R14 reads the cursor drawn on every frame (`cursor` lines) the same way.
 R16 reads the performance overlay's ticks per second for every frame (`server` lines).
+R17 checks advancement awards, R18 the idle time at scene edges and R19 the cut pictures during motion.
 """
 from __future__ import annotations
 
@@ -46,6 +47,10 @@ CURSOR_REST_FRAMES = 2
 TELEPORT_BLOCKS = 4.0
 # The share of its tick rate a server must reach: 19.5 of 20. `/tick rate` sets the rate, so a planned slowdown passes.
 FULL_TPS = 0.975
+MAX_IDLE_MILLIS = 500
+# A 160 by 90 luma sample from the middle of the world, outside the clock and the recording panels.
+WORLD_SAMPLE = "crop=iw*0.6:ih*0.4:iw*0.2:ih*0.3,scale=160:90:flags=area"
+REPEAT_DIFF = 0.04
 # The overlay's reading covers the last second, so one long tick shows in it for that long.
 SAME_DIP_MILLIS = 1000.0
 # The clock's digits are white and the box behind them darkens even a white sky to 111 of 255.
@@ -222,10 +227,103 @@ def server_note(events: list[dict], stages: list[dict], fps: Fraction) -> str | 
     return None
 
 
+def advancement_failures(events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
+    lists = [event["text"] for event in events if event["event"] == "advancements"]
+    if len(lists) != 1:
+        return ["R17 FAIL expected one list of the mod's advancements in the recording"]
+    required = set(lists[0].split(",")) if lists[0] else set()
+    silent = {key[1:] for key in required if key.startswith("!")}
+    missing = {key for key in required if not key.startswith("!")}
+    if silent:
+        print("R17 silent advancements (no chat announcement): " + ", ".join(sorted(silent)))
+    for start, end, _ in kept_footage(stages, fps):
+        for earned in in_footage(events, "earned", start, end):
+            missing.discard(earned["text"])
+        for award in in_footage(events, "award", start, end):
+            silent.discard(award["text"])
+    return ([f"R17 FAIL the film never shows the player earning {key}" for key in sorted(missing)]
+            + [f"R17 FAIL the player did not earn silent advancement {key} in the cut" for key in sorted(silent)])
+
+
+def pacing_failures(events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
+    failures = []
+    for stage in stages:
+        start = stage["sourceStartMillis"]
+        end = start + float((stage["endFrameExclusive"] - stage["startFrame"]) * 1000 / fps)
+        markers = in_footage(events, "stage_start", start, end)
+        cuts = [start] + [m["time_millis"] for m in markers if m["stage_id"] != stage["stage"]
+                          or m["time_millis"] - start > MAX_IDLE_MILLIS] + [end]
+        for left, right in zip(cuts, cuts[1:]):
+            action = [e["time_millis"] for e in in_footage(events, "tick", left, right)
+                      if e.get("press") or e.get("release") or e["moved"]]
+            action.extend(e["time_millis"] for e in in_footage(events, "chat", left, right))
+            for kind, x, y in (("view", "yaw", "pitch"), ("cursor", "x", "y")):
+                samples = in_footage(events, kind, left, right)
+                action.extend(b["time_millis"] for a, b in zip(samples, samples[1:])
+                              if b.get("travel") or a[x] != b[x] or a[y] != b[y])
+            for edge, idle in (("start", min(action, default=right) - left),
+                               ("end", right - max(action, default=left))):
+                if idle > MAX_IDLE_MILLIS:
+                    failures.append(f"R18 FAIL stage {stage['stage']}: {idle:.0f} ms idle at the {edge}")
+    return failures
+
+
+def picture_changes(video: Path) -> list[float]:
+    filters = WORLD_SAMPLE + ",signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-"
+    result = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-an", "-vf", filters,
+                             "-fps_mode", "passthrough", "-f", "null", "-"], check=True, capture_output=True, text=True)
+    return [float(line.split("=")[1]) for line in result.stdout.splitlines() if line.startswith("lavfi.signalstats.YDIF=")]
+
+
+def stepped_motion(changes: list[float], fps: Fraction) -> list[str]:
+    """Detect a camera that moves only on game ticks, including shots with a stationary camera entity."""
+    second = round(fps)
+    for first in range(0, len(changes) - second + 1, second):
+        window = changes[first:first + second]
+        for stride in range(2, second // 10 + 1):
+            for phase in range(stride):
+                low = min(window[phase::stride])
+                if low < REPEAT_DIFF:
+                    continue
+                high = max(value for i, value in enumerate(window) if i % stride != phase)
+                if low > 2 * high:
+                    return [f"R19 FAIL the picture moves every {stride} frames at {float(first / fps):.3f} s"]
+    return []
+
+
+def motion_failures(changes: list[float], events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
+    if not stages or len(changes) != stages[-1]["endFrameExclusive"]:
+        return [f"R19 FAIL measured {len(changes)} pictures, expected the full cut"]
+    failures = stepped_motion(changes, fps)
+    for start, end, offset in kept_footage(stages, fps):
+        views = in_footage(events, "view", start, end)
+        # RecordingEventLog.view labels the frames after a tick with clientTicks + 1.
+        moving_ticks = {e["client_tick"] + 1 for e in in_footage(events, "tick", start, end)
+                        if e.get("client_tick") is not None and 0 < (e["moved"] or 0) < TELEPORT_BLOCKS}
+        previous = None
+        for a, b in zip(views, views[1:]):
+            frame = round((offset + b["time_millis"] - start) * fps / 1000)
+            if not (b["client_tick"] in moving_ticks or b.get("travel") or a["yaw"] != b["yaw"]
+                    or a["pitch"] != b["pitch"]):
+                continue
+            first = previous[1] + 1 if previous and b["client_tick"] - previous[0] <= 1 else frame
+            previous = b["client_tick"], frame
+            for index in range(first, frame + 1):
+                if index >= len(changes) or changes[index] < REPEAT_DIFF:
+                    failures.append(f"R19 FAIL repeated picture during motion at frame {index} ({float(index / fps):.3f} s)")
+                    break
+            else:
+                continue
+            break
+    return failures
+
+
 def film_failures(video: Path, events: list[dict], stages: list[dict]) -> list[str]:
     height, fps = video_height_and_rate(video)
     return (clock_failures(shown_clocks(video, height), fps) + turn_failures(events, stages, fps)
-            + cursor_failures(events, stages, fps) + server_failures(events, stages, fps))
+            + cursor_failures(events, stages, fps) + server_failures(events, stages, fps)
+            + advancement_failures(events, stages, fps) + pacing_failures(events, stages, fps)
+            + motion_failures(picture_changes(video), events, stages, fps))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -239,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
     note = server_note(events, stages, video_height_and_rate(args.video)[1])
     if note:
         print(note)
-    passed = "R11, R12 and R14 pass." if note else "R11, R12, R14 and R16 pass."
+    passed = "R11, R12, R14, R17, R18 and R19 pass." if note else "R11, R12, R14, R16, R17, R18 and R19 pass."
     print("\n".join(failures) if failures else passed)
     return 1 if failures else 0
 

@@ -159,10 +159,14 @@ final class RecordingEventLog {
     }
 
     synchronized void chat(final long timeMillis, final String text) {
+        this.textEvent(EVENT_CHAT, timeMillis, text);
+    }
+
+    synchronized void textEvent(final String event, final long timeMillis, final String text) {
         if (this.closed) {
             return;
         }
-        this.begin(EVENT_CHAT, this.clientTicks + 1, timeMillis);
+        this.begin(event, this.clientTicks + 1, timeMillis);
         this.line.append(",\"text\":");
         string(this.line, text);
         this.end(timeMillis, false);
@@ -275,11 +279,12 @@ final class RecordingEventLog {
         this.end(timeMillis, true);
     }
 
-    synchronized void view(final long timeMillis, final float yaw, final float pitch) {
+    synchronized void view(final long timeMillis, final float yaw, final float pitch, final boolean travel) {
         if (this.closed) {
             return;
         }
         this.begin(EVENT_VIEW, this.clientTicks + 1, timeMillis);
+        this.line.append(",\"travel\":").append(travel);
         this.line.append(",\"yaw\":");
         this.number(yaw);
         this.line.append(",\"pitch\":");

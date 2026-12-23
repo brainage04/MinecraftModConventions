@@ -202,7 +202,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
             task.from(sourceSets(project).getByName(RECORDING_SOURCE_SET).getOutput());
             task.from(prepare.flatMap(PrepareGalleryTask::getModJson));
         });
-        project.getTasks().register(GALLERY_TASK, GalleryCaptureTask.class, task -> {
+        TaskProvider<GalleryCaptureTask> capture = project.getTasks().register(GALLERY_TASK, GalleryCaptureTask.class, task -> {
             task.setGroup("verification");
             task.setDescription("Takes the store pictures. Needs MinecraftModConventions/scripts/gallery.init.gradle.");
             task.dependsOn(prepare);
@@ -225,6 +225,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     "-Dminecraftmodconventions.clientGameTestRecorder.inputOverlay=false",
                     "-Dgallery.outputDir=" + build.get().dir("gallery").getAsFile().getAbsolutePath());
         });
+        RequireNewestConventionsTask.requireFor(project, capture);
     }
 
     private static String requiredProperty(Project project, String name) {

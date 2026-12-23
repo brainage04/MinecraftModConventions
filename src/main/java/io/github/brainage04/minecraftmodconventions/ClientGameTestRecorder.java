@@ -59,6 +59,10 @@ public final class ClientGameTestRecorder {
         handshake.awaitRecorderReady(context);
     }
 
+    public static void setScenicView(ClientGameTestContext context, boolean enabled) {
+        context.runOnClient(client -> ClientGameTestRecordingHud.scenicView(client, enabled));
+    }
+
     public static void stopRecording(ClientGameTestContext context) {
         Objects.requireNonNull(context, "context");
         try {
@@ -66,6 +70,7 @@ public final class ClientGameTestRecorder {
         } finally {
             RecordingView.clearClip();
             context.runOnClient(client -> {
+                ClientGameTestRecordingHud.scenicView(client, false);
                 if (ClientGameTestRecordingSession.isEnabled() && client.level != null) {
                     throw new IllegalStateException("Stop recording after disconnecting from the world.");
                 }

@@ -64,6 +64,8 @@ public final class ClientGameTestRecordingHud {
     private static volatile int[] performancePanelRect;
     private static final AtomicReference<String> overlap = new AtomicReference<>();
     private static boolean registered;
+    private static boolean scenic;
+    private static boolean wasHidden;
 
     private ClientGameTestRecordingHud() {
     }
@@ -90,6 +92,13 @@ public final class ClientGameTestRecordingHud {
     }
 
     public static void showStep(String id, String title, String subtitle, String detail) {
+        if (RuntimeChecks.isFilmActive()) {
+            FilmMeasurements.requireUnmeasured(captionOf(title, subtitle, detail));
+        }
+        measuredStep(id, title, subtitle, detail);
+    }
+
+    static void measuredStep(String id, String title, String subtitle, String detail) {
         CaptionWording.requireDescribesTheMod(title);
         CaptionWording.requireDescribesTheMod(subtitle);
         CaptionWording.requireDescribesTheMod(detail);
@@ -260,6 +269,29 @@ public final class ClientGameTestRecordingHud {
     }
 
     private static void render(GuiGraphicsExtractor graphics, net.minecraft.client.DeltaTracker deltaTracker) {
+        if (!scenic) {
+            renderPanels(graphics);
+        }
+    }
+
+    static void scenicView(Minecraft client, boolean enabled) {
+        if (scenic == enabled) {
+            return;
+        }
+        if (enabled) {
+            wasHidden = client.gui.hud.isHidden();
+        }
+        scenic = enabled;
+        if (client.gui.hud.isHidden() != (enabled || wasHidden)) {
+            client.gui.hud.toggle();
+        }
+    }
+
+    static boolean scenic() {
+        return scenic;
+    }
+
+    static void renderPanels(GuiGraphicsExtractor graphics) {
         Minecraft client = Minecraft.getInstance();
         if (client.player == null || !isEnabledForEnvironment() || UiTrace.isChecking()) {
             return;

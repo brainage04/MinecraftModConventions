@@ -23,20 +23,16 @@ import java.util.stream.Collectors;
 /** The keys of a mod's config file, read from its config classes, and the player text that names one of them. */
 public final class ConfigKeys {
     private static final Pattern CONFIG_TYPE = Pattern.compile(".*(?:Config|Settings)");
-    private static final Pattern CONFIG_COMMAND_TYPE = Pattern.compile(".*Config.*Command.*|.*Command.*Config.*");
     private static final Pattern RAW_KEY = Pattern.compile(".*(?:[_.]|[a-z0-9][A-Z]).*");
-    private static final Pattern CONFIG_COMMAND_USAGE = Pattern.compile(
-            "/[\\w-]+(?: [\\w-]+)*? config\\b(?: [\\w.-]+(?: (?:<[^>]*>|\\[[^\\]]*\\]))*)?");
     private static final Pattern LOGGER = Pattern.compile("(?i)(?:.*_)?log(?:ger)?|getLogger");
     private static final Pattern LANG_ENTRY =
             Pattern.compile("\"((?:\\\\.|[^\"\\\\])*)\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"");
-    private static final Pattern CONFIG_COMMAND_LANG_KEY = Pattern.compile("(?:.*\\.)?config\\..*");
     private static final Set<String> TYPE_KEYWORDS = Set.of("class", "record", "interface", "enum");
     private static final Set<String> CONTROL_KEYWORDS =
             Set.of("if", "for", "while", "switch", "catch", "synchronized", "try");
     private static final Set<String> UNSAVED_MODIFIERS = Set.of("static", "transient");
     private static final Set<String> TEXT_TYPES = Set.of("String", "Component", "MutableComponent");
-    private static final Set<String> COMPONENT_FACTORIES = Set.of("literal", "translatable");
+    private static final Set<String> COMPONENT_FACTORIES = Set.of("literal", "translatable", "translatableWithFallback");
     private static final Set<String> MESSAGE_METHODS = Set.of(
             "sendSystemMessage", "sendSuccess", "sendFailure", "sendOverlayMessage", "displayClientMessage");
     private static final String HELP_LINE = "line";
@@ -47,6 +43,9 @@ public final class ConfigKeys {
     private static final int VARIABLE_ARITY = -1;
 
     private final Set<String> keys = new TreeSet<>();
+    private final Set<String> rules = new TreeSet<>();
+    /** The keys with a SerializedName. Other fields of a config class can be internal or saved data. */
+    private final Set<String> settings = new TreeSet<>();
     private final Map<String, String> constants = new HashMap<>();
     private final Map<String, String> topLevelTypes = new HashMap<>();
     private final Set<String> shown = new HashSet<>();
@@ -63,10 +62,13 @@ public final class ConfigKeys {
                 typeAt(tokens, index).ifPresent(type -> topLevelTypes.put(type.name(), topLevel));
             }
             collectTypes(tokens, 0, tokens.size(), false, Names.of(tokens));
+            collectRules(tokens);
         }
-        constants.values().retainAll(keys);
-        mention = keys.isEmpty() ? null : Pattern.compile(
-                keys.stream().map(ConfigKeys::mentionPattern).collect(Collectors.joining("|")));
+        Set<String> all = new TreeSet<>(keys);
+        all.addAll(rules);
+        constants.values().retainAll(all);
+        mention = all.isEmpty() ? null : Pattern.compile(
+                all.stream().map(ConfigKeys::mentionPattern).collect(Collectors.joining("|")));
         int known;
         do {
             known = shown.size();
@@ -80,6 +82,39 @@ public final class ConfigKeys {
 
     public Set<String> keys() {
         return Set.copyOf(keys);
+    }
+
+    private void collectRules(List<Token> tokens) {
+        Set<String> sets = new HashSet<>();
+        Names names = Names.of(tokens);
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            if (tokens.get(i).is("GameRuleSet") && tokens.get(i + 1).kind() == Kind.IDENT) {
+                sets.add(tokens.get(i + 1).text());
+            }
+        }
+        for (int i = 0; i + 4 < tokens.size(); i++) {
+            if (sets.contains(tokens.get(i).text()) && tokens.get(i + 1).is(".")
+                    && Set.of("bool", "integer", "add").contains(tokens.get(i + 2).text())
+                    && tokens.get(i + 3).is("(")) {
+                rules.add(serializedName(tokens, i + 4, names.scope(), names).orElseThrow(
+                        () -> new IllegalArgumentException("GameRuleSet needs a literal or constant rule id in " + names.scope())));
+            }
+        }
+    }
+
+    List<String> missingNames(String modId, Map<String, String> english) {
+        List<String> missing = new ArrayList<>();
+        for (String kind : List.of("config", "gamerule")) {
+            for (String key : kind.equals("config") ? settings : rules) {
+                String id = kind + "." + modId + "." + key;
+                String name = english.get(id);
+                if (name == null || name.isBlank() || name.strip().equals(key) || name.equals(id)
+                        || name.contains("_") || name.codePoints().noneMatch(Character::isLetter)) {
+                    missing.add("  assets/" + modId + "/lang/en_us.json: [SETTING_NAME] Give `" + id + "` a readable name.");
+                }
+            }
+        }
+        return missing;
     }
 
     /** A key that is also ordinary English, such as {@code enabled}, counts only in quotes. */
@@ -231,7 +266,10 @@ public final class ConfigKeys {
     private void addKey(List<Token> tokens, int from, int nameEnd, String typeName, Names names) {
         for (int index = from; index + 2 < nameEnd; index++) {
             if (tokens.get(index).is("SerializedName") && tokens.get(index + 1).is("(")) {
-                serializedName(tokens, index + 2, typeName, names).ifPresent(keys::add);
+                serializedName(tokens, index + 2, typeName, names).ifPresent(key -> {
+                    keys.add(key);
+                    settings.add(key);
+                });
                 return;
             }
         }
@@ -318,13 +356,9 @@ public final class ConfigKeys {
         }
     }
 
-    /** Visits each token outside log calls, exceptions, annotations and the config command. */
     private void walk(List<Token> tokens, Consumer<Visit> visitor) {
         Names names = Names.of(tokens);
         String scope = names.scope();
-        if (CONFIG_COMMAND_TYPE.matcher(scope).matches()) {
-            return;
-        }
         Deque<Call> calls = new ArrayDeque<>();
         Deque<Block> blocks = new ArrayDeque<>();
         blocks.push(new Block(new Method(scope, ""), Set.of(), 0));
@@ -515,7 +549,7 @@ public final class ConfigKeys {
     }
 
     private Optional<String> mentionIn(String text) {
-        Matcher matcher = mention.matcher(CONFIG_COMMAND_USAGE.matcher(text).replaceAll(" "));
+        Matcher matcher = mention.matcher(text);
         return matcher.find() ? Optional.of(matcher.group()) : Optional.empty();
     }
 
@@ -526,13 +560,11 @@ public final class ConfigKeys {
         int name = open - 1;
         String receiver = "";
         int before = name - 1;
-        boolean config = false;
         if (before >= 1 && tokens.get(before).is(".")) {
             int end = before - 1;
             if (tokens.get(end).is(")")) {
                 int inner = openingOf(tokens, end);
                 receiver = inner > 0 ? tokens.get(inner - 1).text() : "";
-                config = startsWithConfigLiteral(tokens, end);
             } else {
                 receiver = tokens.get(end).text();
             }
@@ -548,28 +580,8 @@ public final class ConfigKeys {
                 .map(owner -> calledKeys(tokens, open, owner, method).stream()
                         .flatMap(key -> shownArguments.getOrDefault(key, Set.of()).stream()).collect(Collectors.toSet()))
                 .orElse(Set.of());
-        return new Call(method, receiver, annotation || exception || config || LOGGER.matcher(receiver).matches(),
+        return new Call(method, receiver, annotation || exception || LOGGER.matcher(receiver).matches(),
                 arguments);
-    }
-
-    /** Whether the call chain that ends at {@code close} starts with the command node {@code literal("config")}. */
-    private static boolean startsWithConfigLiteral(List<Token> tokens, int close) {
-        int end = close;
-        while (end > 0 && tokens.get(end).is(")")) {
-            int open = openingOf(tokens, end);
-            if (open < 1) {
-                return false;
-            }
-            if (tokens.get(open - 1).is("literal") && end == open + 2 && tokens.get(open + 1).kind() == Kind.STRING
-                    && tokens.get(open + 1).text().equals("config")) {
-                return true;
-            }
-            if (open < 3 || !tokens.get(open - 2).is(".")) {
-                return false;
-            }
-            end = open - 3;
-        }
-        return false;
     }
 
     private static int openingOf(List<Token> tokens, int close) {
@@ -588,10 +600,8 @@ public final class ConfigKeys {
         List<Mention> mentions = new ArrayList<>();
         Matcher entry = LANG_ENTRY.matcher(json);
         while (mention != null && entry.find()) {
-            if (!CONFIG_COMMAND_LANG_KEY.matcher(entry.group(1)).matches()) {
-                int line = 1 + (int) json.substring(0, entry.start(2)).chars().filter(symbol -> symbol == '\n').count();
-                mentionIn(entry.group(2)).ifPresent(key -> mentions.add(new Mention(line, key)));
-            }
+            int line = 1 + (int) json.substring(0, entry.start(2)).chars().filter(symbol -> symbol == '\n').count();
+            mentionIn(entry.group(2)).ifPresent(key -> mentions.add(new Mention(line, key)));
         }
         return mentions;
     }

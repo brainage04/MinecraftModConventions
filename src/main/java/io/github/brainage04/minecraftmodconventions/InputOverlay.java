@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -92,13 +93,22 @@ public final class InputOverlay {
         lastNanos = 0L;
     }
 
+    static int currentClicks(Minecraft client, boolean attack) {
+        return clicksPerSecond(attack ? client.options.keyAttack : client.options.keyUse, clickTime());
+    }
+
+    private static long clickTime() {
+        return RuntimeChecks.isFilmActive()
+                ? (long) RuntimeChecks.clientTicks() * SharedConstants.MILLIS_PER_TICK : Util.getMillis();
+    }
+
     public static void onKey(InputConstants.Key key, int action) {
         if (key == null) {
             return;
         }
         RecordingEvents.key(key.getName(), action);
         RuntimeChecks.key(key.getName(), action);
-        long now = Util.getMillis();
+        long now = clickTime();
         if (action == InputConstants.RELEASE) {
             STATE.keyUp(key.getName());
         } else {
@@ -108,6 +118,10 @@ public final class InputOverlay {
 
     public static void onMouseButton(int button, int action) {
         RuntimeChecks.mouseButton(button, action);
+        if (action == InputConstants.PRESS
+                && (button == InputConstants.MOUSE_BUTTON_LEFT || button == InputConstants.MOUSE_BUTTON_RIGHT)) {
+            FilmMeasurements.press(button == InputConstants.MOUSE_BUTTON_LEFT);
+        }
         onKey(InputConstants.Type.MOUSE.getOrCreate(button), action);
     }
 
@@ -117,6 +131,10 @@ public final class InputOverlay {
             return;
         }
         graphics.nextStratum();
+        if (ClientGameTestRecordingHud.scenic()) {
+            ClientGameTestRecordingHud.renderPanels(graphics);
+            return;
+        }
         if (enabled) {
             renderKeys(graphics, client);
         }
@@ -127,7 +145,7 @@ public final class InputOverlay {
     }
 
     private static void renderKeys(GuiGraphicsExtractor graphics, Minecraft client) {
-        long now = Util.getMillis();
+        long now = clickTime();
         long nowNanos = System.nanoTime();
         int performanceTop = performancePanelTop(client);
         List<Cap> caps = layout(client.font);
@@ -293,11 +311,13 @@ public final class InputOverlay {
                         PROGRESS[index], FRAMES[index], mapping(client, cap.id()).isDown(), elapsed);
             }
             float progress = PROGRESS[index];
-            String label = counter
-                    ? cpsLabel(
-                            clicksPerSecond(client.options.keyAttack, now),
-                            clicksPerSecond(client.options.keyUse, now))
-                    : cap.label();
+            String label = cap.label();
+            if (counter) {
+                int attack = clicksPerSecond(client.options.keyAttack, now);
+                int use = clicksPerSecond(client.options.keyUse, now);
+                FilmMeasurements.counter(attack, use);
+                label = cpsLabel(attack, use);
+            }
             int x = origin[0] + cap.x();
             int y = origin[1] + cap.y();
             graphics.fill(x, y, x + cap.width(), y + cap.height(), backdropColour(progress));

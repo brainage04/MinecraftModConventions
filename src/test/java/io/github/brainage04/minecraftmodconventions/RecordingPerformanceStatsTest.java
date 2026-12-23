@@ -16,10 +16,33 @@ class RecordingPerformanceStatsTest {
 
     @Test
     void theOverlayShowsTicksAndHeapButNotTheRecordingMachinesFrameRate() {
-        assertEquals(List.of("TPS 20.0, mspt 12.5, max 31.0", "heap 1400/4096 MB"),
+        assertEquals(List.of("TPS 20.0, mspt 12.5, max 31.0", "heap 1400/4096 MB", "FPS 0"),
                 text(new ServerTickWindow.Reading(20.0, 12.5, 31.0), false, null));
         assertEquals("TPS -", text(null, false, null).get(0));
         assertEquals("TPS - (paused)", text(null, true, null).get(0));
+    }
+
+    @Test
+    void thePanelCountsNewWorldPicturesNotClockChangesOrRenderCalls() {
+        var rate = new GameCapture.PictureRate(new GameCapture.Clock(0, 60, 10, 10));
+        byte[] pixels = new byte[10 * 10 * 4];
+        int middle = (5 * 10 + 5) * 4;
+        for (int frame = 0; frame < 60; frame++) {
+            pixels[0]++;
+            pixels[middle] = (byte) (frame / 3);
+            rate.accept(pixels);
+        }
+        assertEquals(20, rate.fps());
+        for (int frame = 0; frame < 60; frame++) {
+            pixels[middle]++;
+            rate.accept(pixels);
+        }
+        assertEquals(60, rate.fps());
+        for (int frame = 0; frame < 60; frame++) {
+            pixels[0]++;
+            rate.accept(pixels);
+        }
+        assertEquals(0, rate.fps());
     }
 
     @Test

@@ -19,6 +19,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientGameTestRecorderPluginTest {
     @Test
+    void theFilmIncludesTheCommonAdvancementsButNotRecipeUnlocks(@TempDir Path dir) throws Exception {
+        Project root = ProjectBuilder.builder().withProjectDir(dir.toFile()).build();
+        Project common = ProjectBuilder.builder().withParent(root).withName("common").build();
+        Project fabric = ProjectBuilder.builder().withParent(root).withName("fabric").build();
+        Path data = common.getProjectDir().toPath().resolve("src/main/resources/data/ice_skates/advancement");
+        for (String file : List.of("root.json", "combat/skate_by_shooting.json", "recipes/ice_skates.json")) {
+            Files.createDirectories(data.resolve(file).getParent());
+            Files.writeString(data.resolve(file), "{\"display\":{}}");
+        }
+        assertEquals("-Dminecraftmodconventions.clientGameTestRecorder.advancements=ice_skates:combat/skate_by_shooting,ice_skates:root",
+                ClientGameTestRecorderPlugin.advancements(fabric));
+        Files.writeString(data.resolve("root.json"), "{\"display\":{\"announce_to_chat\":false}}");
+        Files.writeString(data.resolve("combat/skate_by_shooting.json"), "{}");
+        assertEquals("-Dminecraftmodconventions.clientGameTestRecorder.advancements=!ice_skates:combat/skate_by_shooting,!ice_skates:root",
+                ClientGameTestRecorderPlugin.advancements(fabric));
+    }
+
+    @Test
     void aSwitchAcceptsTheSpellingsTheOtherSwitchesDo() {
         for (String on : new String[] {"1", "true", "TRUE", "yes", "on", " true"}) {
             assertTrue(ClientGameTestRecorderPlugin.truthy(on), on);

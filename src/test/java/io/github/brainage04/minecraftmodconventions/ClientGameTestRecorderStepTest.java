@@ -24,7 +24,7 @@ class ClientGameTestRecorderStepTest {
         RecordingTestContext context = new RecordingTestContext();
 
         String printed = capture(() -> ClientGameTestRecorder.showStepAndHold(
-                context, "simpletpa.request", "Teleport request", "You ask Friend", 15));
+                context, "simpletpa.request", "Teleport request", "You ask Friend", 5));
 
         assertTrue(
                 printed.startsWith("[CLIENT_GAMETEST_RECORDER] simpletpa.request | Teleport request | You ask Friend"),

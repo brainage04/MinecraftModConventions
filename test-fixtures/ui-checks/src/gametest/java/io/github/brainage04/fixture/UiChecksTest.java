@@ -112,6 +112,19 @@ public final class UiChecksTest implements FabricClientGameTest {
             screen.button("C", LEFT, 90, 80);
             screen.button("D", LEFT, 114, 80);
         }, NOTHING);
+        fails("Gaps, different on consecutive rows", GAPS + ": the gap between \"C\" and \"D\" is 6, the other gaps side by side are 4", screen -> {
+            screen.button("A", LEFT, 40, 98);
+            screen.button("B", 122, 40, 98);
+            screen.button("C", LEFT, 64, 96);
+            screen.button("D", 122, 64, 98);
+        }, NOTHING);
+        passes("Gaps, centred footer has its own spacing", screen -> {
+            screen.button("A", LEFT, 40, 98);
+            screen.button("B", 122, 40, 98);
+            int halfGap = 4;
+            screen.button("Save", screen.width / 2 - halfGap - Button.DEFAULT_WIDTH, screen.height - 28, Button.DEFAULT_WIDTH);
+            screen.button("Cancel", screen.width / 2 + halfGap, screen.height - 28, Button.DEFAULT_WIDTH);
+        }, NOTHING);
         passes("Gaps, all equal with a section break", screen -> {
             screen.button("A", LEFT, 40, 40);
             screen.button("B", 64, 40, 40);
@@ -142,6 +155,20 @@ public final class UiChecksTest implements FabricClientGameTest {
             screen.button("Reset", 174, 40, 46);
             screen.add(input("Two", 64, 140));
             screen.button("Default", 164, 64, 56);
+        }, NOTHING);
+        fails("Right-hand buttons after a stepper", RIGHT_BUTTONS + ": the right-hand buttons have the widths 46 (\"Reset\"), 56 (\"Default\")", screen -> {
+            screen.add(input("One", 40, 126));
+            screen.button("+", 150, 40, 20);
+            screen.button("Reset", 174, 40, 46);
+            screen.add(input("Two", 64, 140));
+            screen.button("Default", 164, 64, 56);
+        }, NOTHING);
+        passes("A trailing stepper is not an action", screen -> {
+            screen.add(input("One", 40, 152));
+            screen.button("-", 176, 40, 20);
+            screen.button("+", 200, 40, 20);
+            screen.add(input("Two", 64, 150));
+            screen.button("Reset", 174, 64, 46);
         }, NOTHING);
         passes("Right-hand buttons beside inputs, one width", screen -> {
             screen.add(input("One", 40, 150));

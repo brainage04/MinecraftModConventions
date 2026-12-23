@@ -5,14 +5,32 @@
     "minecraftVersion": "26.3",
     "loaderVersion": "0.20.1",
     "fabricApiVersion": "0.170.0+26.3",
+    "neoForgeVersion": "26.3.0.119",
     "javaVersion": "25",
-    "conventionsVersion": "3.10.0"
+    "conventionsVersion": "3.11.0"
   },
   "ignoredRepositories": {
     "ToggleSprint": "Forge-only 1.8.9 mod",
     "MinecraftModConventions": "Shared tooling rather than a Minecraft mod",
     "ModernMinecraftModTemplate": "Project template rather than a Minecraft mod",
     "LegacyMinecraftModTemplate": "Forge-only 1.8.9 project template"
+  },
+  "sweep": {
+    "ActionAssist": {
+      "memory": "12G",
+      "command": "./gradlew --no-daemon --console=plain build && export GTR_RECORDING_MANAGED_XVFB=true SDL_VIDEO_FORCE_EGL=1 && xvfb-run -a --server-args=\"-screen 0 1280x720x24\" ./gradlew --no-daemon --console=plain --no-parallel --continue :mc263Fabric:runClientGameTest :mc263Fabric:runProductionClientGameTest :mc1211Neoforge:runClientGameTest platformGameTest"
+    },
+    "AutoSleep": {
+      "memory": "12G",
+      "command": "./gradlew --no-daemon --console=plain build -PstrictQuality=true --warning-mode=fail && xvfb-run -a --server-args=\"-screen 0 1280x720x24\" ./gradlew --no-daemon --console=plain runClientGameTest"
+    },
+    "DimensionStructureVariants": {
+      "memory": "12G"
+    },
+    "PlaySuggest": {
+      "memory": "12G",
+      "command": "./gradlew --no-daemon --console=plain build runAllGameTests && cd legacy && ./gradlew --no-daemon --console=plain build"
+    }
   },
   "repositories": [
     {
