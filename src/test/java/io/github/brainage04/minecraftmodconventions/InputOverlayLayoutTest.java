@@ -48,12 +48,30 @@ class InputOverlayLayoutTest {
     private static final int CAPITAL_INK_ROWS = 7;
 
     @Test
-    void thePanelSitsAboveTheHotbarInTheBottomRight() {
-        int[] origin = InputOverlay.panelOrigin(
-                SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, 100, 20, Integer.MIN_VALUE, 0);
+    void thePanelIsAsFarFromTheRightEdgeAsFromTheBottomAtEveryGuiScale() {
+        List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
+        int width = InputOverlay.panelWidth(caps);
+        int height = InputOverlay.panelHeight(caps);
+        for (int scale = 1; scale <= 4; scale++) {
+            int guiWidth = 1920 / scale;
+            int guiHeight = 1080 / scale;
+            int[] origin = InputOverlay.panelOrigin(guiWidth, guiHeight, width, height, Integer.MIN_VALUE, 0);
 
-        assertEquals(SHOWCASE_GUI_WIDTH - 100 - 5, origin[0]);
-        assertEquals(SHOWCASE_GUI_HEIGHT - 20 - 5 - InputOverlay.HOTBAR_HEIGHT, origin[1]);
+            assertEquals(5, guiWidth - origin[0] - width, "right at scale " + scale);
+            assertEquals(5, guiHeight - origin[1] - height, "bottom at scale " + scale);
+        }
+    }
+
+    @Test
+    void thePanelNeverCoversTheHotbarOrItsOffhandSlot() {
+        List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
+        int width = InputOverlay.panelWidth(caps);
+        int height = InputOverlay.panelHeight(caps);
+        for (int guiWidth = 320; guiWidth <= 640; guiWidth++) {
+            int[] origin = InputOverlay.panelOrigin(guiWidth, 240, width, height, Integer.MIN_VALUE, 0);
+
+            assertTrue(origin[0] >= guiWidth / 2 + 91 + 29 || origin[1] + height <= 240 - 24, "GUI width " + guiWidth);
+        }
     }
 
     @Test

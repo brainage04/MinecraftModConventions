@@ -208,6 +208,10 @@ public final class RuntimeChecks {
         return active && checks.isOpen();
     }
 
+    static int stageTicks() {
+        return active ? checks.ticksSinceStart(clientTicks()) : Integer.MAX_VALUE;
+    }
+
     static boolean isFilmActive() {
         return active;
     }

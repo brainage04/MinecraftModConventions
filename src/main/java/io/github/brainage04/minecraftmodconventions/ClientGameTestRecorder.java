@@ -94,6 +94,7 @@ public final class ClientGameTestRecorder {
                 + (clean(detail).isBlank() ? "" : " | " + clean(detail));
         System.out.println(message);
         context.runOnClient(_ -> ClientGameTestRecordingHud.showStep(id, title, subtitle, detail));
+        ClientGameTestStages.holdStartOfScenario(context);
     }
 
     public static void showStepAndHold(

@@ -19,7 +19,7 @@ A check with missing data never passes. The event file's `manifest` declares whi
 
 Every threshold lives in `tools/take-checks/take-checks.toml`. Each check has one entry with `value`, `unit` and `note`. Checks with two thresholds keep both in that entry, such as C4's `value` in degrees and `follow_s` in seconds. Changing a threshold is a one-line edit. Rule checks use `value = 1` and `unit = "rule"` because they have no numeric threshold. Missing or misspelled secondary keys, a check entry that is not a table, non-finite numbers and missing numeric event fields exit 2. M2's `value` (the hazard range) must be at least its `clearance_blocks`, otherwise a hazard inside the clearance could fall outside the range, so the config exits 2.
 
-P1, P2 and P3 use 0.5 s. Thomas approved that trial on 26 Nov 2026. The other plan values remain 5 s, 30 degrees, 1 block and a 1.5 path-length ratio.
+P1, P2 and P3 use 1.5 s: the one second of padding that Thomas asked for on 23 Dec 2026, and at most half a second more. R18 checks on the cut film that the second is there. The other plan values remain 5 s, 30 degrees, 1 block and a 1.5 path-length ratio.
 
 ## Event file
 
@@ -124,9 +124,9 @@ MMC's stage helper prints `STAGE_START <epoch ms> <id>` and `STAGE_END <epoch ms
 
 | Id | Requirement | Implementation and data |
 | --- | --- | --- |
-| P1 | First movement, command or chat line within 0.5 s of stage start | Implemented. Needs ticks, stage boundaries and the manifest's action streams. A chat or command event belongs to the stage named by its `stage_id`, or to the latest stage covering its time when it has none. |
-| P2 | Stop within 0.5 s of a failure line | Implemented. Needs `failure` and a matched `stage_end` for every stage. `stage_id` selects the stage at a shared boundary. |
-| P3 | Stop within 0.5 s of goal reached | Implemented. Needs `goal_reached` and a matched `stage_end` for every stage. `stage_id` selects the stage at a shared boundary. |
+| P1 | First movement, command or chat line within 1.5 s of stage start | Implemented. Needs ticks, stage boundaries and the manifest's action streams. A chat or command event belongs to the stage named by its `stage_id`, or to the latest stage covering its time when it has none. |
+| P2 | Stop within 1.5 s of a failure line | Implemented. Needs `failure` and a matched `stage_end` for every stage. `stage_id` selects the stage at a shared boundary. |
+| P3 | Stop within 1.5 s of goal reached | Implemented. Needs `goal_reached` and a matched `stage_end` for every stage. `stage_id` selects the stage at a shared boundary. |
 | P4 | No unmarked stretch over 5 s without visible change | Implemented. A change is a new HUD element state, chat line, inventory snapshot or block change whose before and after differ. A chat line that echoes a command is not a change, and a command sent later in the take does not turn an earlier chat line into an echo. Prints marked pauses. |
 | P5 | First visible command effect within 1 s | Implemented. Compares `command_sent` with the next real visible change in the command's stage. A chat line that starts with `/` or repeats a command sent at or before that line's time is an echo and not an effect. An earlier failure stays a FAIL when a later command has an incomplete window. |
 | P6 | Each craft, anvil or place step stays visible for at least 0.5 s | Implemented. Needs paired, well-formed `screen_step` events. An earlier short step stays a FAIL when a later step is still open. |

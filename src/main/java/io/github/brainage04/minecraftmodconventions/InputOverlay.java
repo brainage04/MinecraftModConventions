@@ -30,6 +30,8 @@ public final class InputOverlay {
     static final int SPARE_LINE_ROWS = 2;
 
     static final int HOTBAR_HEIGHT = 22;
+    // Half the hotbar and the offhand slot beside it (Hud.java:584-590 in 26.3).
+    static final int HOTBAR_HALF_WIDTH = 91 + 29;
 
     static final int SCREEN_MARGIN = ShowcaseStandard.SCREEN_MARGIN;
     private static final int LINE_GAP = ShowcaseStandard.LINE_GAP;
@@ -329,13 +331,13 @@ public final class InputOverlay {
             int x = origin[0] + cap.x();
             int y = origin[1] + cap.y();
             graphics.fill(x, y, x + cap.width(), y + cap.height(), backdropColour(progress));
-            int labelLeft = x + labelX(cap.width(), font.width(counter ? WIDEST_CPS_LABEL : label));
+            int labelLeft = x + labelX(cap.width(), font.width(label));
             int labelTop = y + labelY(cap.height(), font.lineHeight);
-            List<FixedNumbers.Part> parts = FixedNumbers.placed(label, counter ? WIDEST_CPS_LABEL : label, font::width);
-            for (FixedNumbers.Part part : parts) {
-                graphics.text(font, part.text(), labelLeft + part.x(), labelTop, textColour(progress), textShadow(progress));
+            graphics.text(font, label, labelLeft, labelTop, textColour(progress), textShadow(progress));
+            // The counter's line is centred anew for every number, so R15 watches only its box.
+            if (!counter) {
+                shown.line(FixedNumbers.parts(label, font::width), labelLeft, labelTop);
             }
-            shown.line(parts, labelLeft, labelTop);
         }
         OverlayStillness.drawn(shown);
         countLitFrames(LIT_FRAMES, PROGRESS, caps.size());
@@ -434,11 +436,21 @@ public final class InputOverlay {
         if (fitsBesideChat(guiWidth, panelWidth, chatColumn)) {
             x = Math.max(x, chatColumn + SCREEN_MARGIN);
         }
-        int y = guiHeight - panelHeight - SCREEN_MARGIN - HOTBAR_HEIGHT;
+        boolean besideHotbar = x >= guiWidth / 2 + HOTBAR_HALF_WIDTH;
+        int y = guiHeight - panelHeight - SCREEN_MARGIN - (besideHotbar ? 0 : HOTBAR_HEIGHT);
         if (performanceTop != Integer.MIN_VALUE) {
             y = Math.max(SCREEN_MARGIN, Math.min(y, performanceTop - panelHeight - LINE_GAP));
         }
         return new int[] {x, y};
+    }
+
+    /** Where an open chat's input bar ends, so that it stays left of the keys. */
+    public static int chatInputRight(int guiWidth) {
+        if (!enabled || !ClientGameTestRecordingSession.isEnabled() || ClientGameTestRecordingHud.scenic()) {
+            return guiWidth;
+        }
+        layout(Minecraft.getInstance().font);
+        return guiWidth - layoutWidth - 2 * SCREEN_MARGIN;
     }
 
     static boolean fitsBesideChat(int guiWidth, int panelWidth, int chatColumn) {

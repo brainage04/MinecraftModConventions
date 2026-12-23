@@ -122,7 +122,8 @@ public final class FilmMeasurements {
         }
         Clicks plan = new Clicks(button == InputConstants.MOUSE_BUTTON_LEFT, rate, count);
         for (int ticks = 0; context.computeOnClient(client -> InputOverlay.currentClicks(client, plan.attack)) > 0; ticks++) {
-            if (ticks >= SharedConstants.TICKS_PER_SECOND) {
+            // InputOverlay.shownTime counts a click for one tick more.
+            if (ticks > SharedConstants.TICKS_PER_SECOND) {
                 throw new AssertionError("The preceding clicks did not leave the CPS counter after one second");
             }
             context.waitTick();

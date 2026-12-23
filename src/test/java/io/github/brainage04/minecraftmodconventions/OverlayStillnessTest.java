@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 
 final class OverlayStillnessTest {
     private static final ToIntFunction<String> WIDTH = text -> 6 * text.length();
-    private static final String WIDEST = RecordingPerformanceStats.WIDEST_SERVER_LINE;
+    private static final String WIDEST = "TPS 99.9, mspt 9999.9, max 9999.9";
     private static final List<String> READINGS = List.of("TPS 20.0, mspt 9.8, max 12.4", "TPS 6.0, mspt 23.7, max 445.0",
             "TPS 20.0, mspt 101.2, max 1034.5");
 

@@ -122,9 +122,15 @@ public final class ClientGameTestStages {
             throw new IllegalArgumentException(
                     "holdAfterTicks must not be negative: " + holdAfterTicks);
         }
-        holdStep(context, stepHoldTicks(context, 0) - TRAIL_TICKS);
+        hold(context, END_OF_SCENARIO_FILLER_TICKS - TRAIL_TICKS);
         endStage(id);
         context.waitTicks(holdAfterTicks);
+    }
+
+    /** Holds an open stage until its first second has passed. The first step of a stage does this by itself. */
+    public static void holdStartOfScenario(final ClientGameTestContext context) {
+        Objects.requireNonNull(context, "context");
+        holdStep(context, ShowcaseStandard.SCENARIO_PADDING_TICKS - RuntimeChecks.stageTicks());
     }
 
     public static void holdEndOfScenario(final ClientGameTestContext context) {
@@ -132,10 +138,7 @@ public final class ClientGameTestStages {
     }
 
     public static void endScenario(final ClientGameTestContext context, final String id) {
-        Objects.requireNonNull(context, "context");
-        holdStep(context, END_OF_SCENARIO_FILLER_TICKS - TRAIL_TICKS);
-        endStage(id);
-        context.waitTicks(TRAIL_TICKS);
+        endStage(context, id, TRAIL_TICKS);
     }
 
     public static void endStage(final ClientGameTestContext context, final String id) {

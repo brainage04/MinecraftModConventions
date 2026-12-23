@@ -329,10 +329,11 @@ public final class ClientGameTestRecordingHud {
         for (int index = 0; index < wrapped.size(); index++) {
             HudLine line = wrapped.get(index);
             List<FixedNumbers.Part> parts = FixedNumbers.placed(line.text(), widestCaption.get(index), font::width);
+            int textX = panelX + panelWidth - PANEL_PADDING - font.width(widestCaption.get(index));
             for (FixedNumbers.Part part : parts) {
-                graphics.text(font, part.text(), panelX + PANEL_PADDING + part.x(), textY, line.color(), true);
+                graphics.text(font, part.text(), textX + part.x(), textY, line.color(), true);
             }
-            shown.line(parts, panelX + PANEL_PADDING, textY);
+            shown.line(parts, textX, textY);
             textY += lineHeight;
         }
         OverlayStillness.drawn(shown);
@@ -524,9 +525,9 @@ public final class ClientGameTestRecordingHud {
             GuiGraphicsExtractor graphics, Font font, Minecraft client, int captionBottom, int tableBottom) {
         boolean recording = ClientGameTestRecordingSession.isEnabled();
         List<OverlayLine> lines = recording ? RecordingPerformance.sample(client) : List.of();
-        int width = font.width(RecordingPerformanceStats.WIDEST_SERVER_LINE);
+        int width = RecordingPerformanceStats.WIDEST_MSPT_LINE.width(font::width);
         for (OverlayLine line : lines) {
-            width = Math.max(width, font.width(line.widest()));
+            width = Math.max(width, line.width(font::width));
         }
         int panelWidth = panelWidth(width);
         int panelHeight = panelHeight(lines.size());
@@ -538,7 +539,7 @@ public final class ClientGameTestRecordingHud {
         if (position == null) {
             return;
         }
-        lines.forEach(line -> noteCutOff(line.text(), font.width(line.widest())));
+        lines.forEach(line -> noteCutOff(line.text(), line.width(font::width)));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("performance overlay", performanceRect, "caption", captionRect));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("performance overlay", performanceRect, "table", tableRect));
         int panelX = position[0];
@@ -550,8 +551,8 @@ public final class ClientGameTestRecordingHud {
                 List.of(overlayPlacement, captionBottom, tableBottom, client.gui.screen() instanceof ChatScreen),
                 panelX, panelY, panelWidth, panelHeight);
         for (OverlayLine line : lines) {
-            int color = softwareRenderer && line.text().startsWith("GPU ") ? STATUS_BAD_COLOR : LABEL_COLOR;
-            List<FixedNumbers.Part> parts = FixedNumbers.placed(line.text(), line.widest(), font::width);
+            int color = softwareRenderer && line.name().equals(RecordingPerformanceStats.GPU) ? STATUS_BAD_COLOR : LABEL_COLOR;
+            List<FixedNumbers.Part> parts = line.placed(panelWidth - 2 * PANEL_PADDING, font::width);
             for (FixedNumbers.Part part : parts) {
                 graphics.text(font, part.text(), panelX + PANEL_PADDING + part.x(), textY, color, true);
             }

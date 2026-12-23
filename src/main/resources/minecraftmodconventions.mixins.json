@@ -18,6 +18,7 @@
     "GuiTextAccessor",
     "FilmSectionMixin",
     "RecordingCarriedItemMixin",
+    "RecordingChatScreenMixin",
     "RecordingChatComponentMixin",
     "RecordingGuiGraphicsMixin",
     "RecordingGuiMixin",

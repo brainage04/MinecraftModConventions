@@ -47,7 +47,11 @@ CURSOR_REST_FRAMES = 2
 TELEPORT_BLOCKS = 4.0
 # The share of its tick rate a server must reach: 19.5 of 20. `/tick rate` sets the rate, so a planned slowdown passes.
 FULL_TPS = 0.975
-MAX_IDLE_MILLIS = 500
+# A scene runs for one second before its first input and after its last one. A scene may start and end in full motion, so
+# movement is no input, but it does count against dead time. The log counts whole ticks, so an edge may be one tick short.
+SCENE_PADDING_MILLIS = 1000
+MAX_IDLE_MILLIS = 1500
+TICK_MILLIS = 50
 # A 160 by 90 luma sample from the middle of the world, outside the clock and the recording panels.
 WORLD_SAMPLE = "crop=iw*0.6:ih*0.4:iw*0.2:ih*0.3,scale=160:90:flags=area"
 REPEAT_DIFF = 0.04
@@ -258,15 +262,24 @@ def pacing_failures(events: list[dict], stages: list[dict], fps: Fraction) -> li
         cuts = [start] + [m["time_millis"] for m in markers if m["stage_id"] != stage["stage"]
                           or m["time_millis"] - start > MAX_IDLE_MILLIS] + [end]
         for left, right in zip(cuts, cuts[1:]):
-            action = [e["time_millis"] for e in in_footage(events, "tick", left, right)
-                      if e.get("press") or e.get("release") or e["moved"]]
-            action.extend(e["time_millis"] for e in in_footage(events, "chat", left, right))
+            ticks = in_footage(events, "tick", left, right)
+            inputs = [e["time_millis"] for e in ticks if e.get("press") or e.get("release")]
+            inputs.extend(e["time_millis"] for e in in_footage(events, "chat", left, right))
+            motion = [e["time_millis"] for e in ticks if e["moved"]]
             for kind, x, y in (("view", "yaw", "pitch"), ("cursor", "x", "y")):
                 samples = in_footage(events, kind, left, right)
-                action.extend(b["time_millis"] for a, b in zip(samples, samples[1:])
-                              if b.get("travel") or a[x] != b[x] or a[y] != b[y])
-            for edge, idle in (("start", min(action, default=right) - left),
-                               ("end", right - max(action, default=left))):
+                for a, b in zip(samples, samples[1:]):
+                    if a[x] != b[x] or a[y] != b[y]:
+                        inputs.append(b["time_millis"])
+                    elif b.get("travel"):
+                        motion.append(b["time_millis"])
+            action = inputs + motion
+            for edge, padding, idle in (
+                    ("start", min(inputs, default=right) - left, min(action, default=right) - left),
+                    ("end", right - max(inputs, default=left), right - max(action, default=left))):
+                if padding < SCENE_PADDING_MILLIS - TICK_MILLIS:
+                    failures.append(f"R18 FAIL stage {stage['stage']}: only {padding:.0f} ms without input at the {edge}, "
+                                    f"expected {SCENE_PADDING_MILLIS}")
                 if idle > MAX_IDLE_MILLIS:
                     failures.append(f"R18 FAIL stage {stage['stage']}: {idle:.0f} ms idle at the {edge}")
     return failures
@@ -309,10 +322,10 @@ def motion_failures(changes: list[float], events: list[dict], stages: list[dict]
         previous = None
         for a, b in zip(views, views[1:]):
             frame = round((offset + b["time_millis"] - start) * fps / 1000)
-            # The view may rest between a teleport and the slide into a seat. See turn_jumps for the ticks.
+            # The view may rest between a teleport and the slide into a seat, so only the frames that move count there.
+            # See turn_jumps for the ticks.
             if {b["client_tick"], b["client_tick"] - 1} & teleports:
                 previous = None
-                continue
             turned = math.dist((a["yaw"], a["pitch"]), (b["yaw"], b["pitch"]))
             if not (b["client_tick"] in moving_ticks or b.get("travel") or turned >= PIXEL_DEGREES):
                 continue

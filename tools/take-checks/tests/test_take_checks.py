@@ -166,7 +166,7 @@ class TakeChecksTest(unittest.TestCase):
 
     def test_p1_late_action_fails_and_early_action_passes(self):
         rows = steady_rows()
-        late = self.run_case(rows, [*boundaries(), event("chat", 4, 1.0, text="hello")])[1]
+        late = self.run_case(rows, [*boundaries(), event("chat", 7, 1.75, text="hello")])[1]
         early = self.run_case(rows, [*boundaries(), event("chat", 1, 0.25, text="hello")])[1]
         self.assert_verdict(late, "P1", "FAIL")
         self.assert_verdict(early, "P1", "PASS")
@@ -193,10 +193,10 @@ class TakeChecksTest(unittest.TestCase):
         events = [event("stage_start", 0, 0.0, stage_id="one"),
                   event("stage_end", 4, 1.0, stage_id="one"),
                   event("stage_start", 4, 1.0, stage_id="two"),
-                  event("stage_end", 8, 2.0, stage_id="two"),
+                  event("stage_end", 12, 3.0, stage_id="two"),
                   event("failure", 4, 1.0, stage_id="two", reason="boom"),
                   event("goal_reached", 4, 1.0, stage_id="two", reason="lit")]
-        verdicts = self.run_case(steady_rows(2.0), events)[1]
+        verdicts = self.run_case(steady_rows(3.0), events)[1]
         self.assert_verdict(verdicts, "P2", "FAIL")
         self.assert_verdict(verdicts, "P3", "FAIL")
 
@@ -671,9 +671,9 @@ class TakeChecksTest(unittest.TestCase):
 
     def test_config_change_changes_the_verdict(self):
         rows = steady_rows()
-        events = [*boundaries(), event("chat", 4, 1.0, text="hello")]
+        events = [*boundaries(), event("chat", 7, 1.75, text="hello")]
         original = CONFIG.read_text(encoding="utf-8")
-        changed = original.replace("[checks.P1]\nvalue = 0.5", "[checks.P1]\nvalue = 2.0", 1)
+        changed = original.replace("[checks.P1]\nvalue = 1.5", "[checks.P1]\nvalue = 2.0", 1)
         self.assertNotEqual(original, changed)
         default = self.run_case(rows, events)[1]
         relaxed = self.run_case(rows, events, config_text=changed)[1]

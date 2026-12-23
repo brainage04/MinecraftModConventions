@@ -2,19 +2,19 @@
 # Each check has one named entry. Change a threshold here, not in take_checks.py.
 
 [checks.P1]
-value = 0.5
+value = 1.5
 unit = "s"
-note = "Thomas, 26 Nov: try 0.5 s from stage start to first movement, command or chat line."
+note = "Thomas, 23 Dec: one second of padding at each end of a scenario. At most half a second more from stage start to first movement, command or chat line."
 
 [checks.P2]
-value = 0.5
+value = 1.5
 unit = "s"
-note = "Thomas, 26 Nov: try 0.5 s from a failure line to the take stopping."
+note = "Thomas, 23 Dec: one second of padding at each end of a scenario. At most half a second more from a failure line to the take stopping."
 
 [checks.P3]
-value = 0.5
+value = 1.5
 unit = "s"
-note = "Thomas, 26 Nov: try 0.5 s from goal reached to the take stopping."
+note = "Thomas, 23 Dec: one second of padding at each end of a scenario. At most half a second more from goal reached to the take stopping."
 
 [checks.P4]
 value = 5.0

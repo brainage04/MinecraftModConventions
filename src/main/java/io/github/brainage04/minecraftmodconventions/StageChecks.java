@@ -129,6 +129,11 @@ final class StageChecks {
         return stage;
     }
 
+    /** The ticks since the open stage began, or as many as there can be while none is open. */
+    synchronized int ticksSinceStart(int clientTick) {
+        return open ? clientTick - startTick : Integer.MAX_VALUE;
+    }
+
     synchronized String currentCaption() {
         return caption;
     }
