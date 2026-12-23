@@ -209,12 +209,27 @@ jobs:
         self.assertIn("calls gone.yml, which does not exist", self.problems(("reusable-publish-curseforge.yml", "gone.yml"))[0])
 
     def test_a_call_that_the_check_cannot_read_fails(self) -> None:
-        self.assertIn("could read 0", self.problems(("  store:\n", "  store: &store\n"), ("    uses: brain", "    - uses: brain"))[0])
+        self.assertIn("cannot read store: &store", self.problems(("  store:\n", "  store: &store\n"))[0])
         call = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"
         inline = "jobs:\n  store: {uses: " + call + ", with: {project_slug: mod}}\n"
-        self.assertIn("inline.yml calls 1 workflows and this check could read 0", self.problems(inline=inline)[0])
+        self.assertIn("inline.yml: this check cannot read store: {uses:", self.problems(inline=inline)[0])
+        for folded in (">-\n      " + call, "\n      " + call, "*shared"):
+            self.assertIn("cannot read uses:", self.problems(("uses: " + call, "uses: " + folded))[0])
         body = self.CALL.split("    with:\n")[-1].split("    secrets:")[0]
-        self.assertTrue(any("has with: on one line" in problem for problem in self.problems(("    with:\n" + body, "    with: {project_slug: mod}\n"))))
+        self.assertIn("cannot read with: {project_slug: mod}", self.problems(("    with:\n" + body, "    with: {project_slug: mod}\n"))[0])
+
+    def test_a_definition_that_the_check_cannot_read_fails(self) -> None:
+        shared = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-curseforge.yml@v1"
+        for inputs in ("\n      artifact_file: {type: string, required: true}\n", " {artifact_file: {required: true}}\n"):
+            own = "on:\n  workflow_call:\n    inputs:" + inputs
+            self.assertIn("cannot read", self.problems((shared, "./.github/workflows/own.yml"), own=own)[0])
+
+    def test_a_pin_other_than_the_asked_version_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            write(repo, {".github/workflows/release.yml": self.CALL})
+            self.assertEqual(conventions_check.workflow_call_problems(repo, "1"), [])
+            self.assertIn("at v1, not at v2", conventions_check.workflow_call_problems(repo, "2")[0])
 
     def test_an_input_with_a_space_before_its_colon_is_read(self) -> None:
         found = self.problems(("project_id: 1", "project_id : 1\n      project_slug : mod"))

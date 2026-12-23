@@ -65,7 +65,7 @@ OWN_WORKFLOWS = Path(__file__).resolve().parents[1] / WORKFLOW_DIRECTORY
 YAML_KEY = re.compile(r"""^["']?([\w.-]+)["']?\s*:(?:\s+(.*))?$""")
 YAML_COMMENT = re.compile(r"(?:^|\s+)#.*$")
 WORKFLOW_CALL = re.compile(r"(?:[.$]/|brainage04/MinecraftModConventions/)\.github/workflows/([^@/\s]+)(?:@(\S+))?")
-WRITTEN_CALL = re.compile(r"""\buses["']?\s*:\s*["']?""" + WORKFLOW_CALL.pattern)
+WORKFLOW_REFERENCE = re.compile(r"[\w.$][^@\s]*(?:@\S+)?")
 LOCAL_LIST = re.compile(r"^(to-?do|notes?)([-_. ].*)?\.(md|txt|markdown)$", re.IGNORECASE)
 HISTORY_WORDS = frozenset((
     "migration", "migrations", "migrate", "migrating", "moved", "renamed", "history", "tombstone", "replaces",
@@ -184,46 +184,66 @@ def yaml_block(lines: list[str]) -> dict[str, tuple[str, list[str]]]:
     return entries
 
 
-def yaml_below(lines: list[str], *keys: str) -> dict[str, tuple[str, list[str]]]:
-    for key in keys:
-        lines = yaml_block(lines).get(key, ("", []))[1]
+def yaml_section(entries: dict[str, tuple[str, list[str]]], key: str) -> dict[str, tuple[str, list[str]]]:
+    value, lines = entries.get(key, ("", []))
+    if value:
+        raise ValueError(f"cannot read {key}: {value}, write its entries on the lines below it")
     return yaml_block(lines)
+
+
+def yaml_below(lines: list[str], *keys: str) -> dict[str, tuple[str, list[str]]]:
+    entries = yaml_block(lines)
+    for key in keys:
+        entries = yaml_section(entries, key)
+    return entries
+
+
+def is_required(defined: dict[str, tuple[str, list[str]]], key: str) -> bool:
+    value = yaml_section(defined, key).get("required", ("false", []))[0].lower()
+    if value not in ("true", "false"):
+        raise ValueError(f"cannot read required: {value} of {key}")
+    return value == "true"
+
+
+def called_workflow(job: dict[str, tuple[str, list[str]]]) -> str | None:
+    if "uses" not in job:
+        return None
+    value, below = job["uses"]
+    if below or not WORKFLOW_REFERENCE.fullmatch(value):
+        raise ValueError(f"cannot read uses: {value}, write the workflow on the same line")
+    return value
 
 
 def call_problems(job: dict[str, tuple[str, list[str]]], definition: list[str]) -> list[str]:
     problems = []
     for passed_in, defined_in, kind in (("with", "inputs", "input"), ("secrets", "secrets", "secret")):
-        value, lines = job.get(passed_in, ("", []))
-        if passed_in == "secrets" and value == "inherit":
+        if passed_in == "secrets" and job.get(passed_in, ("", []))[0] == "inherit":
             continue
-        if value:
-            problems.append(f"has {passed_in}: on one line, write one {kind} per line")
-            continue
-        passed = yaml_block(lines)
+        passed = yaml_section(job, passed_in)
         defined = yaml_below(definition, "on", "workflow_call", defined_in)
         problems += [f"passes the {kind} {key}, which the workflow does not define" for key in passed if key not in defined]
         problems += [
             f"lacks the required {kind} {key}"
-            for key, (_, settings) in defined.items()
-            if key not in passed and yaml_block(settings).get("required", ("",))[0] == "true"
+            for key in defined
+            if is_required(defined, key) and key not in passed
         ]
     return problems
 
 
-def workflow_call_problems(repo: Path) -> list[str]:
+def workflow_call_problems(repo: Path, version: str | None = None) -> list[str]:
+    """With a version, every shared workflow must be pinned to its tag."""
     problems = []
     pins = set()
     for path in sorted((repo / WORKFLOW_DIRECTORY).glob("*.y*ml")):
         relative = path.relative_to(repo)
         lines = path.read_text(encoding="utf-8").splitlines()
-        read = 0
         try:
-            for name, (_, body) in yaml_below(lines, "jobs").items():
-                job = yaml_block(body)
-                call = WORKFLOW_CALL.fullmatch(job.get("uses", ("",))[0])
+            jobs = yaml_below(lines, "jobs")
+            for name in jobs:
+                job = yaml_section(jobs, name)
+                call = WORKFLOW_CALL.fullmatch(called_workflow(job) or "")
                 if not call:
                     continue
-                read += 1
                 workflow, pin = call.groups()
                 if pin:
                     pins.add(pin)
@@ -235,11 +255,9 @@ def workflow_call_problems(repo: Path) -> list[str]:
                 problems += [f"{relative} job {name} ({workflow}) {problem}" for problem in found]
         except ValueError as error:
             problems.append(f"{relative}: this check {error}")
-            continue
-        written = sum(bool(WRITTEN_CALL.search(YAML_COMMENT.sub("", line))) for line in lines)
-        if written != read:
-            problems.append(f"{relative} calls {written} workflows and this check could read {read}: write each as a job's own uses: line")
-    if len(pins) > 1:
+    if version and pins - {f"v{version}"}:
+        problems.append(f"{WORKFLOW_DIRECTORY} pins MinecraftModConventions at {', '.join(sorted(pins))}, not at v{version}")
+    elif len(pins) > 1:
         problems.append(f"{WORKFLOW_DIRECTORY} pins several MinecraftModConventions versions: {', '.join(sorted(pins))}")
     return problems
 

@@ -264,7 +264,7 @@ def sweep_mod(name: str, args: argparse.Namespace, manifest: dict[str, Any], set
     earlier = load_json(record) if record.is_file() else {}
     try:
         repo = prepare(name, args, manifest, settings)
-        if problems := workflow_call_problems(repo):
+        if problems := workflow_call_problems(repo, args.version):
             raise SweepError("; ".join(problems))
         command = build_command(settings, repo, args.local_repository is not None)
         built = inputs(command, repo)
