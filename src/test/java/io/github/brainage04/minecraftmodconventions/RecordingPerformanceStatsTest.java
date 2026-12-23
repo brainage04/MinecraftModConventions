@@ -23,26 +23,42 @@ class RecordingPerformanceStatsTest {
     }
 
     @Test
-    void thePanelCountsNewWorldPicturesNotClockChangesOrRenderCalls() {
-        var rate = new GameCapture.PictureRate(new GameCapture.Clock(0, 60, 10, 10));
-        byte[] pixels = new byte[10 * 10 * 4];
-        int middle = (5 * 10 + 5) * 4;
+    void aStillViewShowsTheFullRateBecauseEveryPictureHasItsOwnTime() {
+        assertEquals(60, rateOf(60, 1));
+    }
+
+    @Test
+    void picturesShownThreeTimesShowAThirdOfTheRate() {
+        assertEquals(20, rateOf(60, 3));
+    }
+
+    @Test
+    void theFirstPictureAlreadyShowsAFullSecond() {
+        assertEquals(60, rateOf(1, 1));
+    }
+
+    @Test
+    void droppedPicturesLowerTheRateForOneSecond() {
+        var rate = new GameCapture.PictureRate(60);
         for (int frame = 0; frame < 60; frame++) {
-            pixels[0]++;
-            pixels[middle] = (byte) (frame / 3);
-            rate.accept(pixels);
+            rate.presented(frame);
         }
-        assertEquals(20, rate.fps());
-        for (int frame = 0; frame < 60; frame++) {
-            pixels[middle]++;
-            rate.accept(pixels);
+        for (int frame = 0; frame < 15; frame++) {
+            rate.dropped();
+        }
+        assertEquals(45, rate.fps());
+        for (int frame = 60; frame < 120; frame++) {
+            rate.presented(frame);
         }
         assertEquals(60, rate.fps());
-        for (int frame = 0; frame < 60; frame++) {
-            pixels[0]++;
-            rate.accept(pixels);
+    }
+
+    private static int rateOf(final int pictures, final int timesShown) {
+        var rate = new GameCapture.PictureRate(60);
+        for (int picture = 0; picture < pictures; picture++) {
+            rate.presented(picture / timesShown * 50L / 3L);
         }
-        assertEquals(0, rate.fps());
+        return rate.fps();
     }
 
     @Test
