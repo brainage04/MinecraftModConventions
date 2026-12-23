@@ -428,7 +428,6 @@ public final class InputOverlay {
                 layoutWidth, layoutHeight, chatColumnWidth(client));
     }
 
-    /** Whether the keys are in the picture. */
     private static boolean isShown() {
         return isEnabled() && !ClientGameTestRecordingHud.scenic();
     }

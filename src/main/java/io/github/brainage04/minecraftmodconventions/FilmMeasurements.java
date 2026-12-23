@@ -199,10 +199,9 @@ public final class FilmMeasurements {
     public static void measure(ClientGameTestContext context, String id, String title, Quantity quantity,
                                double expected, Runnable action) {
         requireUnmeasured(title);
-        Sample start = context.computeOnClient(client -> {
-            ClientGameTestRecordingHud.measuredStep(id, title, "", "");
-            return Sample.start(client, quantity);
-        });
+        context.runOnClient(_ -> ClientGameTestRecordingHud.measuredStep(id, title, "", ""));
+        ClientGameTestStages.holdStartOfScenario(context);
+        Sample start = context.computeOnClient(client -> Sample.start(client, quantity));
         action.run();
         context.runOnClient(client -> ClientGameTestRecordingHud.measuredStep(
                 id, title, "", start.result(client, quantity, expected)));
