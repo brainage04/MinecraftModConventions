@@ -2,6 +2,7 @@ package io.github.brainage04.minecraftmodconventions.gradle.integration;
 
 import io.github.brainage04.minecraftmodconventions.gradle.production.ProductionGameTestsPlugin;
 import io.github.brainage04.minecraftmodconventions.gradle.production.ServerGameTestProductionRunTask;
+import io.github.brainage04.minecraftmodconventions.gradle.production.WriteTestServerAgentTask;
 import net.fabricmc.loom.api.LoomGradleExtensionAPI;
 import net.fabricmc.loom.configuration.ide.RunConfigSettings;
 import org.gradle.api.GradleException;
@@ -129,6 +130,7 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
             task.dependsOn(sources.getRuntimeClasspath());
             task.doFirst("resetGameTestWorld", _ -> project.delete(project.file(runDir + "/world")));
         });
+        WriteTestServerAgentTask.loadIntoDevelopmentRun(project, suite.getRunTaskName());
     }
 
     private static void registerFabricProductionRun(Project project, IntegrationGameTestSuite suite) {
@@ -148,6 +150,7 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
             task.getMods().from(suiteMods(project, suite));
             task.getRuntimeLibraries().from(ordinary.getRuntimeLibraries());
             task.includeRuntimeLibrariesInClasspath();
+            task.dependsOn(WriteTestServerAgentTask.NAME);
             task.getJvmArgs().addAll(ordinary.getJvmArgs());
             task.getJvmArgs().add("-D" + FABRIC_FILTER_PROPERTY + "=" + filter);
             task.getProgramArgs().addAll(ordinary.getProgramArgs());
