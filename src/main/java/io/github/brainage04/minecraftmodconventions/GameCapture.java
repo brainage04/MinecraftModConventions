@@ -11,6 +11,7 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.OptionalInt;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -348,9 +349,10 @@ public final class GameCapture {
         this.states[index] = 0;
     }
 
-    static int pictureFps() {
+    /** Empty for a recording of the screen, which does not see the game's pictures one by one. */
+    static OptionalInt pictureFps() {
         final GameCapture capture = active;
-        return capture == null ? 0 : capture.pictureRate.fps();
+        return capture == null ? OptionalInt.empty() : OptionalInt.of(capture.pictureRate.fps());
     }
 
     /** The pictures of the last second that the game rendered for a point in time of their own. */

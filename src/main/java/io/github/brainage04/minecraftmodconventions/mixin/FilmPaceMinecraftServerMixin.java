@@ -45,11 +45,6 @@ abstract class FilmPaceMinecraftServerMixin {
         FilmPace.serverTicked();
     }
 
-    @Inject(method = "waitUntilNextTick", at = @At("RETURN"))
-    private void waitUntilNextTick$waited(final CallbackInfo callback) {
-        FilmPace.serverWaited();
-    }
-
     @ModifyReturnValue(method = "haveTime", at = @At("RETURN"))
     private boolean haveTime$untilClientTicks(final boolean haveTime) {
         return haveTime && FilmPace.serverMayWait();

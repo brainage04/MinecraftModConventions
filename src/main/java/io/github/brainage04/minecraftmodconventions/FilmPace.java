@@ -142,14 +142,11 @@ public final class FilmPace {
 
     public static void serverTicking() {
         serverTicked = false;
+        tickDue = false;
     }
 
     public static void serverTicked() {
         serverTicked = true;
-    }
-
-    public static void serverWaited() {
-        tickDue = false;
     }
 
     public static boolean serverMayWait() {
