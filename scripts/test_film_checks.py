@@ -50,6 +50,10 @@ class MotionTest(unittest.TestCase):
                        still + [dict(event="tick", time_millis=0, client_tick=99, moved=0.2)]):
             self.assertIn("repeated picture", film_checks.motion_failures(changes, events, shot, FPS)[0])
             self.assertEqual([], film_checks.motion_failures([0] + [4] * 6, events, shot, FPS))
+        jump = dict(event="tick", time_millis=0, client_tick=still[0]["client_tick"], moved=15.0)
+        self.assertEqual([], film_checks.motion_failures(
+            changes, [dict(v, travel=i != 3) for i, v in enumerate(still)] + [jump], shot, FPS))
+        self.assertEqual([], film_checks.motion_failures(changes, views([0, 0, 0, 0.01, 0.03, 0.06, 0.1]), shot, FPS))
         cut = [clip(0, 3, 0), clip(3, 7, 1000)]
         self.assertEqual([], film_checks.motion_failures([0, 4, 4, 0, 4, 4, 4],
                                                          views(range(3)) + views(range(4), 1000), cut, FPS))

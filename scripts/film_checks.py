@@ -51,6 +51,8 @@ MAX_IDLE_MILLIS = 500
 # A 160 by 90 luma sample from the middle of the world, outside the clock and the recording panels.
 WORLD_SAMPLE = "crop=iw*0.6:ih*0.4:iw*0.2:ih*0.3,scale=160:90:flags=area"
 REPEAT_DIFF = 0.04
+# One pixel of a 1080p picture at the film's 70 degree field of view. A smaller turn need not change it.
+PIXEL_DEGREES = 70 / 1080
 # The overlay's reading covers the last second, so one long tick shows in it for that long.
 SAME_DIP_MILLIS = 1000.0
 # The clock's digits are white and the box behind them darkens even a white sky to 111 of 255.
@@ -296,6 +298,7 @@ def motion_failures(changes: list[float], events: list[dict], stages: list[dict]
     if not stages or len(changes) != stages[-1]["endFrameExclusive"]:
         return [f"R19 FAIL measured {len(changes)} pictures, expected the full cut"]
     failures = stepped_motion(changes, fps)
+    teleports = teleport_ticks(events)
     for start, end, offset in kept_footage(stages, fps):
         views = in_footage(events, "view", start, end)
         # RecordingEventLog.view labels the frames after a tick with clientTicks + 1.
@@ -304,8 +307,12 @@ def motion_failures(changes: list[float], events: list[dict], stages: list[dict]
         previous = None
         for a, b in zip(views, views[1:]):
             frame = round((offset + b["time_millis"] - start) * fps / 1000)
-            if not (b["client_tick"] in moving_ticks or b.get("travel") or a["yaw"] != b["yaw"]
-                    or a["pitch"] != b["pitch"]):
+            # The view may rest between a teleport and the slide into a seat. See turn_jumps for the ticks.
+            if {b["client_tick"], b["client_tick"] - 1} & teleports:
+                previous = None
+                continue
+            turned = math.dist((a["yaw"], a["pitch"]), (b["yaw"], b["pitch"]))
+            if not (b["client_tick"] in moving_ticks or b.get("travel") or turned >= PIXEL_DEGREES):
                 continue
             first = previous[1] + 1 if previous and b["client_tick"] - previous[0] <= 1 else frame
             previous = b["client_tick"], frame
