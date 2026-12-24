@@ -21,7 +21,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from conventions_check import WORKFLOWS, workflow_call_problems
+from conventions_check import WORKFLOWS, workflow_calls
 from github_fleet import GitHubError, github, mod_versions
 from mod_fleet import DEFAULT_MANIFEST, load_json
 
@@ -54,7 +54,7 @@ def tag_text(tag: str) -> str:
     return json.loads(github("api", f"repos/{REPOSITORY}/git/tags/{target['sha']}"))["message"]
 
 
-def template_problems(tag: str, release: str | None) -> list[str]:
+def template_problem(tag: str, release: str | None) -> str | None:
     """conventions_check.py compares a mod's workflows byte for byte with this template commit, so it has to pin the tag.
     Reads the commit's name from the release commit, or from the checkout of the tag in the workflow."""
     if release:
@@ -64,14 +64,20 @@ def template_problems(tag: str, release: str | None) -> list[str]:
         commit = shown.stdout.strip()
     else:
         commit = (OWN_CHECKOUT / TEMPLATE_REF).read_text(encoding="utf-8").strip()
+    pins = set()
     with tempfile.TemporaryDirectory() as folder:
         for workflow in WORKFLOWS:
-            path = Path(folder, workflow)
-            path.parent.mkdir(parents=True, exist_ok=True)
+            path = Path(folder, "workflow.yml")
             content = json.loads(github("api", f"repos/{TEMPLATE}/contents/{workflow}?ref={commit}"))["content"]
             path.write_bytes(base64.b64decode(content))
-        problems = workflow_call_problems(Path(folder), tag.removeprefix("v"))
-    return [f"Template commit {commit[:8]} in {TEMPLATE_REF}: {problem}" for problem in problems]
+            try:
+                called = {pin or "no version" for *_, pin in workflow_calls(path)}
+            except ValueError as error:
+                raise GitHubError(f"{workflow} of template commit {commit[:8]}: {error}") from error
+            pins |= called or {"no version"}
+    if pins == {tag}:
+        return None
+    return f"{TEMPLATE_REF} names template commit {commit[:8]}, whose workflows pin {', '.join(sorted(pins))}, not {tag}"
 
 
 def allowed(tag: str, text: str, skipped: dict[str, str], public_only: bool) -> bool:
@@ -110,8 +116,8 @@ def main(arguments: list[str]) -> int:
     if bool(args.commit) != bool(args.notes):
         parser.error("--commit and --notes belong together")
     try:
-        if problems := template_problems(args.tag, args.commit):
-            print("\n".join(problems), file=sys.stderr)
+        if problem := template_problem(args.tag, args.commit):
+            print(problem, file=sys.stderr)
             return 1
         if not args.commit:
             print("This checks the public mods. The private ones are checked before the tag is made.")

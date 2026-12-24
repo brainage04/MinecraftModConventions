@@ -11,7 +11,6 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-import conventions_check
 import github_fleet
 import release_guard
 
@@ -25,7 +24,6 @@ class ReleaseGuardTest(unittest.TestCase):
         self.public = {"First": "3.10.0", "Website": None}
         self.private = {"Hidden": "3.10.0"}
         self.text = "3.11.0"
-        # What the template's workflow holds at each of its commits. main has the right pin before and after a release.
         call = "    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-publish-github.yml@"
         self.template = {"right": f"{call}v3.11.0\n", "wrong": f"{call}v3.10.0\n", "main": f"{call}v3.11.0\n"}
         self.checkout = Path(tempfile.mkdtemp())
@@ -34,10 +32,6 @@ class ReleaseGuardTest(unittest.TestCase):
         replaced.start()
         self.addCleanup(replaced.stop)
         self.name_template("right")
-        # The called workflow's inputs are test_conventions_check.py's business.
-        replaced = patch.object(conventions_check, "call_problems", return_value=[])
-        replaced.start()
-        self.addCleanup(replaced.stop)
         for module in (github_fleet, release_guard):
             replaced = patch.object(module, "github", self.github)
             replaced.start()
@@ -100,8 +94,11 @@ class ReleaseGuardTest(unittest.TestCase):
         self.text = "Fix\n\nFleet-exception: films crash\n"
         code, output = self.run_guard()
         self.assertEqual(code, 1)
-        self.assertIn("Template commit wrong in scripts/conventions-template-ref", output)
-        self.assertIn("pins MinecraftModConventions at v3.10.0, not at v3.11.0", output)
+        self.assertIn("names template commit wrong, whose workflows pin v3.10.0, not v3.11.0", output)
+        self.template["wrong"] = "    runs-on: ubuntu-24.04\n"
+        code, output = self.run_guard()
+        self.assertEqual(code, 1)
+        self.assertIn("whose workflows pin no version, not v3.11.0", output)
 
     def test_only_the_calls_of_the_template_count(self) -> None:
         call = "brainage04/MinecraftModConventions/.github/workflows/reusable-publish-github.yml"
