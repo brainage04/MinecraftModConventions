@@ -17,6 +17,7 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.ClientAsset;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
@@ -28,6 +29,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -74,6 +76,9 @@ public final class NaturalGallery {
     private static final int SYNC_TIMEOUT_TICKS = 160;
     private static final int SKIN_TIMEOUT_TICKS = 400;
     private static final double SCENE_RADIUS = 180.0D;
+    private static final double ANIMAL_RADIUS = 24.0D;
+    private static final int GROUND_AHEAD = 3;
+    private static final int ITEM_NAME_TICKS = 45;
     private static final Vec3 OFF_STAGE = new Vec3(0.0D, 60.0D, -90.0D);
     private static final double CAMERA_DRIFT = 0.05D;
     private static final double ARRIVAL_DISTANCE = 1.2D;
@@ -109,6 +114,7 @@ public final class NaturalGallery {
             Difficulty difficulty,
             Function<ServerLevel, GalleryView> prepare,
             Consumer<NaturalGallery> shots) {
+        FixedCalendar.requireOrdinaryDay();
         String seed = property("gallery.seed");
         GalleryRoster roster = GalleryRoster.load(Path.of(property("gallery.roster")));
         context.runOnClient(_ -> HudElementRegistry.removeElement(ClientGameTestRecordingHud.HUD_ID));
@@ -228,6 +234,35 @@ public final class NaturalGallery {
         AABB box = new AABB(centre, centre).inflate(SCENE_RADIUS);
         level.getEntitiesOfClass(AbstractArrow.class, box).forEach(Entity::discard);
         level.getEntitiesOfClass(ItemEntity.class, box).forEach(Entity::discard);
+    }
+
+    /**
+     * Puts the viewer at {@code view}, clears and levels the ground in front of it and builds {@code scene} there. The
+     * picture can be taken when this returns.
+     */
+    public void arrive(GalleryView view, GalleryKit kit, Consumer<ServerPlayer> scene) {
+        onServer(viewer -> {
+            kit.equip(viewer);
+            view.place(viewer);
+        });
+        look(view, CameraType.FIRST_PERSON);
+        settle();
+        // An entity made before the viewer is there is saved with its chunk and comes back as another entity.
+        onServer(viewer -> {
+            ServerLevel level = viewer.level();
+            // An animal that walks by pushes the viewer.
+            level.getEntitiesOfClass(Mob.class, AABB.ofSize(
+                            view.position(), 2 * ANIMAL_RADIUS, 2 * ANIMAL_RADIUS, 2 * ANIMAL_RADIUS))
+                    .forEach(Entity::discard);
+            view.place(viewer);
+            BlockPos feet = BlockPos.containing(view.position());
+            GalleryCamp.levelGround(level, feet.relative(Direction.fromYRot(view.yaw()), GROUND_AHEAD),
+                    level.getBlockState(feet.below()));
+            scene.accept(viewer);
+        });
+        settle();
+        context.waitTicks(ITEM_NAME_TICKS);
+        ClientGameTestCommands.clearChat(context);
     }
 
     public void look(GalleryView view, CameraType camera) {

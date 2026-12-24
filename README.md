@@ -613,6 +613,10 @@ A recording and a film rehearsal (`film = true`) draw no atmospheric fog, in eve
 
 The recording view's four mixins sit in their own config, `minecraftmodconventions.recording-view.mixins.json`, which `RecordingViewMixinPlugin` applies only in a film, a rehearsal, or a run started with `-Dminecraftmodconventions.recordingView=true` (a tool that renders its own pictures). A player's client loads none of them: it keeps its fog and every chunk section and pays nothing per block or frame. A NeoForge mod lists the four mixins in a mixin config of its own with `RecordingViewMixinPlugin` as its `plugin`. GitHub's build runs the fixture `test-fixtures/recording-view` only as a plain client (`./gradlew recordingViewFixture`). Before a release, record it on a host with an NVIDIA card: `./gradlew recordingFixture`.
 
+### Date
+
+In a client GameTest, a film or a gallery the game sees 15 June, so chests are no presents from 24 to 26 December. `FixedCalendar` answers for `SpecialDates.dayNow` and for the item models that ask for the date (`LocalTime`). A recording or gallery stops at its start when the game sees Christmas or Halloween all the same, as a recording on NeoForge does, where the date is not fixed.
+
 ### Vertical clip
 
 `RecordingView.clipBelow(y)` draws no block, fluid or block entity below the height `y` in a recording or a film rehearsal, so a structure on the nether roof is shot without the nether under it, and it builds nothing for a chunk section wholly below `y`. `RecordingView.clearClip()` ends it. The clip also ends when the recording stops and when the client leaves its world. A request takes effect on the next client tick, which rebuilds the chunk sections already drawn (`LevelExtractor.allChanged`), so a frame never sees two clips.
@@ -766,10 +770,11 @@ IceSkates, BrainageHUD, MagicCarpet and SimpleTPA use the catalog seed for the d
 
 ### Taking a mod's gallery
 
-`NaturalGallery` runs the session every gallery shares: the dedicated server on the catalog seed, the viewer and the roster players, the LOD terrain, settling, HUD clearing and the captures. `GalleryView` holds a place and a camera angle, and `GalleryKit` holds what a player wears and carries. A mod's gallery class holds only its places, kits and scenes. The gallery fails, and names each fault, when someone in a picture shoots or hits without looking within 5 degrees of the projectile's launch or of the target.
+`NaturalGallery` runs the session every gallery shares: the dedicated server on the catalog seed, the viewer and the roster players, the LOD terrain, settling, HUD clearing and the captures. `GalleryView` holds a place and a camera angle, and `GalleryKit` holds what a player wears and carries. `arrive` puts the viewer at a view, clears and levels the ground in front of it and builds a scene there. A mod's gallery class holds only its places, kits and scenes. The gallery fails, and names each fault, when someone in a picture shoots or hits without looking within 5 degrees of the projectile's launch or of the target.
 
 1. Put the class in the `recording` source set and have `runTest` call `NaturalGallery.run`.
 2. Set `gallery_entrypoint` in `gradle.properties` to its full class name. The production GameTest plugin then registers `:fabric:captureGallery` and writes the gallery's `fabric.mod.json`.
+3. If a scene needs a mixin of the `recording` source set, such as one that points the mod at a stand-in server, name its config in `gallery_mixins`.
 
 To take the pictures, check out MinecraftModConventions beside the mod and set:
 
