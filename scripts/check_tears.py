@@ -19,13 +19,15 @@ is torn, and prints each one with the row of the tear in the full-size picture.
 
 --repair writes OUT.mp4 with each run of torn frames replaced by the frame before it (after it for a run
 that opens the video), as the client GameTest recorder does: a torn frame holds only parts of its two
-neighbours. The video is encoded again (libx264, CRF 18), the audio is copied, and OUT.mp4 is checked
+neighbours. The video is encoded again as trim_stages.py does, the audio is copied, and OUT.mp4 is checked
 in turn; the exit code is that check's. Any other argument exits 2 with the usage.
 """
 import argparse
 import json
 import subprocess
 import sys
+
+import flipbook
 
 WIDTH = 480
 ROWS = 270
@@ -46,13 +48,13 @@ def row_labels(video):
     own pixels and the count of all marked pixels. The last frame is compared with the frame before on both
     sides, so it has no P or N row and is never torn."""
     shift = "trim=start_frame={0},setpts=PTS-STARTPTS"
-    graph = (f"[0:v]format=gray,scale={WIDTH}:{ROWS}:flags=area,settb=1/30,setpts=N,split=3[f0][f1][f2];"
+    graph = (f"[0:v]{flipbook.CARD.fetch},format=gray,scale={WIDTH}:{ROWS}:flags=area,settb=1/30,setpts=N,split=3[f0][f1][f2];"
              f"[f1]{shift.format(1)},split[m1][m2];[f2]{shift.format(2)}[n];"
              f"[m1][f0]blend=all_mode=difference:shortest=1[to_previous];"
              f"[m2][n]blend=all_mode=difference:shortest=1[to_next];"
              f"[to_previous][to_next]lut2=c0='if(lt(x,{SAME})*gt(y,{CHANGED}),{PREVIOUS},"
              f"if(lt(y,{SAME})*gt(x,{CHANGED}),{NEXT},if(gt(x,{CHANGED})*gt(y,{CHANGED}),{OWN},0)))'")
-    command = ["ffmpeg", "-v", "error", "-i", video, "-filter_complex", graph, "-fps_mode", "passthrough",
+    command = ["ffmpeg", "-v", "error", *flipbook.CARD.decode, "-i", video, "-filter_complex", graph, "-fps_mode", "passthrough",
                "-f", "rawvideo", "-pix_fmt", "gray", "-"]
     size = WIDTH * ROWS
     frames = []
@@ -114,9 +116,11 @@ def repair_filter(torn):
             runs[-1][1] = frame
         else:
             runs.append([frame, frame])
+    # `format` makes a new picture: the card pads one of 1080 rows to 1088.
+    taken = f"[0:v]{flipbook.CARD.fetch},format=yuv420p"
     if not runs:
-        return "[0:v]null[video]"
-    parts = ["[0:v]split=" + str(len(runs) + 1) + "[repair0]" + "".join(f"[source{i}]" for i in range(1, len(runs) + 1))]
+        return f"{taken}[video]"
+    parts = [f"{taken},split=" + str(len(runs) + 1) + "[repair0]" + "".join(f"[source{i}]" for i in range(1, len(runs) + 1))]
     for i, (first, last) in enumerate(runs):
         replacement = first - 1 if first > 0 else last + 1
         target = "video" if i == len(runs) - 1 else f"repair{i + 1}"
@@ -161,9 +165,10 @@ if __name__ == "__main__":
     args = arguments(sys.argv[1:])
     torn = report(args.video)
     if args.repair:
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", args.video, "-filter_complex", repair_filter(torn),
-                        "-map", "[video]", "-map", "0:a?", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
-                        "-pix_fmt", "yuv420p", "-fps_mode", "passthrough", "-c:a", "copy", "-movflags", "+faststart",
+        subprocess.run(["ffmpeg", "-v", "error", "-y", *flipbook.CARD.decode, "-i", args.video,
+                        "-filter_complex", repair_filter(torn),
+                        "-map", "[video]", "-map", "0:a?", *flipbook.CARD.encode,
+                        "-fps_mode", "passthrough", "-c:a", "copy", "-movflags", "+faststart",
                         args.repair], check=True)
         torn = report(args.repair)
     sys.exit(1 if torn else 0)

@@ -15,7 +15,7 @@ class ExclusiveDisplayLockTest {
         try (ExclusiveDisplayLock first = ExclusiveDisplayLock.tryAcquire(DISPLAY)) {
             assertNotNull(first, "the first recording takes the display");
 
-            assertNull(ExclusiveDisplayLock.tryAcquire(DISPLAY), "the second recording falls back");
+            assertNull(ExclusiveDisplayLock.tryAcquire(DISPLAY), "the second recording has to wait");
         }
 
         try (ExclusiveDisplayLock again = ExclusiveDisplayLock.tryAcquire(DISPLAY)) {

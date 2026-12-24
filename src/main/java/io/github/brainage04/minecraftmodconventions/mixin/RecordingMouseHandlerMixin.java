@@ -10,7 +10,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(MouseHandler.class)
+/** Applied first, because a mod that handles a key cancels the methods injected after it. */
+@Mixin(value = MouseHandler.class, priority = 1)
 abstract class RecordingMouseHandlerMixin {
     @Inject(method = "handleAccumulatedMovement", at = @At("HEAD"))
     private void recordingGlideOnFrame(CallbackInfo callback) {
@@ -21,6 +22,13 @@ abstract class RecordingMouseHandlerMixin {
     private void recordingInputOnButton(long handle, MouseButtonInfo button, int action, CallbackInfo callback) {
         if (handle != 0L && handle == Minecraft.getInstance().getWindow().handle()) {
             InputOverlay.onMouseButton(button.button(), action);
+        }
+    }
+
+    @Inject(method = "onScroll", at = @At("HEAD"))
+    private void recordingInputOnScroll(long handle, double sideways, double amount, CallbackInfo callback) {
+        if (handle != 0L && handle == Minecraft.getInstance().getWindow().handle()) {
+            InputOverlay.onScroll(amount);
         }
     }
 }

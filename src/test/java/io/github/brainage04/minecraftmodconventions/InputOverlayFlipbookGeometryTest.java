@@ -1,18 +1,18 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 
-import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
-/** The flipbook script places the overlay's caps in the video from its own copy of the layout. */
+/** The flipbook script finds the keys in the video from its own copy of the layout. */
 class InputOverlayFlipbookGeometryTest {
     private static final long TIMEOUT_SECONDS = 30;
     private static final int VIDEO_WIDTH = 1920;
@@ -36,47 +36,32 @@ class InputOverlayFlipbookGeometryTest {
     }
 
     @Test
-    void theFlipbooksCapsAreTheJavaLayoutsCapsAtTheDefaultFont() throws IOException, InterruptedException {
+    void theFlipbooksKeysAreTheKeyboardsKeys() throws IOException, InterruptedException {
         JsonObject cells = flipbookCells();
-        List<InputOverlay.Cap> caps = InputOverlay.caps(InputOverlayLayoutTest.FONT_WIDTH);
-
-        int[] origin = InputOverlay.panelOrigin(
-                VIDEO_WIDTH / GUI_SCALE,
-                VIDEO_HEIGHT / GUI_SCALE,
-                InputOverlay.panelWidth(caps),
-                InputOverlay.panelHeight(caps),
-                0);
+        Map<String, String> names = Map.of("W", "key.keyboard.w", "A", "key.keyboard.a", "S", "key.keyboard.s",
+                "D", "key.keyboard.d", "Space", "key.keyboard.space", "LMB", "key.mouse.left", "RMB", "key.mouse.right",
+                "SHIFT", "key.keyboard.left.shift", "CTRL", "key.keyboard.left.control");
+        int left = VIDEO_WIDTH - InputOverlay.SCREEN_MARGIN * GUI_SCALE - FilmKeyboard.WIDTH;
+        int top = VIDEO_HEIGHT - InputOverlay.SCREEN_MARGIN * GUI_SCALE - FilmKeyboard.HEIGHT;
+        int mouseLeft = FilmKeyboard.WIDTH - FilmKeyboard.MOUSE_WIDTH;
+        int mouseTop = -FilmKeyboard.PANEL_GAP - FilmKeyboard.MOUSE_HEIGHT;
         JsonObject video = cells.getAsJsonObject("video");
-        for (InputOverlay.Cap cap : caps) {
-            if (cap.id().equals(InputOverlay.CPS_ID)) {
-                continue;
-            }
-            JsonArray cell = cells.getAsJsonArray(cap.label());
-            assertNotNull(cell, "scripts/flipbook.py has no cap " + cap.label());
-            assertEquals(4, cell.size(), cap.label() + " cell");
-            JsonArray rect = video.getAsJsonArray(cap.label());
-            assertEquals(
-                    List.of(
-                            (origin[0] + cap.x()) * GUI_SCALE,
-                            (origin[1] + cap.y()) * GUI_SCALE,
-                            cap.width() * GUI_SCALE,
-                            cap.height() * GUI_SCALE),
-                    List.of(rect.get(0).getAsInt(), rect.get(1).getAsInt(), rect.get(2).getAsInt(), rect.get(3).getAsInt()),
-                    cap.label() + " in a 1920x1080 video at GUI scale 3");
-            assertEquals(
-                    List.of(cap.x(), cap.y(), cap.width(), cap.height()),
-                    List.of(cell.get(0).getAsInt(), cell.get(1).getAsInt(), cell.get(2).getAsInt(), cell.get(3).getAsInt()),
-                    cap.label() + " as (x, y, width, height)");
+        for (Map.Entry<String, String> name : names.entrySet()) {
+            boolean mouse = name.getValue().startsWith("key.mouse");
+            FilmKeyboard.Key key = (mouse ? FilmKeyboard.MOUSE : FilmKeyboard.KEYS).stream()
+                    .filter(candidate -> candidate.name().equals(name.getValue())).findFirst().orElseThrow();
+            int x = key.x() + (mouse ? mouseLeft : 0);
+            int y = key.y() + (mouse ? mouseTop : 0);
+            assertEquals(List.of(x, y, key.width(), key.height()), ints(cells.get(name.getKey())), name.getKey());
+            assertEquals(List.of(left + x, top + y, key.width(), key.height()),
+                    ints(video.get(name.getKey())), name.getKey() + " in a 1920x1080 video");
         }
-        JsonArray panel = cells.getAsJsonArray("panel");
-        assertNotNull(panel, "panel");
-        assertEquals(2, panel.size(), "panel");
-        assertEquals(InputOverlay.panelWidth(caps), panel.get(0).getAsInt(), "panel width");
-        assertEquals(InputOverlay.panelHeight(caps), panel.get(1).getAsInt(), "panel height");
-        JsonArray margins = cells.getAsJsonArray("margins");
-        assertNotNull(margins, "margins");
-        assertEquals(InputOverlay.SCREEN_MARGIN, margins.get(0).getAsInt(), "screen margin");
-        assertEquals(InputOverlay.HOTBAR_HEIGHT, margins.get(1).getAsInt(), "hotbar height");
-        assertEquals(caps.size() + 2, cells.size(), "every cap but the clicks row, the panel, the margins and the video caps");
+        assertEquals(List.of(FilmKeyboard.WIDTH, FilmKeyboard.HEIGHT), ints(cells.get("panel")), "panel");
+        assertEquals(InputOverlay.SCREEN_MARGIN, cells.get("margin").getAsInt(), "margin");
+        assertEquals(names.size() + 3, cells.size(), "the keys, the panel, the margin and the video keys");
+    }
+
+    private static List<Integer> ints(JsonElement array) {
+        return array.getAsJsonArray().asList().stream().map(JsonElement::getAsInt).toList();
     }
 }

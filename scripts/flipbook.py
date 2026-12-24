@@ -19,6 +19,10 @@ R2 fails a stage whose end marker and STAGE_TAIL_MS tail lie beyond the video's 
 is always drawn. A frame's time is the metadata's `boundaries.selectedStartEpochSeconds` plus its presentation time
 in the video, the same clock as `time_millis`.
 
+One reading. ffmpeg reads the video once for all measurements below. The graphics card decodes and shrinks the
+pictures, and a host without an NVIDIA card gets an error. `trim_stages.py --flipbook DIR` takes the measurements while
+it cuts the film.
+
 Repeats. ffmpeg reduces every frame to an ANALYSIS_WIDTH-wide RGB picture. A frame is a repeat when fewer than
 CHANGED_PIXELS of its pixels have a colour channel that differs by more than PIXEL_DELTA levels from the last frame
 that was drawn in its stretch (not from the frame just before it, so a slow change that adds up over many frames is
@@ -34,7 +38,7 @@ in the log is a mark of its own, side by side when a tick has several, in an ord
 A press and release in one client tick has no bar to show, so it gets a short bar. The strip is drawn from `tick`
 and `input_end` lines only, never from pixels.
 
-Frame numbers and flags (format G). A second pass writes `frames.tsv` (one row of numbers for every frame),
+Frame numbers and flags (format G). The same reading fills `frames.tsv` (one row of numbers for every frame),
 `flags.md` (the log as frames, the runs of identical frames, and the flags) and `crops/` (a full-detail picture of
 each flagged frame). The flags are a cap lit with no logged press, an almost black picture, STILL_MIN_RUN or more
 identical frames, and a caption box that changes and changes back. The metadata does not say where the input
@@ -49,17 +53,17 @@ import argparse
 import bisect
 import collections
 import contextlib
+import functools
+import itertools
 import json
 import math
-import multiprocessing
-import operator
-import os
 import re
 import shutil
 import statistics
 import subprocess
 import sys
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Iterable, NamedTuple
 
@@ -72,9 +76,7 @@ ANALYSIS_WIDTH = 256
 PIXEL_DELTA = 12
 CHANGED_PIXELS = 1
 CHANNELS = 3
-DECODER_THREADS = 2
-MIN_RANGE_FRAMES = 120
-RANGES_PER_WORKER = 2
+SHEET_WRITERS = 4
 
 LANE_HEIGHT = 24
 BAR_HEIGHT = 8
@@ -132,11 +134,20 @@ SPAN_NAME_CHARS = 40
 FLAGGED_CAPS = ("LMB", "RMB")
 CAP_KEYS = {"LMB": "key.mouse.left", "RMB": "key.mouse.right"}
 LIT_CAPS = ("LMB", "RMB", "W")
+# What `measuring` writes.
+LUMA_NUMBERS = "luma.txt"
+CHANGE_NUMBERS = "change.txt"
+CAPTION_NUMBERS = "caption.txt"
+CAP_NUMBERS = "caps.gray"
+# `save_crops` puts the flagged frames this far apart in time, more than any video's keyframes are.
+SLOT_SECONDS = 1000
+# A decoder may need this many pictures after one to put it out: x264's and nvenc's most reordered pictures are 16.
+REORDER_FRAMES = 16
 FRAMES_FILE = "frames.tsv"
 FLAGS_FILE = "flags.md"
 CROPS_DIR = "crops/"
 
-# The recorder's overlay layout in GUI pixels (InputOverlay.caps and panelOrigin, ClientGameTestRecordingHud.panelWidth
+# The recorder's overlay layout in GUI pixels (FilmKeyboard and InputOverlay.videoRects, ClientGameTestRecordingHud.panelWidth
 # and panelHeight, ClientGameTestOptions.options). The recording's metadata holds none of it, so a run derives it here.
 SHOWCASE_PROFILE = "showcase"
 RECORDING_GUI_SCALE = 3
@@ -144,39 +155,41 @@ MIN_GUI_WIDTH = 320
 MIN_GUI_HEIGHT = 240
 OVERLAY_TRANSITION_MS = 100
 INTERVAL_RATIO_DIGITS = 3
-KEY_SIZE = 21
-KEY_GAP = 3
-KEY_STEP = KEY_SIZE + KEY_GAP
-OVERLAY_SPAN = 3 * KEY_SIZE + 2 * KEY_GAP
-OVERLAY_BUTTON = (OVERLAY_SPAN - KEY_GAP) // 2
-OVERLAY_ROWS = 6
-OVERLAY_HEIGHT = OVERLAY_ROWS * KEY_STEP - KEY_GAP
+KEYBOARD_WIDTH = 657
+KEYBOARD_HEIGHT = 178
+KEY_HEIGHT = 27
 SCREEN_MARGIN = 5
-HOTBAR_HEIGHT = 22
-HOTBAR_HALF_WIDTH = 91 + 29
-# The caps of the default font as (x, y, width) in GUI pixels from the overlay's top left corner, in the order of
-# `InputOverlay.caps` without the clicks row. `InputOverlayFlipbookGeometryTest` runs `overlay_cells` and fails when
-# the Java layout and these disagree, so the numbers above change together with `InputOverlay.KEY_SIZE` and
-# `KEY_PADDING`.
-CAP_CELLS = {"W": (KEY_STEP, 0, KEY_SIZE), "A": (0, KEY_STEP, KEY_SIZE), "S": (KEY_STEP, KEY_STEP, KEY_SIZE),
-             "D": (2 * KEY_STEP, KEY_STEP, KEY_SIZE), "Space": (0, 2 * KEY_STEP, OVERLAY_SPAN),
-             "LMB": (0, 3 * KEY_STEP, OVERLAY_BUTTON), "RMB": (OVERLAY_SPAN - OVERLAY_BUTTON, 3 * KEY_STEP, OVERLAY_BUTTON),
-             "SHIFT": (0, 5 * KEY_STEP, OVERLAY_BUTTON), "CTRL": (OVERLAY_SPAN - OVERLAY_BUTTON, 5 * KEY_STEP, OVERLAY_BUTTON)}
-# The part of each cap without its label, as (dx, dy, w, h) in video pixels from the cap's top left corner at GUI scale
-# PATCH_SCALE. They are the strips the frame-format comparison measured (lib.py PATCH) written as offsets from the caps
-# the layout gives, and its thresholds were chosen against them: the caps are translucent, so what a strip reads
-# depends on where it is.
-PATCH_SCALE = 3
-PATCH_OFFSETS = {"W": (3, 10, 40, 8), "A": (4, 10, 30, 8), "S": (4, 10, 30, 8), "D": (5, 10, 30, 8),
-                 "Space": (5, 9, 80, 8), "LMB": (5, 5, 80, 8), "RMB": (5, 5, 80, 8), "SHIFT": (5, 6, 80, 8),
-                 "CTRL": (5, 6, 80, 8)}
-CAPTION_TEXT_WIDTH = 360
-CAPTION_HALF_SCREEN = 2
+# The keys whose light the analysis reads, as (x, y, width) in video pixels from the keyboard's top left corner, which
+# is the same at every GUI scale. The mouse sits above the keyboard. `InputOverlayFlipbookGeometryTest` runs
+# `overlay_cells` and fails when `FilmKeyboard` disagrees.
+CAP_CELLS = {"W": (76, 61, 27), "A": (54, 90, 27), "S": (83, 90, 27), "D": (112, 90, 27), "Space": (126, 148, 158),
+             "LMB": (482, -94, 56), "RMB": (598, -94, 56), "SHIFT": (3, 119, 63), "CTRL": (3, 148, 49)}
+# The part of each key above its legend.
+PATCH_INSET = 2
+PATCH_HEIGHT = 3
+FILM_CLOCK_WIDTH = 48
 CAPTION_PADDING = 4
 CAPTION_LINE = 11
 CAPTION_LINE_GAP = 2
 CAPTION_LINES_SHOWCASE = 4
 CAPTION_LINES_TEST = 10
+
+
+class Card(NamedTuple):
+    """ffmpeg's options and filters that decode, scale and compress full-size pictures on the graphics card."""
+    decode: tuple
+    scale: str
+    # Brings a picture to the processor.
+    fetch: str
+    encode: tuple
+
+
+# `use_filters=0` is the card's own bilinear reading, which at half the size is the mean of each 2x2 pixels. ffmpeg's
+# generic filter, its default for a smaller picture, blurs across them.
+CARD = Card(("-hwaccel", "cuda", "-hwaccel_output_format", "cuda"),
+            "scale_cuda={}:{}:interp_algo=bilinear:use_filters=0", "hwdownload,format=nv12",
+            ("-c:v", "h264_nvenc", "-preset", "p4", "-rc", "constqp", "-qp", "18", "-bf", "3", "-temporal-aq", "1",
+             "-rc-lookahead", "20"))
 
 
 class Stage(NamedTuple):
@@ -317,15 +330,36 @@ def segment_of_frames(frame_ms, segments) -> list:
     return [bisect.bisect_right(starts, t) - 1 for t in frame_ms]
 
 
+@functools.lru_cache
+def lanes(size: int, value: int) -> int:
+    """`size` bytes of 16-bit lanes that each hold `value`."""
+    return int.from_bytes(value.to_bytes(2, "little") * (size // 2), "little")
+
+
+# Holds the frame last drawn and the one before, which the next is compared with.
+@functools.lru_cache(maxsize=2)
+def halves(frame: bytes) -> tuple:
+    """The even and the odd bytes, each in a 16-bit lane."""
+    number, low = int.from_bytes(frame, "little"), lanes(len(frame), 0xFF)
+    return number & low, number >> 8 & low
+
+
 def changed_pixels(a: bytes, b: bytes, delta: int) -> int:
-    """Pixels with a colour channel that differs by more than `delta` levels. The frames hold CHANNELS bytes a pixel."""
+    """Pixels with a colour channel that differs by more than `delta` levels. A frame holds its CHANNELS colours one
+    after the other, a byte for each pixel, and an even number of pixels.
+
+    The bytes are compared all at once, as 16-bit lanes of one large number: a lane holds a + (255 - b), and reaches 512
+    with 256 - delta added when a is more than `delta` above b. No lane overflows into the next."""
     if a == b:
         return 0
-    over = bytes(map(abs, map(operator.sub, a, b))).translate(bytes(level > delta for level in range(256)))
+    size, pixels = len(a), len(a) // CHANNELS
+    low, room, passed = lanes(size, 0xFF), lanes(size, 0x100 - delta), lanes(pixels, 0x200)
     changed = 0
-    for channel in range(CHANNELS):
-        changed |= int.from_bytes(over[channel::CHANNELS], "big")
-    return bin(changed).count("1")
+    for first, second in zip(halves(a), halves(b)):
+        above, below = first + (second ^ low), second + (first ^ low)
+        over = above + room | below + room
+        changed += ((over | over >> 8 * pixels | over >> 16 * pixels) & passed).bit_count()
+    return changed
 
 
 class Decision(NamedTuple):
@@ -554,10 +588,10 @@ def drawtext(text, x, y, size, color, font, enable=None) -> str:
     return "drawtext=" + ":".join(parts)
 
 
-def image_graph(rows, strips, headers, tile_height, font) -> str:
-    """The filter graph of one image. `rows` holds, per row of tiles, (frame number counted from the first frame the
-    input yields, label) for each tile; `strips` the matching Strip and `headers` the name band above the row or None.
-    Rows are stacked, each preceded by its header and followed by its strip."""
+def image_graph(rows, strips, headers, font) -> str:
+    """The filter graph of one image. `rows` holds, per row of tiles, (the tile's number in the input, label) for each
+    tile; `strips` the matching Strip and `headers` the name band above the row or None. Rows are stacked, each
+    preceded by its header and followed by its strip."""
     chains = []
     splits = "".join(f"[s{r}]" for r in range(len(rows)))
     chains.append(f"[0:v]split={len(rows)}{splits}" if len(rows) > 1 else "[0:v]null[s0]")
@@ -573,7 +607,7 @@ def image_graph(rows, strips, headers, tile_height, font) -> str:
         select = "+".join(f"eq(n,{n})" for n, _ in row)
         text = ",".join(drawtext(label, 4, 4, TILE_LABEL_SIZE, "white", font, enable=k)
                         for k, (_, label) in enumerate(row))
-        chains.append(f"[s{r}]select='{select}',setpts=N/FRAME_RATE/TB,scale={TILE_WIDTH}:{tile_height},{text},"
+        chains.append(f"[s{r}]select='{select}',setpts=N/FRAME_RATE/TB,{text},"
                       f"tile={COLUMNS}x1:padding=0:color=black[t{r}]")
         draw = [drawtext(l.text, l.x, l.y, LANE_LABEL_SIZE, COLORS[l.kind].replace("0x", "#"), font)
                 for l in strip.labels]
@@ -587,9 +621,10 @@ def image_graph(rows, strips, headers, tile_height, font) -> str:
 
 
 def run(command, **kwargs) -> subprocess.CompletedProcess:
-    result = subprocess.run(command, capture_output=True, text=True, **kwargs)
+    result = subprocess.run(command, capture_output=True, **kwargs)
     if result.returncode != 0:
-        raise SystemExit(f"{' '.join(map(str, command[:3]))} failed ({result.returncode}): {result.stderr.strip()}")
+        raise SystemExit(f"{' '.join(map(str, command[:3]))} failed ({result.returncode}): "
+                         f"{result.stderr.decode(errors='replace').strip()}")
     return result
 
 
@@ -597,50 +632,25 @@ def probe(video):
     size = json.loads(run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                            "stream=width,height", "-of", "json", video]).stdout)["streams"][0]
     packets = run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
-                   "-of", "csv=p=0", video]).stdout.split()
+                   "-of", "csv=p=0", video]).stdout.decode().split()
     return size["width"], size["height"], sorted(float(p.strip(",")) for p in packets)
 
 
-def range_input(video, pts, first, count) -> list:
-    """ffmpeg's options to read `count` frames from frame `first` on."""
-    seek = ["-ss", f"{seek_of(pts, first):.6f}"] if first else []
-    return ["-threads", str(DECODER_THREADS), *seek, "-i", video, "-frames:v", str(count)]
+def shrink(width, height, to_width, to_height) -> list:
+    """The filters that scale a picture on the card. They halve it until it is under twice the wanted size, so that every
+    pixel of the picture counts."""
+    steps = []
+    while width >= 2 * to_width and height >= 2 * to_height:
+        width, height = width // 2, height // 2
+        steps.append(CARD.scale.format(width, height))
+    if (width, height) != (to_width, to_height):
+        steps.append(CARD.scale.format(to_width, to_height))
+    return steps
 
 
-def classify_range(video, pts, width, height, segment_of, first, end, pixel_delta, min_changed) -> list:
-    """`classify` for the frames `first` to `end`, which must start a segment."""
-    frames = analysis_frames(range_input(video, pts, first, end - first), width, height)
-    return [Decision(kept, reference + first, changed)
-            for kept, reference, changed in classify(frames, segment_of[first:end], pixel_delta, min_changed)]
-
-
-def numbers_range(video, pts, layout, width, height, first, end) -> list:
-    """`frame_numbers` for the frames `first` to `end`. The frame before them is read too, to compare with."""
-    start = max(0, first - 1)
-    return list(frame_numbers(g_frames(range_input(video, pts, start, end - start), layout, width, height),
-                              layout))[first - start:]
-
-
-def segment_ranges(segment_of) -> list:
-    """The frames of each segment as (first, end)."""
-    starts = [i for i, segment in enumerate(segment_of) if i == 0 or segment != segment_of[i - 1]]
-    return list(zip(starts, [*starts[1:], len(segment_of)]))
-
-
-def even_ranges(count, parts) -> list:
-    size = max(MIN_RANGE_FRAMES, math.ceil(count / parts))
-    return [(first, min(first + size, count)) for first in range(0, count, size)]
-
-
-def analysis_frames(source, width, height):
-    command = ["ffmpeg", "-v", "error", *source, "-vf", f"scale={width}:{height}:flags=area,format=rgb24",
-               "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
-    size = width * height * CHANNELS
-    with subprocess.Popen(command, stdout=subprocess.PIPE) as ffmpeg:
-        while len(frame := ffmpeg.stdout.read(size)) == size:
-            yield frame
-    if ffmpeg.returncode != 0:
-        raise SystemExit(f"ffmpeg failed reading {' '.join(source)} ({ffmpeg.returncode})")
+def raw_frames(stream, size):
+    while len(frame := stream.read(size)) == size:
+        yield frame
 
 
 def find_font():
@@ -682,11 +692,11 @@ def effective_gui_scale(width, height, requested=RECORDING_GUI_SCALE) -> int:
 
 def overlay_cells() -> dict:
     """The overlay's caps as name to (x, y, width, height) in GUI pixels, for the test that compares them with
-    `InputOverlay.caps`, the overlay's (width, height) under the key "panel" and the (screen margin, hotbar height)
-    that place it under "margins", and the caps of a 1920x1080 showcase video under "video"."""
-    cells = {name: (x, y, w, KEY_SIZE) for name, (x, y, w) in CAP_CELLS.items()}
-    cells["panel"] = (OVERLAY_SPAN, OVERLAY_HEIGHT)
-    cells["margins"] = (SCREEN_MARGIN, HOTBAR_HEIGHT)
+    `FilmKeyboard`, the overlay's (width, height) under the key "panel", the space right of it and below it under
+    "margin", and the caps of a 1920x1080 showcase video under "video"."""
+    cells = {name: (x, y, w, KEY_HEIGHT) for name, (x, y, w) in CAP_CELLS.items()}
+    cells["panel"] = (KEYBOARD_WIDTH, KEYBOARD_HEIGHT)
+    cells["margin"] = SCREEN_MARGIN
     cells["video"] = {name: list(rect) for name, rect in overlay_geometry(1920, 1080, SHOWCASE_PROFILE).caps.items()}
     return cells
 
@@ -694,7 +704,7 @@ def overlay_cells() -> dict:
 def overlay_geometry(width, height, profile, gui_scale=None, caps=None, caption=None) -> Geometry:
     """Where the input overlay's caps and the caption panel are in the video, in pixels. Every recording runs with the
     recorder's options, whatever its profile, so its GUI scale is `RECORDING_GUI_SCALE` as `effective_gui_scale`
-    lowers it for the window. Both are laid out from the GUI size (`InputOverlay.panelOrigin`,
+    lowers it for the window. Both are laid out from the GUI size (`InputOverlay.videoRects`,
     `ClientGameTestRecordingHud`), and the metadata holds neither, so this follows the same rules. The profile only
     sets the caption box, the panel at its widest and tallest for that profile. `gui_scale`, `caps` (name to
     rectangle) and `caption` replace what the layout gives, for a test that moves the overlay or runs a font whose
@@ -702,15 +712,12 @@ def overlay_geometry(width, height, profile, gui_scale=None, caps=None, caption=
     showcase = profile == SHOWCASE_PROFILE
     scale = gui_scale or effective_gui_scale(width, height)
     gui_width, gui_height = -(-width // scale), -(-height // scale)
-    origin_x = gui_width - OVERLAY_SPAN - SCREEN_MARGIN
-    beside_hotbar = origin_x >= gui_width // 2 + HOTBAR_HALF_WIDTH
-    origin_y = gui_height - OVERLAY_HEIGHT - SCREEN_MARGIN - (0 if beside_hotbar else HOTBAR_HEIGHT)
-    found = {name: ((origin_x + x) * scale, (origin_y + y) * scale, w * scale, KEY_SIZE * scale)
-             for name, (x, y, w) in CAP_CELLS.items()}
+    left = (gui_width - SCREEN_MARGIN) * scale - KEYBOARD_WIDTH
+    top = (gui_height - SCREEN_MARGIN) * scale - KEYBOARD_HEIGHT
+    found = {name: (left + x, top + y, w, KEY_HEIGHT) for name, (x, y, w) in CAP_CELLS.items()}
     found.update(caps or {})
-    # The panel wraps its text so it stays in the right half of the screen (`ClientGameTestRecordingHud.maxTextWidth`).
-    panel_width = min(CAPTION_TEXT_WIDTH, gui_width // CAPTION_HALF_SCREEN - SCREEN_MARGIN - 2 * CAPTION_PADDING) \
-        + 2 * CAPTION_PADDING
+    # The panel ends one margin right of the stopwatch in the middle (`FilmClock.mostPanelWidth`).
+    panel_width = (gui_width - FILM_CLOCK_WIDTH) // 2 - 2 * SCREEN_MARGIN
     panel_height = (CAPTION_LINES_SHOWCASE if showcase else CAPTION_LINES_TEST) * CAPTION_LINE \
         + 2 * CAPTION_PADDING - CAPTION_LINE_GAP
     return Geometry(scale, found, caption or ((gui_width - panel_width - SCREEN_MARGIN) * scale, SCREEN_MARGIN * scale,
@@ -731,14 +738,13 @@ class GLayout(NamedTuple):
 
 def g_layout(geometry, width, height) -> GLayout:
     """The analysis picture: `G_WIDTH` wide, with one strip of each cap measured in the full-size frame. `patches`
-    holds (name, rectangle in video pixels) in `CAP_CELLS` order: each strip sits at `PATCH_OFFSETS` from its cap, the
-    offsets scaled from `PATCH_SCALE` to the GUI scale. `caption` is the caption box in picture pixels."""
-    scale = geometry.gui_scale
+    holds (name, rectangle in video pixels) in `CAP_CELLS` order: each strip sits
+    `PATCH_INSET` inside the top of its key. `caption` is the caption box in picture pixels."""
     patches = []
     for name in CAP_CELLS:
-        x, y = geometry.caps[name][:2]
-        dx, dy, w, h = (max(1, round(v * scale / PATCH_SCALE)) for v in PATCH_OFFSETS[name])
-        patches.append((name, clamp_rect((x + dx, y + dy, w, h), width, height)))
+        x, y, w, _ = geometry.caps[name]
+        patches.append((name, clamp_rect((x + PATCH_INSET, y + PATCH_INSET, w - 2 * PATCH_INSET, PATCH_HEIGHT),
+                                         width, height)))
     small_height = round(G_WIDTH * height / width)
     ratio = G_WIDTH / width
     x, y, w, h = clamp_rect(geometry.caption, width, height)
@@ -747,30 +753,40 @@ def g_layout(geometry, width, height) -> GLayout:
     return GLayout(G_WIDTH, small_height, patches, caption)
 
 
-def g_graph(layout, width, height) -> str:
-    """The ffmpeg graph for one analysis frame: the grey picture with, as one extra row under it, the mean of each
-    cap's strip in the first pixels. Grey is taken from the RGB picture, as the frame-format comparison did."""
-    branches = len(layout.patches) + 1
-    parts = [f"[0:v]format=rgb24,format=gray,split={branches}" + "".join(f"[s{i}]" for i in range(branches)),
-             f"[s0]scale={layout.width}:{layout.height}:flags=area,format=gray[picture]"]
-    for index, (_, (x, y, w, h)) in enumerate(layout.patches):
-        parts.append(f"[s{index + 1}]crop={w}:{h}:{x}:{y},scale=1:1:flags=area,format=gray[p{index}]")
-    parts.append("".join(f"[p{i}]" for i in range(len(layout.patches))) + f"hstack=inputs={len(layout.patches)},"
-                 f"pad={layout.width}:1:0:0:color=black,format=gray[strips]")
-    parts.append("[picture][strips]vstack=inputs=2,format=gray[out]")
-    return ";".join(parts)
+def statistic(key, file) -> str:
+    """The filter that writes one of `signalstats`' numbers for every frame to `file`."""
+    return f"metadata=print:key=lavfi.signalstats.{key}:file={file}"
 
 
-def g_frames(source, layout, width, height):
-    command = ["ffmpeg", "-v", "error", *source, "-filter_complex", g_graph(layout, width, height), "-map", "[out]",
-               "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"]
-    size = layout.width * (layout.height + 1)
-    with subprocess.Popen(command, stdout=subprocess.PIPE) as ffmpeg:
-        while len(frame := ffmpeg.stdout.read(size)) == size:
-            yield frame
-    if ffmpeg.returncode != 0:
-        raise SystemExit(f"ffmpeg failed reading {' '.join(source)} for the frame numbers "
-                         f"({ffmpeg.returncode})")
+def statistics_in(text) -> list:
+    return [float(line.split("=")[1]) for line in text.splitlines() if line.startswith("lavfi.signalstats.")]
+
+
+def analysis_height(width, height) -> int:
+    return round(ANALYSIS_WIDTH * height / width)
+
+
+def measuring(layout, width, height) -> tuple:
+    """(filter graph, output options) that measure every frame of ffmpeg's first input. ffmpeg writes the
+    ANALYSIS_WIDTH-wide colour pictures to its standard output and the rest to files in its directory."""
+    x0, y0, x1, y1 = layout.caption
+    caps = range(len(layout.patches))
+    chains = [
+        "[0:v]split=2[full][whole]",
+        "[whole]" + ",".join([*shrink(width, height, layout.width, layout.height), CARD.fetch]) + "[small]",
+        "[small]split=2[small0][small1]",
+        f"[small0]scale={ANALYSIS_WIDTH}:{analysis_height(width, height)}:flags=area,format=gbrp[colour]",
+        # Grey is taken from the RGB picture, as the frame-format comparison did. `signalstats` reads no grey pictures.
+        "[small1]format=rgb24,format=gray,scale=in_range=pc:out_range=pc,format=yuv420p,split=2[picture][panel]",
+        f"[picture]signalstats,{statistic('YAVG', LUMA_NUMBERS)},{statistic('YDIF', CHANGE_NUMBERS)},nullsink",
+        f"[panel]crop={x1 - x0}:{y1 - y0}:{x0}:{y0}:exact=1,signalstats,{statistic('YDIF', CAPTION_NUMBERS)},nullsink",
+        f"[full]{CARD.fetch},split={len(caps)}" + "".join(f"[cap{i}]" for i in caps),
+        *(f"[cap{i}]crop={w}:{h}:{x}:{y}:exact=1,format=rgb24,format=gray,scale=1:1:flags=area[strip{i}]"
+          for i, (_, (x, y, w, h)) in enumerate(layout.patches)),
+        "".join(f"[strip{i}]" for i in caps) + f"hstack=inputs={len(caps)}[strips]",
+    ]
+    raw = ("-fps_mode", "passthrough", "-f", "rawvideo")
+    return ";".join(chains), ["-map", "[colour]", *raw, "-", "-map", "[strips]", *raw, CAP_NUMBERS]
 
 
 class FrameNumbers(NamedTuple):
@@ -780,41 +796,22 @@ class FrameNumbers(NamedTuple):
     cdiff: float
 
 
-def caption_box_of(frame, layout) -> bytes:
-    """The grey pixels of the caption box of one analysis frame, row after row."""
-    view = memoryview(frame)
-    x0, y0, x1, y1 = layout.caption
-    return b"".join(view[y * layout.width + x0:y * layout.width + x1] for y in range(y0, y1))
-
-
-def caption_change(box, previous_box) -> float:
-    """The mean change, in grey levels, between two caption boxes; `CAPTION_SPIKE` is where the flipbook counts a
-    change as a caption."""
-    return sum(map(abs, map(operator.sub, box, previous_box))) / len(box)
-
-
-def frame_numbers(frames, layout):
-    """Per frame: the mean brightness, the mean brightness change from the previous frame, for each flagged cap how
-    many levels its strip is above the median of the unpressed caps' strips, and the mean change inside the caption
-    box. One frame is held at a time besides the previous one."""
-    area = layout.width * layout.height
+def frame_numbers(directory, layout) -> list:
+    """What `measuring` wrote to `directory`, per frame: the mean brightness, the mean brightness change from the previous
+    frame, for each flagged cap how many levels its strip is above the median of the unpressed caps' strips, and the
+    mean change inside the caption box."""
     names = [name for name, _ in layout.patches]
     reference = [i for i, name in enumerate(names) if name not in LIT_CAPS]
     flagged = [(cap, names.index(cap)) for cap in FLAGGED_CAPS]
-    previous = None
-    previous_view = previous_caption = None
-    for frame in frames:
-        view = memoryview(frame)
-        caption = caption_box_of(frame, layout)
-        if previous is None or frame == previous:
-            diff = cdiff = 0.0
-        else:
-            diff = sum(map(abs, map(operator.sub, view[:area], previous_view[:area]))) / area
-            cdiff = caption_change(caption, previous_caption)
-        strips = view[area:area + len(names)]
+    lit = (directory / CAP_NUMBERS).read_bytes()
+    excess = []
+    for start in range(0, len(lit), len(names)):
+        strips = lit[start:start + len(names)]
         base = statistics.median(strips[i] for i in reference)
-        yield FrameNumbers(sum(view[:area]) / area, diff, {cap: strips[i] - base for cap, i in flagged}, cdiff)
-        previous, previous_view, previous_caption = frame, view, caption
+        excess.append({cap: strips[i] - base for cap, i in flagged})
+    luma, change, caption = (statistics_in((directory / name).read_text())
+                             for name in (LUMA_NUMBERS, CHANGE_NUMBERS, CAPTION_NUMBERS))
+    return [FrameNumbers(*row) for row in zip(luma, change, excess, caption, strict=True)]
 
 
 def frame_index(frame_ms, interval_ms, t_ms, strict=False) -> int:
@@ -1009,11 +1006,6 @@ def frames_tsv(rows) -> str:
     return "\n".join(lines) + "\n"
 
 
-def seek_of(pts, frame) -> float:
-    """The `-ss` time that makes `frame` the first frame ffmpeg decodes: half a frame before it."""
-    return max(0.0, pts[frame] - (pts[frame] - pts[frame - 1]) / 2) if frame else 0.0
-
-
 def event_log_lines(segments, segment_of, bars, frame_ms) -> list:
     """The log as frames: each stage's first and last frame, and the frame each key goes down and comes up at."""
     lines = []
@@ -1152,8 +1144,29 @@ def tick_at(ticks, t_ms):
     return ticks[index][1:] if index >= 0 else (0, 0)
 
 
-def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_changed=CHANGED_PIXELS, gui_scale=None,
-          caps=None, caption=None, *, sheet_stages=None):
+class Take(NamedTuple):
+    """A recording and what its log says, before any picture is read."""
+    video: str
+    out_dir: Path
+    owned: set
+    events: list
+    width: int
+    height: int
+    pts: list
+    frame_ms: list
+    interval_ms: float
+    segments: list
+    segment_of: list
+    sheet_stages: set | None
+    geometry: Geometry
+    layout: GLayout
+    pixel_delta: int
+    min_changed: int
+
+
+def read_take(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_changed=CHANGED_PIXELS, gui_scale=None,
+              caps=None, caption=None, *, sheet_stages=None) -> Take:
+    video = str(Path(video).resolve())
     events = read_events(events_path)
     meta = json.loads(Path(meta_path).read_text(encoding="utf-8"))
     try:
@@ -1171,25 +1184,106 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
         missing = sheet_stages - {segments[i].name for i in set(segment_of) if segments[i].staged}
         if missing:
             raise SystemExit(f"No recorded frames for stage: {', '.join(sorted(missing))}")
-    analysis_height = round(ANALYSIS_WIDTH * height / width)
     geometry = overlay_geometry(width, height, meta.get("profile", SHOWCASE_PROFILE), gui_scale, caps, caption)
-    layout = g_layout(geometry, width, height)
-    workers = os.cpu_count()
-    # The recorder pipes this script into Python, so only a forked worker knows its functions.
-    forks = "fork" in multiprocessing.get_all_start_methods()
-    with ProcessPoolExecutor(workers, multiprocessing.get_context("fork")) if forks \
-            else ThreadPoolExecutor(workers) as pool:
-        kept_or_dropped = [pool.submit(classify_range, video, pts, ANALYSIS_WIDTH, analysis_height, segment_of, first,
-                                       end, pixel_delta, min_changed) for first, end in segment_ranges(segment_of)]
-        measured = [pool.submit(numbers_range, video, pts, layout, width, height, first, end)
-                    for first, end in even_ranges(len(pts), RANGES_PER_WORKER * workers)]
-        decisions = [decision for part in kept_or_dropped for decision in part.result()]
-        numbers = [number for part in measured for number in part.result()]
-    if len(decisions) != len(pts):
-        raise SystemExit(f"{video}: ffmpeg decoded {len(decisions)} frames but ffprobe lists {len(pts)} packets")
-    if len(numbers) != len(pts):
-        raise SystemExit(f"{video}: ffmpeg decoded {len(numbers)} frames for the frame numbers but ffprobe lists "
-                         f"{len(pts)} packets")
+    return Take(video, out_dir, owned, events, width, height, pts, frame_ms, interval_ms, segments, segment_of,
+                sheet_stages, geometry, g_layout(geometry, width, height), pixel_delta, min_changed)
+
+
+def measure(take, command, directory, feed=None) -> tuple:
+    """(decision, FrameNumbers) for every frame of the take. Runs `command`, whose outputs include those of `measuring`,
+    in `directory`; `feed` writes to its standard input while its pictures are read."""
+    size = ANALYSIS_WIDTH * analysis_height(take.width, take.height) * CHANNELS
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stdin=subprocess.PIPE if feed else subprocess.DEVNULL,
+                          cwd=directory) as ffmpeg, ThreadPoolExecutor(1) as feeder:
+        fed = feeder.submit(feed, ffmpeg.stdin) if feed else None
+        decisions = classify(itertools.islice(raw_frames(ffmpeg.stdout, size), len(take.pts)), take.segment_of,
+                             take.pixel_delta, take.min_changed)
+        beyond = len(ffmpeg.stdout.read()) // size
+    if ffmpeg.returncode != 0:
+        raise SystemExit(f"ffmpeg could not read {take.video}: exit {ffmpeg.returncode}")
+    if fed:
+        fed.result()
+    if len(decisions) + beyond != len(take.pts):
+        raise SystemExit(f"{take.video}: ffmpeg decoded {len(decisions) + beyond} frames but ffprobe lists "
+                         f"{len(take.pts)} packets")
+    return decisions, frame_numbers(Path(directory), take.layout)
+
+
+def build(video, events_path, meta_path, out_dir, *args, **options):
+    take = read_take(video, events_path, meta_path, out_dir, *args, **options)
+    with tempfile.TemporaryDirectory() as directory:
+        graph, outputs = measuring(take.layout, take.width, take.height)
+        decisions, numbers = measure(take, ["ffmpeg", "-v", "error", *CARD.decode, "-i", take.video,
+                                            "-filter_complex", graph, *outputs], directory)
+    return report(take, decisions, numbers)
+
+
+def write_sheets(take, sheets, tile_height, write) -> None:
+    """Reads the video once and hands each sheet, by its number, the pictures of its tiles."""
+    wanted = [[frame for row in sheet for frame, _, _ in row.tiles] for sheet in sheets]
+    size = TILE_WIDTH * tile_height * 3 // 2
+    command = ["ffmpeg", "-v", "error", *CARD.decode, "-i", take.video, "-an", "-vf",
+               ",".join([*shrink(take.width, take.height, TILE_WIDTH, tile_height), CARD.fetch,
+                         "format=yuv420p"]),
+               "-fps_mode", "passthrough", "-frames:v", str(wanted[-1][-1] + 1), "-f", "rawvideo", "-"]
+    waiting = collections.deque()
+    with ThreadPoolExecutor(SHEET_WRITERS) as writers, subprocess.Popen(command, stdout=subprocess.PIPE) as ffmpeg:
+        number, tiles = 0, []
+        for frame, picture in enumerate(raw_frames(ffmpeg.stdout, size)):
+            if frame != wanted[number][len(tiles)]:
+                continue
+            tiles.append(picture)
+            if len(tiles) < len(wanted[number]):
+                continue
+            if len(waiting) == 2 * SHEET_WRITERS:
+                waiting.popleft().result()
+            waiting.append(writers.submit(write, number, tiles))
+            number, tiles = number + 1, []
+        for sheet in waiting:
+            sheet.result()
+    if ffmpeg.returncode != 0:
+        raise SystemExit(f"ffmpeg could not read {take.video} for the sheets: exit {ffmpeg.returncode}")
+
+
+def list_entry(video) -> str:
+    """The line that names a video in a list for ffmpeg's concat demuxer."""
+    return "file '" + str(video).replace("'", "'\\''") + "'\n"
+
+
+def save_crops(take, crops) -> None:
+    """Writes every crop with one ffmpeg, which reads only the pictures around the flagged frames: a list names the video
+    once for each frame, and `SLOT_SECONDS` apart in the list's time, the wanted picture is the first of its slot."""
+    frames = sorted({crop.frame for crop in crops})
+    gap = min(b - a for a, b in zip(take.pts, take.pts[1:])) if len(take.pts) > 1 else 1.0
+    listed = ["ffconcat version 1.0"]
+    for frame in frames:
+        at = take.pts[frame]
+        listed.append(f"{list_entry(take.video)}inpoint {at - gap / 4:.6f}\noutpoint {at + REORDER_FRAMES * gap:.6f}\n"
+                      f"duration {SLOT_SECONDS}")
+    by_filter = {}
+    for crop in crops:
+        by_filter.setdefault(crop.filter, {})[frames.index(crop.frame)] = crop.name
+    chains = [f"[0:v]select='gte(t,0)*lt(mod(t,{SLOT_SECONDS}),{gap / 2:.6f})',{CARD.fetch},"
+              f"split={len(by_filter)}" + "".join(f"[in{i}]" for i in range(len(by_filter)))]
+    outputs = []
+    for index, (filter, names) in enumerate(by_filter.items()):
+        chosen = "+".join(f"eq(n,{position})" for position in names)
+        chains.append(f"[in{index}]select='{chosen}',{filter}[out{index}]")
+        outputs += ["-map", f"[out{index}]", "-fps_mode", "passthrough", f"{index}-%d.png"]
+    with tempfile.TemporaryDirectory() as directory:
+        directory = Path(directory)
+        (directory / "frames.ffconcat").write_text("\n".join(listed) + "\n", encoding="utf-8")
+        run(["ffmpeg", "-v", "error", "-copyts", *CARD.decode, "-f", "concat", "-safe", "0", "-i",
+             "frames.ffconcat", "-filter_complex", ";".join(chains), *outputs], cwd=directory)
+        for index, names in enumerate(by_filter.values()):
+            for number, (_, crop) in enumerate(sorted(names.items()), start=1):
+                shutil.move(directory / f"{index}-{number}.png", take.out_dir / crop)
+
+
+def report(take, decisions, numbers):
+    """Writes the sheets, the numbers, the flags and the index, and returns (images, index, rule failures)."""
+    video, out_dir, owned, events, width, height, pts, frame_ms, interval_ms, segments, segment_of, \
+        sheet_stages, geometry, _, pixel_delta, min_changed = take
     bars, marks = input_timeline(events)
     flags = raise_flags(numbers, logged_frames(bars, frame_ms))
     crops_of = [flag_crops([flag], geometry, width, height, len(pts)) for flag in flags]
@@ -1213,35 +1307,38 @@ def build(video, events_path, meta_path, out_dir, pixel_delta=PIXEL_DELTA, min_c
     claim_out_dir(out_dir, owned, [f"{name}.png" for name in names] + [f".{name}.graph" for name in names]
                   + ["index.md", "changed-pixels.csv", FRAMES_FILE, FLAGS_FILE] + ([CROPS_DIR] if crops else [])
                   + [crop.name for crop in crops])
-    images = []
-    for name, sheet in zip(names, sheets):
-        first = sheet[0].tiles[0][0]
+
+    def write_sheet(number, tiles):
+        name, sheet = names[number], sheets[number]
+        position = itertools.count()
         rows, strips = [], []
         for row in sheet:
             cells = [(s, e) for _, s, e in row.tiles]
-            rows.append([(frame - first, "f%d tick %d (client %d)" % ((frame,) + tick_at(ticks, frame_ms[frame])))
+            rows.append([(next(position), "f%d tick %d (client %d)" % ((frame,) + tick_at(ticks, frame_ms[frame])))
                          for frame, _, _ in row.tiles])
             strips.append(strip_layout(cells, bars, marks, lanes_for_row(row.lanes, bars, marks, cells)))
-        seek = seek_of(pts, first)
         script = out_dir / f".{name}.graph"
-        script.write_text(image_graph(rows, strips, headers_of(sheet), tile_height, font), encoding="utf-8")
+        script.write_text(image_graph(rows, strips, headers_of(sheet), font), encoding="utf-8")
         try:
-            run(["ffmpeg", "-v", "error", "-y", "-ss", f"{seek:.6f}", "-i", video, "-filter_complex_script",
-                 str(script), "-map", "[out]", "-fps_mode", "passthrough", "-frames:v", "1",
-                 str(out_dir / f"{name}.png")])
+            run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-video_size",
+                 f"{TILE_WIDTH}x{tile_height}", "-i", "-", "-filter_complex_script", str(script), "-map", "[out]",
+                 "-fps_mode", "passthrough", "-frames:v", "1", str(out_dir / f"{name}.png")], input=b"".join(tiles))
         finally:
             script.unlink()
-        images.append({"file": f"{name}.png", "rows": [
-            {"segment": row.name, "frames": [f for f, _, _ in row.tiles],
-             "start_ms": row.tiles[0][1], "end_ms": row.tiles[-1][2]} for row in sheet]})
+
+    if sheets:
+        write_sheets(take, sheets, tile_height, write_sheet)
+    images = [{"file": f"{name}.png", "rows": [
+        {"segment": row.name, "frames": [f for f, _, _ in row.tiles],
+         "start_ms": row.tiles[0][1], "end_ms": row.tiles[-1][2]} for row in sheet]}
+        for name, sheet in zip(names, sheets)]
     (out_dir / "changed-pixels.csv").write_text(
         "frame,segment,kept,reference,changed_pixels\n" + "".join(
             f"{i},{segments[segment_of[i]].name},{int(d.kept)},{d.reference},{d.changed}\n"
             for i, d in enumerate(decisions)), encoding="utf-8")
     (out_dir / FRAMES_FILE).write_text(frames_tsv(numbers), encoding="utf-8")
-    for crop in crops:
-        run(["ffmpeg", "-v", "error", "-y", "-ss", f"{seek_of(pts, crop.frame):.6f}", "-i", video, "-vf", crop.filter,
-             "-fps_mode", "passthrough", "-frames:v", "1", str(out_dir / crop.name)])
+    if crops:
+        save_crops(take, crops)
     repeats = [span for span in flag_runs(repeat_flags(numbers)) if span[1] > span[0]]
     rule_failures = frozen_failures(numbers, segments, segment_of, frame_ms, holds_from(events),
                                     unseen_cursor_moves(events)) \

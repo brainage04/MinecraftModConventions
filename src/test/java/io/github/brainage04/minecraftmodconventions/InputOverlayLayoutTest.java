@@ -1,119 +1,166 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import org.junit.jupiter.api.Test;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.ToIntFunction;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InputOverlayLayoutTest {
     /** 1920x1080 at GUI scale 3, the overlay standard for every recording. */
-    private static final int SHOWCASE_GUI_WIDTH = 640;
-    private static final int SHOWCASE_GUI_HEIGHT = 360;
+    private static final int GUI_WIDTH = 640;
+    private static final int GUI_HEIGHT = 360;
+    private static final int GUI_SCALE = 3;
 
-    /**
-     * The client font's widths for the labels the layout measures: the sum of the advances of the
-     * glyphs in {@code ascii.png}, each its ink width plus one ({@code BitmapProvider.java}), which
-     * {@code Font.width} rounds up ({@code Font.java:121-123}). A space advances 4, a clicks-per-second
-     * label is its digits at 6 each plus 32 for the {@code " | "} and {@code " CPS"} around them.
-     */
-    static final ToIntFunction<String> FONT_WIDTH = label -> switch (label) {
-        case "CTRL" -> 24;
-        case "SHIFT" -> 28;
-        case "Space" -> 30;
-        case "LMB", "RMB" -> 18;
-        default -> label.endsWith(" CPS")
-                ? 6 * label.replaceAll("\\D", "").length() + 32
-                : 6 * label.length();
-    };
-
-    /** The side of a glyph cell in {@code ascii.png}. */
-    private static final int ATLAS_CELL = 8;
-    /** A space's advance ({@code include/space.json} in the client jar). */
-    private static final int SPACE_ADVANCE = 4;
-    /** A glyph's advance is its last ink column plus this: the ink's width, one pixel for the gap. */
-    private static final int INK_TO_ADVANCE = 2;
-    /** {@code Font.lineHeight}. */
-    private static final int LINE_HEIGHT = 9;
-    /** The rows of a capital's ink in {@code ascii.png}. */
-    private static final int CAPITAL_INK_ROWS = 7;
+    private static List<List<FilmKeyboard.Key>> panels() {
+        return List.of(FilmKeyboard.KEYS, FilmKeyboard.MOUSE);
+    }
 
     @Test
-    void thePanelIsAsFarFromTheRightEdgeAsFromTheBottomAtEveryGuiScale() {
-        List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
-        int width = InputOverlay.panelWidth(caps);
-        int height = InputOverlay.panelHeight(caps);
-        for (int scale = 1; scale <= 4; scale++) {
-            int guiWidth = 1920 / scale;
-            int guiHeight = 1080 / scale;
-            int[] origin = InputOverlay.panelOrigin(guiWidth, guiHeight, width, height, 0);
-
-            assertEquals(5, guiWidth - origin[0] - width, "right at scale " + scale);
-            assertEquals(5, guiHeight - origin[1] - height, "bottom at scale " + scale);
+    void theKeysStayInsideTheirPanelWithoutOverlapsAndTheirRowsEndAtOneEdge() {
+        for (List<FilmKeyboard.Key> keys : panels()) {
+            boolean mouse = keys != FilmKeyboard.KEYS;
+            int width = mouse ? FilmKeyboard.MOUSE_WIDTH : FilmKeyboard.WIDTH;
+            int height = mouse ? FilmKeyboard.MOUSE_HEIGHT : FilmKeyboard.HEIGHT;
+            Map<Integer, Integer> rowEnds = new HashMap<>();
+            for (FilmKeyboard.Key key : keys) {
+                assertTrue(key.y() + key.height() <= height - FilmKeyboard.PADDING, key.name());
+                for (int y = key.y(); y < key.y() + key.height(); y++) {
+                    rowEnds.merge(y, key.x() + key.width(), Math::max);
+                }
+                for (FilmKeyboard.Key other : keys) {
+                    assertTrue(key == other || key.x() + key.width() <= other.x() || other.x() + other.width() <= key.x()
+                            || key.y() + key.height() <= other.y() || other.y() + other.height() <= key.y(),
+                            key.name() + " covers " + other.name());
+                }
+            }
+            rowEnds.forEach((y, end) -> assertEquals(width - FilmKeyboard.PADDING, end, "row at " + y));
         }
     }
 
     @Test
-    void thePanelNeverCoversTheHotbarOrItsOffhandSlot() {
-        List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
-        int width = InputOverlay.panelWidth(caps);
-        int height = InputOverlay.panelHeight(caps);
-        for (int guiWidth = 320; guiWidth <= 640; guiWidth++) {
-            int[] origin = InputOverlay.panelOrigin(guiWidth, 240, width, height, 0);
-
-            assertTrue(origin[0] >= guiWidth / 2 + 91 + 29 || origin[1] + height <= 240 - 24, "GUI width " + guiWidth);
-        }
-    }
-
-    @Test
-    void thePanelIsPushedToTheLeftEdgeWhenItIsWiderThanTheGui() {
-        // A panel wider than the GUI cannot fit; the clamp keeps its left edge on screen rather than
-        // letting it start off the left side.
-        int[] origin = InputOverlay.panelOrigin(320, 240, 400, 20, 0);
-
-        assertEquals(5, origin[0]);
-    }
-
-    @Test
-    void thePanelKeepsClearOfTheChatColumnAndOnScreen() {
-        // The real panel, at the GUI a recording uses and at the narrowest a client can have. The
-        // chat column is 332 wide, so a GUI narrower than 411 cannot hold both: there the panel
-        // stays on screen and covers part of the chat.
-        int panelWidth = InputOverlay.panelWidth(InputOverlay.caps(FONT_WIDTH));
-        int chatColumn = InputOverlay.chatColumnWidth(1.0, 1.0);
-        for (int guiWidth : new int[] {SHOWCASE_GUI_WIDTH, 401, 400, 360, 320}) {
-            int[] origin = InputOverlay.panelOrigin(
-                    guiWidth, SHOWCASE_GUI_HEIGHT, panelWidth, 20, chatColumn);
-
-            assertTrue(origin[0] + panelWidth <= guiWidth,
-                    "panel right " + (origin[0] + panelWidth) + " off GUI " + guiWidth);
-            if (InputOverlay.fitsBesideChat(guiWidth, panelWidth, chatColumn)) {
-                assertTrue(origin[0] >= chatColumn + 5,
-                        "panel left " + origin[0] + " over chat " + chatColumn + " at GUI " + guiWidth);
+    void theLetterKeysAreSquare() {
+        for (FilmKeyboard.Key key : FilmKeyboard.KEYS) {
+            if (key.label().length() == 1 && Character.isLetter(key.label().charAt(0))) {
+                assertEquals(key.height(), key.width(), key.name());
             }
         }
     }
 
     @Test
-    void thePanelFitsBesideChatOnlyWhenTheGuiIsWideEnough() {
-        int panelWidth = InputOverlay.panelWidth(InputOverlay.caps(FONT_WIDTH));
-        int chatColumn = InputOverlay.chatColumnWidth(1.0, 1.0);
+    void everyKeyIsAKeyOfTheGameAndOccursOnce() {
+        Set<String> silent = Set.of("key.keyboard.fn", "key.keyboard.a1", "key.keyboard.a2", "key.keyboard.a3",
+                "key.keyboard.mode", FilmKeyboard.CPS, FilmKeyboard.WHEEL_UP, FilmKeyboard.WHEEL_DOWN);
+        Set<String> names = new HashSet<>();
+        for (List<FilmKeyboard.Key> keys : List.of(FilmKeyboard.KEYS, FilmKeyboard.MOUSE)) {
+            for (FilmKeyboard.Key key : keys) {
+                assertTrue(names.add(key.name()), key.name() + " occurs twice");
+            }
+        }
+        names.removeAll(silent);
+        assertEquals(104 - 1 + 9, names.size());
+        for (String name : names) {
+            InputConstants.Type type = name.startsWith("key.mouse") ? InputConstants.Type.MOUSE : InputConstants.Type.KEYBOARD;
+            assertEquals(name, type == InputConstants.Type.MOUSE && name.matches(".*\\d")
+                    ? type.getOrCreate(Integer.parseInt(name.substring(name.length() - 1))).getName() : InputConstants.getKey(name).getName());
+        }
+    }
 
-        // The chat column is 332 wide and the panel 69, so 332 + 5 + 69 + 5 = 411 is the narrowest
-        // GUI that holds both, and 410 is one short.
-        assertEquals(332, chatColumn);
-        assertEquals(69, panelWidth);
-        assertTrue(InputOverlay.fitsBesideChat(411, panelWidth, chatColumn));
-        assertFalse(InputOverlay.fitsBesideChat(410, panelWidth, chatColumn));
+    @Test
+    void everyLegendKeepsAwayFromEachEdgeOfItsKeyEvenInAWideFont() {
+        for (int widening : new int[] {2, 3, 6}) {
+            ToIntFunction<String> font = label -> widening * GameFont.WIDTH.applyAsInt(label) / 2;
+            for (List<FilmKeyboard.Key> keys : panels()) {
+                for (FilmKeyboard.Key key : keys) {
+                    String label = key.name().equals(FilmKeyboard.CPS) ? InputOverlay.cpsLabel(99, 99) : key.label();
+                    if (label.isEmpty()) {
+                        continue;
+                    }
+                    float pixel = KeyArt.pixel(label, key.width(), font);
+                    float right = key.width() - KeyArt.inset(label, key.width(), font) - pixel * KeyArt.columns(label, font);
+                    float above = (key.height() - pixel * KeyArt.rows(label)) / 2.0F;
+                    assertTrue(KeyArt.inset(label, key.width(), font) >= KeyArt.PIXEL, label + " starts outside its key");
+                    assertTrue(right >= KeyArt.PIXEL - 0.01F, label + " leaves " + right + " pixels at the right");
+                    assertTrue(above >= KeyArt.PIXEL, label + " leaves " + above + " pixels above and below");
+                    assertTrue(widening > 2 || pixel == KeyArt.PIXEL, label + " is drawn small");
+                }
+            }
+        }
+    }
+
+    @Test
+    void theKeyboardIsAsFarFromTheBottomAsFromTheSideAndCoversNothingBesideTheHotbar() {
+        // BrainageHUD's film runs at scale 2, every other one at 3.
+        for (int scale : new int[] {2, GUI_SCALE}) {
+            int guiWidth = 1920 / scale;
+            int guiHeight = 1080 / scale;
+            int[] hotbar = {guiWidth / 2 - 91, guiHeight - 22, 182, 22};
+            int vanilla = HotbarSides.vanillaIndicatorX(guiWidth, true);
+            for (boolean onLeft : new boolean[] {false, true}) {
+                int[][] video = InputOverlay.videoRects(guiWidth, guiHeight, scale, onLeft);
+                int[] keyboard = InputOverlay.guiRect(video[0], scale);
+                int[] mouse = InputOverlay.guiRect(video[1], scale);
+                String place = "scale " + scale + ", on the left " + onLeft;
+                assertEquals(5 * scale, onLeft ? video[0][0] : 1920 - video[0][0] - video[0][2], place);
+                assertEquals(5 * scale, 1080 - video[0][1] - video[0][3], place);
+                assertEquals(FilmKeyboard.PANEL_GAP, video[0][1] - video[1][1] - video[1][3], place);
+                for (boolean offhandShown : new boolean[] {false, true}) {
+                    int x = onLeft ? vanilla : HotbarSides.indicatorX(vanilla, guiWidth, true, offhandShown);
+                    String overlap = ClientGameTestRecordingHud.firstOverlap(
+                            new String[] {"keyboard", "mouse", "hotbar", "attack indicator", "offhand slot"},
+                            keyboard, mouse, hotbar, HotbarSides.indicatorRect(x, guiHeight),
+                            offhandShown ? HotbarSides.offhandRect(guiWidth, guiHeight, true) : null);
+                    // Only this one has no room. R7 fails a film that shows it.
+                    boolean covered = scale == GUI_SCALE && onLeft && offhandShown;
+                    assertEquals(covered, overlap != null, place + ", offhand slot " + offhandShown + ": " + overlap);
+                }
+            }
+        }
+        assertTrue(InputOverlay.videoRects(GUI_WIDTH, GUI_HEIGHT, GUI_SCALE, false)[0][0]
+                >= (InputOverlay.chatColumnWidth(1.0, 1.0) + 5) * GUI_SCALE);
+    }
+
+    @Test
+    void aRectangleCoversEveryGuiPixelItTouches() {
+        assertArrayEquals(new int[] {244, 3, 90, 2}, InputOverlay.guiRect(new int[] {489, 7, 178, 2}, 2));
+    }
+
+    @Test
+    void aFilmsIndicatorStandsWhereALeftHandedPlayerSeesIt() {
+        int leftHanded = HotbarSides.vanillaIndicatorX(GUI_WIDTH, false);
+        assertEquals(leftHanded, HotbarSides.indicatorX(HotbarSides.vanillaIndicatorX(GUI_WIDTH, true), GUI_WIDTH, true, false));
+        assertEquals(leftHanded, HotbarSides.indicatorX(leftHanded, GUI_WIDTH, false, true));
+    }
+
+    @Test
+    void aTypedCharacterLightsTheKeysThatTypeIt() {
+        assertEquals(List.of("key.keyboard.slash"), FilmKeyboard.keysFor('/'));
+        assertEquals(List.of("key.keyboard.a"), FilmKeyboard.keysFor('a'));
+        assertEquals(List.of("key.keyboard.left.shift", "key.keyboard.a"), FilmKeyboard.keysFor('A'));
+        assertEquals(List.of("key.keyboard.left.shift", "key.keyboard.minus"), FilmKeyboard.keysFor('_'));
+        assertEquals(List.of(), FilmKeyboard.keysFor(0xE9));
+    }
+
+    @Test
+    void textEnteredAtOnceLightsNoKeyAndLettersOneByOneDo() {
+        InputOverlayState state = new InputOverlayState();
+        state.typed(List.of("a"), 50L);
+        assertTrue(state.typedWithin("a", 100L, InputOverlay.TYPED_MILLIS));
+        assertFalse(state.typedWithin("a", 150L, InputOverlay.TYPED_MILLIS));
+        state.typed(List.of("a"), 200L);
+        state.typed(List.of("b"), 200L);
+        state.typed(List.of("a"), 200L);
+        assertFalse(state.typedWithin("a", 200L, InputOverlay.TYPED_MILLIS));
+        assertFalse(state.typedWithin("b", 200L, InputOverlay.TYPED_MILLIS));
     }
 
     @Test
@@ -130,279 +177,6 @@ class InputOverlayLayoutTest {
     }
 
     @Test
-    void everyKeyTheFilmShowsHasACap() {
-        List<String> ids = InputOverlay.caps(FONT_WIDTH).stream().map(InputOverlay.Cap::id).toList();
-
-        assertEquals(
-                List.of("forward", "left", "back", "right", "jump", "attack", "use", "cps", "sneak", "sprint"),
-                ids);
-        assertEquals(
-                List.of("W", "A", "S", "D", "Space", "LMB", "RMB", "0 | 0 CPS", "SHIFT", "CTRL"),
-                InputOverlay.caps(FONT_WIDTH).stream().map(InputOverlay.Cap::label).toList());
-    }
-
-    @Test
-    void theSprintCapIsInCapitalsLikeLmbAndRmb() {
-        assertEquals("CTRL", InputOverlay.SPRINT_LABEL);
-        assertEquals("CTRL", cap(InputOverlay.caps(FONT_WIDTH), "sprint").label());
-        assertEquals("SHIFT", cap(InputOverlay.caps(FONT_WIDTH), "sneak").label());
-    }
-
-    @Test
-    void theCapsSitInBrainageHudsKeystrokesLayout() {
-        // KeystrokesHud's layout with 21-pixel caps three pixels apart, W over S, A and D beside it, a space bar
-        // three caps wide, then LMB and RMB, then the clicks-per-second row (KeystrokesHud.layout at BrainageHUD edb596e).
-        // SHIFT and CTRL follow, as wide as LMB and RMB. The four buttons keep the half-cap's 33 and
-        // every row ends at 69.
-        int size = InputOverlay.KEY_SIZE;
-        int pad = InputOverlay.KEY_PADDING;
-        int space = size * 3 + pad * 2;
-        int button = 33;
-        List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
-
-        assertEquals(new InputOverlay.Cap("forward", "W", size + pad, 0, size, size), caps.get(0));
-        assertEquals(new InputOverlay.Cap("left", "A", 0, size + pad, size, size), caps.get(1));
-        assertEquals(new InputOverlay.Cap("back", "S", size + pad, size + pad, size, size), caps.get(2));
-        assertEquals(new InputOverlay.Cap("right", "D", (size + pad) * 2, size + pad, size, size), caps.get(3));
-        assertEquals(new InputOverlay.Cap("jump", "Space", 0, (size + pad) * 2, space, size),
-                caps.get(4));
-        assertEquals(new InputOverlay.Cap("attack", "LMB", 0, (size + pad) * 3, button, size), caps.get(5));
-        assertEquals(new InputOverlay.Cap("use", "RMB", button + pad, (size + pad) * 3, button, size),
-                caps.get(6));
-        assertEquals(new InputOverlay.Cap("cps", "0 | 0 CPS", 0, (size + pad) * 4, space, size), caps.get(7));
-        assertEquals(new InputOverlay.Cap("sneak", "SHIFT", 0, (size + pad) * 5, button, size), caps.get(8));
-        assertEquals(new InputOverlay.Cap("sprint", "CTRL", button + pad, (size + pad) * 5, button, size),
-                caps.get(9));
-    }
-
-    @Test
-    void shiftAndSprintAreAsWideAsLmbAndRmbAndLineUpWithThem() {
-        List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
-        InputOverlay.Cap lmb = cap(caps, "attack");
-        InputOverlay.Cap rmb = cap(caps, "use");
-        InputOverlay.Cap shift = cap(caps, "sneak");
-        InputOverlay.Cap sprint = cap(caps, "sprint");
-
-        assertEquals(lmb.width(), rmb.width());
-        assertEquals(lmb.width(), shift.width());
-        assertEquals(lmb.width(), sprint.width());
-        assertEquals(lmb.x(), shift.x());
-        assertEquals(rmb.x(), sprint.x());
-    }
-
-    @Test
-    void theFourButtonsStayEquallyWideInAWideFont() {
-        // The widest label of the four sets the width of all four, so SHIFT and CTRL never drift
-        // from LMB and RMB.
-        ToIntFunction<String> wide = label -> label.equals("CTRL") ? 50 : 18;
-        List<InputOverlay.Cap> caps = InputOverlay.caps(wide);
-
-        int width = cap(caps, "sprint").width();
-        assertEquals(51, width);
-        assertEquals(width, cap(caps, "attack").width());
-        assertEquals(width, cap(caps, "use").width());
-        assertEquals(width, cap(caps, "sneak").width());
-        assertEquals(cap(caps, "attack").x(), cap(caps, "sneak").x());
-        assertEquals(cap(caps, "use").x(), cap(caps, "sprint").x());
-    }
-
-    @Test
-    void everyRowUnderWasdSharesBothEdges() {
-        // The buttons are 33 wide, so two buttons and the gap are as wide as the space bar
-        // and the clicks-per-second row (KeystrokesHud.layout at BrainageHUD edb596e). A font that widens a button
-        // widens the whole column with it, so the right edge stays straight.
-        ToIntFunction<String> wide = label -> label.equals("CTRL") ? 50 : 18;
-        for (ToIntFunction<String> font : List.<ToIntFunction<String>>of(FONT_WIDTH, wide)) {
-            List<InputOverlay.Cap> caps = InputOverlay.caps(font);
-            int rightEdge = InputOverlay.panelWidth(caps);
-            for (String id : List.of("jump", "cps")) {
-                assertEquals(0, cap(caps, id).x());
-                assertEquals(rightEdge, cap(caps, id).x() + cap(caps, id).width(), id + " right edge");
-            }
-            for (String id : List.of("use", "sprint")) {
-                assertEquals(rightEdge, cap(caps, id).x() + cap(caps, id).width(), id + " right edge");
-            }
-        }
-    }
-
-    @Test
-    void theClicksPerSecondRowSitsUnderLmbAndRmbAndIsAsWideAsTheSpaceBar() {
-        // BrainageHUD's row is keySize * 3 + padding * 2 wide and one cap below the mouse buttons
-        // (KeystrokesHud.layout at BrainageHUD edb596e).
-        List<InputOverlay.Cap> caps = InputOverlay.caps(FONT_WIDTH);
-        InputOverlay.Cap lmb = cap(caps, "attack");
-        InputOverlay.Cap cps = cap(caps, "cps");
-
-        assertEquals(0, cps.x());
-        assertEquals(lmb.y() + InputOverlay.KEY_SIZE + InputOverlay.KEY_PADDING, cps.y());
-        assertEquals(InputOverlay.KEY_SIZE * 3 + InputOverlay.KEY_PADDING * 2, cps.width());
-        assertEquals(cap(caps, "jump").width(), cps.width());
-    }
-
-    @Test
-    void theClicksPerSecondLabelIsBrainageHudsBothFormat() {
-        // KeystrokesHud.clicksPerSecondText at BrainageHUD edb596e: "%d | %d CPS", with 0 shown as 0.
-        assertEquals("0 | 0 CPS", InputOverlay.cpsLabel(0, 0));
-        assertEquals("7 | 12 CPS", InputOverlay.cpsLabel(7, 12));
-    }
-
-    @Test
-    void aLabelsInkIsCentredRoundedTowardsTheLeft() {
-        // The label's ink is labelWidth - 1 wide. A 5-pixel W in a 20-pixel cap has 7 pixels on
-        // the left and 8 on the right.
-        assertEquals(7, InputOverlay.labelX(20, 6));
-        // Advances of 24, 23 and 18 in a 31-pixel cap: an odd spare pixel goes to the right.
-        assertEquals(4, InputOverlay.labelX(31, 24));
-        assertEquals(4, InputOverlay.labelX(31, 23));
-        assertEquals(7, InputOverlay.labelX(31, 18));
-        // A label wider than its cap spills evenly, rounding toward the left.
-        assertEquals(-2, InputOverlay.labelX(64, 68));
-        assertEquals(-1, InputOverlay.labelX(64, 67));
-    }
-
-    @Test
-    void everyCapsInkIsCentredExactly() throws IOException {
-        // Measured from ascii.png (the default font's glyphs): the ink of the last glyph ends one
-        // column before its advance. Every default cap has an even spare, so both margins are equal.
-        BufferedImage atlas;
-        try (InputStream in = InputOverlayLayoutTest.class.getClassLoader()
-                .getResourceAsStream("assets/minecraft/textures/font/ascii.png")) {
-            assertNotNull(in, "ascii.png is not on the test classpath");
-            atlas = ImageIO.read(in);
-        }
-        for (InputOverlay.Cap cap : InputOverlay.caps(FONT_WIDTH)) {
-            String label = cap.id().equals(InputOverlay.CPS_ID) ? InputOverlay.cpsLabel(3, 5) : cap.label();
-            int advance = 0;
-            int firstInk = Integer.MAX_VALUE;
-            int lastInk = -1;
-            for (char ch : label.toCharArray()) {
-                int[] ink = glyphInk(atlas, ch);
-                if (ink != null) {
-                    firstInk = Math.min(firstInk, advance + ink[0]);
-                    lastInk = Math.max(lastInk, advance + ink[1]);
-                }
-                advance += ink == null ? SPACE_ADVANCE : ink[1] + INK_TO_ADVANCE;
-            }
-            assertEquals(FONT_WIDTH.applyAsInt(label), advance, label + " advance in the test's font widths");
-            int start = InputOverlay.labelX(cap.width(), advance);
-            int left = start + firstInk;
-            int right = cap.width() - 1 - (start + lastInk);
-            assertTrue(left >= 0, label + " ink starts left of its cap");
-            assertTrue(right >= 0, label + " ink ends right of its cap");
-            assertEquals(
-                    left, right,
-                    label + " in a " + cap.width() + "-pixel cap has " + left + " pixels left and "
-                            + right + " right of its ink");
-            if (!label.equals("Space")) {
-                int top = InputOverlay.labelY(cap.height(), LINE_HEIGHT);
-                assertEquals(top, cap.height() - CAPITAL_INK_ROWS - top, label + " ink rows, top and bottom margins");
-            }
-        }
-    }
-
-    /** The first and last column of a glyph's ink in {@code ascii.png}, or null for a space. */
-    private static int[] glyphInk(BufferedImage atlas, char ch) {
-        String[] rows = {"", "", " !\"#$%&'()*+,-./", "0123456789:;<=>?", "@ABCDEFGHIJKLMNO",
-                "PQRSTUVWXYZ[\\]^_", "`abcdefghijklmno", "pqrstuvwxyz{|}~ "};
-        if (ch == ' ') {
-            return null;
-        }
-        for (int row = 0; row < rows.length; row++) {
-            int column = rows[row].indexOf(ch);
-            if (column >= 0) {
-                int first = ATLAS_CELL;
-                int last = -1;
-                for (int y = 0; y < ATLAS_CELL; y++) {
-                    for (int x = 0; x < ATLAS_CELL; x++) {
-                        if ((atlas.getRGB(column * ATLAS_CELL + x, row * ATLAS_CELL + y) >>> 24) != 0) {
-                            first = Math.min(first, x);
-                            last = Math.max(last, x);
-                        }
-                    }
-                }
-                return new int[] {first, last};
-            }
-        }
-        throw new IllegalArgumentException("no glyph for " + ch);
-    }
-
-    @Test
-    void aCapitalsSevenInkRowsAreCentredInTheCap() {
-        // The 9-pixel line's first 7 rows hold a capital's ink: 6 above and 7 below in a 20-pixel
-        // cap, 7 and 7 in a 21-pixel cap.
-        assertEquals(6, InputOverlay.labelY(20, 9));
-        assertEquals(7, InputOverlay.labelY(21, 9));
-    }
-
-    @Test
-    void everyLabelAndItsShadowStayInsideItsCap() {
-        // The shadow is one pixel right of the ink, and the label's advance already ends one pixel
-        // after its ink, so the label's advance is the room the ink and its shadow need.
-        ToIntFunction<String> wide = label -> label.length() == 1 ? 6 : 80;
-        for (ToIntFunction<String> font : List.<ToIntFunction<String>>of(FONT_WIDTH, wide)) {
-            for (InputOverlay.Cap cap : InputOverlay.caps(font)) {
-                int left = InputOverlay.labelX(cap.width(), font.applyAsInt(cap.label()));
-                assertTrue(left >= 0, cap.label() + " starts left of its cap");
-                assertTrue(
-                        left + font.applyAsInt(cap.label()) <= cap.width(),
-                        cap.label() + " ends at " + (left + font.applyAsInt(cap.label())) + " in a "
-                                + cap.width() + "-pixel cap");
-            }
-        }
-    }
-
-    @Test
-    void thePanelIsAsBigAsItsCaps() {
-        int size = InputOverlay.KEY_SIZE;
-        int pad = InputOverlay.KEY_PADDING;
-        int half = (int) (size * 1.5 + (double) pad / 2);
-
-        // Every row under W/A/S/D ends at the same edge, three caps wide: two buttons and the gap.
-        int button = 33;
-        assertEquals(button * 2 + pad, InputOverlay.panelWidth(InputOverlay.caps(FONT_WIDTH)));
-        assertEquals(size * 3 + pad * 2, InputOverlay.panelWidth(InputOverlay.caps(FONT_WIDTH)));
-        assertEquals((size + pad) * 5 + size, InputOverlay.panelHeight(InputOverlay.caps(FONT_WIDTH)));
-        assertTrue(half + pad + half <= size * 3 + pad * 2, "LMB and RMB at BrainageHUD's width fit the space bar");
-    }
-
-    @Test
-    void aWideFontWidensEveryRowThatNeedsIt() {
-        // A resource pack's font can widen any label, so every cap that carries a word is measured,
-        // not only the button rows. The single letters keep the 21-pixel cap.
-        ToIntFunction<String> wide = label -> label.length() == 1 ? 6 : 80;
-        for (InputOverlay.Cap cap : InputOverlay.caps(wide)) {
-            // The spare pixel: the label's ink and shadow already fit its advance, and the cap keeps
-            // one column more.
-            assertTrue(
-                    wide.applyAsInt(cap.label()) + InputOverlay.SPARE_PIXEL <= cap.width(),
-                    cap.label() + " is " + wide.applyAsInt(cap.label()) + " wide in a "
-                            + cap.width() + "-pixel cap");
-        }
-    }
-
-    @Test
-    void everyLabelFitsInsideItsCap() {
-        // A cap narrower than its label draws the label past the panel's right edge.
-        for (InputOverlay.Cap cap : InputOverlay.caps(FONT_WIDTH)) {
-            assertTrue(
-                    FONT_WIDTH.applyAsInt(cap.label()) <= cap.width(),
-                    cap.label() + " is " + FONT_WIDTH.applyAsInt(cap.label()) + " wide in a "
-                            + cap.width() + "-pixel cap");
-        }
-    }
-
-    @Test
-    void theClicksPerSecondRowFitsTwoDigitCountsOnBothSides() {
-        InputOverlay.Cap cps = cap(InputOverlay.caps(FONT_WIDTH), "cps");
-
-        assertTrue(FONT_WIDTH.applyAsInt(InputOverlay.cpsLabel(99, 99)) + InputOverlay.SPARE_PIXEL <= cps.width());
-    }
-
-    private static InputOverlay.Cap cap(List<InputOverlay.Cap> caps, String id) {
-        return caps.stream().filter(cap -> cap.id().equals(id)).findFirst().orElseThrow();
-    }
-
-    @Test
     void aCapLightsInAHundredMillisecondsAndDimsInTheSameTime() {
         // KeystrokesHud lights a cap over 100 ms (KeystrokesHud.KEY_TRANSITION_DURATION_NANOS and advanceTransition at BrainageHUD edb596e).
         assertEquals(0.5F, InputOverlay.advance(0.0F, true, 50_000_000L), 1.0E-6F);
@@ -415,25 +189,52 @@ class InputOverlayLayoutTest {
         assertEquals(0.0F, InputOverlay.advance(1.0F, false, 5_000_000_000L), 1.0E-6F);
     }
 
-    @Test
-    void anUnlitCapIsBlackAndALitOneIsWhite() {
-        // BrainageHUD's keystrokes HUD: a black backdrop at 100/255 with white text, lit to a white
-        // backdrop at the same opacity with black text (KeystrokesHud.render at BrainageHUD edb596e).
-        assertEquals(0x64000000, InputOverlay.backdropColour(0.0F));
-        assertEquals(0x64FFFFFF, InputOverlay.backdropColour(1.0F));
-        assertEquals(0xFFFFFFFF, InputOverlay.textColour(0.0F));
-        assertEquals(0xFF000000, InputOverlay.textColour(1.0F));
-        assertEquals(InputOverlay.HELD_TEXT_COLOUR, InputOverlay.textColour(1.0F));
+    private static final double LEAST_TEXT_CONTRAST = 4.5;
+    private static final double LEAST_KEY_CONTRAST = 1.5;
+
+    private static double luminance(int colour) {
+        double[] weights = {0.2126, 0.7152, 0.0722};
+        double sum = 0.0;
+        for (int channel = 0; channel < 3; channel++) {
+            double value = (colour >> 16 - 8 * channel & 0xFF) / 255.0;
+            sum += weights[channel] * (value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4));
+        }
+        return sum;
+    }
+
+    /** WCAG's contrast ratio. */
+    private static double contrast(int first, int second) {
+        double a = luminance(first) + 0.05;
+        double b = luminance(second) + 0.05;
+        return Math.max(a, b) / Math.min(a, b);
+    }
+
+    private static int over(int colour, int background) {
+        double alpha = (colour >>> 24) / 255.0;
+        int mixed = 0;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            mixed |= (int) Math.round((colour >> shift & 0xFF) * alpha + (background >> shift & 0xFF) * (1.0 - alpha)) << shift;
+        }
+        return mixed;
     }
 
     @Test
-    void aLitCapsTextHasNoShadowFromHalfwayThroughTheFade() {
-        // Black text over a lit cap: its shadow is black too and doubles every stroke, so a held key's
-        // text draws without one. An unlit cap's white text keeps the vanilla shadow.
-        assertTrue(InputOverlay.textShadow(0.0F));
-        assertTrue(InputOverlay.textShadow(Math.nextDown(InputOverlay.HELD_SHADOW_OFF_PROGRESS)));
-        assertFalse(InputOverlay.textShadow(InputOverlay.HELD_SHADOW_OFF_PROGRESS));
-        assertFalse(InputOverlay.textShadow(1.0F));
+    void everyKeyStandsOutFromTheBodyOnBlackWhiteAndGrass() {
+        for (int background : new int[] {0x000000, 0xFFFFFF, 0x5B8731}) {
+            int body = over(InputOverlay.BODY_COLOUR, background);
+            double contrast = contrast(over(InputOverlay.keyColour(0.0F), body), body);
+            assertTrue(contrast >= LEAST_KEY_CONTRAST, Integer.toHexString(background) + ": " + contrast);
+        }
+    }
+
+    @Test
+    void aLegendCanBeReadThroughoutTheFade() {
+        for (int step = 0; step <= 255; step++) {
+            float progress = step / 255.0F;
+            double contrast = contrast(InputOverlay.textColour(progress), InputOverlay.keyColour(progress));
+            assertTrue(contrast >= LEAST_TEXT_CONTRAST, progress + ": " + contrast);
+        }
+        assertEquals(InputOverlay.HELD_TEXT_COLOUR, InputOverlay.textColour(1.0F));
     }
 
     @Test

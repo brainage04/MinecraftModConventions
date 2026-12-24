@@ -88,6 +88,7 @@ public final class RuntimeChecks {
         RiddenModelCheck.allowPartsInGround(Set.of());
         RecordingFaults.clear();
         FilmChunks.forgetFilm();
+        HiddenChanges.beginFilm();
         explicitSeen = false;
         captionSpanOpen = false;
         failureAtWorldClear = null;
@@ -188,6 +189,7 @@ public final class RuntimeChecks {
         useClickOpen = false;
         profileHeld = false;
         RecordingFaults.clear();
+        HiddenChanges.beginFilm();
         CRAFTING_CLICKS.reset();
         RiddenModelCheck.beginStage();
     }
@@ -202,6 +204,10 @@ public final class RuntimeChecks {
 
     static int pairedServerTick() {
         return clientSeenServerTick;
+    }
+
+    static boolean isFilmingPlayer(UUID player) {
+        return player.equals(filmingPlayer);
     }
 
     static boolean isStageOpen() {
@@ -264,6 +270,7 @@ public final class RuntimeChecks {
                     client.mouseHandler.getScaledXPos(client.getWindow()),
                     client.mouseHandler.getScaledYPos(client.getWindow()));
         }
+        HiddenChanges.collect();
         int server = serverTick;
         clientSeenServerTick = server;
         current.pairTick(tick, server);
@@ -307,6 +314,39 @@ public final class RuntimeChecks {
         RecordingEvents.settingOptOut(forTake ? null : checks.stage(), setting.id(), reason);
     }
 
+    static void allowHiddenChange(String name, String reason, boolean forTake) {
+        if (!active) {
+            return;
+        }
+        if (!forTake && !checks.isOpen()) {
+            throw new IllegalStateException("No stage is open to allow the change \"" + name + "\" in");
+        }
+        HiddenChanges.allow(name, forTake);
+        RecordingEvents.settingOptOut(forTake ? null : checks.stage(), "R20 " + name, reason);
+    }
+
+    static void allowClosingTurn(String shown, String reason) {
+        if (!active) {
+            return;
+        }
+        if (!checks.isOpen()) {
+            throw new IllegalStateException("No stage is open to allow a closing turn in");
+        }
+        ClosingTurn.allow();
+        RecordingEvents.settingOptOut(checks.stage(), "R22 " + shown, reason);
+    }
+
+    static void allowItemDetour(String item, String reason) {
+        if (!active) {
+            return;
+        }
+        if (!checks.isOpen()) {
+            throw new IllegalStateException("No stage is open to allow a detour of " + item + " in");
+        }
+        ItemWatch.allow(item);
+        RecordingEvents.settingOptOut(checks.stage(), "R21 " + item, reason);
+    }
+
     static void allowPartsInGround(Set<String> parts, String reason) {
         if (active) {
             RiddenModelCheck.allowPartsInGround(parts);
@@ -340,6 +380,7 @@ public final class RuntimeChecks {
         if (!active) {
             return;
         }
+        HiddenChanges.collect();
         StageChecks.Verdict verdict = checks.close(id, clientTick);
         String overlap = ClientGameTestRecordingHud.takeOverlap();
         RecordingEvents.ruleCheck(id, "R1", verdict.r1());
@@ -348,6 +389,7 @@ public final class RuntimeChecks {
         RecordingEvents.ruleCheck(id, "R6", verdict.r6());
         RecordingEvents.ruleCheck(id, "R7", overlap);
         RecordingFaults.note(RecordingFaults.Rule.R9, RiddenModelCheck.stageFault());
+        RecordingFaults.note(RecordingFaults.Rule.R22, ClosingTurn.fault());
         System.out.println(verdictLine(id, verdict, overlap));
         StringJoiner failures = new StringJoiner("\n");
         if (!verdict.ok()) {
@@ -375,6 +417,9 @@ public final class RuntimeChecks {
         RiddenModelCheck.beginStage();
         FilmChunks.beginStage();
         OverlayStillness.reset();
+        HiddenChanges.beginStage();
+        ItemWatch.beginStage();
+        ClosingTurn.beginStage();
     }
 
     public static void containerClicked(AbstractContainerMenu menu, int slotIndex, int button, ContainerInput input) {

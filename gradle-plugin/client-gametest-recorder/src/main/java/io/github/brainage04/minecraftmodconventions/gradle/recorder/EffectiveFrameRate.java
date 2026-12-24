@@ -29,8 +29,8 @@ final class EffectiveFrameRate {
 
     static List<String> mpdecimateCommand(String videoPath) {
         return List.of(
-                "ffmpeg", "-v", "error", "-i", videoPath,
-                "-vf", "mpdecimate", "-fps_mode", "vfr",
+                "ffmpeg", "-v", "error", "-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-i", videoPath,
+                "-vf", "hwdownload,format=nv12,format=yuv420p,mpdecimate", "-fps_mode", "vfr",
                 "-progress", "pipe:1", "-f", "null", "-"
         );
     }

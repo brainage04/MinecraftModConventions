@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -111,9 +112,9 @@ class RuntimeChecksTest {
 
     @Test
     void aStagesVerdictIsOneLineInTheRunsLogWhetherItPassedOrFailed() {
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass R6=pass R7=pass presses=3 R8=pass R9=pass R10=pass R13=pass R15=pass",
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass R6=pass R7=pass presses=3 R8=pass R9=pass R10=pass R13=pass R15=pass R20=pass R21=pass R22=pass",
                 RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict(null, null, null, null, 3)));
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL R6=FAIL R7=pass presses=0 R8=pass R9=pass R10=pass R13=pass R15=pass",
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL R6=FAIL R7=pass presses=0 R8=pass R9=pass R10=pass R13=pass R15=pass R20=pass R21=pass R22=pass",
                 RuntimeChecks.verdictLine(STAGE,
                         new StageChecks.Verdict("R1 FAIL", null, "R4 FAIL", "R6 FAIL", 0)));
     }
@@ -1398,19 +1399,29 @@ class RuntimeChecksTest {
     @Test
     void aChunkThatNeverArrivesIsAHoleInTheScene() {
         ChunkPos player = new ChunkPos(3, -4);
-        assertNull(FilmChunks.hole((x, z) -> true, player, 32));
+        assertNull(FilmChunks.hole((x, z) -> true, player, 32, false));
         for (ChunkPos missing : List.of(player, new ChunkPos(3, -20), new ChunkPos(3, 13),
                 new ChunkPos(3, -36), new ChunkPos(35, -4))) {
-            assertEquals(missing, FilmChunks.hole((x, z) -> x != missing.x() || z != missing.z(), player, 32));
+            assertEquals(missing, FilmChunks.hole((x, z) -> x != missing.x() || z != missing.z(), player, 32, false));
         }
-        assertNull(FilmChunks.hole((x, z) -> x != 35 || z != 28, player, 32), "outside the tracking circle");
+        assertNull(FilmChunks.hole((x, z) -> x != 35 || z != 28, player, 32, false), "outside the tracking circle");
+    }
+
+    @Test
+    void theWholeViewIncludesTheRingThatItsOutermostChunksNeed() {
+        ChunkPos player = new ChunkPos(0, 0);
+        FilmChunks.Loaded withoutTheRing = (x, z) -> ChunkTrackingView.isInViewDistance(0, 0, 12, x, z);
+        assertNull(FilmChunks.hole(withoutTheRing, player, 12, false));
+        assertNotNull(FilmChunks.hole(withoutTheRing, player, 12, true));
+        FilmChunks.Loaded sentByTheServer = (x, z) -> ChunkTrackingView.isWithinDistance(0, 0, 12, x, z, true);
+        assertNull(FilmChunks.hole(sentByTheServer, player, 12, true));
     }
 
     @Test
     void aCutOffPanelLineFailsItsStageNamingR8() {
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
         String line = "GPU NVIDIA GeForce GTX 1070/PCIe/SS…";
-        ClientGameTestRecordingHud.noteCutOff(line, 1);
+        ClientGameTestRecordingHud.noteCutOff(line, 1, 100);
 
         AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
 
@@ -1420,10 +1431,10 @@ class RuntimeChecksTest {
     @Test
     void aPanelLineWiderThanItsBoxFailsAndOneThatFitsPasses() {
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", 1);
+        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", 100, 100);
         RuntimeChecks.close(STAGE);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", Integer.MAX_VALUE);
+        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", 101, 100);
 
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
     }

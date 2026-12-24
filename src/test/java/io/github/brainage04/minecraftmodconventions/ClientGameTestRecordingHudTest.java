@@ -3,7 +3,9 @@ package io.github.brainage04.minecraftmodconventions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.function.ToIntFunction;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -17,14 +19,6 @@ class ClientGameTestRecordingHudTest {
     /** 1920x1080 at GUI scale 3, the overlay standard for every recording. */
     private static final int SHOWCASE_GUI_WIDTH = 640;
     private static final int SHOWCASE_GUI_HEIGHT = 360;
-    /** 854x480 at GUI scale 2, the diagnostic profile of an unrecorded client GameTest run. */
-    private static final int TEST_GUI_WIDTH = 427;
-    private static final int TEST_GUI_HEIGHT = 240;
-    /** The widest text the panel draws and the lines a diagnostic step fills it with. */
-    private static final int WIDEST_TEXT = 360;
-    private static final int SHOWCASE_LINES = 4;
-    private static final int DIAGNOSTIC_LINES = 10;
-
     /** The overlay's three lines in a panel about as wide as their text. */
     private static final int OVERLAY_WIDTH = 130;
     private static final int OVERLAY_HEIGHT = ClientGameTestRecordingHud.panelHeight(3);
@@ -67,16 +61,6 @@ class ClientGameTestRecordingHudTest {
     void theDetailBlockIsHeldToTheSameWordingRuleAsTheTitle() {
         assertThrows(IllegalArgumentException.class,
                 () -> ClientGameTestRecordingHud.showStep("a", "Rule on", "", "the rule was removed"));
-    }
-
-    @Test
-    void theCaptionPanelNeverReachesLeftOfTheMiddleOfTheScreen() {
-        for (int guiWidth : new int[] {SHOWCASE_GUI_WIDTH, TEST_GUI_WIDTH, 360, 800}) {
-            int panelLeft = guiWidth - ClientGameTestRecordingHud.panelWidth(ClientGameTestRecordingHud.maxTextWidth(guiWidth)) - 5;
-            assertTrue(panelLeft >= guiWidth / 2, "gui " + guiWidth + " panel left " + panelLeft);
-        }
-        assertEquals(307, ClientGameTestRecordingHud.maxTextWidth(SHOWCASE_GUI_WIDTH));
-        assertEquals(WIDEST_TEXT, ClientGameTestRecordingHud.maxTextWidth(2000));
     }
 
     @Test
@@ -161,13 +145,6 @@ class ClientGameTestRecordingHudTest {
     }
 
     @Test
-    void theOverlaySitsUnderTheCaptionPanelInTheTopRightByDefault() {
-        assertEquals(PerformanceOverlayPlacement.TOP_RIGHT, ClientGameTestRecordingHud.performanceOverlayPlacement());
-        // A title card holds at most a header, a title and a subtitle: 39 pixels from y 5, so the overlay starts at 46.
-        assertArrayEquals(new int[] {SHOWCASE_GUI_WIDTH - OVERLAY_WIDTH - 5, 46}, panel(PerformanceOverlayPlacement.TOP_RIGHT, false));
-    }
-
-    @Test
     void theOverlayFollowsTheCornerATestChooses() {
         RecordingTestContext context = new RecordingTestContext();
         int bottom = SHOWCASE_GUI_HEIGHT - OVERLAY_HEIGHT - 5;
@@ -177,14 +154,14 @@ class ClientGameTestRecordingHudTest {
         assertArrayEquals(new int[] {5, bottom}, panel(ClientGameTestRecordingHud.performanceOverlayPlacement(), false));
         assertArrayEquals(new int[] {SHOWCASE_GUI_WIDTH - OVERLAY_WIDTH - 5, bottom},
                 panel(PerformanceOverlayPlacement.BOTTOM_RIGHT, false));
-        assertArrayEquals(new int[] {5, ClientGameTestRecordingHud.BELOW_STOPWATCH}, panel(PerformanceOverlayPlacement.TOP_LEFT, false));
+        assertArrayEquals(new int[] {5, 5}, panel(PerformanceOverlayPlacement.TOP_LEFT, false));
 
         ClientGameTestRecorder.placePerformanceOverlay(context, PerformanceOverlayPlacement.HIDDEN);
         assertNull(panel(ClientGameTestRecordingHud.performanceOverlayPlacement(), false));
 
         // The next recording starts with the overlay back in its default place.
         ClientGameTestRecordingHud.clear();
-        assertEquals(PerformanceOverlayPlacement.TOP_RIGHT, ClientGameTestRecordingHud.performanceOverlayPlacement());
+        assertEquals(PerformanceOverlayPlacement.TOP_LEFT, ClientGameTestRecordingHud.performanceOverlayPlacement());
     }
 
     @Test
@@ -196,69 +173,27 @@ class ClientGameTestRecordingHudTest {
 
     @Test
     void aBottomRightOverlayStaysAboveTheKeysWithChatOpenOrClosed() {
-        int keysTop = SHOWCASE_GUI_HEIGHT - 5 - InputOverlay.panelHeight(InputOverlay.caps(InputOverlayLayoutTest.FONT_WIDTH));
+        int keysTop = SHOWCASE_GUI_HEIGHT - InputOverlay.SCREEN_MARGIN - Math.ceilDiv(FilmKeyboard.TOTAL_HEIGHT, 3);
         for (boolean chatOpen : new boolean[] {false, true}) {
             int[] position = ClientGameTestRecordingHud.performancePanel(true, PerformanceOverlayPlacement.BOTTOM_RIGHT,
-                    SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, ClientGameTestRecordingHud.NO_TABLE,
+                    SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM,
                     OVERLAY_WIDTH, OVERLAY_HEIGHT, chatOpen, keysTop);
             assertEquals(keysTop - 2, position[1] + OVERLAY_HEIGHT, "chat open " + chatOpen);
         }
     }
 
     @Test
-    void aTopLeftOverlaySitsUnderTheTablePanelWhenOneIsShowing() {
-        int tableLines = 5;
-        int tableBottom = 5 + ClientGameTestRecordingHud.panelHeight(tableLines);
-        int[] underTable = ClientGameTestRecordingHud.performancePanel(true, PerformanceOverlayPlacement.TOP_LEFT,
-                SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, tableBottom,
-                OVERLAY_WIDTH, OVERLAY_HEIGHT, false, SHOWCASE_GUI_HEIGHT);
-        assertArrayEquals(new int[] {5, tableBottom + 2}, underTable);
-        int[] topRight = ClientGameTestRecordingHud.performancePanel(true, PerformanceOverlayPlacement.TOP_RIGHT,
-                SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, tableBottom,
-                OVERLAY_WIDTH, OVERLAY_HEIGHT, false, SHOWCASE_GUI_HEIGHT);
-        assertArrayEquals(panel(PerformanceOverlayPlacement.TOP_RIGHT, false), topRight);
-    }
-
-    @Test
     void noOverlayIsDrawnOutsideARecording() {
         for (PerformanceOverlayPlacement placement : PerformanceOverlayPlacement.values()) {
             assertNull(ClientGameTestRecordingHud.performancePanel(false, placement, SHOWCASE_GUI_WIDTH,
-                    SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM, ClientGameTestRecordingHud.NO_TABLE,
+                    SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM,
                     OVERLAY_WIDTH, OVERLAY_HEIGHT, false, SHOWCASE_GUI_HEIGHT), placement.name());
         }
     }
 
     private static int[] panel(PerformanceOverlayPlacement placement, boolean chatOpen) {
         return ClientGameTestRecordingHud.performancePanel(true, placement, SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT,
-                SHOWCASE_CAPTION_BOTTOM, ClientGameTestRecordingHud.NO_TABLE, OVERLAY_WIDTH, OVERLAY_HEIGHT, chatOpen, SHOWCASE_GUI_HEIGHT);
-    }
-
-    @Test
-    void theCaptionPanelFitsA1920x1080RecordingAtScaleThree() {
-        assertTrue(ClientGameTestRecordingHud.fits(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, WIDEST_TEXT, SHOWCASE_LINES));
-        // Even a diagnostic step's log lines fit, so nothing is ever cut off in a recording.
-        assertTrue(ClientGameTestRecordingHud.fits(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, WIDEST_TEXT, DIAGNOSTIC_LINES));
-    }
-
-    @Test
-    void theCaptionPanelFitsAnUnscaledTestWindow() {
-        assertTrue(ClientGameTestRecordingHud.fits(TEST_GUI_WIDTH, TEST_GUI_HEIGHT, WIDEST_TEXT, DIAGNOSTIC_LINES));
-    }
-
-    @Test
-    void aNarrowerGuiWouldNotFitThePanel() {
-        // The panel is 368 pixels wide with a 5 pixel margin, so a GUI narrower than 373 cannot hold it.
-        assertFalse(ClientGameTestRecordingHud.fits(360, 270, WIDEST_TEXT, SHOWCASE_LINES));
-        // A GUI too short for the panel's lines.
-        assertFalse(ClientGameTestRecordingHud.fits(SHOWCASE_GUI_WIDTH, 60, WIDEST_TEXT, DIAGNOSTIC_LINES));
-    }
-
-    @Test
-    void thePanelGrowsWithItsTextAndLinesButStopsAtItsMaximumWidth() {
-        assertTrue(ClientGameTestRecordingHud.panelWidth(100) < ClientGameTestRecordingHud.panelWidth(300));
-        // Beyond the maximum the text is shortened with an ellipsis, so the panel stops at 360 plus padding.
-        assertTrue(ClientGameTestRecordingHud.panelWidth(1200) == ClientGameTestRecordingHud.panelWidth(WIDEST_TEXT));
-        assertTrue(ClientGameTestRecordingHud.panelHeight(6) > ClientGameTestRecordingHud.panelHeight(2));
+                SHOWCASE_CAPTION_BOTTOM, OVERLAY_WIDTH, OVERLAY_HEIGHT, chatOpen, SHOWCASE_GUI_HEIGHT);
     }
 
     @Test
@@ -376,5 +311,116 @@ class ClientGameTestRecordingHudTest {
     @Test
     void wrapKeepsAWordThatIsWiderThanTheWidthInsteadOfEmitingEmptyLines() {
         assertEquals(List.of("a"), ClientGameTestRecordingHud.wrap("a", CHAR_WIDTH - 1, 4, MONOSPACE_WIDTH));
+    }
+
+    /** The longest values of any film: DimensionStructureVariants, ProceduralDungeon's version style and a full heap. */
+    private static List<RecordingPerformanceStats.OverlayLine> longestLines(int mostWidth) {
+        List<RecordingPerformanceStats.OverlayLine> lines = new ArrayList<>(RecordingPerformanceStats.overlayLines(
+                OptionalInt.of(999), new ServerTickWindow.Reading(20.0, 99_999.0, 99_999.0, 99_999.0), false, 1L << 36, 1L << 36));
+        lines.addAll(new FilmVersion("DimensionStructureVariants", "10.12.14-beta.1+26.4-snapshot-2",
+                List.of("Fabric Loader 0.20.1", "Fabric API 0.170.0+26.4-snapshot-2"), "26.4-snapshot-2", "3.12.0")
+                .lines(GameFont.WIDTH, mostWidth));
+        return lines;
+    }
+
+    @Test
+    void everyNameAndValueKeepFourSpacesApartWithTheLongestValues() {
+        int leastGap = GameFont.WIDTH.applyAsInt("    ");
+        for (int guiWidth : new int[] {640, 427}) {
+            int mostWidth = ClientGameTestRecordingHud.maxTextWidth(guiWidth);
+            List<RecordingPerformanceStats.OverlayLine> lines = longestLines(mostWidth);
+            assertEquals(List.of("FPS", "TPS", "Minimum MSPT", "MSPT", "Maximum MSPT", "Heap", "Mod", "Modloader",
+                    "Minecraft Version"), lines.stream().map(line -> line.name()).filter(name -> !name.isEmpty()).toList());
+            int width = lines.stream().mapToInt(line -> line.width(GameFont.WIDTH)).max().orElseThrow();
+            assertTrue(width <= mostWidth, "a line is " + width + " wide of " + mostWidth);
+            for (RecordingPerformanceStats.OverlayLine line : lines) {
+                assertFalse(line.value().endsWith("\u2026"), line.text());
+                List<FixedNumbers.Part> parts = FixedNumbers.placed(line, width, GameFont.WIDTH);
+                int gap = parts.get(1).x() - GameFont.WIDTH.applyAsInt(line.name());
+                assertTrue(line.name().isEmpty() || gap >= leastGap, line.text() + " has a gap of " + gap);
+            }
+        }
+    }
+
+    @Test
+    void nothingAtTheTopOverlapsWithTheLongestTexts() {
+        for (int guiWidth : new int[] {640, 427, 854, 960, 1920}) {
+            int widest = FilmClock.mostPanelWidth(guiWidth);
+            int[] debug = {5, 5, widest, ClientGameTestRecordingHud.panelHeight(longestLines(widest - 8).size())};
+            int[] caption = {guiWidth - 5 - widest, 5, widest, ClientGameTestRecordingHud.panelHeight(12)};
+            for (int tableWidth : new int[] {60, widest, widest + 60}) {
+                int[] table = {5, ClientGameTestRecordingHud.tableTop(guiWidth, tableWidth, debug), tableWidth, 60};
+                int[] alone = {5, ClientGameTestRecordingHud.tableTop(guiWidth, tableWidth, null), tableWidth, 60};
+                String[] names = {"stopwatch", "caption", "debug", "table"};
+                assertEquals(debug[1] + debug[3] + 2, table[1]);
+                assertNull(ClientGameTestRecordingHud.overlapOf(names[0], FilmClock.rect(guiWidth), names[3], alone));
+                assertNull(ClientGameTestRecordingHud.firstOverlap(
+                        names, FilmClock.rect(guiWidth), caption, debug, tableWidth <= widest ? table : null));
+            }
+        }
+    }
+
+    @Test
+    void anOpenChatStaysBelowTheDebugPanelAndLeftOfTheKeyboard() {
+        int chatLines = 20;
+        int[] chat = {0, SHOWCASE_GUI_HEIGHT - 40 - 9 * chatLines, InputOverlay.chatColumnWidth(1.0, 1.0), 9 * chatLines};
+        int widest = FilmClock.mostPanelWidth(SHOWCASE_GUI_WIDTH);
+        int[] debug = {5, 5, widest, ClientGameTestRecordingHud.panelHeight(longestLines(widest - 8).size())};
+        int[][] keys = showcaseKeys();
+        assertNull(ClientGameTestRecordingHud.firstOverlap(new String[] {"chat", "debug", "keyboard", "mouse"},
+                chat, debug, keys[0], keys[1]));
+    }
+
+    private static int[][] showcaseKeys() {
+        int[][] video = InputOverlay.videoRects(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, 3, false);
+        return new int[][] {InputOverlay.guiRect(video[0], 3), InputOverlay.guiRect(video[1], 3)};
+    }
+
+    @Test
+    void aTableMayUseTheFreeSpaceBesideTheMouse() {
+        int[][] keys = showcaseKeys();
+        int[] table = {5, 200, keys[1][0] - 5, keys[0][1] - 200};
+        String[] names = {"table", "keyboard", "mouse"};
+        assertNull(ClientGameTestRecordingHud.firstOverlap(names, table, keys[0], keys[1]));
+        table[2]++;
+        assertTrue(ClientGameTestRecordingHud.firstOverlap(names, table, keys[0], keys[1]).contains("mouse"));
+        table[2]--;
+        table[3]++;
+        assertTrue(ClientGameTestRecordingHud.firstOverlap(names, table, keys[0], keys[1]).contains("keyboard"));
+    }
+
+    @Test
+    void anActionBarTextThatReachesTheKeyboardFails() {
+        int[] keyboard = showcaseKeys()[0];
+        String shortText = "Damage: 234";
+        String longText = "Arrows in the last second: 10, damage: 234";
+        assertNull(ClientGameTestRecordingHud.overlapOf("action bar", ClientGameTestRecordingHud.actionBarRect(
+                SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, GameFont.WIDTH.applyAsInt(shortText)), "keyboard", keyboard));
+        String fault = ClientGameTestRecordingHud.overlapOf("action bar", ClientGameTestRecordingHud.actionBarRect(
+                SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, GameFont.WIDTH.applyAsInt(longText)), "keyboard", keyboard);
+        assertTrue(fault.startsWith("R7 FAIL"), fault);
+    }
+
+    @Test
+    void aTypedLineThatRunsUnderTheKeyboardFails() {
+        int[] keyboard = showcaseKeys()[0];
+        int fits = keyboard[0] - 4;
+        assertNull(ClientGameTestRecordingHud.overlapOf(
+                "typed line", ClientGameTestRecordingHud.typedLineRect(SHOWCASE_GUI_HEIGHT, fits), "keyboard", keyboard));
+        String fault = ClientGameTestRecordingHud.overlapOf(
+                "typed line", ClientGameTestRecordingHud.typedLineRect(SHOWCASE_GUI_HEIGHT, fits + 1), "keyboard", keyboard);
+        assertTrue(fault.startsWith("R7 FAIL"), fault);
+    }
+
+    @Test
+    void theCaptionMovesBelowTheEffectIconsOnlyWhileTheyAreDrawn() {
+        EffectIcons.takeCaptionTop();
+        assertEquals(5, EffectIcons.takeCaptionTop());
+        EffectIcons.drawnAt(1);
+        assertEquals(30, EffectIcons.takeCaptionTop());
+        EffectIcons.drawnAt(27);
+        EffectIcons.drawnAt(1);
+        assertEquals(56, EffectIcons.takeCaptionTop());
+        assertEquals(5, EffectIcons.takeCaptionTop());
     }
 }

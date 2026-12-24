@@ -69,26 +69,11 @@ class InputOverlayTest {
     }
 
     @Test
-    void aCapDrawnLitInAFrameCountsThatFrameAndADarkCapDoesNot() {
-        int[] counts = new int[3];
-
-        InputOverlay.countLitFrames(counts, new float[] {0.0F, 0.4F, 1.0F}, 3);
-        InputOverlay.countLitFrames(counts, new float[] {0.0F, 0.0F, 0.2F}, 3);
-
-        assertEquals(0, counts[0]);
-        assertEquals(1, counts[1]);
-        assertEquals(2, counts[2]);
-    }
-
-    @Test
-    void aCapsLitFramesAreLookedUpByItsId() {
-        java.util.List<InputOverlay.Cap> caps = InputOverlay.caps(text -> 6);
-        int[] counts = new int[caps.size()];
-        int attack = InputOverlay.capIndex(caps, "attack");
-        counts[attack] = 3;
-
-        assertEquals(3, InputOverlay.litFramesOf(caps, counts, "attack"));
-        assertEquals(0, InputOverlay.litFramesOf(caps, counts, "use"));
-        assertEquals(0, InputOverlay.litFramesOf(caps, counts, "no such cap"));
+    void aKeyOfTheGameCausesAChangeOnlyOnAScreen() {
+        assertFalse(InputOverlay.causesChanges(W, false, false, true, true));
+        assertTrue(InputOverlay.causesChanges(W, false, false, true, false));
+        assertTrue(InputOverlay.causesChanges(W, true, false, true, true));
+        assertTrue(InputOverlay.causesChanges(W, true, true, true, true));
+        assertFalse(InputOverlay.causesChanges(W, true, true, false, true));
     }
 }

@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class FilmProfileTest {
     private static final List<String> REQUIRED = List.of("fov", "fovEffectScale", "bobView", "damageTiltStrength",
             "screenEffectScale", "darknessEffectScale", "cameraType", "guiScale", "renderDistance", "particles",
-            "notificationDisplayTime", "hideGui");
+            "notificationDisplayTime", "hideGui", "showSubtitles");
 
     @Test
     void theProfileHoldsTheFramingAndTheOverlaySettingsByName() {
@@ -47,7 +47,7 @@ class FilmProfileTest {
     void theSettingsTheOptionsFileAlreadyWritesAreHeldFromLaunchNotRestatedHere() {
         for (FilmProfile setting : List.of(FilmProfile.GUI_SCALE, FilmProfile.RENDER_DISTANCE, FilmProfile.PARTICLES,
                 FilmProfile.CHUNK_SECTION_FADE_IN_TIME, FilmProfile.ENTITY_DISTANCE_SCALING, FilmProfile.CLOUD_STATUS,
-                FilmProfile.ATTACK_INDICATOR)) {
+                FilmProfile.SHOW_SUBTITLES, FilmProfile.ATTACK_INDICATOR)) {
             assertTrue(setting.heldFromLaunch(), setting.id());
         }
     }

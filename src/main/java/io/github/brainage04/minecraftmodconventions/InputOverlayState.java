@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -12,6 +13,7 @@ public final class InputOverlayState {
     static final int MAX_UNDRAWN_EVENTS = 64;
 
     private final Set<String> down = new HashSet<>();
+    private final Map<String, Long> lastPresses = new HashMap<>();
     private final Map<String, Deque<Long>> clicks = new HashMap<>();
     private final Map<String, Deque<Boolean>> undrawn = new HashMap<>();
 
@@ -19,6 +21,7 @@ public final class InputOverlayState {
         if (down.add(id)) {
             Deque<Long> times = clicks.computeIfAbsent(id, key -> new ArrayDeque<>());
             times.addLast(nowMillis);
+            lastPresses.put(id, nowMillis);
             expireClicks(times, nowMillis);
             drawLater(id, true);
         }
@@ -32,6 +35,36 @@ public final class InputOverlayState {
 
     public boolean isDown(String id) {
         return down.contains(id);
+    }
+
+    private final Set<String> typed = new HashSet<>();
+    private long typedAt = Long.MIN_VALUE;
+
+    void typed(List<String> keys, long nowMillis) {
+        boolean entered = typedAt == nowMillis;
+        typed.clear();
+        typedAt = nowMillis;
+        if (!entered) {
+            typed.addAll(keys);
+        }
+    }
+
+    boolean typedWithin(String id, long nowMillis, long millis) {
+        return typed.contains(id) && nowMillis - typedAt < millis;
+    }
+
+    void scrolled(String id, long nowMillis) {
+        lastPresses.put(id, nowMillis);
+    }
+
+    /** A key other than a move or a hit shows while it is down, and long enough to read after a short press. */
+    boolean shows(String id, long now) {
+        return isDown(id) || pressedWithin(id, now, InputOverlay.READABLE_MILLIS);
+    }
+
+    boolean pressedWithin(String id, long nowMillis, long millis) {
+        Long pressed = lastPresses.get(id);
+        return pressed != null && nowMillis - pressed < millis;
     }
 
     public static final class Frame {
@@ -130,6 +163,13 @@ public final class InputOverlayState {
         cursorMoved = false;
     }
 
+    /** Shows the cursor on the open screen before it moves, so that a film also has it at rest. False when it already shows. */
+    public boolean showCursor() {
+        boolean hidden = !cursorMoved;
+        cursorMoved = true;
+        return hidden;
+    }
+
     public boolean cursorPointing(Object screen, double x, double y) {
         if (screen == null) {
             cursorScreen = null;
@@ -145,6 +185,9 @@ public final class InputOverlayState {
     }
 
     public void clear() {
+        lastPresses.clear();
+        typed.clear();
+        typedAt = Long.MIN_VALUE;
         down.clear();
         clicks.clear();
         undrawn.clear();

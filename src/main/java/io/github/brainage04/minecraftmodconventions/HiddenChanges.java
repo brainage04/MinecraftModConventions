@@ -1,0 +1,303 @@
+package io.github.brainage04.minecraftmodconventions;
+
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyboardHandler;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
+import net.minecraft.client.OptionInstance;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
+import net.minecraft.server.level.ServerPlayer;
+import org.jspecify.annotations.Nullable;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Queue;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.stream.Stream;
+
+/**
+ * R20: a setting changes, or a command replies, only right after an input that the picture shows. What a task of the
+ * film script does itself fails at any time. One exception: a film has one client, so a second player's command is
+ * shown by a chat line {@code <name> /command} that the picture shows before the command runs.
+ */
+public final class HiddenChanges {
+    static final String COMMAND_REPLY = "command reply";
+    /** How long after its input a change may come. */
+    static final int CAUSE_TICKS = 20;
+    private static final int NEVER = -CAUSE_TICKS - 1;
+
+    // TestServerContext.runOnServer and ClientGameTestContext.runOnClient run their task in it (fabric-client-gametest-api-v1 5.1.0).
+    private static final String SCRIPT_TASK_CLASS = "net.fabricmc.fabric.impl.client.gametest.threading.ThreadingImpl";
+    private static final String SCRIPT_TASK_METHOD = "runTaskOnThisThread";
+    private static final StackWalker STACK = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
+    private static final Queue<String> FOUND = new ConcurrentLinkedQueue<>();
+    private static final Set<String> ALLOWED_IN_STAGE = ConcurrentHashMap.newKeySet();
+    private static final Set<String> ALLOWED_IN_TAKE = ConcurrentHashMap.newKeySet();
+    private static volatile int lastInput = NEVER;
+    private static Map<Path, SavedFile> files = Map.of();
+    /** The commands that the script sent for the player without typing them. */
+    private static final Queue<String> UNTYPED_COMMANDS = new ConcurrentLinkedQueue<>();
+    /** The chat lines that no command sent the filming player in this stage, until the picture shows them. */
+    private static final Queue<String> SENT_LINES = new ConcurrentLinkedQueue<>();
+    private static final Queue<String> SHOWN_LINES = new ConcurrentLinkedQueue<>();
+    private static @Nullable UUID commandSender;
+    private static boolean commandHidden;
+    private static boolean commandShownInChat;
+
+    private HiddenChanges() {
+    }
+
+    private record SavedFile(FileTime modified, long size, int contents) {
+        boolean sameStamp(BasicFileAttributes now) {
+            return modified.equals(now.lastModifiedTime()) && size == now.size();
+        }
+    }
+
+    static void beginFilm() {
+        ALLOWED_IN_TAKE.clear();
+        beginStage(Map.of());
+    }
+
+    static void beginStage() {
+        beginStage(readFiles(FabricLoader.getInstance().getConfigDir(), Map.of()));
+    }
+
+    private static synchronized void beginStage(Map<Path, SavedFile> before) {
+        FOUND.clear();
+        UNTYPED_COMMANDS.clear();
+        SENT_LINES.clear();
+        SHOWN_LINES.clear();
+        lastInput = NEVER;
+        ALLOWED_IN_STAGE.clear();
+        files = before;
+    }
+
+    static void allow(String name, boolean forTake) {
+        (forTake ? ALLOWED_IN_TAKE : ALLOWED_IN_STAGE).add(name);
+    }
+
+    /** The viewer saw a key, a click on a screen or a sent command. */
+    static void visibleInput() {
+        lastInput = RuntimeChecks.clientTicks();
+    }
+
+    /** Whether a task of the script runs here, other than one that sends the game a key or a click. */
+    private static boolean isScripted() {
+        return STACK.walk(frames -> frames
+                .filter(frame -> isInput(frame.getDeclaringClass()) || isScriptTask(frame))
+                .findFirst().filter(HiddenChanges::isScriptTask).isPresent());
+    }
+
+    private static boolean isInput(Class<?> type) {
+        return type == KeyboardHandler.class || type == MouseHandler.class;
+    }
+
+    private static boolean isScriptTask(StackWalker.StackFrame frame) {
+        return frame.getClassName().equals(SCRIPT_TASK_CLASS) && frame.getMethodName().equals(SCRIPT_TASK_METHOD);
+    }
+
+    private static void changed(String name, String what, boolean byScript) {
+        if (byScript) {
+            found(name, what + " by the script itself");
+        } else if (RuntimeChecks.clientTicks() - lastInput > CAUSE_TICKS) {
+            found(name, what + " without a visible input in the " + CAUSE_TICKS + " ticks before it");
+        }
+    }
+
+    private static void found(String name, String what) {
+        if (RuntimeChecks.isStageOpen() && !ALLOWED_IN_STAGE.contains(name) && !ALLOWED_IN_TAKE.contains(name)) {
+            FOUND.add(what + ". Do it with a key, a click or a typed command that the picture shows, or allow it with"
+                    + " ClientGameTestStages.allowHiddenChange(context, \"" + name + "\", \"<reason>\")");
+        }
+    }
+
+    /** The game got a key that has no place on the film's keyboard. */
+    static void unseenKey(String key) {
+        found(key, "the film's keyboard has no key " + key + ", so the viewer cannot see it");
+    }
+
+    public static void gameRule(String rule, Object before, Object after) {
+        if (RuntimeChecks.isStageOpen() && !before.equals(after) && !commandShownInChat) {
+            changed("gamerule " + rule, "the gamerule " + rule + " went from " + before + " to " + after,
+                    commandHidden || isScripted());
+        }
+    }
+
+    public static void option(OptionInstance<?> option, String caption, Object before, Object after) {
+        // R6 holds the options of the film profile.
+        if (!RuntimeChecks.isStageOpen() || Objects.equals(before, after) || FilmProfileOptions.holds(Minecraft.getInstance().options, option)) {
+            return;
+        }
+        changed("option " + caption, "the client setting " + caption + " went from " + before + " to " + after,
+                isScripted());
+    }
+
+    /** Client thread. */
+    public static void commandSent(String command) {
+        if (RuntimeChecks.isStageOpen() && isScripted()) {
+            UNTYPED_COMMANDS.add(command);
+        }
+    }
+
+    /** Server thread. A command of the console has no sender. */
+    public static void commandStarted(@Nullable ServerPlayer sender, String command) {
+        if (sender == null || RuntimeChecks.isFilmingPlayer(sender.getUUID())) {
+            commandStarted(sender == null ? null : sender.getUUID(), command);
+        } else {
+            secondPlayerCommandStarted(sender.getUUID(), sender.getScoreboardName(), command);
+        }
+    }
+
+    static void secondPlayerCommandStarted(UUID sender, String name, String command) {
+        commandSender = sender;
+        commandHidden = true;
+        String line = "<" + name + "> /" + command;
+        commandShownInChat = SHOWN_LINES.remove(line);
+        if (commandShownInChat) {
+            noteFileChanges();
+        } else if (RuntimeChecks.isStageOpen()) {
+            FOUND.add(name + " ran /" + command + " before the picture showed the chat line \"" + line
+                    + "\". Send the line, wait until the chat shows it, and then run the command");
+        }
+    }
+
+    /** Server thread. A chat line that no command sent. */
+    public static void chatLine(UUID recipient, String text) {
+        if (RuntimeChecks.isStageOpen() && RuntimeChecks.isFilmingPlayer(recipient)) {
+            SENT_LINES.add(text);
+        }
+    }
+
+    static boolean awaitsChatLine() {
+        return !SENT_LINES.isEmpty();
+    }
+
+    /** The messages whose every line lies between these indexes, where each entry of {@code lines} is a line's message. */
+    static <T> List<T> wholeMessages(List<T> lines, int from, int to) {
+        List<T> whole = new ArrayList<>();
+        int start = from;
+        while (start < to) {
+            T message = lines.get(start);
+            int end = start + 1;
+            while (end < lines.size() && lines.get(end) == message) {
+                end++;
+            }
+            if (end <= to && (start == 0 || lines.get(start - 1) != message)) {
+                whole.add(message);
+            }
+            start = end;
+        }
+        return whole;
+    }
+
+    /** Client thread. The picture shows this whole message. */
+    public static void chatDrawn(List<GuiMessage.Line> lines, int offset) {
+        if (awaitsChatLine()) {
+            int end = Math.min(lines.size(), offset + ClientGameTestCommands.shownChatLines(Minecraft.getInstance()));
+            wholeMessages(lines.stream().map(GuiMessage.Line::parent).toList(), offset, end)
+                    .forEach(message -> chatShown(message.content().getString()));
+        }
+    }
+
+    static void chatShown(String text) {
+        if (SENT_LINES.remove(text)) {
+            SHOWN_LINES.add(text);
+        }
+    }
+
+    static void commandStarted(@Nullable UUID sender, String command) {
+        commandSender = sender;
+        commandHidden = isScripted() || sender == null || RuntimeChecks.isFilmingPlayer(sender) && UNTYPED_COMMANDS.remove(command);
+    }
+
+    /** Server thread. */
+    public static void commandEnded() {
+        if (commandShownInChat) {
+            takeFiles();
+        }
+        commandSender = null;
+        commandHidden = false;
+        commandShownInChat = false;
+    }
+
+    /** Server thread. Another player's command may send the filming player a message of its own accord. */
+    public static void commandReplied(UUID recipient, String text) {
+        if (RuntimeChecks.isFilmingPlayer(recipient) && (commandSender == null || commandSender.equals(recipient))) {
+            changed(COMMAND_REPLY, "the chat shows the command reply \"" + text + "\"", commandHidden);
+        }
+    }
+
+    /** Hands what the server and the client found to the open stage. */
+    static void collect() {
+        noteFileChanges();
+        for (String found = FOUND.poll(); found != null; found = FOUND.poll()) {
+            RecordingFaults.note(RecordingFaults.Rule.R20, found);
+        }
+    }
+
+    private static synchronized void noteFileChanges() {
+        if (!RuntimeChecks.isStageOpen()) {
+            return;
+        }
+        Path directory = FabricLoader.getInstance().getConfigDir();
+        Map<Path, SavedFile> before = files;
+        takeFiles();
+        for (Path file : changedFiles(before, files)) {
+            String name = "config " + directory.relativize(file).toString().replace('\\', '/');
+            changed(name, "a mod setting changed in " + name, false);
+        }
+    }
+
+    private static synchronized void takeFiles() {
+        files = readFiles(FabricLoader.getInstance().getConfigDir(), files);
+    }
+
+    private static List<Path> changedFiles(Map<Path, SavedFile> before, Map<Path, SavedFile> now) {
+        return Stream.concat(before.keySet().stream(), now.keySet().stream()).distinct().filter(file -> {
+            SavedFile old = before.get(file);
+            SavedFile current = now.get(file);
+            return old == null || current == null || old.contents() != current.contents();
+        }).sorted().toList();
+    }
+
+    /** Reads only the files whose time or size differs from {@code before}. */
+    private static Map<Path, SavedFile> readFiles(Path directory, Map<Path, SavedFile> before) {
+        if (!Files.isDirectory(directory)) {
+            return Map.of();
+        }
+        Map<Path, SavedFile> found = new HashMap<>();
+        try (Stream<Path> paths = Files.walk(directory)) {
+            for (Path path : (Iterable<Path>) paths::iterator) {
+                try {
+                    BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
+                    if (attributes.isRegularFile()) {
+                        SavedFile old = before.get(path);
+                        found.put(path, old != null && old.sameStamp(attributes) ? old : new SavedFile(
+                                attributes.lastModifiedTime(), attributes.size(), Arrays.hashCode(Files.readAllBytes(path))));
+                    }
+                } catch (NoSuchFileException replaced) {
+                    // A mod saves by replacing its file, so a temporary file can be gone by now.
+                    continue;
+                }
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+        return found;
+    }
+}

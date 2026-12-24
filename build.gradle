@@ -46,6 +46,10 @@ dependencies {
 }
 
 processResources {
+	from("scripts/film_clock.json") {
+		into "assets/minecraftmodconventions"
+	}
+
 	inputs.property "mod_id", project.properties.mod_id
 	inputs.property "mod_version", project.version
 	inputs.property "mod_name", project.properties.mod_name
@@ -150,7 +154,9 @@ test {
 	systemProperty "fabric.side", "client"
 	// InputOverlayFlipbookGeometryTest and ShowcaseKeystrokesParityTest read these files directly, so editing them must rerun the tests.
 	inputs.file("scripts/flipbook.py")
+	inputs.file("scripts/film_clock.py")
 	inputs.file("scripts/verify_recording.py")
+	inputs.file("scripts/film_checks.py")
 	inputs.file("scripts/delta_film.py")
 	inputs.file("gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/ClientGameTestOptions.java")
 }
@@ -172,22 +178,30 @@ tasks.register('uiChecksFixture', Exec) {
 }
 
 // The mixins of the recording view apply only in a recording run, so the repo's own tests cannot reach them.
-// This runs the fixture client GameTest as a plain client and as a recording, which fail when a mixin is gone.
-// It needs xvfb-run, ffmpeg and a GL driver, so the build workflow runs it as its own job, not under check.
-tasks.register('recordingViewFixture', Exec) {
-    group = 'verification'
-    description = 'Runs test-fixtures/recording-view as a plain client and as a recording (needs xvfb-run and ffmpeg).'
-    dependsOn 'jar', ':gradle-plugin:client-gametest-recorder:jar', ':gradle-plugin:production-gametests:jar'
-    workingDir = file('test-fixtures/recording-view')
-    inputs.dir('test-fixtures/recording-view/src')
-    inputs.files('test-fixtures/recording-view/build.gradle', 'test-fixtures/recording-view/settings.gradle',
-            'test-fixtures/recording-view/gradle.properties')
-    inputs.files(tasks.named('jar'))
-    inputs.dir('gradle-plugin/client-gametest-recorder/src')
-    inputs.dir('gradle-plugin/production-gametests/src')
-    inputs.files('gradle-plugin/client-gametest-recorder/build.gradle', 'gradle-plugin/production-gametests/build.gradle', 'gradle/plugin-component.gradle', 'gradle/central-without-loaders.gradle', 'gradle.properties', 'settings.gradle')
-    outputs.file(layout.buildDirectory.file('recording-view-fixture.ok'))
-    environment 'EXPECTED_RECORDING_VIEW', 'false'
-    commandLine 'bash', '-c', "xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --no-daemon --console=plain runClientGameTest && EXPECTED_RECORDING_VIEW=true ./gradlew --no-daemon --console=plain recordClientGameTest"
-    doLast { layout.buildDirectory.file('recording-view-fixture.ok').get().asFile.text = 'ok\n' }
+// These run the fixture client GameTest as a plain client and as a recording, which fail when a mixin is gone.
+// GitHub's machines have no graphics card, so the build workflow runs only the plain client.
+[
+        recordingViewFixture: [recording: false, description: 'Runs test-fixtures/recording-view as a plain client (needs xvfb-run).',
+                command: "xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --no-daemon --console=plain runClientGameTest"],
+        recordingFixture: [recording: true, description: 'Records test-fixtures/recording-view (needs ffmpeg and an NVIDIA card).',
+                command: './gradlew --no-daemon --console=plain recordClientGameTest'],
+].each { name, fixture ->
+    tasks.register(name, Exec) {
+        group = 'verification'
+        description = fixture.description
+        dependsOn 'jar', ':gradle-plugin:client-gametest-recorder:jar', ':gradle-plugin:production-gametests:jar'
+        workingDir = file('test-fixtures/recording-view')
+        inputs.dir('test-fixtures/recording-view/src')
+        inputs.files('test-fixtures/recording-view/build.gradle', 'test-fixtures/recording-view/settings.gradle',
+                'test-fixtures/recording-view/gradle.properties')
+        inputs.files(tasks.named('jar'))
+        inputs.dir('gradle-plugin/client-gametest-recorder/src')
+        inputs.dir('gradle-plugin/production-gametests/src')
+        inputs.files('gradle-plugin/client-gametest-recorder/build.gradle', 'gradle-plugin/production-gametests/build.gradle', 'gradle/plugin-component.gradle', 'gradle/central-without-loaders.gradle', 'gradle.properties', 'settings.gradle')
+        def marker = layout.buildDirectory.file("${name}.ok")
+        outputs.file(marker)
+        environment 'EXPECTED_RECORDING_VIEW', fixture.recording
+        commandLine 'bash', '-c', fixture.command
+        doLast { marker.get().asFile.text = 'ok\n' }
+    }
 }

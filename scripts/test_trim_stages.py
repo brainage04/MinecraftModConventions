@@ -14,7 +14,9 @@ from fractions import Fraction
 from unittest import mock
 
 import film_clock
+import flipbook
 import trim_stages
+from device_under_test import frame_count, spoil_last_packet
 
 START_MS = 1_000_000
 WIDTH, HEIGHT = 640, 360
@@ -89,6 +91,12 @@ def make_video(path, fps, audio_seconds=0, static=False, audio_source=None, audi
     subprocess.run(command + [str(path)], check=True)
 
 
+def planned_frames_shifted(first_by, last_by):
+    """A `trim_stages.selection` that keeps other source frames than the plan names."""
+    original = trim_stages.selection
+    return lambda clips: original([[*clip[:3], clip[3] + first_by, clip[4] + last_by, *clip[5:]] for clip in clips])
+
+
 def frame_at_or_after(seconds, fps):
     return math.ceil(seconds * fps - 1e-6)
 
@@ -124,9 +132,7 @@ class Fixture:
         self.fps = fps
         self.video = self.dir / "film.mp4"
         make_video(self.video, fps, audio_seconds, static, audio_source, audio_offset_s)
-        self.count = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
-                                         "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(self.video)],
-                                        check=True, capture_output=True, text=True).stdout.strip())
+        self.count = frame_count(self.video)
         self.stages = stages if stages is not None else [("a", STAGE_START_S, STAGE_END_S, False)]
         self.captions = captions if captions is not None else [(1, PUSH_S, "a")]
         self.events = self.dir / "film.events.jsonl"
@@ -134,7 +140,7 @@ class Fixture:
         self.record = self.dir / "film.captions.bin"
         self.write_record(record_of(self.count, shown if shown is not None else [(frame_at_or_after(PUSH_S, fps), 1)]))
         self.meta = self.dir / "film.json"
-        meta = {"events": str(self.events), "boundaries": {"selectedStartEpochSeconds": START_MS / 1000}}
+        meta = {"events": str(self.events), "gpu": {"active": True}, "videoEncoder": "h264_nvenc", "fps": "60", "boundaries": {"selectedStartEpochSeconds": START_MS / 1000}}
         if key_record:
             meta["frameCaptions"] = str(self.record)
         self.meta.write_text(json.dumps(meta))
@@ -176,10 +182,10 @@ class Fixture:
     def write_record(self, ids, **bad):
         self.record.write_bytes(record_bytes(ids, **bad))
 
-    def trim(self):
+    def trim(self, *options):
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             status = trim_stages.main(["trim_stages.py", str(self.log), str(self.video), str(self.cut),
-                                       str(self.meta)])
+                                       str(self.meta), *options])
         return status, printed.getvalue()
 
     def cut_frame_is(self, cut_index, index):
@@ -219,12 +225,13 @@ class StopwatchTest(unittest.TestCase):
                           tick_from_s=0.5, static=True)
         status, printed = fixture.trim()
         self.assertEqual(0, status, printed)
+        self.assertEqual(film_clock.video_height_and_rate(fixture.video), film_clock.video_height_and_rate(fixture.cut))
         margin = film_clock.CLOCK_MARGIN
         for frame in (0, fixture.held_frames()[0] + 5):
             width, height, picture = film_clock.clock_picture(film_clock.clock_text(Fraction(frame, 30)), 1)
             shown = subprocess.run(
                 ["ffmpeg", "-v", "error", "-i", str(fixture.cut), "-vf",
-                 f"select=eq(n\\,{frame}),crop={width}:{height}:{margin}:{margin}", "-frames:v", "1",
+                 f"select=eq(n\\,{frame}),crop={width}:{height}:(iw-ow)/2:{margin}", "-frames:v", "1",
                  "-f", "rawvideo", "-pix_fmt", "gray", "-"], check=True, capture_output=True).stdout
             for pixel in range(width * height):
                 if picture[pixel * 4:pixel * 4 + 4] == film_clock.CLOCK_COLOUR:
@@ -387,12 +394,7 @@ class ClipEndTest(unittest.TestCase):
 class CutIsCheckedAgainstTheRecordTest(unittest.TestCase):
     def test_a_cut_that_opens_one_frame_early_fails_r5_naming_the_stage_and_frame_counts(self):
         fixture = Fixture(self, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
-        original = trim_stages.cut_clip
-
-        def starts_one_frame_early(video, begin, finish, part):
-            original(video, begin - 1 / fixture.fps, finish, part)
-
-        with mock.patch.object(trim_stages, "cut_clip", starts_one_frame_early):
+        with mock.patch.object(trim_stages, "selection", planned_frames_shifted(-1, 0)):
             status, printed = fixture.trim()
 
         self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
@@ -400,12 +402,7 @@ class CutIsCheckedAgainstTheRecordTest(unittest.TestCase):
 
     def test_a_cut_shifted_one_source_frame_earlier_at_both_ends_fails_r5_although_it_holds_the_same_number_of_frames(self):
         fixture = Fixture(self, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
-        original = trim_stages.cut_clip
-
-        def one_frame_earlier(video, begin, finish, part):
-            original(video, begin - 1 / fixture.fps, finish - 1 / fixture.fps, part)
-
-        with mock.patch.object(trim_stages, "cut_clip", one_frame_earlier):
+        with mock.patch.object(trim_stages, "selection", planned_frames_shifted(-1, -1)):
             status, printed = fixture.trim()
 
         self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
@@ -415,12 +412,7 @@ class CutIsCheckedAgainstTheRecordTest(unittest.TestCase):
 
     def test_a_cut_shifted_one_frame_earlier_at_both_ends_fails_r5_even_when_every_frame_looks_the_same(self):
         fixture = Fixture(self, static=True, shown=[(frame_at_or_after(PUSH_S, 30) + 3, 1)])
-        original = trim_stages.cut_clip
-
-        def one_frame_earlier(video, begin, finish, part):
-            original(video, begin - 1 / fixture.fps, finish - 1 / fixture.fps, part)
-
-        with mock.patch.object(trim_stages, "cut_clip", one_frame_earlier):
+        with mock.patch.object(trim_stages, "selection", planned_frames_shifted(-1, -1)):
             status, printed = fixture.trim()
 
         self.assertEqual(status, trim_stages.RULE_FAILURE_STATUS, printed)
@@ -452,6 +444,40 @@ class CutIsCheckedAgainstTheRecordTest(unittest.TestCase):
         self.assertEqual(status, 0, printed)
 
 
+class FlipbookFromTheSameDecodeTest(unittest.TestCase):
+    @staticmethod
+    def number_ticks(fixture):
+        """The flipbook names ticks by number."""
+        lines = [json.loads(line) for line in fixture.events.read_text().splitlines()]
+        for number, line in enumerate(lines):
+            if line["event"] == "tick":
+                line |= {"tick": number, "client_tick": number}
+        fixture.events.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+    def test_the_trim_writes_the_files_flipbook_writes_on_its_own_and_cuts_the_same_film(self):
+        fixture = Fixture(self, stages=[("a", 1.0, 2.5, False), ("b", 3.5, 5.0, False)],
+                          captions=[(1, 1.005, "a"), (2, 3.505, "b")], shown=[(31, 1), (106, 2)], tick_from_s=0.5)
+        self.number_ticks(fixture)
+        together, alone = fixture.dir / "together", fixture.dir / "alone"
+        status, printed = fixture.trim("--flipbook", str(together))
+        self.assertEqual(0, status, printed)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, flipbook.main([str(fixture.video), str(fixture.events), str(fixture.meta), "--no-sheets",
+                                               "--out", str(alone)]))
+        names = sorted(str(path.relative_to(alone)) for path in alone.rglob("*") if path.is_file())
+        self.assertIn(flipbook.FRAMES_FILE, names)
+        for name in names:
+            self.assertEqual((alone / name).read_bytes(), (together / name).read_bytes(), name)
+        self.assertEqual([48, 48], fixture.held_frames())
+
+    def test_a_still_film_fails_r3_in_the_trim(self):
+        fixture = Fixture(self, static=True)
+        self.number_ticks(fixture)
+        status, printed = fixture.trim("--flipbook", str(fixture.dir / "checks"))
+        self.assertEqual(trim_stages.RULE_FAILURE_STATUS, status)
+        self.assertRegex(printed, r"R3 FAIL stage a: frames \d+-\d+ identical")
+
+
 class FailsClosedTest(unittest.TestCase):
     def refused(self, fixture):
         with self.assertRaises(SystemExit) as raised:
@@ -475,6 +501,13 @@ class FailsClosedTest(unittest.TestCase):
         fixture = Fixture(self, tick_from_s=9.0, tick_until_s=8.0)
 
         self.assertIn("R5 not evaluated", self.refused(fixture))
+
+    def test_a_packet_without_a_picture_outside_every_stage_refuses_the_trim(self):
+        fixture = Fixture(self)
+        spoil_last_packet(fixture.video)
+        self.assertEqual(fixture.count - 1, frame_count(fixture.video))
+
+        self.assertIn(f"has {fixture.count - 1} frames but ffprobe lists {fixture.count} packets", self.refused(fixture))
 
     def test_an_event_log_with_no_manifest_line_refuses_the_trim(self):
         fixture = Fixture(self)
@@ -542,6 +575,14 @@ class FailsClosedTest(unittest.TestCase):
         fixture.write_record([0] * (fixture.count - 1))
 
         self.assertIn("R5 not evaluated", self.refused(fixture))
+
+    def test_a_take_without_a_card_or_below_60_fps_is_refused_before_the_cut(self):
+        for change in ({"gpu": {"active": False}}, {"videoEncoder": "libx264"}, {"fps": "30"}):
+            fixture = Fixture(self)
+            fixture.meta.write_text(json.dumps(json.loads(fixture.meta.read_text()) | change))
+            with self.assertRaisesRegex(SystemExit, "R23 FAIL"):
+                fixture.trim()
+            self.assertFalse(fixture.cut.exists())
 
     def test_the_record_beside_the_metadata_is_used_when_the_metadata_names_none(self):
         fixture = Fixture(self, key_record=False, shown=[(frame_at_or_after(PUSH_S, 30) + 1, 1)])
@@ -882,8 +923,8 @@ class ClipJoinTimingTest(unittest.TestCase):
                               "default=nw=1:nk=1", str(fixture.cut)], check=True, capture_output=True, text=True).stdout
         self.assertEqual(tag.strip(), comment)
         stages = json.loads(fixture.cut.with_suffix(".stages.json").read_text())
-        self.assertEqual(trim_stages.frame_count(fixture.cut), stages[-1]["endFrameExclusive"])
-        self.assertLess(trim_stages.frame_count(fixture.cut), fixture.count)
+        self.assertEqual(frame_count(fixture.cut), stages[-1]["endFrameExclusive"])
+        self.assertLess(frame_count(fixture.cut), fixture.count)
         self.assertIsNotNone(trim_stages.audio_stream_info(fixture.cut))
 
 

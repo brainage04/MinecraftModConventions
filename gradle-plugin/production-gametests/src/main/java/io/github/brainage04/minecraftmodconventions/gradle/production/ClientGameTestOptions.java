@@ -23,7 +23,6 @@ public final class ClientGameTestOptions {
     public static final String CAPTURE_FPS_ENV = "GTR_RECORDING_FPS";
     public static final int DEFAULT_CAPTURE_FPS = 60;
     public static final int MAX_VIRTUAL_DISPLAY_FPS = 30;
-    public static final int MIN_GAME_CAPTURE_FPS = 20;
     static final int UNLIMITED_FRAME_CAP = 260;
     public static final String SHOWCASE_GUI_SCALE = "3";
     public static final String TEST_GUI_SCALE = "2";
@@ -90,13 +89,15 @@ public final class ClientGameTestOptions {
         return rate.isBlank() ? DEFAULT_CAPTURE_FPS : parseCaptureFrameRate(rate);
     }
 
-    public static int gameCaptureFrameRate(String rate) {
+    /** The rate of a recording. A film has at least {@value #DEFAULT_CAPTURE_FPS} frames a second (R23). */
+    public static int recordingFrameRate(String rate) {
+        if (rate == null || rate.isBlank()) {
+            return DEFAULT_CAPTURE_FPS;
+        }
         int parsed = parseCaptureFrameRate(rate);
-        if (parsed < MIN_GAME_CAPTURE_FPS) {
-            throw new GradleException(CAPTURE_FPS_ENV + "=" + rate + " is below the game capture minimum of "
-                    + MIN_GAME_CAPTURE_FPS + " fps. Fabric GameTests cap the client at one tick per rendered frame"
-                    + " (threading/MinecraftMixin.java:76-80),"
-                    + " so this rate cannot preserve normal " + MIN_GAME_CAPTURE_FPS + " TPS.");
+        if (parsed < DEFAULT_CAPTURE_FPS) {
+            throw new GradleException(CAPTURE_FPS_ENV + "=" + rate + " is below the " + DEFAULT_CAPTURE_FPS
+                    + " frames a second that a recording needs. The client was not started.");
         }
         return parsed;
     }
@@ -138,6 +139,7 @@ public final class ClientGameTestOptions {
         options.put("entityDistanceScaling", GALLERY_ENTITY_DISTANCE_SCALING);
         options.put("mipmapLevels", GALLERY_MIPMAP_LEVELS);
         options.put("chatWidth", GALLERY_CHAT_WIDTH);
+        options.put("showSubtitles", "false");
         // Voxy requires OpenGL and Distant Horizons draws with it on 26.3, and a Vulkan run would not be comparable.
         options.put("preferredGraphicsBackend", "\"opengl\"");
         return options;
@@ -181,6 +183,7 @@ public final class ClientGameTestOptions {
         options.put("prioritizeChunkUpdates", "0");
         options.put("weatherRadius", "5");
         options.put("attackIndicator", showcase ? "2" : "1");
+        options.put("showSubtitles", Boolean.toString(showcase));
         options.put("soundDevice", "\"" + (showcase ? soundDevice : "") + "\"");
         for (String category : SOUND_CATEGORIES) {
             options.put("soundCategory_" + category, showcase ? showcaseVolume(category) : "0.0");

@@ -112,6 +112,20 @@ public final class ClientGameTestRecorder {
         context.runOnClient(_ -> ClientGameTestRecordingHud.log(message));
     }
 
+    /** The bottom edge of the performance overlay in GUI pixels as last drawn, or 0 while there is none. */
+    public static int performanceOverlayBottom(ClientGameTestContext context) {
+        return context.computeOnClient(_ -> ClientGameTestRecordingHud.performanceBottom());
+    }
+
+    /**
+     * Keeps the caption panel at least this many GUI pixels from the top, for a scene that shows the F3 text there. It
+     * moves below the status effect icons by itself. 0 puts it back.
+     */
+    public static void keepCaptionBelow(ClientGameTestContext context, int top) {
+        Objects.requireNonNull(context, "context");
+        context.runOnClient(_ -> ClientGameTestRecordingHud.captionTop(top));
+    }
+
     public static void placePerformanceOverlay(ClientGameTestContext context, PerformanceOverlayPlacement placement) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(placement, "placement");

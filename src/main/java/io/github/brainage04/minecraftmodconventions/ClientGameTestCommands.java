@@ -62,8 +62,16 @@ public final class ClientGameTestCommands {
         if (visibleTicks < 0) {
             throw new IllegalArgumentException("visibleTicks must not be negative: " + visibleTicks);
         }
-        String line = "/" + commandWithoutSlash(command);
-        context.setScreen(() -> new ChatScreen("", false));
+        String line = commandWithoutSlash(command);
+        context.runOnClient(client -> {
+            if (client.gui.screen() != null) {
+                throw new AssertionError("Close the " + client.gui.screen().getClass().getSimpleName()
+                        + " before typing /" + line + ", because its chat key opens no chat there");
+            }
+        });
+        // The key opens the chat with the slash already typed.
+        context.getInput().pressKey(options -> options.keyCommand);
+        context.waitForScreen(ChatScreen.class);
         context.getInput().typeChars(line);
         context.waitTicks(visibleTicks);
         context.getInput().pressKey(InputConstants.KEY_RETURN);
@@ -88,13 +96,21 @@ public final class ClientGameTestCommands {
             if (client == null) {
                 return new VisibleChat(0, StepPacing.NO_TEXT);
             }
-            ChatComponent chat = client.gui.hud.getChat();
-            int[] addedTimes = ((ChatComponentAccessor) chat).minecraftmodconventions$trimmedMessages().stream()
-                    .mapToInt(GuiMessage.Line::addedTime)
-                    .toArray();
-            return visibleChat(addedTimes, chat.getLinesPerPage(), client.gui.hud.getGuiTicks(),
-                    chat.isChatFocused(), ClientGameTestRecordingHud.captionShownGuiTick());
+            return visibleChat(client, ClientGameTestRecordingHud.captionShownGuiTick());
         });
+    }
+
+    static int shownChatLines(Minecraft client) {
+        return visibleChat(client, Integer.MIN_VALUE).lines();
+    }
+
+    private static VisibleChat visibleChat(Minecraft client, int sinceGuiTick) {
+        ChatComponent chat = client.gui.hud.getChat();
+        int[] addedTimes = ((ChatComponentAccessor) chat).minecraftmodconventions$trimmedMessages().stream()
+                .mapToInt(GuiMessage.Line::addedTime)
+                .toArray();
+        return visibleChat(addedTimes, chat.getLinesPerPage(), client.gui.hud.getGuiTicks(),
+                chat.isChatFocused(), sinceGuiTick);
     }
 
     record VisibleChat(int lines, int newestAgeTicks) {

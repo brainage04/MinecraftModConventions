@@ -3,6 +3,7 @@ package io.github.brainage04.minecraftmodconventions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalInt;
 import java.util.Properties;
 import java.util.function.ToIntFunction;
 import java.util.regex.Pattern;
@@ -15,8 +16,8 @@ final class RecordingPerformanceStats {
     private static final double MOST_TPS_SHOWN = 99.9;
     private static final double MOST_MSPT_SHOWN = 9999.9;
 
-    /** The space between a name and the widest value beside it. */
-    static final int NAME_GAP = 8;
+    /** The least space between a name and the widest value beside it: four spaces of the game's font. */
+    static final int NAME_GAP = 16;
     /** Keeps the panel's width while the server has no reading. */
     static final OverlayLine WIDEST_READING = reading("Maximum MSPT", MOST_MSPT_SHOWN, MOST_MSPT_SHOWN);
     private static final Pattern SOFTWARE_RENDERER =
@@ -167,8 +168,17 @@ final class RecordingPerformanceStats {
             final boolean serverPaused,
             final long usedBytes,
             final long maxBytes) {
+        return overlayLines(GameCapture.pictureFps(), server, serverPaused, usedBytes, maxBytes);
+    }
+
+    static List<OverlayLine> overlayLines(
+            final OptionalInt pictureFps,
+            final ServerTickWindow.Reading server,
+            final boolean serverPaused,
+            final long usedBytes,
+            final long maxBytes) {
         final List<OverlayLine> lines = new ArrayList<>();
-        GameCapture.pictureFps().ifPresent(fps -> lines.add(new OverlayLine("FPS", "" + fps, "999")));
+        pictureFps.ifPresent(fps -> lines.add(new OverlayLine("FPS", "" + fps, "999")));
         if (server != null) {
             lines.add(reading("TPS", server.tps(), MOST_TPS_SHOWN));
             lines.add(reading("Minimum MSPT", server.msptMin(), MOST_MSPT_SHOWN));

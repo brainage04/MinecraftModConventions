@@ -39,6 +39,8 @@ class MotionTest(unittest.TestCase):
     def test_per_tick_free_camera_and_an_intentionally_static_picture(self):
         self.assertIn("every 3 frames", film_checks.stepped_motion([1.94, 0.04, 0.13, 1.90, 0.02, 0.25] * 10, FPS)[0])
         self.assertEqual([], film_checks.stepped_motion([0.0] * 60, FPS))
+        water = [0.9, 0.01, 0.0, 0.02, 0.0, 0.01]
+        self.assertEqual([], film_checks.stepped_motion(water * 10, FPS))
         self.assertEqual([], film_checks.stepped_motion([1.9, 1.7, 1.8] * 20, FPS))
 
     def test_a_stuttering_camera_and_a_walking_player_fail_but_a_still_shot_and_a_cut_do_not(self):
@@ -348,18 +350,29 @@ class ServerTest(unittest.TestCase):
         cut_out = self.readings([20.0] * 180) + self.readings([None] * 60, tick_rate=None, start=4000.0)
         self.assertIsNone(film_checks.server_note(cut_out, self.STAGES, FPS))
 
+    def test_a_take_needs_a_card_and_60_frames_a_second_or_more(self):
+        take = {"gpu": {"active": True}, "videoEncoder": "h264_nvenc"}
+        for fps, faults in (("60", 0), ("120", 0), ("59", 1), ("30", 1), ("", 1), (None, 1)):
+            self.assertEqual(len(film_checks.card_failures({**take, "fps": fps})), faults, fps)
+        self.assertEqual(len(film_checks.card_failures({"fps": "60"})), 2)
+        software = {**take, "fps": "60", "boundaries": {"perfSoftwareRenderer": "true"}}
+        self.assertEqual(len(film_checks.card_failures(software)), 1)
+
     def test_the_summary_leaves_out_a_rule_that_was_not_judged(self):
         with tempfile.TemporaryDirectory() as folder:
             video = Path(folder) / "film.mp4"
             video.with_suffix(".stages.json").write_text(json.dumps(self.STAGES))
-            for tick_rate, summary in ((20.0, "R11, R12, R14, R16, R17, R18 and R19 pass."),
-                                       (None, "R11, R12, R14, R17, R18 and R19 pass.")):
+            metadata = video.with_suffix(".json")
+            metadata.write_text(json.dumps({"gpu": {"active": True}, "videoEncoder": "h264_nvenc", "fps": "60"}))
+            for tick_rate, summary in ((20.0, "R11, R12, R14, R16, R17, R18, R19 and R23 pass."),
+                                       (None, "R11, R12, R14, R17, R18, R19 and R23 pass.")):
                 log = Path(folder) / "film.events.jsonl"
                 log.write_text("\n".join(map(json.dumps, self.readings([tick_rate] * 180, tick_rate=tick_rate))))
                 with mock.patch.object(film_checks, "video_height_and_rate", return_value=(1080, FPS)), \
+                        mock.patch.object(film_checks, "read_pictures"), \
                         mock.patch.object(film_checks, "film_failures", return_value=[]), \
                         contextlib.redirect_stdout(io.StringIO()) as printed:
-                    self.assertEqual(film_checks.main([str(video), "--events", str(log)]), 0)
+                    self.assertEqual(film_checks.main([str(video), "--events", str(log), "--metadata", str(metadata)]), 0)
                 self.assertEqual(printed.getvalue().splitlines()[-1], summary)
 
     def test_footage_without_readings_does_not_pass(self):

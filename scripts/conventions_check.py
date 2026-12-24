@@ -38,6 +38,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
 
 KEEP_IDENTICAL = (
@@ -237,23 +238,26 @@ def call_problems(job: dict[str, tuple[str, list[str]]], definition: list[str]) 
     return problems
 
 
+def workflow_calls(path: Path) -> Iterator[tuple[str, dict[str, tuple[str, list[str]]], str, str | None]]:
+    """(name, job, workflow, pin) of every job that calls a shared workflow."""
+    jobs = yaml_below(path.read_text(encoding="utf-8").splitlines(), "jobs")
+    for name, (value, _) in jobs.items():
+        if value.startswith("*"):
+            continue  # The job that this alias repeats is checked itself.
+        job = yaml_section(jobs, name)
+        call = WORKFLOW_CALL.fullmatch(called_workflow(job) or "")
+        if call:
+            yield name, job, *call.groups()
+
+
 def workflow_call_problems(repo: Path, version: str | None = None) -> list[str]:
     """With a version, every shared workflow must be pinned to its tag."""
     problems = []
     pins = set()
     for path in sorted((repo / WORKFLOW_DIRECTORY).glob("*.y*ml")):
         relative = path.relative_to(repo)
-        lines = path.read_text(encoding="utf-8").splitlines()
         try:
-            jobs = yaml_below(lines, "jobs")
-            for name, (value, _) in jobs.items():
-                if value.startswith("*"):
-                    continue  # The job that this alias repeats is checked itself.
-                job = yaml_section(jobs, name)
-                call = WORKFLOW_CALL.fullmatch(called_workflow(job) or "")
-                if not call:
-                    continue
-                workflow, pin = call.groups()
+            for name, job, workflow, pin in workflow_calls(path):
                 if pin:
                     pins.add(pin)
                 definition = (OWN_WORKFLOWS if pin else repo / WORKFLOW_DIRECTORY) / workflow
