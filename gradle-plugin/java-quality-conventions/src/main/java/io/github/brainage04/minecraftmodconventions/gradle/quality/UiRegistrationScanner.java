@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /** Finds the classes that draw a screen or a HUD element, and the ones that no client GameTest gives to UiChecks. */
 final class UiRegistrationScanner {
@@ -24,7 +25,7 @@ final class UiRegistrationScanner {
     private static final Set<String> ADDED_WIDGETS = Set.of("addRenderableWidget", "addRenderableOnly", "addWidget");
 
     enum Drawn {
-        SCREEN("is a screen: add .screen(\"%1$s\", () -> new %1$s(...))"),
+        SCREEN("is a screen: add .screen(\"%1$s\", () -> new %1$s(...)), or .screenOpenedBy(\"%1$s\", context -> ...) when only a server or a key opens it"),
         WIDGETS("adds widgets to one of the game's screens: add .vanillaScreen(\"...\", context -> ..., widget -> ...)"),
         HUD("draws on the HUD: add .hud(\"%1$s\", graphics -> ...)");
 
@@ -33,6 +34,10 @@ final class UiRegistrationScanner {
         Drawn(String advice) {
             this.advice = advice;
         }
+    }
+
+    /** {@code firstLine} is where its annotations begin. */
+    private record Declaration(Token name, int firstLine) {
     }
 
     record Finding(int line, String type, Drawn drawn) {
@@ -68,18 +73,18 @@ final class UiRegistrationScanner {
         List<Finding> findings = new ArrayList<>();
         boolean isMixin = tokens.stream().anyMatch(token -> token.is("Mixin"));
         boolean isHudMixin = isMixin && mixesIntoHud(tokens);
-        Token type = null;
+        Declaration type = null;
         for (int index = 0; index + 1 < tokens.size(); index++) {
             Token token = tokens.get(index);
             boolean declares = (token.is("class") || token.is("enum") || token.is("record"))
                     && tokens.get(index + 1).kind() == Kind.IDENT && (index == 0 || !tokens.get(index - 1).is("."));
             if (declares) {
-                Token name = tokens.get(index + 1);
-                type = type == null ? name : type;
+                Declaration declaration = new Declaration(tokens.get(index + 1), firstLine(tokens, index));
+                type = type == null ? declaration : type;
                 boolean isAbstract = index > 0 && isAbstract(tokens, index);
                 Drawn drawn = isMixin || isAbstract ? null : drawnBy(tokens, index + 2);
                 if (drawn != null) {
-                    add(findings, lexed.optOuts(), name, drawn);
+                    add(findings, lexed.optOuts(), declaration, drawn);
                 }
             } else if (type != null && isMixin && ADDED_WIDGETS.contains(token.text()) && tokens.get(index + 1).is("(")) {
                 add(findings, lexed.optOuts(), type, Drawn.WIDGETS);
@@ -89,6 +94,22 @@ final class UiRegistrationScanner {
             }
         }
         return findings;
+    }
+
+    /** The line where the annotations and modifiers of a class begin. */
+    private static int firstLine(List<Token> tokens, int keyword) {
+        int first = keyword;
+        // An annotation can hold braces, as in @Mixin({A.class, B.class}).
+        while (first > 0 && !tokens.get(first - 1).is(";") && !tokens.get(first - 1).is("{")
+                && !(tokens.get(first - 1).is("}") && !tokens.get(first).is(")") && !tokens.get(first).is(","))) {
+            first--;
+            if (tokens.get(first).is("}")) {
+                while (first > 0 && !tokens.get(first).is("{")) {
+                    first--;
+                }
+            }
+        }
+        return tokens.get(first).line();
     }
 
     private static boolean mixesIntoHud(List<Token> tokens) {
@@ -140,15 +161,17 @@ final class UiRegistrationScanner {
         return null;
     }
 
-    private void add(List<Finding> findings, Map<Integer, String> optOuts, Token type, Drawn drawn) {
+    private void add(List<Finding> findings, Map<Integer, String> optOuts, Declaration declaration, Drawn drawn) {
+        Token type = declaration.name();
         boolean registered = switch (drawn) {
-            case SCREEN -> named.contains(type.text());
+            case SCREEN -> named.contains(type.text()) || calls.contains("screenOpenedBy");
             case WIDGETS -> calls.contains("vanillaScreen");
             case HUD -> calls.contains("hud");
         };
-        String reason = optOuts.getOrDefault(type.line(), optOuts.getOrDefault(type.line() - 1, ""));
+        boolean hasReason = Stream.of(type.line(), type.line() - 1, declaration.firstLine() - 1)
+                .anyMatch(line -> !optOuts.getOrDefault(line, "").isEmpty());
         Finding finding = new Finding(type.line(), type.text(), drawn);
-        if (!registered && reason.isEmpty() && !findings.contains(finding)) {
+        if (!registered && !hasReason && !findings.contains(finding)) {
             findings.add(finding);
         }
     }

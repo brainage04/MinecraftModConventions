@@ -73,6 +73,11 @@ class UiRegistrationScannerTest {
                 arguments("base class", "public abstract class BaseScreen extends Screen {}", NO_TEST, List.of()),
                 arguments("reason", "// convention: only the tests open it\n" + screen, NO_TEST, List.of()),
                 arguments("reason without words", "// convention:\n" + screen, NO_TEST, List.of("2 ShopScreen SCREEN")),
+                arguments("reason above the annotations", "// convention: it only hides the crosshair\n@Deprecated\n" + hudMixin.substring(hudMixin.indexOf('@')),
+                        NO_TEST, List.of()),
+                arguments("reason above another class", "// convention: a helper\nclass Helper {}\n@Deprecated\n" + screen, NO_TEST,
+                        List.of("4 ShopScreen SCREEN")),
+                arguments("screen that only the server opens", menu, "UiChecks.forMod(ID).screenOpenedBy(\"Shop\", context -> open());", List.of()),
                 arguments("only a use of screens", "class Opener { void open(Screen screen) { Class<?> type = ShopScreen.class; } }",
                         NO_TEST, List.of()));
     }

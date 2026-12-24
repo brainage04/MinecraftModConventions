@@ -81,6 +81,14 @@ class UiHudRulesTest {
             return box(UiLayout.GAME, 232, 127, 15, 15, WHITE);
         }
 
+        /** Text without a box, readable by the copies around it. */
+        Drawing outlined(String hud, int x, int y, String line) {
+            for (int copy = 0; copy <= 4; copy++) {
+                line(hud, x, y, line);
+            }
+            return this;
+        }
+
         /** An element in a box that leaves the same space around its letters on every side. */
         Drawing element(String hud, int x, int y, String... lines) {
             return wideElement(hud, x, y, 0, lines);
@@ -139,6 +147,12 @@ class UiHudRulesTest {
                         drawing().element("Entities", 4, 4, "Creatures:>1", "Water Creatures: 0", "Monsters:>0"),
                         "\"Water Creatures: 0\" has 4 between the name and the value, and needs at least 11, in Entities",
                         drawing().element("Entities", 4, 4, "Creatures:>1", "Water Creatures:{12}0", "Monsters:>0")),
+                arguments("names and values drawn as two texts",
+                        drawing().box("Speed", 4, 4, 107, 25, HALF_DARK).line("Speed", 8, 8, "Speed:").line("Speed", 78, 8, "12345")
+                                .line("Speed", 8, 18, "FPS:").line("Speed", 71, 18, "144"),
+                        "\"FPS: 144\" starts 0 and ends 19 away from the edges of the other lines, in Speed",
+                        drawing().box("Speed", 4, 4, 107, 25, HALF_DARK).line("Speed", 8, 8, "Speed:").line("Speed", 78, 8, "12345")
+                                .line("Speed", 8, 18, "FPS:").line("Speed", 90, 18, "144")),
                 arguments("half of the lines use both edges",
                         drawing().element("Position", 4, 4, "X:>128.5 [00]", "Y:>-60.0 [04]", "C: 10869/83064", "NW (-X)", "15 sky"),
                         "\"NW (-X)\" starts 0 and ends 42 away from the edges of the other lines, in Position",
@@ -179,10 +193,18 @@ class UiHudRulesTest {
                         drawing().box("Keys", 4, 4, 80, 25, HALF_DARK).box("Keys", 34, 8, 20, 17, HALF_DARK).line("Keys", 41, 13, "W"),
                         "Keys has 30 on the left, 30 on the right, 4 above and 4 below what it shows",
                         drawing().box("Keys", 4, 4, 28, 25, HALF_DARK).box("Keys", 8, 8, 20, 17, HALF_DARK).line("Keys", 15, 13, "W")),
+                arguments("an empty row below the letters of a box with a border",
+                        drawing().box("Walk", 4, 4, 31, 17, HALF_DARK).box("Walk", 4, 4, 31, 1, WHITE).line("Walk", 8, 8, "Walk"),
+                        "Walk has 4 on the left, 4 on the right, 4 above and 6 below what it shows",
+                        drawing().box("Walk", 4, 4, 31, 15, HALF_DARK).box("Walk", 4, 4, 31, 1, WHITE).line("Walk", 8, 8, "Walk")),
                 arguments("white text on snow",
                         drawing().line("Date", 4, 4, "18:07"),
                         "Date has no outline, and white text on snow has a contrast of 1.0 there: it needs 3.0, which takes a darker backdrop",
                         drawing().element("Date", 4, 4, "18:07")),
+                arguments("white text on a white box",
+                        drawing().box("Key", 4, 4, 31, 15, WHITE).line("Key", 8, 8, "Name"),
+                        "Key has no outline, and white text on snow has a contrast of 1.0 there: it needs 3.0, which takes a darker backdrop",
+                        drawing().element("Key", 4, 4, "Name")),
                 arguments("a dark name on a dark box",
                         drawing().box("Chat", 4, 4, 31, 15, DARK).line("Chat", 8, 8, "Name", 0xFFAA00AA, 1),
                         "\"Name\" in Chat has a contrast of 3.3 at night, and needs 4.5",
@@ -195,6 +217,10 @@ class UiHudRulesTest {
                         drawing().element("One", 4, 4, "One 1").element("Two", 4, 19, "Two 2").element("Three", 4, 37, "Six 3"),
                         "Two and Three are 3 apart, the other elements 0",
                         drawing().element("One", 4, 4, "One 1").element("Two", 4, 19, "Two 2").element("Three", 4, 34, "Six 3")),
+                arguments("low elements without a box, one further down",
+                        drawing().outlined("One", 4, 4, "One 1").outlined("Two", 4, 14, "Two 2").outlined("Three", 4, 28, "Six 3"),
+                        "Two and Three are 5 apart, the other elements 1",
+                        drawing().outlined("One", 4, 4, "One 1").outlined("Two", 4, 14, "Two 2").outlined("Three", 4, 24, "Six 3")),
                 arguments("boxes that overlap",
                         drawing().element("One", 4, 4, "One 1").element("Two", 4, 17, "Two 2"),
                         "the boxes of One and Two overlap by 35 by 2",
@@ -206,6 +232,10 @@ class UiHudRulesTest {
                 arguments("a boss bar closer than the edge of the screen",
                         drawing().element("Date", 4, 4, "18:07").box(UiLayout.GAME, 43, 3, 182, 5, WHITE),
                         "Date is 2 away from the game's own HUD, and 4 from the edge of the screen",
+                        drawing().element("Date", 4, 4, "18:07").box(UiLayout.GAME, 45, 3, 182, 5, WHITE)),
+                arguments("a box that touches a boss bar",
+                        drawing().element("Date", 4, 4, "18:07").box(UiLayout.GAME, 41, 3, 182, 5, WHITE),
+                        "Date is 0 away from the game's own HUD, and 4 from the edge of the screen",
                         drawing().element("Date", 4, 4, "18:07").box(UiLayout.GAME, 45, 3, 182, 5, WHITE)),
                 arguments("text over what the game draws",
                         drawing().element("Date", 4, 4, "18:07").box(UiLayout.GAME, 30, 3, 182, 5, WHITE),
@@ -233,6 +263,19 @@ class UiHudRulesTest {
         assertEquals(List.of("Date moved by 0,26, and nothing is in the way at the old place"),
                 UiHudRules.moves(before.layout, hidden.layout).stream().map(UiRules.Finding::message).toList());
         assertEquals(List.of(), UiHudRules.moves(before.layout, inTheWay.layout));
+    }
+
+    @Test
+    void namesWhatMovedInTheBottomRight() {
+        Drawing before = drawing().crosshair().element("Keys", 442, 250, "W S D");
+        Drawing after = drawing().crosshair().element("Keys", 442, 200, "W S D");
+        assertEquals(List.of("Keys moved by 0,-50, and nothing is in the way at the old place"),
+                UiHudRules.moves(before.layout, after.layout).stream().map(UiRules.Finding::message).toList());
+        // Beside the scoreboard, the old place has less than the usual space, also when something stands at the very edge.
+        Drawing full = drawing().element("Keys", 442, 200, "W S D").element("Date", 5, 5, "18:07").box("Armour", 300, 250, 40, 20, HALF_DARK);
+        Drawing aside = drawing().element("Keys", 370, 200, "W S D").element("Date", 5, 5, "18:07").box("Armour", 300, 250, 40, 20, HALF_DARK)
+                .box(UiLayout.GAME, 410, 216, 67, 40, WHITE);
+        assertEquals(List.of(), UiHudRules.moves(full.layout, aside.layout));
     }
 
     @Test

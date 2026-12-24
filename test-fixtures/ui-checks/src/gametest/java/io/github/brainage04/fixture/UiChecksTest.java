@@ -5,6 +5,7 @@ import io.github.brainage04.minecraftmodconventions.UiChecks;
 import io.github.brainage04.minecraftmodconventions.UiReport;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -88,6 +89,7 @@ public final class UiChecksTest implements FabricClientGameTest {
         ClientGameTestServers.withDedicatedServer(context, "UI checks fixture", _ -> {
             vanillaPasses(context, wrong);
             hudInAWorld(context, wrong);
+            hudBehindAGameScreen(context, wrong);
         });
         failsWhenAsked(context, wrong);
         if (!wrong.isEmpty()) {
@@ -249,6 +251,19 @@ public final class UiChecksTest implements FabricClientGameTest {
             screen.text(graphics, "First line", LEFT, 40);
             screen.text(graphics, "Second line", LEFT, 44);
         });
+        String block = LINES + ": the 2 lines from \"Drag it with the mouse\" are in the middle of the screen, and they are aligned left";
+        fails("Text, a block in the middle", block, _ -> { }, (screen, graphics) -> middle(screen, graphics, false));
+        passes("Text, a centred block in the middle", _ -> { }, (screen, graphics) -> middle(screen, graphics, true));
+        fails("Text, a block that shows on hover", block, screen -> screen.button("Hover", LEFT, 40, 60), (screen, graphics) -> {
+            if (((AbstractWidget) screen.children().getFirst()).isHovered()) {
+                middle(screen, graphics, false);
+            }
+        });
+        passes("Text, a centred block that shows on hover", screen -> screen.button("Hover", LEFT, 40, 60), (screen, graphics) -> {
+            if (((AbstractWidget) screen.children().getFirst()).isHovered()) {
+                middle(screen, graphics, true);
+            }
+        });
         passes("Text, two lines and a typed value", screen -> {
             screen.button("Go", 110, 40, 60);
             EditBox typed = input("Name", 80, 150);
@@ -262,6 +277,15 @@ public final class UiChecksTest implements FabricClientGameTest {
             screen.text(graphics, "First line", LEFT, 41);
             screen.text(graphics, "Second line", LEFT, 50);
         });
+    }
+
+    private static void middle(FixtureScreen screen, GuiGraphicsExtractor graphics, boolean centred) {
+        Font font = Minecraft.getInstance().font;
+        String first = "Drag it with the mouse";
+        String second = "or press a key";
+        int left = (screen.width - font.width(first)) / 2;
+        screen.text(graphics, first, left, 120);
+        screen.text(graphics, second, centred ? (screen.width - font.width(second)) / 2 : left, 130);
     }
 
     private void numbers() {
@@ -329,6 +353,34 @@ public final class UiChecksTest implements FabricClientGameTest {
                 "HUD: " + PLACES + ": Over the hotbar covers the game's own HUD",
                 "HUD: " + TEXT + ": \"Ready\" in Over the hotbar overlaps the game's HUD",
                 "HUD: " + PLACES + ": Jumps moved by 0,30, and nothing is in the way at the old place"), report.findings()));
+    }
+
+    /** Reaches from the top of the screen past the title of the options. */
+    private static void hudBehindAGameScreen(ClientGameTestContext context, List<String> wrong) {
+        boolean[] hides = {false};
+        Consumer<GuiGraphicsExtractor> hud = graphics -> {
+            Minecraft client = Minecraft.getInstance();
+            if (hides[0] && client.gui.screen() != null) {
+                return;
+            }
+            int lines = 6;
+            int left = (graphics.guiWidth() - client.font.width("Behind")) / 2;
+            graphics.fill(left - PADDING, 0, left + client.font.width("Behind") - 1 + PADDING, 10 * (lines - 1) + LETTER_ROWS + 2 * PADDING, 0x80000000);
+            for (int line = 0; line < lines; line++) {
+                graphics.text(client.font, "Behind", left, PADDING + 10 * line, 0xFFFFFFFF);
+            }
+        };
+        context.runOnClient(_ -> HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("fixture", "behind"), (graphics, _) -> hud.accept(graphics)));
+        for (boolean hidden : new boolean[] {false, true}) {
+            hides[0] = hidden;
+            UiReport report = UiChecks.forMod("ui_checks_fixture_behind")
+                    .screen("Options", () -> new OptionsScreen(new TitleScreen(), Minecraft.getInstance().options))
+                    .hud("Behind", hud)
+                    .run(context);
+            wrong.addAll(differences(hidden ? List.of() : List.of("Options: " + TEXT + ": \"Options\" overlaps \"Behind\" in Behind, which still shows"),
+                    report.findings()));
+        }
+        hides[0] = true;
     }
 
     private void motion() {

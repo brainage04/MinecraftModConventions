@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
+import java.util.stream.Stream;
 
 /** The layout rules for HUD elements: their lines, their boxes, and their places beside each other and the game's own HUD. */
 final class UiHudRules {
@@ -39,6 +40,7 @@ final class UiHudRules {
     private static final int TAIL_ROWS = 8;
     /** The cross covers the middle 9 of its picture of 15 by 15 (26.3 hud/crosshair.png). */
     private static final int CROSSHAIR_EDGE = 3;
+    private static final int FRAME_WIDTH = 1;
     /** What is further away than this belongs to nothing there. */
     private static final int TIED = 3 * UiRules.SECTION_GAP;
     private static final int WHITE = 0xFFFFFF;
@@ -74,7 +76,7 @@ final class UiHudRules {
 
         /** What stands after a comma goes on with the list before it, so a gap there is only filled up. */
         boolean isNameAndValue() {
-            return texts.size() == 1 && wideGaps() == 1 && !hasGapAfterComma();
+            return wideGaps() == 1 && !hasGapAfterComma();
         }
 
         private boolean hasGapAfterComma() {
@@ -92,6 +94,12 @@ final class UiHudRules {
         /** Without a box, the empty columns around the letters count as part of the element. */
         int tolerance() {
             return hasBox ? 0 : ROUNDING;
+        }
+
+        /** Two labels on tiles of their own are no name and value. */
+        private boolean isPair(Line line) {
+            return line.isNameAndValue() && line.texts().stream().noneMatch(text -> shapes.stream()
+                    .anyMatch(shape -> shape.plain() && !shape.box().equals(box) && shape.box().holdsMiddleOf(text.whole())));
         }
 
         private boolean touchesLeft(Line line) {
@@ -199,7 +207,7 @@ final class UiHudRules {
     private static void lines(Element element, int screenWidth, List<Finding> findings) {
         List<Line> lines = element.lines();
         for (Line line : lines) {
-            boolean spansBox = line.isNameAndValue() && (lines.size() > 1 || element.hasBox());
+            boolean spansBox = element.isPair(line) && (lines.size() > 1 || element.hasBox());
             if (line.texts().stream().anyMatch(text -> wideGaps(text) > 0) && !spansBox) {
                 findings.add(finding(Rule.LINES, element, "filled with spaces", line.name() + " is filled up with spaces", line));
                 break;
@@ -208,10 +216,10 @@ final class UiHudRules {
         if (lines.size() < 2) {
             return;
         }
-        List<Line> pairs = lines.stream().filter(Line::isNameAndValue).toList();
+        List<Line> pairs = lines.stream().filter(element::isPair).toList();
         // One line that uses both edges makes a column, and only a heading stays out of it.
         for (Line line : lines) {
-            boolean fills = line.isNameAndValue() || pairs.size() >= 2 && line != lines.getFirst();
+            boolean fills = pairs.contains(line) || pairs.size() >= 2 && line != lines.getFirst();
             if (fills && !(element.touchesLeft(line) && element.touchesRight(line))) {
                 findings.add(finding(Rule.LINES, element, "line off the edge", "%s starts %d and ends %d away from the edges of the other lines"
                         .formatted(line.name(), line.left() - element.left(), element.right() - line.right()), line));
@@ -318,7 +326,7 @@ final class UiHudRules {
             return;
         }
         Box box = element.box();
-        List<Box> inside = element.shapes().stream().map(Shape::box).filter(shape -> !shape.equals(box) && shape.width() > 0 && shape.height() > 0).toList();
+        List<Box> inside = element.shapes().stream().map(Shape::box).filter(shape -> shape.width() > 0 && shape.height() > 0 && !shape.equals(box) && !isFrame(shape, element)).toList();
         int left = Math.min(edge(inside, Box::x), element.left()) - box.x();
         // The last letter ends with an empty column.
         int right = box.right() - Math.max(-edge(inside, shape -> -shape.right()), element.right() - 1);
@@ -334,6 +342,21 @@ final class UiHudRules {
             findings.add(new Finding(Rule.BOX, element.name() + " space", "%s has %d on the left, %d on the right, %d above and %d below what it shows"
                     .formatted(element.name(), left, right, top, bottom), List.of(box)));
         }
+    }
+
+    /** The background inside a border, or a line along an edge of the box. */
+    private static boolean isFrame(Box shape, Element element) {
+        Box box = element.box();
+        boolean isLine = shape.width() <= FRAME_WIDTH && (shape.x() <= box.x() || shape.right() >= box.right())
+                || shape.height() <= FRAME_WIDTH && (shape.y() <= box.y() || shape.bottom() >= box.bottom());
+        return isLine || shape.x() - box.x() <= FRAME_WIDTH && shape.y() - box.y() <= FRAME_WIDTH
+                && box.right() - shape.right() <= FRAME_WIDTH && box.bottom() - shape.bottom() <= FRAME_WIDTH;
+    }
+
+    /** What a text draws: the last letter ends with an empty column, and the line height has empty rows. */
+    private static Box letters(Text text) {
+        int left = text.words().getFirst().x();
+        return new Box(left, text.whole().y(), text.words().getLast().right() - 1 - left, Math.round(LETTER_ROWS * text.scale()));
     }
 
     /** The space below the lowest shape or the lowest row of letters. */
@@ -355,7 +378,7 @@ final class UiHudRules {
     private static void icons(Element element, List<Finding> findings) {
         for (Text text : element.texts()) {
             for (Shape shape : element.shapes()) {
-                int apart = distance(text.whole(), shape.box());
+                int apart = distance(letters(text), shape.box());
                 if (apart >= 0 && apart < ICON_GAP && shape.box().width() > 0) {
                     findings.add(new Finding(Rule.BOX, element.name() + " icon", "\"%s\" in %s is %d away from the shape beside it, and needs %d"
                             .formatted(text.text().strip(), element.name(), apart, ICON_GAP), List.of(text.whole(), shape.box())));
@@ -371,7 +394,9 @@ final class UiHudRules {
         boolean dark = false;
         boolean small = false;
         for (Text text : element.texts()) {
-            double snow = contrast(WHITE, behind(element, text, WHITE));
+            // White is the lightest text, so a backdrop that carries it on snow carries every light colour.
+            int onSnow = behind(element, text, WHITE);
+            double snow = Math.max(contrast(WHITE, onSnow), contrast(text.colour(), onSnow));
             double night = contrast(text.colour(), behind(element, text, BLACK));
             if (snow < LARGE_CONTRAST && !element.outlined().contains(text) && !faint) {
                 faint = true;
@@ -473,9 +498,11 @@ final class UiHudRules {
                         findings.add(new Finding(Rule.PLACES, first.name() + " and " + second.name(), "the boxes of %s and %s overlap by %d by %d"
                                 .formatted(first.name(), second.name(), sharedWidth, sharedHeight), List.of(first.box(), second.box())));
                     }
-                } else if (sharedWidth > 0 && second.box().y() >= first.box().bottom() && -sharedHeight < UiRules.SECTION_GAP) {
+                } else if (sharedWidth > 0 && second.box().y() >= first.box().bottom() && -sharedHeight < UiRules.SECTION_GAP
+                        && isNothingBetween(first, second, elements)) {
                     neighbours.add(new Neighbours(first, second, true, -sharedHeight));
-                } else if (sharedHeight > 0 && second.box().x() >= first.box().right() && -sharedWidth < UiRules.SECTION_GAP) {
+                } else if (sharedHeight > 0 && second.box().x() >= first.box().right() && -sharedWidth < UiRules.SECTION_GAP
+                        && isNothingBetween(first, second, elements)) {
                     neighbours.add(new Neighbours(first, second, false, -sharedWidth));
                 }
             }
@@ -508,6 +535,12 @@ final class UiHudRules {
         margins(elements, pieces, layout, findings);
     }
 
+    private static boolean isNothingBetween(Element first, Element second, List<Element> elements) {
+        Box both = first.box().and(second.box());
+        return elements.stream().noneMatch(other -> other != first && other != second && both.holdsMiddleOf(other.box())
+                && distance(first.box(), other.box()) >= 0 && distance(second.box(), other.box()) >= 0);
+    }
+
     private static void margins(List<Element> elements, List<Box> pieces, UiLayout layout, List<Finding> findings) {
         Map<String, Integer> margins = new LinkedHashMap<>();
         Map<String, Element> owners = new LinkedHashMap<>();
@@ -535,18 +568,15 @@ final class UiHudRules {
             }
         });
         for (Element element : elements) {
-            for (Box piece : pieces) {
-                int apart = distance(element.box(), piece);
-                if (apart < 0) {
-                    findings.add(new Finding(Rule.PLACES, "covers " + element.name(), "%s covers the game's own HUD by %d by %d".formatted(
-                            element.name(), element.box().sharedWidth(piece), element.box().sharedHeight(piece)), List.of(element.box(), piece)));
-                    break;
-                }
-                if (apart > 0 && apart < usual - element.tolerance()) {
-                    findings.add(new Finding(Rule.PLACES, "close " + element.name(), "%s is %d away from the game's own HUD, and %d from the edge of the screen"
-                            .formatted(element.name(), apart, usual), List.of(element.box(), piece)));
-                    break;
-                }
+            // The one that it covers comes before the ones that it only stands close to.
+            Box piece = pieces.stream().min(Comparator.comparingInt(other -> distance(element.box(), other))).orElse(null);
+            int apart = piece == null ? Integer.MAX_VALUE : distance(element.box(), piece);
+            if (apart < 0) {
+                findings.add(new Finding(Rule.PLACES, "covers " + element.name(), "%s covers the game's own HUD by %d by %d".formatted(
+                        element.name(), element.box().sharedWidth(piece), element.box().sharedHeight(piece)), List.of(element.box(), piece)));
+            } else if (apart < usual - element.tolerance()) {
+                findings.add(new Finding(Rule.PLACES, "close " + element.name(), "%s is %d away from the game's own HUD, and %d from the edge of the screen"
+                        .formatted(element.name(), apart, usual), List.of(element.box(), piece)));
             }
         }
         if (!margins.isEmpty()) {
@@ -676,8 +706,12 @@ final class UiHudRules {
         return isRight ? element.box().right() : element.box().x();
     }
 
+    /** The usual space between an element and the edge of the screen. */
     private static int margin(UiLayout layout) {
-        return elements(layout).stream().mapToInt(element -> Math.min(element.box().x(), element.box().y())).filter(distance -> distance >= 0).min().orElse(0);
+        List<Integer> margins = elements(layout).stream().map(Element::box)
+                .flatMap(box -> Stream.of(box.x(), box.y(), layout.width() - box.right(), layout.height() - box.bottom()))
+                .filter(distance -> distance >= 0 && distance < UiRules.SECTION_GAP).toList();
+        return margins.isEmpty() ? 0 : UiRules.mostCommon(margins, Comparator.reverseOrder());
     }
 
     private static Finding finding(Rule rule, Element element, String kind, String message, Line... lines) {
