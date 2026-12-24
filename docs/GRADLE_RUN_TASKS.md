@@ -26,7 +26,7 @@ The `run*` and `record*` tasks a multi-loader mod gets from `io.github.brainage0
 |---|---|
 | `:fabric:runProductionServerGameTest` | Fabric server GameTests on a production Fabric server, against the release jar |
 | `:fabric:runProductionClientGameTest` | Fabric client GameTests in a production Fabric client under Xvfb; does nothing when `fabricClientGameTests = false` |
-| `:fabric:recordClientGameTest` | The same client GameTests, recorded to video (Xvfb, PipeWire, ffmpeg); skipped when client GameTests are off |
+| `:fabric:recordClientGameTest` | The same client GameTests, recorded to video on an NVIDIA card, or skipped when client GameTests are off |
 | `:fabric:runVanillaServerClientGameTest` | The same client GameTests against a plain vanilla server of `minecraft_version` (offline, flat, creative, free local port), started before the client and stopped after it; fails when no client joined it. Not in `runAllGameTests`; does not exist when `fabricClientGameTests = false`. See [vanilla-server checks](../README.md#vanilla-server-checks) |
 | `:neoforge:runProductionServerGameTest` | NeoForge server GameTests on a real NeoForge server installed with the official installer, against the release jar; skipped when `neoForgeGameTests = false` |
 | `:fabric:runProduction<Name>GameTest` / `:neoforge:runProduction<Name>GameTest` | One integration GameTest suite on the same production servers as `runProductionServerGameTest`, with the suite's JAR and its extra mods added |
@@ -51,7 +51,7 @@ Loom also creates `:common:runClient`, `:common:runServer` and `:common:runClien
 
 ## Recording on a shared host
 
-`recordClientGameTest` needs Xvfb with `xdpyinfo`, `pactl`, and ffmpeg with X11 capture, PulseAudio input, H.264 and AAC. On NixOS use `ffmpeg-full`, because the smaller ffmpeg package has no X11 capture:
+`recordClientGameTest` needs an NVIDIA card and an ffmpeg with `h264_nvenc`. A screen grab (`GTR_RECORDING_CAPTURE=x11grab`) also needs `xdpyinfo`, `pactl` and an ffmpeg with X11 capture and PulseAudio input, on NixOS `ffmpeg-full`:
 
 ```shell
 heavy status
@@ -60,4 +60,4 @@ nix shell nixpkgs#ffmpeg-full nixpkgs#xdpyinfo --command \
   ./gradlew --no-daemon :fabric:recordClientGameTest
 ```
 
-On a shared host, point `PULSE_SERVER` at a private PulseAudio session. The recorder creates its own Xvfb display and audio sink and leaves the desktop's default sink alone. MP4s, metadata and kept run directories go to `build/recordings`, and `GTR_RECORDING_DIR` selects another directory.
+A game capture opens no window and plays no sound. For a screen grab on a shared host, point `PULSE_SERVER` at a private PulseAudio session. The recorder creates its own audio sink and leaves the desktop's default sink alone. MP4s, metadata and kept run directories go to `build/recordings`, and `GTR_RECORDING_DIR` selects another directory.

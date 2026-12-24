@@ -36,6 +36,7 @@ class ClientGpuCaptureTest {
         // :0 is the machine's own desktop display, and a runner may leave a host file line reading "0".
         assertEquals(":0", ClientGpuCapture.display("0"));
         assertEquals(":0", ClientGpuCapture.display(":0"));
+        assertEquals(":1", ClientGpuCapture.display(":1.0"), "the same screen as :1, so the same lock");
         assertEquals("offscreen", ClientGpuCapture.display(" Offscreen "));
     }
 
@@ -147,35 +148,33 @@ class ClientGpuCaptureTest {
     @Test
     void theGradlePropertyWinsOverTheEnvironmentAndTheHostFile() {
         ClientGpuCapture.HostDisplay host = new ClientGpuCapture.HostDisplay(":3", "");
-        assertEquals(":2", ClientGpuCapture.resolveDisplay(":2", ":1", host, true, true));
-        // A present but blank value is an explicit choice of the recorder's own virtual display.
-        assertEquals("", ClientGpuCapture.resolveDisplay("", ":1", host, true, true));
-        assertEquals("", ClientGpuCapture.resolveDisplay(null, "", host, true, true));
+        assertEquals(":2", ClientGpuCapture.resolveDisplay(":2", ":1", host));
+        // A blank value names no card, so the recording fails instead of taking the host's display.
+        assertEquals("", ClientGpuCapture.resolveDisplay("", ":1", host));
+        assertEquals("", ClientGpuCapture.resolveDisplay(null, "", host));
     }
 
     @Test
     void theEnvironmentSpeaksWhenNoPropertyIsSet() {
         ClientGpuCapture.HostDisplay host = new ClientGpuCapture.HostDisplay(":3", "");
-        assertEquals(":1", ClientGpuCapture.resolveDisplay(null, ":1", host, true, true));
-        assertEquals("0", ClientGpuCapture.resolveDisplay(null, "0", host, true, true));
+        assertEquals(":1", ClientGpuCapture.resolveDisplay(null, ":1", host));
+        assertEquals("0", ClientGpuCapture.resolveDisplay(null, "0", host));
     }
 
     @Test
     void theHostFileSpeaksWhenNothingElseDoes() {
         assertEquals(":1", ClientGpuCapture.resolveDisplay(
-                null, null, new ClientGpuCapture.HostDisplay(":1", ""), true, true));
+                null, null, new ClientGpuCapture.HostDisplay(":1", "")));
     }
 
     @Test
-    void anUnconfiguredLinuxGameCaptureDefaultsToOffscreen() {
+    void anUnconfiguredRecordingRunsOffscreen() {
         assertEquals("offscreen", ClientGpuCapture.resolveDisplay(
-                null, null, ClientGpuCapture.HostDisplay.NONE, true, true));
+                null, null, ClientGpuCapture.HostDisplay.NONE));
         assertEquals("offscreen", ClientGpuCapture.resolveDisplay(
-                null, null, new ClientGpuCapture.HostDisplay("", ""), true, true));
-        assertEquals("", ClientGpuCapture.resolveDisplay(null, null, ClientGpuCapture.HostDisplay.NONE, true, false));
-        assertEquals("", ClientGpuCapture.resolveDisplay(null, null, ClientGpuCapture.HostDisplay.NONE, false, true));
-        assertEquals("", ClientGpuCapture.resolveDisplay("", null, ClientGpuCapture.HostDisplay.NONE, true, true));
-        assertEquals("", ClientGpuCapture.resolveDisplay(null, "", ClientGpuCapture.HostDisplay.NONE, true, true));
+                null, null, new ClientGpuCapture.HostDisplay("", "")));
+        assertEquals("", ClientGpuCapture.resolveDisplay("", null, ClientGpuCapture.HostDisplay.NONE));
+        assertEquals("", ClientGpuCapture.resolveDisplay(null, "", ClientGpuCapture.HostDisplay.NONE));
     }
 
     @Test
@@ -189,10 +188,10 @@ class ClientGpuCaptureTest {
     }
 
     @Test
-    void aHostFileWhoseDisplayIsFalseChoosesTheVirtualDisplay() {
+    void aHostFileWhoseDisplayIsFalseNamesNoCard() {
         ClientGpuCapture.HostDisplay host = new ClientGpuCapture.HostDisplay("false", "");
-        assertEquals("false", ClientGpuCapture.resolveDisplay(null, null, host, true, true));
-        assertNull(ClientGpuCapture.display(ClientGpuCapture.resolveDisplay(null, null, host, true, true)));
+        assertEquals("false", ClientGpuCapture.resolveDisplay(null, null, host));
+        assertNull(ClientGpuCapture.display(ClientGpuCapture.resolveDisplay(null, null, host)));
     }
 
     @Test

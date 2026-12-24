@@ -1,7 +1,8 @@
 package io.github.brainage04.minecraftmodconventions.gradle.recorder;
 
-import io.github.brainage04.minecraftmodconventions.gradle.production.ClientGameTestOptions;
 import org.gradle.api.GradleException;
+import org.gradle.api.Project;
+import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,8 +16,12 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -30,6 +35,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class RecordClientGameTestTaskTest {
     private static final long FAILURE_DELAY_MS = 50L;
+    private static final long BUSY_DISPLAY_CHECK_MS = 1500L;
     private static final long COVERAGE_WAIT_BOUND_SECONDS = 1L;
     private static final long ENCODER_LIFETIME_SECONDS = 2L;
     private static final String CAPTURE_FAILURE = "The recording GPU readback queue filled.";
@@ -101,8 +107,7 @@ class RecordClientGameTestTaskTest {
     @Test
     void captureQueuesEncodedPacketsWhileRawCaptureWritesBlock() {
         List<String> command = RecordClientGameTestTask.captureCommand(
-                "30", "1920x1080", ":90", "sink.monitor", "progress.txt", "audio.txt", "raw.mkv", 0, 0,
-                RecordClientGameTestTask.videoEncoder("libx264"));
+                "30", "1920x1080", ":90", "sink.monitor", "progress.txt", "audio.txt", "raw.mkv", 0, 0);
 
         // An option after the last input and before the output file applies to the output (the muxer queue).
         int output = command.size() - 1;
@@ -199,8 +204,7 @@ class RecordClientGameTestTaskTest {
     @Test
     void theGameCaptureHoldsFewRawFramesSoItsInputQueueStaysSmall() {
         List<String> command = RecordClientGameTestTask.gameCaptureCommand(30, "1920x1080", 53_834_985_352L,
-                "video.fifo", "audio.fifo", "progress.txt", "audio.txt", "raw.mkv",
-                RecordClientGameTestTask.videoEncoder("libx264"));
+                "video.fifo", "audio.fifo", "progress.txt", "audio.txt", "raw.mkv");
 
         // One rawvideo packet is one whole frame, so the video input's queue bounds what a slow encoder holds:
         // four 1920x1080 RGBA frames are 33 MB, where ffmpeg's 64 would be over 500 MB.
@@ -216,8 +220,7 @@ class RecordClientGameTestTaskTest {
     @Test
     void theScreenGrabHasNoVideoInputQueueToGrow() {
         List<String> command = RecordClientGameTestTask.captureCommand(
-                "30", "1920x1080", ":90", "sink.monitor", "progress.txt", "audio.txt", "raw.mkv", 0, 0,
-                RecordClientGameTestTask.videoEncoder("libx264"));
+                "30", "1920x1080", ":90", "sink.monitor", "progress.txt", "audio.txt", "raw.mkv", 0, 0);
 
         assertFalse(command.subList(0, command.indexOf("-i")).contains("-thread_queue_size"),
                 "x11grab's own queue must stay at ffmpeg's default: " + command);
@@ -226,8 +229,7 @@ class RecordClientGameTestTaskTest {
     @Test
     void theCaptureStartsAtTheClientsWindowRatherThanTheDisplayOrigin() {
         List<String> command = RecordClientGameTestTask.captureCommand(
-                "30", "1920x1080", ":1", "sink.monitor", "progress.txt", "audio.txt", "raw.mkv", 320, 180,
-                RecordClientGameTestTask.videoEncoder("libx264"));
+                "30", "1920x1080", ":1", "sink.monitor", "progress.txt", "audio.txt", "raw.mkv", 320, 180);
 
         assertEquals(":1.0+320,180", command.get(command.indexOf("-i") + 1));
         assertEquals("1920x1080", command.get(command.indexOf("-video_size") + 1));
@@ -265,8 +267,7 @@ class RecordClientGameTestTaskTest {
     @Test
     void theGameCaptureShiftsBothPipesToTheEpochInWholeFramesAndSamples() {
         List<String> command = RecordClientGameTestTask.gameCaptureCommand(30, "1920x1080", 53_834_985_352L,
-                "video.fifo", "audio.fifo", "progress.txt", "audio.txt", "raw.mkv",
-                RecordClientGameTestTask.videoEncoder("h264_nvenc"));
+                "video.fifo", "audio.fifo", "progress.txt", "audio.txt", "raw.mkv");
 
         assertEquals("video.fifo", command.get(command.indexOf("-i") + 1));
         assertEquals("audio.fifo", command.get(command.lastIndexOf("-i") + 1));
@@ -339,24 +340,22 @@ class RecordClientGameTestTaskTest {
     }
 
     @Test
-    void theCaptureEncodesOnTheCardsEncoderWhenAskedAndOnTheCpuOtherwise() {
-        List<String> nvenc = RecordClientGameTestTask.captureCommand(
-                "60", "1920x1080", ":1", "sink.monitor", "progress.txt", "audio.txt", "raw.mkv", 0, 0,
-                RecordClientGameTestTask.videoEncoder("h264_nvenc"));
+    void theCaptureAndTheRecompressedCutUseTheCardsEncoder() {
+        List<String> capture = RecordClientGameTestTask.captureCommand(
+                "60", "1920x1080", ":1", "sink.monitor", "progress.txt", "audio.txt", "raw.mkv", 0, 0);
+        List<String> cut = RecordClientGameTestTask.recompressCommand(
+                "raw.mkv", "film.mp4", 3, 9, 1.05, 1.15, List.of(), "{}");
 
-        assertEquals("h264_nvenc", nvenc.get(nvenc.indexOf("-c:v") + 1));
-        // NVENC converts the capture's frames itself, so the CPU does no pixel format conversion.
-        assertFalse(nvenc.contains("-pix_fmt"));
-        List<String> x264 = RecordClientGameTestTask.videoEncoder("libx264");
-        assertEquals("libx264", x264.get(1));
-        assertTrue(x264.contains("-tune") && "zerolatency".equals(x264.get(x264.indexOf("-tune") + 1)),
-                "live libx264 capture must use -tune zerolatency so ffmpeg drains the audio pipe continuously: " + x264);
-        assertThrows(GradleException.class, () -> RecordClientGameTestTask.videoEncoder("hevc_vaapi"));
+        for (List<String> command : List.of(capture, cut)) {
+            assertEquals("h264_nvenc", command.get(command.indexOf("-c:v") + 1));
+            assertFalse(command.contains("libx264"), command.toString());
+            assertFalse(command.contains("-pix_fmt"), command.toString());
+        }
     }
 
     @Test
     void theEncoderProbeEncodesOneFrameWithTheCapturesOwnOptions() {
-        List<String> encoder = RecordClientGameTestTask.videoEncoder("h264_nvenc");
+        List<String> encoder = RecordClientGameTestTask.VIDEO_ENCODER_ARGUMENTS;
         List<String> probe = RecordClientGameTestTask.encoderProbeCommand(encoder);
 
         assertEquals("ffmpeg", probe.getFirst());
@@ -374,11 +373,11 @@ class RecordClientGameTestTaskTest {
         assertTrue(failure.contains("cannot encode with h264_nvenc"), failure);
         assertTrue(failure.contains("Cannot load libcuda.so.1"), failure);
         assertTrue(failure.contains("the client was not started"), failure);
-        assertTrue(failure.contains("Unset GTR_RECORDING_VIDEO_ENCODER"), failure);
+        assertTrue(failure.contains("needs an NVIDIA card"), failure);
     }
 
     @Test
-    void theProbeFailsOnAnEncoderFfmpegLacksAndPassesOnLibx264() throws IOException, InterruptedException {
+    void theProbeFailsOnAnEncoderFfmpegLacks() throws IOException, InterruptedException {
         assumeTrue(TornFramesTest.ffmpegAvailable(), "ffmpeg is not installed");
         Process missing = new ProcessBuilder(RecordClientGameTestTask.encoderProbeCommand(
                 List.of("-c:v", "no_such_encoder"))).redirectErrorStream(true).start();
@@ -386,70 +385,70 @@ class RecordClientGameTestTaskTest {
         int status = missing.waitFor();
         String failure = RecordClientGameTestTask.encoderProbeFailure("no_such_encoder", status, output);
         assertTrue(failure != null && failure.contains("no_such_encoder"), output);
-
-        Process libx264 = new ProcessBuilder(RecordClientGameTestTask.encoderProbeCommand(
-                RecordClientGameTestTask.videoEncoder("libx264"))).redirectErrorStream(true).start();
-        String libx264Output = new String(libx264.getInputStream().readAllBytes());
-        assertEquals(0, libx264.waitFor(), libx264Output);
     }
 
     @Test
-    void aCaptureAbove30FramesASecondFailsOnTheVirtualDisplayBeforeTheClientStarts() {
-        String failure = RecordClientGameTestTask.captureRateFailure(60, null, "display :1 is in use by another recording");
+    void aRecordingWithoutACardDisplayFailsBeforeTheClientStarts(@TempDir Path dir) {
+        for (String none : List.of("", "false")) {
+            RecordClientGameTestTask task = recordTask(dir);
+            task.getRecordingDisplay().set(none);
 
-        assertTrue(failure.contains("GTR_RECORDING_FPS=60 needs a recording display on the card"), failure);
-        assertTrue(failure.contains("display :1 is in use by another recording"), failure);
-        assertTrue(failure.contains("where the client presents at most 30"), failure);
-        assertTrue(failure.contains("GTR_RECORDING_DISPLAY=offscreen"), failure);
-        assertTrue(failure.contains("GTR_RECORDING_FPS=30"), failure);
-        assertTrue(failure.contains("The client was not started"), failure);
-        assertNull(RecordClientGameTestTask.captureRateFailure(60, ":1", null));
-        assertNull(RecordClientGameTestTask.captureRateFailure(30, null, null));
-        assertNotNull(RecordClientGameTestTask.captureRateFailure(
-                ClientGameTestOptions.DEFAULT_CAPTURE_FPS, null, null));
+            String failure = assertThrows(GradleException.class, task::record).getMessage();
+
+            assertTrue(failure.contains("needs a graphics card"), failure);
+            assertTrue(failure.contains("The client was not started"), failure);
+        }
     }
 
     @Test
-    void anUnconfiguredLinuxGameCaptureUsesOffscreenAt60AndTheVirtualDisplayDefaultsTo30() {
-        String offscreen = ClientGpuCapture.resolveDisplay(
-                null, null, ClientGpuCapture.HostDisplay.NONE, true, true);
-        boolean card = ClientGpuCapture.display(offscreen) != null;
-        assertTrue(card);
-        int cardDefault = RecordClientGameTestTask.captureFrameRate(true, "", card);
-        assertEquals(60, cardDefault);
-        assertNull(RecordClientGameTestTask.captureRateFailure(cardDefault, offscreen, null));
+    void aCardDisplayThatDoesNotAnswerFailsAndABusyOneIsWaitedFor(@TempDir Path dir) throws Exception {
+        assumeTrue(onPath("xdpyinfo"), "xdpyinfo is not installed");
+        String display = ":98767";
+        RecordClientGameTestTask task = recordTask(dir);
+        CompletableFuture<Throwable> second;
+        try (ExclusiveDisplayLock first = ExclusiveDisplayLock.tryAcquire(display)) {
+            assertNotNull(first);
+            second = CompletableFuture.supplyAsync(
+                    () -> assertThrows(GradleException.class, () -> task.takeCardDisplay(display)));
+            assertThrows(TimeoutException.class, () -> second.get(BUSY_DISPLAY_CHECK_MS, TimeUnit.MILLISECONDS),
+                    "the second recording must wait while the first one holds the display");
+        }
 
-        String virtualDisplay = ClientGpuCapture.resolveDisplay(
-                "", null, ClientGpuCapture.HostDisplay.NONE, true, true);
-        boolean virtualCard = ClientGpuCapture.display(virtualDisplay) != null;
-        assertFalse(virtualCard);
-        int virtualDefault = RecordClientGameTestTask.captureFrameRate(true, "", virtualCard);
-        assertEquals(30, virtualDefault);
-        assertNull(RecordClientGameTestTask.captureRateFailure(virtualDefault, null, null));
-        int explicit60 = RecordClientGameTestTask.captureFrameRate(true, "60", virtualCard);
-        assertEquals(60, explicit60);
-        assertNotNull(RecordClientGameTestTask.captureRateFailure(explicit60, null, null));
+        String failure = second.get().getMessage();
+        assertTrue(failure.contains("display :98767 does not answer"), failure);
+        try (ExclusiveDisplayLock free = ExclusiveDisplayLock.tryAcquire(display)) {
+            assertNotNull(free, "a failed recording must release the display");
+        }
+    }
+
+    private static RecordClientGameTestTask recordTask(Path dir) {
+        Project project = ProjectBuilder.builder().withProjectDir(dir.toFile()).build();
+        RecordClientGameTestTask task = project.getTasks().create("record", RecordClientGameTestTask.class);
+        task.getProjectDirectory().set(dir.toFile());
+        task.getRealPace().set(false);
+        return task;
+    }
+
+    private static boolean onPath(String tool) {
+        return Stream.of(System.getenv("PATH").split(File.pathSeparator))
+                .anyMatch(directory -> Files.isExecutable(Path.of(directory, tool)));
     }
 
     @Test
-    void aTakeWithoutANamedCardRendererIsNotReportedAsUsingTheCard() {
-        assertFalse(RecordClientGameTestTask.gpuActive("offscreen", ""));
-        assertFalse(RecordClientGameTestTask.gpuActive(":1", "   "));
-        assertFalse(RecordClientGameTestTask.gpuActive("offscreen", null));
-        assertFalse(RecordClientGameTestTask.gpuActive("offscreen", "llvmpipe (LLVM 20.1.0, 256 bits)"));
-        assertFalse(RecordClientGameTestTask.gpuActive("offscreen", "Mesa Offscreen"));
-        assertFalse(RecordClientGameTestTask.gpuActive(null, "NVIDIA GeForce RTX 4070 Ti SUPER"));
-        assertTrue(RecordClientGameTestTask.gpuActive("offscreen", "NVIDIA GeForce RTX 4070 Ti SUPER"));
+    void aRecordingRunsAt60FramesASecondUnlessItAsksForAnotherRate() {
+        assertEquals(60, RecordClientGameTestTask.captureFrameRate(true, ""));
+        assertEquals(60, RecordClientGameTestTask.captureFrameRate(false, null));
+        assertEquals(30, RecordClientGameTestTask.captureFrameRate(true, "30"));
     }
 
     @Test
-    void onlyACardTakeIsCheckedForTornFrames() {
+    void onlyAScreenGrabIsCheckedForTornFrames() {
         AtomicBoolean checked = new AtomicBoolean();
         assertEquals(List.of(), RecordClientGameTestTask.tornFramesToReplace(false, 10, 100, () -> {
             checked.set(true);
             return List.of(15);
         }));
-        assertFalse(checked.get(), "the virtual display's take must not run the mask pass");
+        assertFalse(checked.get(), "a game capture must not run the mask pass");
 
         // Raw frames 5 and 120 lie outside the kept range [10, 100); raw frame 15 is frame 5 of the saved video.
         assertEquals(List.of(5, 89), RecordClientGameTestTask.tornFramesToReplace(true, 10, 100,

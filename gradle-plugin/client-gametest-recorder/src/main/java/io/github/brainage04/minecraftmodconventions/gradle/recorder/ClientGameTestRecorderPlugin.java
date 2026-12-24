@@ -68,7 +68,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
 
         TaskProvider<RecordClientGameTestTask> record = project.getTasks().register("recordClientGameTest", RecordClientGameTestTask.class, task -> {
             task.setGroup("verification");
-            task.setDescription("Runs the Fabric client GameTest task under a recorded Xvfb/PipeWire/ffmpeg session.");
+            task.setDescription("Records the Fabric client GameTests to a film on the graphics card.");
             task.getProjectDirectory().convention(project.getRootProject().getLayout().getProjectDirectory());
             task.getRunDirectory().convention(extension.getRunDir());
             task.getRecordingAudioDeviceProjectProperty().convention(extension.getRecordingAudioDeviceProperty());
@@ -170,19 +170,8 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                 .provider(() -> ClientGpuCapture.resolveDisplay(
                         property.getOrNull(),
                         environment.getOrNull(),
-                        host.get(),
-                        System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("linux"),
-                        gameCapture(project.getProviders()
-                                .environmentVariable(RecordClientGameTestTask.CAPTURE_SOURCE_ENV)
-                                .getOrNull())))
+                        host.get()))
                 .map(String::strip);
-    }
-
-    static boolean gameCapture(String captureSource) {
-        return RecordClientGameTestTask.capturesGame(
-                captureSource == null || captureSource.isBlank()
-                        ? RecordClientGameTestTask.DEFAULT_CAPTURE_SOURCE
-                        : captureSource.strip());
     }
 
     private static Provider<ClientGpuCapture.HostDisplay> hostDisplay(Project project) {
