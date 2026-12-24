@@ -13,9 +13,11 @@ import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -192,6 +194,15 @@ class HiddenChangesTest {
         show(FRIEND, "<friend> /pvp off");
         friendRuns(() -> { });
         failsNaming("friend ran /pvp off before the picture showed");
+    }
+
+    @Test
+    void aChatMessageCountsOnlyWithAllItsLinesOnScreen() {
+        List<String> lines = List.of("new", "wrapped", "wrapped", "old", "old");
+        assertEquals(List.of("new", "wrapped"), HiddenChanges.wholeMessages(lines, 0, 4));
+        assertEquals(List.of("new"), HiddenChanges.wholeMessages(lines, 0, 2));
+        assertEquals(List.of("old"), HiddenChanges.wholeMessages(lines, 2, 5));
+        assertEquals(List.of(), HiddenChanges.wholeMessages(lines, 0, 0));
     }
 
     @Test

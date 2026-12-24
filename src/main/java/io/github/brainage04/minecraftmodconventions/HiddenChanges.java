@@ -15,6 +15,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -130,9 +131,9 @@ public final class HiddenChanges {
     }
 
     public static void gameRule(String rule, Object before, Object after) {
-        if (RuntimeChecks.isStageOpen() && !before.equals(after)) {
+        if (RuntimeChecks.isStageOpen() && !before.equals(after) && !commandShownInChat) {
             changed("gamerule " + rule, "the gamerule " + rule + " went from " + before + " to " + after,
-                    !commandShownInChat && (commandHidden || isScripted()));
+                    commandHidden || isScripted());
         }
     }
 
@@ -185,7 +186,25 @@ public final class HiddenChanges {
         return !SENT_LINES.isEmpty();
     }
 
-    /** Client thread. The picture shows this chat line. */
+    /** The messages whose every line lies between these indexes, where each entry of {@code lines} is a line's message. */
+    static <T> List<T> wholeMessages(List<T> lines, int from, int to) {
+        List<T> whole = new ArrayList<>();
+        int start = from;
+        while (start < to) {
+            T message = lines.get(start);
+            int end = start + 1;
+            while (end < lines.size() && lines.get(end) == message) {
+                end++;
+            }
+            if (end <= to && (start == 0 || lines.get(start - 1) != message)) {
+                whole.add(message);
+            }
+            start = end;
+        }
+        return whole;
+    }
+
+    /** Client thread. The picture shows this whole message. */
     static void chatShown(String text) {
         if (SENT_LINES.remove(text)) {
             SHOWN_LINES.add(text);
