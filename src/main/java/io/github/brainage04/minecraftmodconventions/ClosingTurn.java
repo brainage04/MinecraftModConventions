@@ -28,15 +28,14 @@ final class ClosingTurn {
         }
     }
 
-    /** The player pressed a key or button, or let one go that was doing something while the view turned. */
     static void input() {
         degrees = 0.0D;
     }
 
     static String fault() {
         return degrees == 0.0D || allowed ? null
-                : "the camera turns by %.0f degrees after the scene's last input. Stand or aim so that the result is in the"
+                : "the camera turns by %.1f degrees after the scene's last input. Stand or aim so that the result is in the"
                         .formatted(degrees) + " picture from the start, or name the reason with"
-                        + " ClientGameTestStages.allowClosingTurn(context, \"<reason>\")";
+                        + " ClientGameTestStages.allowClosingTurn(context, \"<what it shows>\", \"<reason>\")";
     }
 }

@@ -101,13 +101,14 @@ public final class ClientGameTestStages {
         context.runOnClient(_ -> RuntimeChecks.allowItemDetour(item.strip(), reason.strip()));
     }
 
-    /** Lets the camera turn after the open stage's last input, for what a turn alone can show (R22). */
-    public static void allowClosingTurn(final ClientGameTestContext context, final String reason) {
+    /** Lets the camera turn after the open stage's last input, to show what only a turn can show (R22). */
+    public static void allowClosingTurn(
+            final ClientGameTestContext context, final String shown, final String reason) {
         Objects.requireNonNull(context, "context");
-        if (reason.isBlank()) {
-            throw new IllegalArgumentException("Name the reason why the scene ends with a turn");
+        if (shown.isBlank() || reason.isBlank()) {
+            throw new IllegalArgumentException("Name what the closing turn shows and why only a turn can show it");
         }
-        context.runOnClient(_ -> RuntimeChecks.allowClosingTurn(reason.strip()));
+        context.runOnClient(_ -> RuntimeChecks.allowClosingTurn(shown.strip(), reason.strip()));
     }
 
     /**

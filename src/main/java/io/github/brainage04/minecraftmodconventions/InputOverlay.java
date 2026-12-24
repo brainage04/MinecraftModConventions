@@ -119,8 +119,8 @@ public final class InputOverlay {
             HiddenChanges.unseenKey(key.getName());
         }
         Minecraft client = Minecraft.getInstance();
-        if (client != null && action != InputConstants.REPEAT && endsTurn(client, key, action)) {
-            ClosingTurn.input();
+        if (client != null) {
+            noteForClosingTurn(key.getName(), action, client.options.keyShift.saveString());
         }
         if (client != null && action != InputConstants.REPEAT && causesChanges(client, key)) {
             HiddenChanges.visibleInput();
@@ -128,8 +128,10 @@ public final class InputOverlay {
     }
 
     /** Standing up after a sneaking scene does nothing that the turn was for. */
-    private static boolean endsTurn(Minecraft client, InputConstants.Key key, int action) {
-        return action == InputConstants.PRESS || !client.options.keyShift.saveString().equals(key.getName());
+    static void noteForClosingTurn(String key, int action, String sneakKey) {
+        if (action == InputConstants.PRESS || action == InputConstants.RELEASE && !key.equals(sneakKey)) {
+            ClosingTurn.input();
+        }
     }
 
     private static boolean causesChanges(Minecraft client, InputConstants.Key key) {
@@ -173,8 +175,10 @@ public final class InputOverlay {
 
     public static void onScroll(double amount) {
         if (amount != 0.0) {
+            ClosingTurn.input();
             STATE.scrolled(amount > 0.0 ? FilmKeyboard.WHEEL_UP : FilmKeyboard.WHEEL_DOWN, clickTime());
-            if (Minecraft.getInstance().gui.screen() != null) {
+            Minecraft client = Minecraft.getInstance();
+            if (client != null && client.gui.screen() != null) {
                 HiddenChanges.visibleInput();
             }
         }

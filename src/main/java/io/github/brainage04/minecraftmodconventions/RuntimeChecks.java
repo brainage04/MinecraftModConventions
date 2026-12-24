@@ -325,7 +325,7 @@ public final class RuntimeChecks {
         RecordingEvents.settingOptOut(forTake ? null : checks.stage(), "R20 " + name, reason);
     }
 
-    static void allowClosingTurn(String reason) {
+    static void allowClosingTurn(String shown, String reason) {
         if (!active) {
             return;
         }
@@ -333,7 +333,7 @@ public final class RuntimeChecks {
             throw new IllegalStateException("No stage is open to allow a closing turn in");
         }
         ClosingTurn.allow();
-        RecordingEvents.settingOptOut(checks.stage(), "R22 closing turn", reason);
+        RecordingEvents.settingOptOut(checks.stage(), "R22 " + shown, reason);
     }
 
     static void allowItemDetour(String item, String reason) {
