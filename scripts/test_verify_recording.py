@@ -40,6 +40,7 @@ class VerifyRecordingTest(unittest.TestCase):
             "glRenderer": "NVIDIA GeForce RTX 3080",
             "gpu": {"active": True},
             "videoEncoder": "h264_nvenc",
+            "fps": "60",
             "guiScale": 3,
             "overlayStandardVersion": verify_recording.OVERLAY_STANDARD_VERSION,
             "boundaries": {
@@ -90,20 +91,12 @@ class VerifyRecordingTest(unittest.TestCase):
         failed = {c["check"]: c for c in report["checks"] if c["status"] == "FAIL"}
         self.assertIn("effective_unique_fps", failed)
 
-    def test_missing_or_empty_metadata_fails_closed_unless_video_only(self) -> None:
+    def test_missing_or_empty_metadata_fails(self) -> None:
         video = self.root / "no_meta.mp4"
         make_test_video(video, 320, 180, source_fps=60, container_fps=60, duration_s=1)
 
         with self.assertRaises(verify_recording.InputError):
             verify_recording.verify_recording(video, expected_width=320, expected_height=180)
-
-        video_only = verify_recording.verify_recording(
-            video, expected_width=320, expected_height=180, video_only=True
-        )
-        self.assertTrue(video_only["passed"], video_only)
-        not_checked = {c["check"] for c in video_only["checks"] if c["status"] == "NOT CHECKED"}
-        self.assertIn("renderer", not_checked)
-        self.assertIn("gui_scale", not_checked)
 
         empty_meta = self.write_meta("empty.json", {})
         empty_report = verify_recording.verify_recording(

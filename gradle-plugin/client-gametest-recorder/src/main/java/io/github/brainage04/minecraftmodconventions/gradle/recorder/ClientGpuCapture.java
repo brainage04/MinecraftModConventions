@@ -102,7 +102,9 @@ final class ClientGpuCapture {
         if (requested.equalsIgnoreCase(ClientLaunchEnvironment.OFFSCREEN)) {
             return ClientLaunchEnvironment.OFFSCREEN;
         }
-        return requested.startsWith(":") ? requested : ":" + requested;
+        String display = requested.startsWith(":") ? requested : ":" + requested;
+        // X(7): ":1" is ":1.0". One spelling, so that two recordings on it share a lock.
+        return display.endsWith(".0") ? display.substring(0, display.length() - 2) : display;
     }
 
     static String rendererIn(String log) {
