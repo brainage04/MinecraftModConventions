@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import base64
 import contextlib
 import io
+import json
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import curseforge_sync
+import github_fleet
 import store_descriptions
 from curseforge_sync import SyncError
 from test_curseforge_sync import FakeCurseForge, recorded_live
@@ -68,6 +71,7 @@ class StoreDescriptionsTest(unittest.TestCase):
         (self.origin / "README.md").write_text(README)
         subprocess.run(["git", "init", "--quiet", str(self.origin)], check=True)
         self.commit("Readme")
+        self.is_public = True
         environment = {
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": f"url.{self.origin.as_uri()}.insteadOf",
@@ -75,7 +79,7 @@ class StoreDescriptionsTest(unittest.TestCase):
         }
         for patch in (
             mock.patch.dict("os.environ", environment),
-            mock.patch.object(store_descriptions, "property_by_repo", self.slugs),
+            mock.patch.object(github_fleet, "github", self.github),
             mock.patch.object(store_descriptions, "REREAD_DEADLINE_SECONDS", 0),
         ):
             patch.start()
@@ -86,9 +90,13 @@ class StoreDescriptionsTest(unittest.TestCase):
         subprocess.run([*git, "add", "--all"], check=True)
         subprocess.run([*git, "commit", "--quiet", "--message", message], check=True)
 
-    def slugs(self, owner: str, key: str, skipped: set[str], public_only: bool) -> dict[str, str]:
-        self.assertEqual((owner, key, public_only), ("brainage04", "project_slug", True))
-        return {"Sample": SLUG}
+    def github(self, *arguments: str) -> str:
+        """The GitHub command at its process boundary, for an account with one repo."""
+        if arguments[0] == "repo":
+            wants_public = arguments[arguments.index("--visibility") + 1] == "public" if "--visibility" in arguments else False
+            return json.dumps([{"name": "Sample"}] if self.is_public or not wants_public else [])
+        self.assertEqual(arguments, ("api", "repos/brainage04/Sample/contents/gradle.properties"))
+        return json.dumps({"content": base64.b64encode(f"project_slug={SLUG}\n".encode()).decode()})
 
     def run_sync(self, modrinth: FakeModrinth, site: FakeAuthorSite, *argv: str) -> tuple[list[str], str]:
         out = io.StringIO()
@@ -121,12 +129,12 @@ class StoreDescriptionsTest(unittest.TestCase):
             ("approved", FakeAuthorSite(APPROVED), "approved"),
         ):
             modrinth = FakeModrinth(status)
-            site.page["description"] = {"Description": "<h1>Sample</h1><p>A &lt;b&gt;</p>", "DescriptionType": 1}
+            site.page["description"] = {"Description": '<h1>Sample</h1><p>A &lt;b&gt; <a href="https://old">x</a></p>', "DescriptionType": 1}
             problems, text = self.run_sync(modrinth, site)
             self.assertEqual(problems, [])
             self.assertIn(f"Sample: Modrinth is {status}, so this difference is not written", text)
             self.assertIn(f"Sample: CurseForge is {shown}, so this difference is not written", text)
-            for line in ("-Old", "-A <b>", "+[Guide](https://github.com/brainage04/Sample/blob/HEAD/docs/guide.md)"):
+            for line in ("-Old", "-A <b> (https://old) x", "+[Guide](https://github.com/brainage04/Sample/blob/HEAD/docs/guide.md)"):
                 self.assertIn(f"    {line}\n", text)
             self.assert_untouched(modrinth, site)
         self.run_sync(modrinth, site, "--published", "Sample")
@@ -137,6 +145,17 @@ class StoreDescriptionsTest(unittest.TestCase):
         with self.assertRaisesRegex(SyncError, "called Smaple"):
             self.run_sync(modrinth, site, "--published", "Smaple")
         self.assert_untouched(modrinth, site)
+
+    def test_a_private_repo_is_left_out(self) -> None:
+        self.is_public = False
+        modrinth, site = FakeModrinth(), FakeAuthorSite()
+        self.assertEqual(self.run_sync(modrinth, site), ([], "Checked 0 mods\n"))
+        self.assert_untouched(modrinth, site)
+
+    def test_a_clone_url_is_the_repo_too(self) -> None:
+        modrinth, site = FakeModrinth(source=SOURCE + ".git"), FakeAuthorSite(source=SOURCE + "/")
+        self.assertEqual(self.run_sync(modrinth, site)[0], [])
+        self.assertEqual((modrinth.body, site.page["description"]["Description"]), (WANTED, WANTED))
 
     def test_a_page_of_another_repo_with_the_same_slug_is_never_written(self) -> None:
         for source in ("https://github.com/brainage04/Other", "https://github.com/somebody/Sample", None):
@@ -156,6 +175,9 @@ class StoreDescriptionsTest(unittest.TestCase):
         modrinth, site = FakeModrinth(), FakeAuthorSite(slug="other")
         self.assertEqual(self.run_sync(modrinth, site)[0], ["Sample: no page on CurseForge"])
         self.assertEqual(modrinth.body, WANTED)
+        modrinth.pages = []
+        problems = ["Sample: no page on Modrinth", "Sample: no page on CurseForge"]
+        self.assertEqual(self.run_sync(modrinth, site)[0], problems)
 
     def test_a_store_that_refuses_does_not_stop_the_other(self) -> None:
         modrinth, site = FakeModrinth(), FakeAuthorSite()
@@ -190,6 +212,12 @@ class StoreDescriptionsTest(unittest.TestCase):
                 "Sample: CurseForge after the save: unlisted: has false, was true",
             ],
         )
+
+    def test_a_curseforge_save_that_is_dropped_is_a_problem(self) -> None:
+        site = FakeAuthorSite()
+        site.json_request = lambda _method, _path, value: site.answer({key: {"isSaved": True} for key in value})
+        (problem,) = self.run_sync(FakeModrinth(), site)[0]
+        self.assertRegex(problem, "^Sample: CurseForge after the save: description: has ")
 
 
 if __name__ == "__main__":

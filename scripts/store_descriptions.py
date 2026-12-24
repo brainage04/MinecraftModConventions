@@ -49,6 +49,7 @@ DRAFT = "draft"
 IN_REVIEW = "in review"
 CURSEFORGE_NEW = "new"
 BLOCK_END = re.compile(r"(</(?:p|li|h\d|tr|summary)>|<br\s*/?>)")
+LINK = re.compile(r"""<(?:a|img)\b[^>]*?\b(?:href|src)="([^"]*)"[^>]*>""")
 TAG = re.compile(r"<[^>]+>")
 
 
@@ -59,7 +60,8 @@ class Mod:
     readme: str
 
     def owns(self, source_url: str | None) -> bool:
-        return (source_url or "").rstrip("/").lower() == f"https://github.com/{OWNER}/{self.repo}".lower()
+        link = (source_url or "").rstrip("/").lower().removesuffix(".git")
+        return link == f"https://github.com/{OWNER}/{self.repo}".lower()
 
 
 class Modrinth:
@@ -99,7 +101,7 @@ def fetch_readme(repo: str) -> str:
 
 def visible_lines(text: str, is_html: bool) -> list[str]:
     if is_html:
-        text = html.unescape(TAG.sub("", BLOCK_END.sub(r"\1\n", text)))
+        text = html.unescape(TAG.sub("", LINK.sub(r"(\1) ", BLOCK_END.sub(r"\1\n", text))))
     return [line.strip() for line in text.splitlines() if line.strip()]
 
 
@@ -156,26 +158,28 @@ class Sync:
         ids = {project["slug"]: int(project["id"]) for project in client.list_projects()}
         found = set()
         saved: list[tuple[str, LiveProject, dict[str, Any]]] = []
-        for mod in mods:
-            if mod.slug not in ids:
-                continue
-            found.add(mod.repo)
-            live = client.load_project(ids[mod.slug])
-            if not mod.owns(live.source["sourceHostUrl"]):
-                self.problems.append(f"{mod.repo}: the CurseForge page {mod.slug} links to another source")
-                continue
-            text, kind = render_description(client, mod.readme)
-            if (live.description, live.description_type) != (text, kind) and self.may_write(
-                mod,
-                "CurseForge",
-                curseforge_status(client, live),
-                visible_lines(live.description, live.description_type == HTML_DESCRIPTION_TYPE),
-                visible_lines(text, kind == HTML_DESCRIPTION_TYPE),
-            ):
-                body = {"description": {"description": text, "descriptionType": kind}}
-                client.save_project(live.project_id, body)
-                saved.append((mod.repo, live, body))
-        self.await_saves(client, saved)
+        try:
+            for mod in mods:
+                if mod.slug not in ids:
+                    continue
+                found.add(mod.repo)
+                live = client.load_project(ids[mod.slug])
+                if not mod.owns(live.source["sourceHostUrl"]):
+                    self.problems.append(f"{mod.repo}: the CurseForge page {mod.slug} links to another source")
+                    continue
+                text, kind = render_description(client, mod.readme)
+                if (live.description, live.description_type) != (text, kind) and self.may_write(
+                    mod,
+                    "CurseForge",
+                    curseforge_status(client, live),
+                    visible_lines(live.description, live.description_type == HTML_DESCRIPTION_TYPE),
+                    visible_lines(text, kind == HTML_DESCRIPTION_TYPE),
+                ):
+                    body = {"description": {"description": text, "descriptionType": kind}}
+                    client.save_project(live.project_id, body)
+                    saved.append((mod.repo, live, body))
+        finally:
+            self.await_saves(client, saved)
         return found
 
     def await_saves(self, client: CurseForgeClient, saved: list[tuple[str, LiveProject, dict[str, Any]]]) -> None:
@@ -184,7 +188,7 @@ class Sync:
         deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
         while saved:
             faults = {
-                repo: save_faults(before, client.load_project(before.project_id), sent, set(), False)
+                repo: save_faults(before, client.load_project(before.project_id), sent, {"description"}, set())
                 for repo, before, sent in saved
             }
             saved = [entry for entry in saved if faults[entry[0]]]
@@ -231,9 +235,9 @@ def run(args: argparse.Namespace, modrinth: Modrinth, connect: Callable[[], Curs
         raise SyncError(f"No public mod is called {', '.join(sorted(unknown))}")
     on_modrinth = sync.store("Modrinth", lambda: sync.modrinth(modrinth, mods))
     on_curseforge = sync.store("CurseForge", lambda: sync.curseforge(connect(), mods))
-    if on_modrinth is not None and on_curseforge is not None:
-        sync.problems += [f"{repo}: no page on CurseForge" for repo in sorted(on_modrinth - on_curseforge)]
-        sync.problems += [f"{repo}: no page on Modrinth" for repo in sorted(on_curseforge - on_modrinth)]
+    for store, found in (("Modrinth", on_modrinth), ("CurseForge", on_curseforge)):
+        if found is not None:
+            sync.problems += [f"{mod.repo}: no page on {store}" for mod in mods if mod.repo not in found]
     print(f"Checked {len(mods)} mods")
     return sync.problems
 

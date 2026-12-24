@@ -1232,10 +1232,13 @@ def _changed_outside_save(before: LiveProject, live: LiveProject, sent: dict[str
 
 
 def save_faults(
-    before: LiveProject, live: LiveProject, sent: dict[str, Any], retitled: set[int], avatar_checked_as_image: bool
+    before: LiveProject, live: LiveProject, sent: dict[str, Any], fields: set[str], retitled: set[int]
 ) -> list[str]:
     """What a read after a save shows wrong: a sent value that is missing, or another value that changed."""
-    return _unsaved(sent, live, avatar_checked_as_image) + _changed_outside_save(before, live, sent, retitled)
+    wrong = _unsaved(sent, live, "icon" in fields) + _changed_outside_save(before, live, sent, retitled)
+    if "gallery" not in fields and len(live.gallery) != len(before.gallery):
+        wrong.append(f"gallery: has {len(live.gallery)} images, had {len(before.gallery)}")
+    return wrong
 
 
 def verify_saved(
@@ -1251,9 +1254,7 @@ def verify_saved(
     deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
     while True:
         live, rows = load_page(client, project_id, desired)
-        wrong = save_faults(before, live, sent, retitled, "icon" in fields)
-        if "gallery" not in fields and len(live.gallery) != len(before.gallery):
-            wrong.append(f"gallery: has {len(live.gallery)} images, had {len(before.gallery)}")
+        wrong = save_faults(before, live, sent, fields, retitled)
         wrong += [f"{row.field}: {row.note}" for row in rows if row.field in fields & IMAGE_FIELDS and row.changed]
         if not wrong:
             return
