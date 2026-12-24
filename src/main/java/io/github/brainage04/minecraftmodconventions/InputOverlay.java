@@ -119,9 +119,17 @@ public final class InputOverlay {
             HiddenChanges.unseenKey(key.getName());
         }
         Minecraft client = Minecraft.getInstance();
+        if (client != null && action != InputConstants.REPEAT && endsTurn(client, key, action)) {
+            ClosingTurn.input();
+        }
         if (client != null && action != InputConstants.REPEAT && causesChanges(client, key)) {
             HiddenChanges.visibleInput();
         }
+    }
+
+    /** Standing up after a sneaking scene does nothing that the turn was for. */
+    private static boolean endsTurn(Minecraft client, InputConstants.Key key, int action) {
+        return action == InputConstants.PRESS || !client.options.keyShift.saveString().equals(key.getName());
     }
 
     private static boolean causesChanges(Minecraft client, InputConstants.Key key) {

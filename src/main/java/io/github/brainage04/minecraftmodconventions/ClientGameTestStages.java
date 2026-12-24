@@ -101,6 +101,15 @@ public final class ClientGameTestStages {
         context.runOnClient(_ -> RuntimeChecks.allowItemDetour(item.strip(), reason.strip()));
     }
 
+    /** Lets the camera turn after the open stage's last input, for what a turn alone can show (R22). */
+    public static void allowClosingTurn(final ClientGameTestContext context, final String reason) {
+        Objects.requireNonNull(context, "context");
+        if (reason.isBlank()) {
+            throw new IllegalArgumentException("Name the reason why the scene ends with a turn");
+        }
+        context.runOnClient(_ -> RuntimeChecks.allowClosingTurn(reason.strip()));
+    }
+
     /**
      * Lets the named parts of ridden models, such as tassels, touch the ground for the whole take. R9 leaves out only
      * these parts and still measures the rest of the model and its riders.

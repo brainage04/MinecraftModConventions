@@ -49,6 +49,7 @@ final class CameraTurn {
         toPitch = pitch;
         tick = 0;
         ticks = length;
+        ClosingTurn.turned(Math.hypot(Mth.wrapDegrees(yaw - fromYaw), pitch - fromPitch));
     }
 
     private static void advance(Minecraft client) {
