@@ -145,18 +145,18 @@ MIN_GUI_HEIGHT = 240
 OVERLAY_TRANSITION_MS = 100
 INTERVAL_RATIO_DIGITS = 3
 KEYBOARD_WIDTH = 657
-KEYBOARD_HEIGHT = 208
+KEYBOARD_HEIGHT = 178
 KEYBOARD_ABOVE_BOTTOM = 24
-KEY_HEIGHT = 31
+KEY_HEIGHT = 27
 SCREEN_MARGIN = 5
 # The keys whose light the analysis reads, as (x, y, width) in video pixels from the keyboard's top left corner, which
 # is the same at every GUI scale. The mouse sits above the keyboard. `InputOverlayFlipbookGeometryTest` runs
 # `overlay_cells` and fails when `FilmKeyboard` disagrees.
-CAP_CELLS = {"W": (78, 72, 27), "A": (56, 105, 27), "S": (85, 105, 27), "D": (114, 105, 27), "Space": (117, 171, 171),
-             "LMB": (490, -76, 57), "RMB": (594, -76, 57), "SHIFT": (6, 138, 63), "CTRL": (6, 171, 45)}
+CAP_CELLS = {"W": (76, 61, 27), "A": (54, 90, 27), "S": (83, 90, 27), "D": (112, 90, 27), "Space": (126, 148, 158),
+             "LMB": (486, -65, 59), "RMB": (595, -65, 59), "SHIFT": (3, 119, 63), "CTRL": (3, 148, 49)}
 # The part of each key above its legend: the keys are translucent, so what a strip reads depends on where it is.
 PATCH_INSET = 2
-PATCH_HEIGHT = 5
+PATCH_HEIGHT = 3
 FILM_CLOCK_WIDTH = 48
 CAPTION_PADDING = 4
 CAPTION_LINE = 11

@@ -41,26 +41,30 @@ class InputOverlayLayoutTest {
                             key.name() + " covers " + other.name());
                 }
             }
-            for (FilmKeyboard.Key key : keys) {
-                // A keyboard has no keys above its number pad.
-                if (mouse || key.y() > FilmKeyboard.PADDING) {
-                    assertEquals(width - FilmKeyboard.PADDING, rowEnds.get(key.y()), "row of " + key.name());
-                }
+            rowEnds.forEach((y, end) -> assertEquals(width - FilmKeyboard.PADDING, end, "row at " + y));
+        }
+    }
+
+    @Test
+    void theLetterKeysAreSquare() {
+        for (FilmKeyboard.Key key : FilmKeyboard.KEYS) {
+            if (key.label().length() == 1 && Character.isLetter(key.label().charAt(0))) {
+                assertEquals(key.height(), key.width(), key.name());
             }
         }
     }
 
     @Test
     void everyKeyIsAKeyOfTheGameAndOccursOnce() {
-        // The keyboard sends nothing for Fn, and the game has no key for the wheel.
-        Set<String> names = new HashSet<>(Set.of("key.keyboard.fn", FilmKeyboard.CPS, FilmKeyboard.WHEEL_UP, FilmKeyboard.WHEEL_DOWN));
-        for (FilmKeyboard.Key key : FilmKeyboard.KEYS) {
-            assertTrue(names.add(key.name()) || key.name().endsWith(".fn"), key.name() + " occurs twice");
+        Set<String> silent = Set.of("key.keyboard.fn", "key.keyboard.a1", "key.keyboard.a2", "key.keyboard.a3",
+                "key.keyboard.mode", FilmKeyboard.CPS, FilmKeyboard.WHEEL_UP, FilmKeyboard.WHEEL_DOWN);
+        Set<String> names = new HashSet<>();
+        for (List<FilmKeyboard.Key> keys : List.of(FilmKeyboard.KEYS, FilmKeyboard.MOUSE_WITH_SIDES)) {
+            for (FilmKeyboard.Key key : keys) {
+                assertTrue(names.add(key.name()), key.name() + " occurs twice");
+            }
         }
-        for (FilmKeyboard.Key key : FilmKeyboard.MOUSE_WITH_SIDES) {
-            names.add(key.name());
-        }
-        names.removeAll(Set.of("key.keyboard.fn", FilmKeyboard.CPS, FilmKeyboard.WHEEL_UP, FilmKeyboard.WHEEL_DOWN));
+        names.removeAll(silent);
         assertEquals(104 - 1 + 5, names.size());
         for (String name : names) {
             InputConstants.Type type = name.startsWith("key.mouse") ? InputConstants.Type.MOUSE : InputConstants.Type.KEYBOARD;
@@ -70,13 +74,13 @@ class InputOverlayLayoutTest {
     }
 
     @Test
-    void everyLegendStaysAGuiPixelInsideItsKey() {
+    void everyLegendKeepsOneOfItsPixelsToEachEdgeOfItsKey() {
         for (List<FilmKeyboard.Key> keys : panels()) {
             for (FilmKeyboard.Key key : keys) {
                 String label = key.name().equals(FilmKeyboard.CPS) ? InputOverlay.cpsLabel(99, 99) : key.label();
                 if (!label.isEmpty()) {
                     int spare = key.width() - KeyArt.width(label, GameFont.WIDTH);
-                    assertTrue(spare >= 2 * GUI_SCALE, label + " leaves " + spare + " of " + key.width() + " pixels");
+                    assertTrue(spare / 2 >= KeyArt.PIXEL, label + " leaves " + spare + " of " + key.width() + " pixels");
                 }
             }
         }
