@@ -32,12 +32,12 @@ final class MessageRules {
             "(?<![\\w.,:/#-])(?<!\\d )1 (?:(?!(?:of|in|at|on|to|for|and|or|is|was|has|does)\\b)[a-z]+ )?"
                     + "(?!(?:is|was|has|does|less|times|always|series|species)\\b)[a-z]*(?:[a-hj-rtv-z]s|menus)\\b",
             Pattern.CASE_INSENSITIVE);
-    private static final String JOINING_WORD = "(?:to|for|and|or|in|on|with|from|if|the|a|an|then|is|was|again|first|shows"
+    private static final String JOINING_WORD = "(?i:to|for|and|or|in|on|with|from|if|the|a|an|then|is|was|again|first|shows"
             + "|lists|when|whenever|while|until|because|after|before|as|once|by|at|of|so|but|which|that|instead|unless"
             + "|although|though|whether|since|than|into|without|where|any|all|each|every|this|your|you|it|not|now)\\b";
     /** A command that the message tells the player to type. Its words may be keys, but an id still needs its name. */
     private static final Pattern COMMAND = Pattern.compile(
-            "(?<![\\w/])/[a-z][\\w:-]*(?: (?!" + JOINING_WORD + ")[A-Za-z0-9_<>|\\[\\].*-]+)*");
+            "(?<![\\w/])/[a-z][\\w:-]*(?: (?!" + JOINING_WORD + ")[A-Za-z0-9_<>|\\[\\]*-]+(?:\\.\\w+)*)*");
 
     enum Rule {
         RAW_ID("a raw id"),
