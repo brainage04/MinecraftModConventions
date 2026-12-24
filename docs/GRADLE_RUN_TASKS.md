@@ -51,7 +51,7 @@ Loom also creates `:common:runClient`, `:common:runServer` and `:common:runClien
 
 ## Recording on a shared host
 
-`recordClientGameTest` needs an NVIDIA card and an ffmpeg with `h264_nvenc`. A screen grab (`GTR_RECORDING_CAPTURE=x11grab`) also needs `xdpyinfo`, `pactl` and an ffmpeg with X11 capture and PulseAudio input, on NixOS `ffmpeg-full`:
+`recordClientGameTest` needs an NVIDIA card and an ffmpeg with `h264_nvenc`. On an X display it also needs `xdpyinfo`. A screen grab (`GTR_RECORDING_CAPTURE=x11grab`) also needs `pactl` and an ffmpeg with X11 capture and PulseAudio input, on NixOS `ffmpeg-full`:
 
 ```shell
 heavy status
@@ -60,4 +60,4 @@ nix shell nixpkgs#ffmpeg-full nixpkgs#xdpyinfo --command \
   ./gradlew --no-daemon :fabric:recordClientGameTest
 ```
 
-A game capture opens no window and plays no sound. For a screen grab on a shared host, point `PULSE_SERVER` at a private PulseAudio session. The recorder creates its own audio sink and leaves the desktop's default sink alone. MP4s, metadata and kept run directories go to `build/recordings`, and `GTR_RECORDING_DIR` selects another directory.
+An `offscreen` game capture opens no window and plays no sound. With an X display chosen, the client's window opens there. For a screen grab on a shared host, point `PULSE_SERVER` at a private PulseAudio session. The recorder creates its own audio sink and leaves the desktop's default sink alone. MP4s, metadata and kept run directories go to `build/recordings`, and `GTR_RECORDING_DIR` selects another directory.

@@ -237,6 +237,10 @@ class RecordClientGameTestTaskTest {
 
     @Test
     void aRecordingCapturesTheGameUnlessAskedForAScreenGrab() {
+        for (String unset : new String[] {null, "", "   "}) {
+            assertTrue(RecordClientGameTestTask.capturesGame(
+                    RecordClientGameTestTask.valueOr(unset, RecordClientGameTestTask.DEFAULT_CAPTURE_SOURCE)));
+        }
         assertTrue(RecordClientGameTestTask.capturesGame("game"));
         assertFalse(RecordClientGameTestTask.capturesGame("x11grab"));
         assertThrows(GradleException.class, () -> RecordClientGameTestTask.capturesGame("pipewire"));
@@ -432,13 +436,6 @@ class RecordClientGameTestTaskTest {
     private static boolean onPath(String tool) {
         return Stream.of(System.getenv("PATH").split(File.pathSeparator))
                 .anyMatch(directory -> Files.isExecutable(Path.of(directory, tool)));
-    }
-
-    @Test
-    void aRecordingRunsAt60FramesASecondUnlessItAsksForAnotherRate() {
-        assertEquals(60, RecordClientGameTestTask.captureFrameRate(true, ""));
-        assertEquals(60, RecordClientGameTestTask.captureFrameRate(false, null));
-        assertEquals(30, RecordClientGameTestTask.captureFrameRate(true, "30"));
     }
 
     @Test

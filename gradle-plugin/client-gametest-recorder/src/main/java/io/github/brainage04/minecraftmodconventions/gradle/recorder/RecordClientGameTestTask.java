@@ -141,7 +141,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         RealClockCalls.requirePace(getRealPace().getOrNull(), getFilmClasses(), getGameTestClasses());
         boolean gameCapture = capturesGame(env(CAPTURE_SOURCE_ENV, DEFAULT_CAPTURE_SOURCE));
         String requestedFps = env(ClientGameTestOptions.CAPTURE_FPS_ENV, "");
-        int frameRate = captureFrameRate(gameCapture, requestedFps);
+        int frameRate = ClientGameTestOptions.recordingFrameRate(requestedFps);
         String gpuDisplay = ClientGpuCapture.display(getRecordingDisplay().get());
         if (gpuDisplay == null) {
             throw new GradleException("A recording needs a graphics card, and the recording display '"
@@ -453,31 +453,34 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             Thread.currentThread().interrupt();
             throw new GradleException("Interrupted while recording client GameTest.", exception);
         } finally {
-            if (ffmpegProcess != null) {
-                if (!recordingStopObserved && !ffmpegProcess.isAlive()) {
-                    ffmpegExitedBeforeShutdown = true;
+            try {
+                if (ffmpegProcess != null) {
+                    if (!recordingStopObserved && !ffmpegProcess.isAlive()) {
+                        ffmpegExitedBeforeShutdown = true;
+                    }
+                    stopFfmpeg(ffmpegProcess, FAILED_TAKE_ENCODER_SECONDS);
+                    if (!ffmpegProcess.isAlive()) {
+                        ffmpegStatus = ffmpegProcess.exitValue();
+                    }
                 }
-                stopFfmpeg(ffmpegProcess, FAILED_TAKE_ENCODER_SECONDS);
-                if (!ffmpegProcess.isAlive()) {
-                    ffmpegStatus = ffmpegProcess.exitValue();
+                if (gradleProcess != null && gradleProcess.isAlive()) {
+                    List<ProcessHandle> children = gradleProcess.descendants().toList();
+                    children.forEach(ProcessHandle::destroy);
+                    gradleProcess.destroy();
+                    waitForProcess(gradleProcess, 5, TimeUnit.SECONDS);
+                    children.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
+                    if (gradleProcess.isAlive()) {
+                        gradleProcess.destroyForcibly();
+                        waitForProcess(gradleProcess, 2, TimeUnit.SECONDS);
+                    }
                 }
-            }
-            if (gradleProcess != null && gradleProcess.isAlive()) {
-                List<ProcessHandle> children = gradleProcess.descendants().toList();
-                children.forEach(ProcessHandle::destroy);
-                gradleProcess.destroy();
-                waitForProcess(gradleProcess, 5, TimeUnit.SECONDS);
-                children.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-                if (gradleProcess.isAlive()) {
-                    gradleProcess.destroyForcibly();
-                    waitForProcess(gradleProcess, 2, TimeUnit.SECONDS);
+                if (!audioSinkId.isBlank()) {
+                    runCommand(List.of("pactl", "unload-module", audioSinkId), Map.of(), true);
                 }
-            }
-            if (!audioSinkId.isBlank()) {
-                runCommand(List.of("pactl", "unload-module", audioSinkId), Map.of(), true);
-            }
-            if (display != null) {
-                display.lock().close();
+            } finally {
+                if (display != null) {
+                    display.lock().close();
+                }
             }
             deleteIfExists(startSignal.toPath());
             deleteIfExists(windowSignal.toPath());
@@ -577,7 +580,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                     + " with SDL's " + expectedVideoDriver + " driver"
                     + (offscreen ? "." : " on the recorder's own display."));
         }
-        String rendererProblem = ClientGpuCapture.rendererFailure(glRenderer, getExpectedRenderer().getOrElse(""));
+        String rendererProblem = ClientGpuCapture.rendererFailure(glRenderer,
+                "true".equals(boundaryEvidence.get("perfSoftwareRenderer")), getExpectedRenderer().getOrElse(""));
         if (rendererProblem != null) {
             recordingFailures.add("The graphics card did not draw the recording on display " + gpuDisplay + ": "
                     + rendererProblem + ".");
@@ -749,15 +753,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                     + "=game. The client was not started.";
         }
         return null;
-    }
-
-    static int captureFrameRate(boolean gameCapture, String requestedRate) {
-        if (requestedRate == null || requestedRate.isBlank()) {
-            return ClientGameTestOptions.DEFAULT_CAPTURE_FPS;
-        }
-        return gameCapture
-                ? ClientGameTestOptions.gameCaptureFrameRate(requestedRate)
-                : parsePositiveInt(requestedRate, ClientGameTestOptions.CAPTURE_FPS_ENV);
     }
 
     static List<Integer> tornFramesToReplace(boolean screenGrab, long firstKept, long endKept,
@@ -1013,7 +1008,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
     }
 
-    /** Waits while another recording uses the display. */
     CardDisplay takeCardDisplay(String display) {
         ExclusiveDisplayLock lock = ExclusiveDisplayLock.tryAcquire(display);
         if (lock == null) {
@@ -1609,7 +1603,10 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     }
 
     private static String env(String name, String fallback) {
-        String value = System.getenv(name);
+        return valueOr(System.getenv(name), fallback);
+    }
+
+    static String valueOr(String value, String fallback) {
         return value == null || value.isBlank() ? fallback : value;
     }
 

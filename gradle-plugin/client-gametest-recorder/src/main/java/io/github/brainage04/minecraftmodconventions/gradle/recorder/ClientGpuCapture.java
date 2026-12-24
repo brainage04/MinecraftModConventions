@@ -78,12 +78,12 @@ final class ClientGpuCapture {
         return readHostFile(file).display();
     }
 
-    static String rendererFailure(String glRenderer, String expectedRenderer) {
+    static String rendererFailure(String glRenderer, boolean softwareDevice, String expectedRenderer) {
         String renderer = glRenderer == null ? "" : glRenderer.strip();
         if (renderer.isEmpty()) {
             return "the client named no graphics device, so nothing proves it rendered on the card";
         }
-        if (isSoftwareRenderer(renderer)) {
+        if (softwareDevice || isSoftwareRenderer(renderer)) {
             return "the client rendered with " + renderer + ", a software rasterizer";
         }
         String expected = expectedRenderer == null ? "" : expectedRenderer.strip();
