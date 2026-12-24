@@ -76,7 +76,8 @@ class SharedGitModTest {
         CompletableFuture<Void> both = CompletableFuture.allOf(
                 CompletableFuture.runAsync(() -> runner(first).forwardStdOutput(firstOutput).build()),
                 CompletableFuture.runAsync(() -> runner(second).forwardStdOutput(secondOutput).build()));
-        while (!both.isDone() && !(firstOutput + "" + secondOutput).contains(WAITING)) {
+        while (!both.isDone() && !(firstOutput + "" + secondOutput).contains(WAITING)
+                && (!Files.exists(builds) || Files.readAllLines(builds).size() < 2)) {
             Thread.sleep(100);
         }
         Files.createFile(waiting);
@@ -91,6 +92,26 @@ class SharedGitModTest {
         Path releaseJars = cache.resolve(commit);
         assertEquals(List.of(releaseJars, cache.resolve(commit + ".lock")), entries(commit));
         assertFalse(Files.isWritable(releaseJars.resolve("extramod-1.0.0.jar")));
+    }
+
+    @Test
+    void twoIncludedBuildsOfOneGradleRunBuildTheCommitOnce() throws Exception {
+        String commit = commit("sleep 5\n" + WRITE_JARS.formatted("one"));
+        Path first = project("first", "extramod", commit);
+        Path second = project("second", "extramod", commit);
+        Path composite = Files.createDirectories(directory.resolve("composite"));
+        Files.writeString(composite.resolve("settings.gradle"), "includeBuild '../first'\nincludeBuild '../second'\n");
+        Files.writeString(composite.resolve("build.gradle"), """
+                tasks.register('useExtraMod') {
+                    dependsOn gradle.includedBuild('first').task(':useExtraMod')
+                    dependsOn gradle.includedBuild('second').task(':useExtraMod')
+                }
+                """);
+
+        runner(composite).build();
+
+        assertEquals(List.of(INVOCATION), Files.readAllLines(builds));
+        assertEquals(result(first), result(second));
     }
 
     @Test

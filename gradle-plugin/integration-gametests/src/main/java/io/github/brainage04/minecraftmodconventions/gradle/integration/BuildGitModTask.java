@@ -15,6 +15,7 @@ import org.gradle.process.ExecOperations;
 import javax.inject.Inject;
 import java.io.File;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.DirectoryStream;
@@ -22,8 +23,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.FileTime;
-import java.time.Instant;
 import java.util.List;
 
 /**
@@ -72,17 +71,22 @@ public abstract class BuildGitModTask extends DefaultTask {
         Path releaseJars = getReleaseJarsDirectory().get().getAsFile().toPath();
         Path cache = Files.createDirectories(releaseJars.getParent());
         Path lockFile = cache.resolve(gitMod.commit() + ".lock");
-        try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-             FileLock _ = lock(channel, gitMod)) {
-            // The age of the lock file tells a cleanup when a build last used the commit.
-            Files.setLastModifiedTime(lockFile, FileTime.from(Instant.now()));
-            if (!Files.isDirectory(releaseJars)) {
-                deleteLeftovers(cache, gitMod);
-                Path work = Files.createTempDirectory(cache, gitMod.commit() + ".building");
-                try {
-                    Files.move(buildReleaseJars(work, gitMod), releaseJars, StandardCopyOption.ATOMIC_MOVE);
-                } finally {
-                    getFileSystemOperations().delete(spec -> spec.delete(work));
+        // Included builds run in one JVM, where a file lock throws instead of waiting, and may load this class twice.
+        // An interned string is the same object for all of them.
+        synchronized (lockFile.toString().intern()) {
+            try (FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                 FileLock _ = lock(channel, gitMod)) {
+                // The age of the lock file tells a cleanup when a build last used the commit. Files.setLastModifiedTime
+                // would open and close the file once more, and on Linux closing any descriptor of it drops the lock.
+                channel.write(ByteBuffer.allocate(1), 0);
+                if (!Files.isDirectory(releaseJars)) {
+                    deleteLeftovers(cache, gitMod);
+                    Path work = Files.createTempDirectory(cache, gitMod.commit() + ".building");
+                    try {
+                        Files.move(buildReleaseJars(work, gitMod), releaseJars, StandardCopyOption.ATOMIC_MOVE);
+                    } finally {
+                        getFileSystemOperations().delete(spec -> spec.delete(work));
+                    }
                 }
             }
         }
@@ -97,7 +101,6 @@ public abstract class BuildGitModTask extends DefaultTask {
         return channel.lock();
     }
 
-    /** Removes the work directories of builds that were killed; the caller's lock proves that none is running. */
     private void deleteLeftovers(Path cache, GitMod gitMod) throws IOException {
         try (DirectoryStream<Path> leftovers = Files.newDirectoryStream(cache, gitMod.commit() + ".building*")) {
             getFileSystemOperations().delete(spec -> spec.delete(leftovers));
