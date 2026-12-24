@@ -5,7 +5,9 @@ import subprocess
 
 import flipbook
 
-if not shutil.which("nvidia-smi") or subprocess.run(["nvidia-smi", "-L"], capture_output=True).returncode != 0:
+if shutil.which("ffmpeg") and subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=320x180", "-frames:v", "1", *flipbook.CARD.encode,
+         "-f", "null", "-"], capture_output=True).returncode != 0:
     flipbook.CARD = flipbook.Card((), "scale={}:{}:flags=area", "format=nv12",
                                   ("-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p"))
 

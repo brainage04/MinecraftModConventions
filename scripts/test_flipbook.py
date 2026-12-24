@@ -752,7 +752,7 @@ class GeometryTest(unittest.TestCase):
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
 class FrameNumbersTest(unittest.TestCase):
     """Five grey 1080p frames: a plain one, one ten levels brighter, the same again, one with a brighter caption box and
-    lit caps, and one that is brighter only outside the caption box."""
+    lit caps, and one with the same caption box that is brighter outside it."""
     LEVELS = 1.0
 
     @classmethod
@@ -766,7 +766,7 @@ class FrameNumbersTest(unittest.TestCase):
             return f"drawbox=x={x}:y={y}:w={w}:h={h}:color=0x{level:02x}{level:02x}{level:02x}:t=fill:enable='{frames}'"
 
         graph = ",".join(["color=c=0x646464:s=1920x1080:r=30:d=0.17", fill(110, "gte(n,1)"),
-                          fill(120, "eq(n,3)", x, y, w, h), fill(210, "eq(n,3)", *geometry.caps["LMB"]),
+                          fill(120, "gte(n,3)", x, y, w, h), fill(210, "eq(n,3)", *geometry.caps["LMB"]),
                           fill(250, "eq(n,3)", *geometry.caps["W"]), fill(200, "eq(n,4)", 0, 700, 400, 200),
                           "format=yuv420p"])
         video = directory / "levels.mp4"
@@ -791,9 +791,8 @@ class FrameNumbersTest(unittest.TestCase):
         self.assertAlmostEqual(self.rows[3].exc["RMB"], 0, delta=self.LEVELS)
 
     def test_the_caption_change_counts_only_inside_the_caption_box(self):
-        # The caption box is brighter in frame 3 alone, so it changes back in frame 4.
         self.assertAlmostEqual(self.rows[3].cdiff, 10, delta=self.LEVELS)
-        self.assertAlmostEqual(self.rows[4].cdiff, 10, delta=self.LEVELS)
+        self.assertLess(self.rows[4].cdiff, flipbook.REPEAT_DIFF)
         self.assertAlmostEqual(self.rows[1].cdiff, 10, delta=self.LEVELS)
         self.assertGreater(self.rows[4].diff, 1.0)
 

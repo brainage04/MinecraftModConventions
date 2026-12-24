@@ -1245,16 +1245,20 @@ def write_sheets(take, sheets, tile_height, write) -> None:
         raise SystemExit(f"ffmpeg could not read {take.video} for the sheets: exit {ffmpeg.returncode}")
 
 
+def list_entry(video) -> str:
+    """The line that names a video in a list for ffmpeg's concat demuxer."""
+    return "file '" + str(video).replace("'", "'\\''") + "'\n"
+
+
 def save_crops(take, crops) -> None:
     """Writes every crop with one ffmpeg, which reads only the pictures around the flagged frames: a list names the video
     once for each frame, and `SLOT_SECONDS` apart in the list's time, the wanted picture is the first of its slot."""
     frames = sorted({crop.frame for crop in crops})
     gap = min(b - a for a, b in zip(take.pts, take.pts[1:])) if len(take.pts) > 1 else 1.0
-    name = take.video.replace("'", "'\\''")
     listed = ["ffconcat version 1.0"]
     for frame in frames:
         at = take.pts[frame]
-        listed.append(f"file '{name}'\ninpoint {at - gap / 4:.6f}\noutpoint {at + REORDER_FRAMES * gap:.6f}\n"
+        listed.append(f"{list_entry(take.video)}inpoint {at - gap / 4:.6f}\noutpoint {at + REORDER_FRAMES * gap:.6f}\n"
                       f"duration {SLOT_SECONDS}")
     by_filter = {}
     for crop in crops:

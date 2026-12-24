@@ -27,7 +27,6 @@ import json
 import math
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -890,7 +889,7 @@ def concatenate_clips(clip_paths: list[Path], out_path: Path) -> None:
         ]
         listing = Path(directory) / "clips.txt"
         listing.write_text("".join(
-            f"file {shlex.quote(str(path.resolve()))}\nduration {dur:.6f}\n"
+            f"{flipbook.list_entry(path.resolve())}duration {dur:.6f}\n"
             for path, dur in zip(clip_paths, durations)
         ), encoding="utf-8")
         command = ["ffmpeg", "-v", "error", "-y", "-an", "-f", "concat", "-safe", "0", "-i", str(listing)]
