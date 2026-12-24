@@ -606,6 +606,10 @@ A recording and a film rehearsal (`film = true`) draw no atmospheric fog, in eve
 
 The recording view's four mixins sit in their own config, `minecraftmodconventions.recording-view.mixins.json`, which `RecordingViewMixinPlugin` applies only in a film, a rehearsal, or a run started with `-Dminecraftmodconventions.recordingView=true` (a tool that renders its own pictures). A player's client loads none of them: it keeps its fog and every chunk section and pays nothing per block or frame. A NeoForge mod lists the four mixins in a mixin config of its own with `RecordingViewMixinPlugin` as its `plugin`.
 
+### Date
+
+In a client GameTest, a film or a gallery the game sees 15 June, so chests are no presents from 24 to 26 December. `FixedCalendar` answers for `SpecialDates.dayNow` and for the item models that ask for the date (`LocalTime`).
+
 ### Vertical clip
 
 `RecordingView.clipBelow(y)` draws no block, fluid or block entity below the height `y` in a recording or a film rehearsal, so a structure on the nether roof is shot without the nether under it, and it builds nothing for a chunk section wholly below `y`. `RecordingView.clearClip()` ends it. The clip also ends when the recording stops and when the client leaves its world. A request takes effect on the next client tick, which rebuilds the chunk sections already drawn (`LevelExtractor.allChanged`), so a frame never sees two clips.

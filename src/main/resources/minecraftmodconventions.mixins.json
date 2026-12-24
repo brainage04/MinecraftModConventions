@@ -12,7 +12,8 @@
     "HiddenGameRuleMixin",
     "PlayerAdvancementsMixin",
     "RecordingMinecraftServerMixin",
-    "ServerGamePacketListenerImplMixin"
+    "ServerGamePacketListenerImplMixin",
+    "SpecialDatesMixin"
   ],
   "client": [
     "AttackIndicatorMixin",
@@ -33,6 +34,7 @@
     "FilmSectionMixin",
     "HiddenOptionMixin",
     "HudAccessor",
+    "LocalTimeMixin",
     "RecordingCarriedItemMixin",
     "RecordingChatComponentMixin",
     "RecordingGuiGraphicsMixin",
