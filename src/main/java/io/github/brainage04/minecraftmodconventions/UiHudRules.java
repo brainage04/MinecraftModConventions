@@ -99,7 +99,7 @@ final class UiHudRules {
         /** Two labels on tiles of their own are no name and value. */
         private boolean isPair(Line line) {
             return line.isNameAndValue() && line.texts().stream().noneMatch(text -> shapes.stream()
-                    .anyMatch(shape -> shape.plain() && !shape.box().equals(box) && shape.box().holdsMiddleOf(text.whole())));
+                    .anyMatch(shape -> shape.plain() && !shape.box().equals(box) && !isFrame(shape.box(), this) && shape.box().holdsMiddleOf(text.whole())));
         }
 
         private boolean touchesLeft(Line line) {
@@ -536,9 +536,12 @@ final class UiHudRules {
     }
 
     private static boolean isNothingBetween(Element first, Element second, List<Element> elements) {
-        Box both = first.box().and(second.box());
-        return elements.stream().noneMatch(other -> other != first && other != second && both.holdsMiddleOf(other.box())
-                && distance(first.box(), other.box()) >= 0 && distance(second.box(), other.box()) >= 0);
+        boolean isAbove = first.box().sharedWidth(second.box()) > 0;
+        return elements.stream().filter(other -> other != first && other != second).map(Element::box).noneMatch(other -> isAbove
+                ? other.y() >= first.box().bottom() && other.bottom() <= second.box().y()
+                        && other.sharedWidth(first.box()) > 0 && other.sharedWidth(second.box()) > 0
+                : other.x() >= first.box().right() && other.right() <= second.box().x()
+                        && other.sharedHeight(first.box()) > 0 && other.sharedHeight(second.box()) > 0);
     }
 
     private static void margins(List<Element> elements, List<Box> pieces, UiLayout layout, List<Finding> findings) {

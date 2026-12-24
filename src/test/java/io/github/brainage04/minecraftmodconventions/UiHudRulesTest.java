@@ -153,6 +153,12 @@ class UiHudRulesTest {
                         "\"FPS: 144\" starts 0 and ends 19 away from the edges of the other lines, in Speed",
                         drawing().box("Speed", 4, 4, 107, 25, HALF_DARK).line("Speed", 8, 8, "Speed:").line("Speed", 78, 8, "12345")
                                 .line("Speed", 8, 18, "FPS:").line("Speed", 90, 18, "144")),
+                arguments("names and values as two texts in a box with a border",
+                        drawing().box("Speed", 3, 3, 109, 27, WHITE).box("Speed", 4, 4, 107, 25, DARK).line("Speed", 8, 8, "Speed:")
+                                .line("Speed", 78, 8, "12345").line("Speed", 8, 18, "FPS:").line("Speed", 71, 18, "144"),
+                        "\"FPS: 144\" starts 0 and ends 19 away from the edges of the other lines, in Speed",
+                        drawing().box("Speed", 3, 3, 109, 27, WHITE).box("Speed", 4, 4, 107, 25, DARK).line("Speed", 8, 8, "Speed:")
+                                .line("Speed", 78, 8, "12345").line("Speed", 8, 18, "FPS:").line("Speed", 90, 18, "144")),
                 arguments("half of the lines use both edges",
                         drawing().element("Position", 4, 4, "X:>128.5 [00]", "Y:>-60.0 [04]", "C: 10869/83064", "NW (-X)", "15 sky"),
                         "\"NW (-X)\" starts 0 and ends 42 away from the edges of the other lines, in Position",
@@ -220,7 +226,7 @@ class UiHudRulesTest {
                 arguments("low elements without a box, one further down",
                         drawing().outlined("One", 4, 4, "One 1").outlined("Two", 4, 14, "Two 2").outlined("Three", 4, 28, "Six 3"),
                         "Two and Three are 5 apart, the other elements 1",
-                        drawing().outlined("One", 4, 4, "One 1").outlined("Two", 4, 14, "Two 2").outlined("Three", 4, 24, "Six 3")),
+                        drawing().outlined("One", 4, 4, "One 1").outlined("Two", 4, 14, "A much wider line").outlined("Three", 4, 24, "Six 3")),
                 arguments("boxes that overlap",
                         drawing().element("One", 4, 4, "One 1").element("Two", 4, 17, "Two 2"),
                         "the boxes of One and Two overlap by 35 by 2",

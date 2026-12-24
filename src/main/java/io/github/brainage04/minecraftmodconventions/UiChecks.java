@@ -127,19 +127,19 @@ public final class UiChecks {
         return this;
     }
 
-    /** Runs in the world the test is in, or on the title screen, and puts the window back afterwards. */
     /**
      * Lists a finding that stays, by how it starts in the log ({@code HUD: text cut off, overlapping or off the screen: "0" in Slots}).
      * It no longer fails the test. When nothing starts like that any more, the entry itself does.
      */
     public UiChecks list(String finding, String reason) {
-        if (reason.isBlank()) {
-            throw new IllegalArgumentException("Say why this finding stays: " + finding);
+        if (finding.isBlank() || reason.isBlank()) {
+            throw new IllegalArgumentException("Name the finding and say why it stays: \"" + finding + "\", \"" + reason + "\"");
         }
         listed.put(finding, reason);
         return this;
     }
 
+    /** Runs in the world the test is in, or on the title screen, and puts the window back afterwards. */
     public UiReport run(ClientGameTestContext context) {
         UiReport report = new UiReport(modId, listed);
         View before = context.computeOnClient(client -> new View(
