@@ -78,6 +78,10 @@ class MessageCollectorTest {
                         Component game = new Component(new Translation("commands.time.set", 1), java.util.List.of(), "Time");
                         Component own = new Component(new Translation("mod.set", Component.of("Gap"), 1), java.util.List.of(), "mod.set");
                         player.sendSystemMessage(own, false);
+                        player.sendSystemMessage(
+                                new Component("literal{[Mod] }", java.util.List.of(own), "[Mod] mod.set"), false);
+                        player.sendSystemMessage(new Component(new Translation("commands.time.set"),
+                                java.util.List.of(Component.of(" minecraft:stone")), "Time minecraft:stone"), false);
                         new net.minecraft.commands.CommandSourceStack().sendSuccess(
                                 () -> new Component("empty", java.util.List.of(game), "Time"), true);
                     }
@@ -109,6 +113,7 @@ class MessageCollectorTest {
             assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, sources.toArray(String[]::new)));
         }
         Files.writeString(directory.resolve(MessageCollector.CLASSES_FILE), "mod.Mod\n");
+        Files.writeString(directory.resolve(MessageCollector.TRANSLATIONS_FILE), "mod.set=%s is 100%% of %2$s");
 
         Process game = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-javaagent:" + agentJar() + "=" + directory, "-cp", directory.toString(), "test.Test")
@@ -116,10 +121,12 @@ class MessageCollectorTest {
         assertEquals(0, game.waitFor());
 
         assertEquals(List.of(
-                "chat\t2\t\tOne\\nline",
-                "action bar\t2\t\tBar",
-                "title\t2\t\tTitle",
-                "chat\t2\tmod.set\tmod.set\tGap\t1"), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
+                "chat\t2\tOne\\nline",
+                "action bar\t2\tBar",
+                "title\t2\tTitle",
+                "chat\t2\tGap is 100% of 1",
+                "chat\t2\t[Mod] Gap is 100% of 1",
+                "chat\t2\tTime minecraft:stone"), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
     }
 
     private File agentJar() throws IOException {

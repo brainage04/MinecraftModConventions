@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -29,8 +28,6 @@ final class MessageRules {
     private static final Pattern KEY_AT_LINE_START = Pattern.compile("(?m)^" + WORD + "(?=: | = )");
     /** The translation of a setting's name, whose last part is the setting's key. */
     private static final Pattern SETTING_TRANSLATION = Pattern.compile("(?:.*\\.)?(?:config|settings?|options?)\\..*?([^.]+)");
-    /** The game's own form of a translation's arguments (TranslatableContents.java). */
-    private static final Pattern PLACEHOLDER = Pattern.compile("%(?:(\\d+)\\$)?s|%%");
     private static final Pattern ONE_OF_MANY = Pattern.compile(
             "(?<![\\w.,:/#-])(?<!\\d )1 (?:(?!(?:of|in|at|on|to|for|and|or|is|was|has|does)\\b)[a-z]+ )?"
                     + "(?!(?:is|was|has|does|less|times|always|series|species)\\b)[a-z]*(?:[a-hj-rtv-z]s|menus)\\b",
@@ -38,7 +35,8 @@ final class MessageRules {
     /** A command that the message tells the player to type, up to the first word that joins it to the sentence. */
     private static final Pattern COMMAND = Pattern.compile("(?<![\\w/])/[a-z][\\w:-]*"
             + "(?: (?!(?:to|for|and|or|in|on|with|from|if|the|a|an|then|is|was|again|first|shows|lists|when|while|until|because"
-            + "|after|before|as|once|by|at|of|so|but|which|that|instead)\\b)[A-Za-z0-9_<>|\\[\\]:.*-]+)*");
+            + "|after|before|as|once|by|at|of|so|but|which|that|instead|unless|although|though|whether|since|till"
+            + "|than|into|onto|without|during|where|any|all|each|every|this|your|you|it|not|no|now|next)\\b)[A-Za-z0-9_<>|\\[\\]:.*-]+)*");
 
     enum Rule {
         RAW_ID("a raw id"),
@@ -55,26 +53,13 @@ final class MessageRules {
     }
 
     /** @param answer the command that the message answers, or 0 */
-    record Message(String kind, int answer, String translationKey, String text, List<String> arguments) {
+    record Message(String kind, int answer, String text) {
         static Message parse(String line) {
             String[] fields = line.split("\t", -1);
-            if (fields.length < 4) {
+            if (fields.length != 3) {
                 throw new IllegalArgumentException("Not a collected message: " + line);
             }
-            return new Message(fields[0], Integer.parseInt(fields[1]), fields[2], unescape(fields[3]),
-                    Arrays.stream(fields).skip(4).map(Message::unescape).toList());
-        }
-
-        Message translated(String template) {
-            AtomicInteger next = new AtomicInteger();
-            String filled = PLACEHOLDER.matcher(template).replaceAll(place -> {
-                if (place.group().equals("%%")) {
-                    return "%";
-                }
-                int index = place.group(1) == null ? next.getAndIncrement() : Integer.parseInt(place.group(1)) - 1;
-                return Matcher.quoteReplacement(arguments.get(index));
-            });
-            return new Message(kind, answer, translationKey, text.replace(translationKey, filled), arguments);
+            return new Message(fields[0], Integer.parseInt(fields[1]), unescape(fields[2]));
         }
 
         private static String unescape(String text) {
@@ -106,15 +91,13 @@ final class MessageRules {
 
     private final String label;
     private final Pattern repeatedName;
-    private final Map<String, String> modTranslations;
     private final Set<String> settingKeys;
     private final List<Allowed> exceptions;
 
-    MessageRules(String modName, Map<String, String> modTranslations, List<Allowed> exceptions) {
+    MessageRules(String modName, Set<String> translationKeys, List<Allowed> exceptions) {
         this.label = "[" + modName + "]";
         this.repeatedName = Pattern.compile("^" + Pattern.quote(modName) + "\\b", Pattern.CASE_INSENSITIVE);
-        this.modTranslations = modTranslations;
-        this.settingKeys = modTranslations.keySet().stream().map(SETTING_TRANSLATION::matcher)
+        this.settingKeys = translationKeys.stream().map(SETTING_TRANSLATION::matcher)
                 .filter(Matcher::matches).map(setting -> setting.group(1)).collect(Collectors.toSet());
         this.exceptions = exceptions;
     }
@@ -122,10 +105,7 @@ final class MessageRules {
     List<String> findings(List<Message> messages) {
         Set<String> findings = new LinkedHashSet<>();
         Map<Integer, String> labelledAnswers = new HashMap<>();
-        for (Message collected : messages) {
-            // A server does not load a mod's language file, but the player's client does.
-            Message message = modTranslations.containsKey(collected.translationKey())
-                    ? collected.translated(modTranslations.get(collected.translationKey())) : collected;
+        for (Message message : messages) {
             for (Rule rule : broken(message, labelledAnswers)) {
                 if (exceptions.stream().noneMatch(allowed ->
                         allowed.rule() == rule && allowed.text().matcher(message.text()).find())) {

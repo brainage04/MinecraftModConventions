@@ -11,6 +11,7 @@ import org.gradle.api.tasks.SourceSet;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -18,6 +19,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Properties;
+import java.util.Set;
 import java.util.stream.Stream;
 
 /** Has a GameTest run collect the mod's messages and fails the run when one is not fit for players. */
@@ -44,13 +47,13 @@ final class MessageCheck {
         project.getTasks().register(collectTask(runName), task -> {
             task.setDescription("Names the mod's classes, whose messages " + runName + " collects.");
             task.dependsOn(classes);
-            task.doLast(_ -> prepare(directory, classes));
+            task.doLast(_ -> prepare(directory, classes, translations(resources, property(root, "mod_id"))));
         });
         project.getTasks().register(checkTask(runName), task -> {
             task.setDescription("Fails when a message of " + runName + " is not fit for players.");
             task.onlyIf("the GameTests passed", _ -> passed(project.getTasks().getByName(runName)));
             task.doLast(_ -> check(directory, property(root, "mod_name"),
-                    translations(resources, property(root, "mod_id")), exceptions));
+                    translations(resources, property(root, "mod_id")).keySet(), exceptions));
         });
     }
 
@@ -90,11 +93,16 @@ final class MessageCheck {
                 .toList()));
     }
 
-    private static void prepare(Path directory, FileCollection classes) {
+    private static void prepare(Path directory, FileCollection classes, Map<String, String> translations) {
         try {
             Files.createDirectories(directory);
             Files.deleteIfExists(directory.resolve(MessageCollector.MESSAGES_FILE));
             Files.write(directory.resolve(MessageCollector.CLASSES_FILE), classNames(classes));
+            Properties texts = new Properties();
+            texts.putAll(translations);
+            try (Writer writer = Files.newBufferedWriter(directory.resolve(MessageCollector.TRANSLATIONS_FILE))) {
+                texts.store(writer, null);
+            }
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
@@ -133,7 +141,7 @@ final class MessageCheck {
         return translations;
     }
 
-    static void check(Path directory, String modName, Map<String, String> translations, Path exceptionsFile) {
+    static void check(Path directory, String modName, Set<String> translationKeys, Path exceptionsFile) {
         Path file = directory.resolve(MessageCollector.MESSAGES_FILE);
         if (!Files.exists(file)) {
             throw new GradleException("The GameTest run collected no messages: " + file + " is missing.");
@@ -141,7 +149,7 @@ final class MessageCheck {
         try {
             List<MessageRules.Allowed> exceptions = Files.exists(exceptionsFile)
                     ? MessageRules.Allowed.parse(Files.readAllLines(exceptionsFile)) : List.of();
-            List<String> findings = new MessageRules(modName, translations, exceptions)
+            List<String> findings = new MessageRules(modName, translationKeys, exceptions)
                     .findings(Files.readAllLines(file).stream().map(MessageRules.Message::parse).toList());
             if (!findings.isEmpty()) {
                 throw new GradleException("Messages that are not fit for players (" + findings.size() + "):\n  "

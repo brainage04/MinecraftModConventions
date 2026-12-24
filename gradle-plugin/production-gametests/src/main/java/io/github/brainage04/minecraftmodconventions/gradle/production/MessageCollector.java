@@ -2,6 +2,7 @@ package io.github.brainage04.minecraftmodconventions.gradle.production;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.Reader;
 import java.io.UncheckedIOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassHierarchyResolver;
@@ -28,18 +29,21 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
  * Runs inside the game's JVM beside {@link TestServerAgent} and uses nothing but the JDK. Writes every chat, title and
- * action bar message that the mod's own code sends or shows, one per line: kind, answer, translation key, text and the
- * translation's arguments. The game's own translated messages are left out.
+ * action bar message that the mod's own code sends or shows, one per line: kind, answer and text. The game's own
+ * translated messages are left out.
  *
  * <p>The game's classes cannot see this one, so the code added to them reaches it through a system property that holds
  * a {@link BiConsumer}.
  */
 public final class MessageCollector implements ClassFileTransformer, BiConsumer<String, Object> {
     static final String CLASSES_FILE = "classes.txt";
+    static final String TRANSLATIONS_FILE = "translations.properties";
     static final String MESSAGES_FILE = "messages.txt";
     static final String CHAT = "chat";
     static final String ACTION_BAR = "action bar";
@@ -47,8 +51,8 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     static final String SUBTITLE = "subtitle";
     private static final String COMMAND = "command";
     private static final String PROPERTY = "minecraftmodconventions.messageCollector";
-    private static final int KEY_DEPTH = 8;
-    private static final String TRANSLATION = "translation{";
+    /** The game's own form of a translation's arguments (TranslatableContents.java). */
+    private static final Pattern PLACEHOLDER = Pattern.compile("%(?:(\\d+)\\$)?s|%%");
     private static final String GAME_LANGUAGE = "/assets/minecraft/lang/en_us.json";
 
     private static final ClassDesc COMPONENT = ClassDesc.of("net.minecraft.network.chat.Component");
@@ -84,6 +88,7 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
 
     private final Set<String> modClasses;
     private final Path messages;
+    private final Properties translations = new Properties();
     private String gameTexts;
     private final AtomicInteger commands = new AtomicInteger();
     private final ThreadLocal<Integer> command = ThreadLocal.withInitial(() -> 0);
@@ -95,6 +100,9 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         try {
             modClasses = new HashSet<>(Files.readAllLines(directory.resolve(CLASSES_FILE)));
             messages = directory.resolve(MESSAGES_FILE);
+            try (Reader reader = Files.newBufferedReader(directory.resolve(TRANSLATIONS_FILE))) {
+                translations.load(reader);
+            }
             Files.writeString(messages, "");
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
@@ -190,14 +198,10 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
             return;
         }
         int answer = classes.stream().anyMatch(COMMAND_RUNNERS::contains) ? command.get() : 0;
-        Object translation = translation(message);
-        String key = translation == null ? "" : (String) call(translation, "getKey");
-        if (!key.isEmpty() && isGameText(message, key)) {
+        if (isGameText(message)) {
             return;
         }
-        Object[] arguments = key.isEmpty() ? new Object[0] : (Object[]) call(translation, "getArgs");
-        String line = Stream.concat(Stream.of(kind, Integer.toString(answer), key, text(message)),
-                        Stream.of(arguments).map(MessageCollector::argument))
+        String line = Stream.of(kind, Integer.toString(answer), read(message))
                 .map(MessageCollector::escape)
                 .reduce((left, right) -> left + '\t' + right)
                 .orElseThrow() + '\n';
@@ -210,24 +214,52 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         }
     }
 
-    /** The translation that a message consists of, also when a style wraps it, and nothing for literal text. */
-    private static Object translation(Object message) {
-        Object part = message;
-        for (int depth = 0; depth < KEY_DEPTH; depth++) {
-            Object contents = call(part, "getContents");
-            if (contents.toString().startsWith(TRANSLATION)) {
-                return contents;
-            }
-            List<?> siblings = (List<?>) call(part, "getSiblings");
-            if (!contents.toString().equals("empty") || siblings.isEmpty()) {
-                return null;
-            }
-            part = siblings.getFirst();
-        }
-        return null;
+    private boolean isGameText(Object component) {
+        Object contents = call(component, "getContents");
+        return (isTranslation(contents) ? isGameKey(component, key(contents)) : ownText(component).isBlank())
+                && siblings(component).stream().allMatch(this::isGameText);
     }
 
-    private synchronized boolean isGameText(Object message, String key) {
+    /** The text that the player reads. A server does not load a mod's language file, but the player's client does. */
+    private String read(Object component) {
+        Object contents = call(component, "getContents");
+        String template = isTranslation(contents) ? translations.getProperty(key(contents)) : null;
+        StringBuilder text = new StringBuilder(template == null ? ownText(component) : fill(template, contents));
+        siblings(component).forEach(sibling -> text.append(read(sibling)));
+        return text.toString();
+    }
+
+    private String fill(String template, Object translation) {
+        Object[] arguments = (Object[]) call(translation, "getArgs");
+        AtomicInteger next = new AtomicInteger();
+        return PLACEHOLDER.matcher(template).replaceAll(place -> {
+            if (place.group().equals("%%")) {
+                return "%";
+            }
+            int index = place.group(1) == null ? next.getAndIncrement() : Integer.parseInt(place.group(1)) - 1;
+            return Matcher.quoteReplacement(argument(arguments[index]));
+        });
+    }
+
+    /** What a component adds to the text of its siblings. */
+    private static String ownText(Object component) {
+        String all = text(component);
+        return all.substring(0, all.length() - siblings(component).stream().mapToInt(part -> text(part).length()).sum());
+    }
+
+    private static List<?> siblings(Object component) {
+        return (List<?>) call(component, "getSiblings");
+    }
+
+    private static boolean isTranslation(Object contents) {
+        return contents.toString().startsWith("translation{");
+    }
+
+    private static String key(Object translation) {
+        return (String) call(translation, "getKey");
+    }
+
+    private synchronized boolean isGameKey(Object message, String key) {
         if (gameTexts == null) {
             try (InputStream language = message.getClass().getResourceAsStream(GAME_LANGUAGE)) {
                 gameTexts = new String(language.readAllBytes(), StandardCharsets.UTF_8);
@@ -238,10 +270,10 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         return gameTexts.contains('"' + key + "\":");
     }
 
-    private static String argument(Object argument) {
+    private String argument(Object argument) {
         return argument != null && Stream.of(argument.getClass().getMethods())
                 .anyMatch(method -> method.getName().equals("getString") && method.getParameterCount() == 0)
-                ? text(argument) : String.valueOf(argument);
+                ? read(argument) : String.valueOf(argument);
     }
 
     private static String text(Object message) {

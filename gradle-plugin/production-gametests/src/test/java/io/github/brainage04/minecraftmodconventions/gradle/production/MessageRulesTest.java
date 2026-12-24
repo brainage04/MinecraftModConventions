@@ -8,7 +8,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 import java.util.stream.Stream;
 
 class MessageRulesTest {
@@ -22,6 +22,8 @@ class MessageRulesTest {
             chat       | [MapTool] block.minecraft.iron_ore is allowed             | RAW_ID
             chat       | [MapTool] Failed (minecraft:iron_ore)                     | RAW_ID
             chat       | [MapTool] Gold Ore (minecraft:iron_ore)                   | RAW_ID
+            chat       | [MapTool] Use /maptool give unless minecraft:stone falls  | RAW_ID
+            chat       | [MapTool] config.maptool.gone                             | RAW_ID
             chat       | [MapTool] Use /maptool give when minecraft:stone appears  | RAW_ID
             chat       | [MapTool] Use /maptool give and minecraft:stone appears   | RAW_ID
             chat       | [MapTool] Joined localhost:25565, see https://example.com |
@@ -39,7 +41,7 @@ class MessageRulesTest {
             chat       | [MapTool] all 1 map chunks received                       | PLURAL
             chat       | [MapTool] 11 entries, level 1 is next                     |
             chat       | [MapTool] Use /maptool to list 1 entries                  | PLURAL
-            chat       | [MapTool] 1 bonus, 1 status, 1 series and 1 of 4 maps     |
+            chat       | [MapTool] 1 bonus, 1 status, 1 axis, 1 series, 1 of 4 maps |
             chat       | [MapTool] 1 grass block                                   |
             chat       | HUD hidden.                                               | LABEL_MISSING
             action bar | HUD hidden.                                               |
@@ -49,31 +51,22 @@ class MessageRulesTest {
             chat       | [MapTool] One\\n[MapTool] Two                            | LABEL_REPEATED
             """)
     void findsTextThatIsNotFitForPlayers(String kind, String text, String rule) {
-        assertEquals(rule == null ? List.of() : List.of(rule), rules(List.of(kind + "\t0\t\t" + text)));
+        assertEquals(rule == null ? List.of() : List.of(rule), rules(List.of(kind + "\t0\t" + text)));
     }
 
     @Test
     void oneAnswerCarriesTheLabelOnce() {
-        assertEquals(List.of("LABEL_REPEATED"), rules(List.of("chat\t7\t\t[MapTool] One", "chat\t7\t\t[MapTool] Two")));
-        assertEquals(List.of(), rules(List.of("chat\t7\t\t[MapTool] One", "chat\t8\t\t[MapTool] Two")));
-        assertEquals(List.of(), rules(List.of("chat\t7\t\t[MapTool] One", "chat\t7\t\tTwo")));
-        assertEquals(List.of("LABEL_MISSING"), rules(List.of("chat\t0\t\t[MapTool] One", "chat\t0\t\tTwo")));
+        assertEquals(List.of("LABEL_REPEATED"), rules(List.of("chat\t7\t[MapTool] One", "chat\t7\t[MapTool] Two")));
+        assertEquals(List.of(), rules(List.of("chat\t7\t[MapTool] One", "chat\t8\t[MapTool] Two")));
+        assertEquals(List.of(), rules(List.of("chat\t7\t[MapTool] One", "chat\t7\tTwo")));
+        assertEquals(List.of("LABEL_MISSING"), rules(List.of("chat\t0\t[MapTool] One", "chat\t0\tTwo")));
         // The server sends a message and the client of the same test shows it.
-        assertEquals(List.of(), rules(List.of("chat\t7\t\t[MapTool] One", "chat\t7\t\t[MapTool] One")));
-    }
-
-    @Test
-    void readsTranslationsAsThePlayerDoes() {
-        assertEquals(List.of("LABEL_MISSING"), rules(List.of("chat\t0\tmaptool.hidden\tHUD hidden.")));
-        assertEquals(List.of("RAW_ID"), rules(List.of("chat\t0\tconfig.maptool.gone\t[MapTool] config.maptool.gone")));
-        assertEquals(List.of("PLURAL"), rules(List.of("chat\t0\tmaptool.count\tmaptool.count\t1")));
-        assertEquals(List.of("RAW_ID"), rules(List.of("chat\t0\tmaptool.item\tmaptool.item\t4\tminecraft:stone")));
-        assertEquals(List.of("RAW_ID", "LABEL_MISSING"), rules(List.of("chat\t0\tmaptool.missing\tminecraft:stone")));
+        assertEquals(List.of(), rules(List.of("chat\t7\t[MapTool] One", "chat\t7\t[MapTool] One")));
     }
 
     @Test
     void anExceptionNeedsARuleAndAReason() {
-        List<String> message = List.of("chat\t0\t\tviewer: 1 entries");
+        List<String> message = List.of("chat\t0\tviewer: 1 entries");
         assertEquals(List.of("SETTING_KEY", "PLURAL"),
                 rules(message, "LABEL_MISSING | ^viewer: | a viewer wrote it"));
         assertThrows(IllegalArgumentException.class, () -> rules(message, "LABEL_MISSING | ^viewer: | "));
@@ -81,8 +74,7 @@ class MessageRulesTest {
     }
 
     private static List<String> rules(List<String> lines, String... exceptions) {
-        return new MessageRules("MapTool", Map.of("maptool.hidden", "HUD hidden.", "maptool.count", "[MapTool] %s maps",
-                "maptool.item", "[MapTool] 100%% of %2$s", "config.maptool.gap", "Gap"), MessageRules.Allowed.parse(List.of(exceptions)))
+        return new MessageRules("MapTool", Set.of("config.maptool.gap"), MessageRules.Allowed.parse(List.of(exceptions)))
                 .findings(lines.stream().map(MessageRules.Message::parse).toList()).stream()
                 .map(finding -> finding.substring(1, finding.indexOf(']'))).toList();
     }
