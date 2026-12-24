@@ -258,7 +258,7 @@ public final class InputOverlay {
                 shown.label(label, left + key.x() + KeyArt.inset(label, key.width(), client.font::width), top + key.y());
                 KeyMapping timed = timedMapping(client, key.name());
                 boolean down = STATE.typedWithin(key.name(), now, TYPED_MILLIS)
-                        || (timed == null ? STATE.pressedWithin(key.name(), now, READABLE_MILLIS) : timed.isDown());
+                        || (timed == null ? STATE.shows(key.name(), now) : timed.isDown());
                 STATE.frame(key.name(), progress[index] == 0.0F, FRAME);
                 lit = progressAfter(progress[index], FRAME, down, elapsed);
                 progress[index] = lit;

@@ -57,6 +57,11 @@ public final class InputOverlayState {
         lastPresses.put(id, nowMillis);
     }
 
+    /** A key other than a move or a hit shows while it is down, and long enough to read after a short press. */
+    boolean shows(String id, long now) {
+        return isDown(id) || pressedWithin(id, now, InputOverlay.READABLE_MILLIS);
+    }
+
     boolean pressedWithin(String id, long nowMillis, long millis) {
         Long pressed = lastPresses.get(id);
         return pressed != null && nowMillis - pressed < millis;

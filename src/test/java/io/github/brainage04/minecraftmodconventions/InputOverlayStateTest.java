@@ -303,10 +303,10 @@ class InputOverlayStateTest {
         InputOverlayState state = new InputOverlayState();
         String key = "key.keyboard.k";
         state.keyDown(key, 1000L);
+        assertTrue(state.shows(key, 5000L));
         state.keyUp(key);
-
-        assertTrue(state.pressedWithin(key, 1699L, InputOverlay.READABLE_MILLIS));
-        assertFalse(state.pressedWithin(key, 1700L, InputOverlay.READABLE_MILLIS));
+        assertTrue(state.shows(key, 1699L));
+        assertFalse(state.shows(key, 1700L));
     }
 
     private static final Object CHAT_SCREEN = new Object();

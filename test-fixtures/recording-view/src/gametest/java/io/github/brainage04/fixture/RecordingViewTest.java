@@ -226,6 +226,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
         checkCursorWithoutKeyCaps(context, recording);
         if (recording) {
+            // The hold in showStep would end this one.
+            ClientGameTestRecorder.showStep(context, "caption", "A caption", "");
             ClientGameTestStages.hold(() -> {
                 checkCaptionInAMenu(context);
                 checkCaptionBelowEffectIcons(context, server);
@@ -244,8 +246,6 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     /** A menu darkens the world and the HUD behind it, and the caption explains that menu. */
     private static void checkCaptionInAMenu(ClientGameTestContext context) {
-        ClientGameTestRecorder.showStep(context, "caption", "A caption", "");
-        context.waitTicks(CURSOR_TICKS);
         int open = headerRows(context, "caption-in-the-world")[1];
         context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
         context.waitTicks(CURSOR_TICKS);
