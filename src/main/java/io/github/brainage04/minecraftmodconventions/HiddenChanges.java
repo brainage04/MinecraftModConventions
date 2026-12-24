@@ -5,6 +5,7 @@ import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.OptionInstance;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.server.level.ServerPlayer;
 import org.jspecify.annotations.Nullable;
 
@@ -205,6 +206,14 @@ public final class HiddenChanges {
     }
 
     /** Client thread. The picture shows this whole message. */
+    public static void chatDrawn(List<GuiMessage.Line> lines, int offset) {
+        if (awaitsChatLine()) {
+            int end = Math.min(lines.size(), offset + ClientGameTestCommands.shownChatLines(Minecraft.getInstance()));
+            wholeMessages(lines.stream().map(GuiMessage.Line::parent).toList(), offset, end)
+                    .forEach(message -> chatShown(message.content().getString()));
+        }
+    }
+
     static void chatShown(String text) {
         if (SENT_LINES.remove(text)) {
             SHOWN_LINES.add(text);

@@ -103,7 +103,7 @@ class InputOverlayLayoutTest {
         for (int scale : new int[] {2, GUI_SCALE}) {
             int guiWidth = 1920 / scale;
             int guiHeight = 1080 / scale;
-            int[] hotbar = {guiWidth / 2 - 92, guiHeight - 23, 184, 23};
+            int[] hotbar = {guiWidth / 2 - 91, guiHeight - 22, 182, 22};
             int vanilla = HotbarSides.vanillaIndicatorX(guiWidth, true);
             for (boolean onLeft : new boolean[] {false, true}) {
                 int[][] video = InputOverlay.videoRects(guiWidth, guiHeight, scale, onLeft);
