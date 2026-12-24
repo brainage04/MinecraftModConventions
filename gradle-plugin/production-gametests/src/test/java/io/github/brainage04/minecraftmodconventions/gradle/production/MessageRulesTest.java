@@ -28,6 +28,8 @@ class MessageRulesTest {
             chat       | [MapTool] Use /maptool give and minecraft:stone appears   | RAW_ID
             chat       | [MapTool] Selected minecraft:11                           | RAW_ID
             chat       | [MapTool] Selected songs:11_remix                         | RAW_ID
+            chat       | [MapTool] Selected songs:11                               | RAW_ID
+            chat       | [MapTool] Marked x:12 z:-4                                |
             chat       | [MapTool] Joined localhost:25565, see https://example.com |
             chat       | [MapTool] gap: 4                                          | SETTING_KEY
             chat       | [MapTool] Gap: 4\\nhud: enabled                          | SETTING_KEY

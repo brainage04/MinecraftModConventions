@@ -14,8 +14,9 @@ import java.util.stream.Stream;
 
 final class MessageRules {
     private static final String WORD = "[a-z][A-Za-z0-9]*";
-    /** Digits alone after another word than minecraft are a port, as in localhost:25565. */
-    private static final String ID = "(?:[a-z][a-z0-9_.-]*:[0-9]*[a-z_][a-z0-9_./-]*|minecraft:[0-9]+\\b)";
+    /** Neither a coordinate, as in x:12, nor a port, as in localhost:25565. */
+    private static final String NUMBERED_ID = "(?!localhost:)[a-z][a-z0-9_.-]{2,}:[0-9]{1,3}\\b";
+    private static final String ID = "(?:[a-z][a-z0-9_.-]*:[0-9]*[a-z_][a-z0-9_./-]*|" + NUMBERED_ID + ")";
     /** {@code Iron Ore (minecraft:iron_ore)}, where the player types the id and reads the name. */
     private static final Pattern NAMED = Pattern.compile(
             "([A-Z][\\w' -]*) \\((" + ID + "|[a-z][a-z0-9_]*)\\)");
