@@ -415,6 +415,31 @@ class PluginComponentIsolationTest {
     }
 
     @Test
+    void onlyATestThatAsksForASoftwarePictureStartsXvfb() throws IOException {
+        writeLoomFixture(BASE_PLUGIN_ID + "'\n    id '" + RECORDER_PLUGIN_ID + "'\n    id '" + PRODUCTION_PLUGIN_ID, """
+                productionGameTests { includeFabricApiDependency = false }
+
+                tasks.register('verifyPicture') {
+                    doLast {
+                        def software = System.getenv('GTR_CLIENT_PICTURE') == 'software'
+                        assert tasks.runProductionClientGameTest.useXVFB.get() == software
+                        assert tasks.runClientGameTest.environment.SDL_VIDEO_DRIVER == (software ? 'x11' : 'offscreen')
+                    }
+                }
+                """);
+
+        for (var environment : java.util.List.of(java.util.Map.<String, String>of(),
+                java.util.Map.of("GTR_CLIENT_PICTURE", "software"))) {
+            GradleRunner.create()
+                    .withProjectDir(projectDir.toFile())
+                    .withPluginClasspath()
+                    .withEnvironment(environment)
+                    .withArguments("verifyPicture")
+                    .build();
+        }
+    }
+
+    @Test
     void aRecordingOnACardDefaultsTo60FramesASecond() throws IOException {
         writeLoomFixture(BASE_PLUGIN_ID + "'\n    id '" + RECORDER_PLUGIN_ID + "'\n    id '" + PRODUCTION_PLUGIN_ID,
                 "productionGameTests { includeFabricApiDependency = false }\n");

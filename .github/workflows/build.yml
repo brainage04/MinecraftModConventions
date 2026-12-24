@@ -88,6 +88,7 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
           # Ubuntu 24.04's Xvfb has no sRGB-capable GLX visual, so SDL must use EGL; see reusable-client-gametests.yml.
           SDL_VIDEO_FORCE_EGL: '1'
+          GTR_CLIENT_PICTURE: software
         run: ./gradlew recordingViewFixture
         timeout-minutes: 25
 
@@ -96,5 +97,6 @@ jobs:
           ALSOFT_DRIVERS: 'null'
           LIBGL_ALWAYS_SOFTWARE: '1'
           SDL_VIDEO_FORCE_EGL: '1'
+          GTR_CLIENT_PICTURE: software
         run: ./gradlew uiChecksFixture
         timeout-minutes: 15

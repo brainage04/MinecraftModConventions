@@ -102,8 +102,8 @@ public final class ClientStartupDeadline {
 
     GradleException neverLoaded(Throwable cause) {
         return new GradleException(taskPath + ": the client exited before it finished loading, so none of its "
-                + "GameTests ran. It most likely could not open its window (check DISPLAY or Xvfb and the graphics "
-                + "driver); the client's own log (logs/latest.log in its run directory) says why.", cause);
+                + "GameTests ran. It most likely could not open its window (check the graphics driver, or Xvfb for "
+                + "a software picture); the client's own log (logs/latest.log in its run directory) says why.", cause);
     }
 
     void close() {

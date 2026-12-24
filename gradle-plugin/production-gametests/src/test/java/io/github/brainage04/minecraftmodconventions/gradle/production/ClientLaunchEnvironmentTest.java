@@ -13,6 +13,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -34,6 +35,29 @@ class ClientLaunchEnvironmentTest {
         assertTrue(xvfbRun.toFile().setExecutable(true));
         assertDoesNotThrow(() -> ClientLaunchEnvironment.requireXvfbRun("Linux", path));
         assertDoesNotThrow(() -> ClientLaunchEnvironment.requireXvfbRun("Mac OS X", null));
+    }
+
+    @Test
+    void aTestClientDrawsOnTheCardUnlessItsCallerNamesASoftwarePictureOrARecorderRunsIt() {
+        assertTrue(ClientLaunchEnvironment.drawsOnCard(Map.of("DISPLAY", ":0"), "Linux"));
+        assertFalse(ClientLaunchEnvironment.drawsOnCard(Map.of("GTR_CLIENT_PICTURE", "software"), "Linux"));
+        assertFalse(ClientLaunchEnvironment.drawsOnCard(Map.of("GTR_RECORDING_MANAGED_XVFB", "true"), "Linux"));
+        assertFalse(ClientLaunchEnvironment.drawsOnCard(Map.of(), "Windows 11"));
+
+        GradleException unknown = assertThrows(GradleException.class,
+                () -> ClientLaunchEnvironment.drawsOnCard(Map.of("GTR_CLIENT_PICTURE", "llvmpipe"), "Linux"));
+        assertTrue(unknown.getMessage().contains("llvmpipe"), unknown.getMessage());
+    }
+
+    @Test
+    void aMachineWithoutACardIsRefused() throws IOException {
+        for (Path devices : new Path[] {bin, bin.resolve("missing")}) {
+            GradleException refused = assertThrows(GradleException.class,
+                    () -> ClientLaunchEnvironment.requireRenderDevice(devices));
+            assertTrue(refused.getMessage().contains("GTR_CLIENT_PICTURE=software"), refused.getMessage());
+        }
+        Files.createFile(bin.resolve("renderD128"));
+        assertDoesNotThrow(() -> ClientLaunchEnvironment.requireRenderDevice(bin));
     }
 
     @Test

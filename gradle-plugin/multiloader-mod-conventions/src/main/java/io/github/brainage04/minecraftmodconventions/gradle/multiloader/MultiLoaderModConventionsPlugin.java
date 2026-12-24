@@ -16,6 +16,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.quality.SideImportsCh
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaIdentityCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaTagIdentitiesCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.WorldHeightCheck;
+import io.github.brainage04.minecraftmodconventions.gradle.recorder.ClientCardCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.recorder.ClientGameTestRecorderExtension;
 import io.github.brainage04.minecraftmodconventions.gradle.recorder.PrepareClientGameTestRunTask;
 import io.github.brainage04.minecraftmodconventions.gradle.recorder.RecordClientGameTestTask;
@@ -570,11 +571,13 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 .matching(task -> task.getName().equals(NEOFORGE_CLIENT_GAMETEST_TASK))
                 .configureEach(task -> {
                     task.dependsOn(prepare);
-                    task.getUseXvfb().set(true);
+                    task.getUseXvfb().set(!ClientLaunchEnvironment.drawsOnCard());
+                    ClientLaunchEnvironment.selectTestPicture(task);
                     task.doFirst("clearClientGameTestRun", _ -> {
                         neoForge.delete(world, log);
                     });
                     task.doLast("requireClientGameTestPass", _ -> requirePass(log));
+                    ClientCardCheck.install(task, neoForge.provider(() -> runDirectory));
                 });
         root.getGradle().projectsEvaluated(_ -> {
             // Both downloads write the same asset folder, which a running client reads.

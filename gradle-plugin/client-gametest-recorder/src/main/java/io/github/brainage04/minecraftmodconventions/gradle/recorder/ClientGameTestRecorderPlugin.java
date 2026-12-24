@@ -122,11 +122,12 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
 
     private static void configureProductionGameTests(Project project, ClientGameTestRecorderExtension extension) {
         addRuntimeHelperDependencies(project, extension);
-        Provider<Boolean> recorderManaged = project.getProviders().environmentVariable("GTR_RECORDING_MANAGED_XVFB")
+        Provider<Boolean> recorderManaged = project.getProviders().environmentVariable(ClientLaunchEnvironment.MANAGED_DISPLAY_ENV)
                 .map(Boolean::parseBoolean)
                 .orElse(false);
         ProductionGameTestExtension production = project.getExtensions().getByType(ProductionGameTestExtension.class);
-        production.getClientUseXvfb().convention(recorderManaged.map(managed -> !managed));
+        production.getClientUseXvfb().convention(recorderManaged.map(
+                managed -> !managed && !ClientLaunchEnvironment.drawsOnCard()));
         production.getClientSilenceAudio().convention(recorderManaged.map(managed -> !managed));
         project.getTasks().withType(PrepareProductionGameTestRunsTask.class).configureEach(task -> {
             task.getClientSoundDevice().set(recordingAudioDevice(project, extension));
@@ -145,6 +146,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                     extension.getClientStartupTimeoutSeconds(),
                     task.getJvmArgs()::add
             );
+            ClientCardCheck.install(task, task.getRunDir().getAsFile());
         });
     }
 
@@ -248,7 +250,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                 .filter(value -> !value.isBlank())
                 .getOrElse("null");
         javaExec.environment("ALSOFT_DRIVERS", openAlDrivers);
-        ClientLaunchEnvironment.selectVideoDriver(javaExec);
+        ClientLaunchEnvironment.selectTestPicture(javaExec);
         for (String name : List.of("ALSOFT_CONF", "ALSOFT_PULSE_DEFAULT", "PULSE_SINK", "PULSE_SERVER", "PULSE_PROP")) {
             String value = project.getProviders().environmentVariable(name).getOrNull();
             if (value != null && !value.isBlank()) {
@@ -257,7 +259,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
         }
 
         String managedXvfbValue = project.getProviders().environmentVariable(extension.getManagedXvfbEnv().get()).getOrNull();
-        if (truthy(managedXvfbValue)) {
+        if (truthy(managedXvfbValue) || ClientLaunchEnvironment.drawsOnCard()) {
             loomRunTask.getUseXvfb().set(false);
         }
         if (project.getPluginManager().hasPlugin(PRODUCTION_GAMETESTS_PLUGIN_ID)) {
@@ -268,6 +270,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
                     javaExec::jvmArgs
             );
         }
+        ClientCardCheck.install(task, project.provider(javaExec::getWorkingDir));
     }
 
     private static void requireLoom(Project project) {

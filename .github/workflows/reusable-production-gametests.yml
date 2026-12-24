@@ -197,6 +197,8 @@ jobs:
           # for every fbconfig), so SDL's GLX path fails with "Couldn't find matching GLX visual" and the production
           # client never starts; SDL's EGL path finds an sRGB config there.
           SDL_VIDEO_FORCE_EGL: '1'
+          # GitHub's machines have no graphics card.
+          GTR_CLIENT_PICTURE: software
           REQUESTED_CLIENT_GAMETEST_PROFILE: ${{ fromJSON(inputs.settings).client_gametest_profile }}
           REQUESTED_TEST_RUNNER: ${{ inputs.test_runner }}
         run: |

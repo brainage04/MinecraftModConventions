@@ -30,7 +30,7 @@ public abstract class ClientGameTestProductionRunTask extends ClientProductionRu
             ClientLaunchEnvironment.requireXvfbRun();
         }
         super.configureCommand(exec);
-        ClientLaunchEnvironment.selectVideoDriver(exec);
+        ClientLaunchEnvironment.selectTestPicture(exec);
         if (getSilenceAudio().get()) {
             exec.environment("ALSOFT_DRIVERS", "null");
         }
