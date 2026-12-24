@@ -27,6 +27,7 @@ import json
 import math
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -35,6 +36,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import flipbook
 import trim_stages
 
 EXIT_OK = 0
@@ -53,9 +55,6 @@ MIN_FRAME_COUNT_DRIFT_FRAMES = 3
 # many for some first frames and not for others. A quarter frame left every probed part (30 and 60 fps, first frames
 # 0 to 140) at exactly the planned frames.
 CUT_MARGIN_FRAMES = 0.25
-VIDEO_CODEC_ARGS = ("-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p")
-# A part is read once more for its final clip, so it is lossless and the clip is compressed once.
-PART_CODEC_ARGS = ("-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv420p")
 
 STATUS_CHANGED = "CHANGED"
 STATUS_UNCHANGED = "UNCHANGED"
@@ -514,12 +513,18 @@ def require_matching_mod(manifest: dict[str, Any], requested_mod: str, manifest_
         )
 
 
+def fetched() -> str:
+    """The filters that bring a decoded picture to the processor. The card pads a picture of 1080 rows to 1088, and
+    `format` makes a new one of the right size."""
+    return f"{flipbook.CARD.fetch},format=yuv420p"
+
+
 def compute_ssim(new_clip: Path, ref_clip: Path) -> float:
     command = [
         "ffmpeg", "-v", "info",
-        "-i", str(new_clip),
-        "-i", str(ref_clip),
-        "-lavfi", "[0:v][1:v]ssim",
+        *flipbook.CARD.decode, "-i", str(new_clip),
+        *flipbook.CARD.decode, "-i", str(ref_clip),
+        "-lavfi", f"[0:v]{fetched()}[new];[1:v]{fetched()}[reference];[new][reference]ssim",
         "-f", "null", "-",
     ]
     try:
@@ -535,81 +540,54 @@ def compute_ssim(new_clip: Path, ref_clip: Path) -> float:
     return float(matches[-1])
 
 
-def frame_count(video: Path) -> int:
-    return int(subprocess.run([
-        "ffprobe", "-v", "error", "-threads", "0", "-count_frames", "-select_streams", "v:0",
-        "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(video),
-    ], check=True, capture_output=True, text=True).stdout.strip())
-
-
-def cut_part(video: Path, begin: float, finish: float, part: Path) -> None:
-    run_ffmpeg(["ffmpeg", "-v", "error", "-y", "-copyts", "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
-                "-an", *PART_CODEC_ARGS, str(part)], f"cut {part.name}")
-
-
 def cut_scenario_clip(
     source_video: Path,
     v_start_s: float,
     v_end_s: float,
+    pts: list[float],
     out_clip: Path,
     audio_info: tuple[str, str] | None,
     audio_spans: list[tuple[float, float]],
     min_audio_overlap_s: float,
 ) -> list[float]:
-    """Cuts one self-contained scenario clip with synchronized audio and returns source-copyts frame times."""
-    out_clip.parent.mkdir(parents=True, exist_ok=True)
-    temp_video = out_clip.with_name(f".{out_clip.stem}-v.mp4")
-    try:
-        cut_part(source_video, v_start_s, v_end_s, temp_video)
-        part_times = call_media(trim_stages.frame_times, temp_video, context=f"probe frame times of {out_clip.name}")
-        part_end = call_media(trim_stages.video_end_seconds, temp_video, context=f"probe video duration of {out_clip.name}")
-        if not part_times:
-            raise DeltaFilmError(f"Cut clip {out_clip.name} holds zero frames for window [{v_start_s:.3f}, {v_end_s:.3f}]")
-        if part_end <= part_times[-1]:
-            interval = trim_stages.frame_interval(part_times) or (1.0 / 30.0)
-            part_end = part_times[-1] + interval
-        v_start = float(f"{part_times[0]:.6f}")
-        v_end = float(f"{part_end:.6f}")
-        v_dur = max(0.0, v_end - v_start)
+    """Cuts one self-contained scenario clip with synchronized audio and returns the source times of its frames. `pts`
+    are the source times of all frames."""
+    planned = [seconds for seconds in pts if v_start_s <= seconds < v_end_s]
+    if not planned:
+        raise DeltaFilmError(f"Cut clip {out_clip.name} holds zero frames for window [{v_start_s:.3f}, {v_end_s:.3f}]")
+    interval = trim_stages.frame_interval(pts) or (1.0 / 30.0)
+    v_start = float(f"{planned[0]:.6f}")
+    v_end = float(f"{planned[-1] + interval:.6f}")
+    v_dur = v_end - v_start
 
-        if audio_info is not None:
-            rate, layout = audio_info
-            command = ["ffmpeg", "-v", "error", "-y", "-copyts", "-i", str(temp_video)]
-            filters = ["[0:v]setpts=PTS-STARTPTS[v0]"]
-            if trim_stages.audio_overlaps(audio_spans, v_start, v_end, min_audio_overlap_s):
-                seek_start = max(0.0, v_start - trim_stages.AUDIO_SEEK_MARGIN_S)
-                seek_end = v_end + trim_stages.AUDIO_SEEK_MARGIN_S
-                command += ["-vn"]
-                if seek_start > 0.0:
-                    command += ["-ss", f"{seek_start:.6f}"]
-                command += ["-to", f"{seek_end:.6f}", "-i", str(source_video)]
-                filters.append(
-                    f"[1:a]atrim=start={v_start:.6f}:end={v_end:.6f},"
-                    f"asetpts=PTS-{v_start:.6f}/TB,aresample=first_pts=0,"
-                    f"apad=whole_dur={v_dur:.6f}[a0]"
-                )
-            else:
-                filters.append(f"anullsrc=r={rate}:cl={layout},atrim=duration={v_dur:.6f}[a0]")
-            command += [
-                "-filter_complex", ";".join(filters),
-                "-map", "[v0]", "-map", "[a0]",
-                *VIDEO_CODEC_ARGS, *trim_stages.AUDIO_CODEC_ARGS,
-                "-movflags", "+faststart", str(out_clip),
-            ]
-            run_ffmpeg(command, f"mux clip {out_clip.name}")
-        else:
-            run_ffmpeg(
-                [
-                    "ffmpeg", "-v", "error", "-y", "-i", str(temp_video),
-                    "-vf", "setpts=PTS-STARTPTS",
-                    "-an", *VIDEO_CODEC_ARGS,
-                    "-movflags", "+faststart", str(out_clip),
-                ],
-                f"normalize clip {out_clip.name}",
+    out_clip.parent.mkdir(parents=True, exist_ok=True)
+    command = ["ffmpeg", "-v", "error", "-y", "-copyts", *flipbook.CARD.decode,
+               "-ss", f"{v_start_s:.3f}", "-to", f"{v_end_s:.3f}", "-i", str(source_video)]
+    filters = [f"[0:v]{fetched()},setpts=PTS-{v_start:.6f}/TB[v0]"]
+    if audio_info is not None:
+        rate, layout = audio_info
+        if trim_stages.audio_overlaps(audio_spans, v_start, v_end, min_audio_overlap_s):
+            seek_start = max(0.0, v_start - trim_stages.AUDIO_SEEK_MARGIN_S)
+            seek_end = v_end + trim_stages.AUDIO_SEEK_MARGIN_S
+            command += ["-vn"]
+            if seek_start > 0.0:
+                command += ["-ss", f"{seek_start:.6f}"]
+            command += ["-to", f"{seek_end:.6f}", "-i", str(source_video)]
+            filters.append(
+                f"[1:a]atrim=start={v_start:.6f}:end={v_end:.6f},"
+                f"asetpts=PTS-{v_start:.6f}/TB,aresample=first_pts=0,"
+                f"apad=whole_dur={v_dur:.6f}[a0]"
             )
-        return part_times
-    finally:
-        temp_video.unlink(missing_ok=True)
+        else:
+            filters.append(f"anullsrc=r={rate}:cl={layout},atrim=duration={v_dur:.6f}[a0]")
+    with tempfile.TemporaryDirectory() as directory:
+        kept = Path(directory) / trim_stages.KEPT_TIMES
+        command += ["-filter_complex", ";".join(filters), "-map", "[v0]", "-fps_mode", "passthrough",
+                    *flipbook.CARD.encode, "-stats_enc_pre:v", str(kept), "-stats_enc_pre_fmt:v", "{ptsi} {tbi}"]
+        if audio_info is not None:
+            command += ["-map", "[a0]", *trim_stages.AUDIO_CODEC_ARGS]
+        run_ffmpeg([*command, "-movflags", "+faststart", str(out_clip)], f"cut clip {out_clip.name}")
+        return trim_stages.kept_times(kept)
 
 
 def require_unique_stage_ids(stage_ids: list[str]) -> None:
@@ -687,11 +665,8 @@ def raw_stage_plan(
     pts = call_media(trim_stages.frame_times, video_path, context=f"probe frame times of {video_path}")
     if not pts:
         raise DeltaFilmError(f"Video {video_path} contains no frames")
-    frames = call_media(frame_count, video_path, context=f"probe frame count of {video_path}")
-    if len(pts) != frames:
-        raise DeltaFilmError(f"{video_path} has {frames} frames but ffprobe lists {len(pts)} packets")
     record_path = call_media(trim_stages.record_path_for, meta, meta_path, context=f"locate caption record for {meta_path}")
-    record = call_media(trim_stages.read_caption_record, record_path, frames, context=f"read caption record {record_path}")
+    record = call_media(trim_stages.read_caption_record, record_path, len(pts), context=f"read caption record {record_path}")
     call_media(trim_stages.check_record_ids, record, pushes, context=f"check caption ids for {record_path}")
     frame_ms = [video_start_ms + p * trim_stages.MILLIS_PER_SECOND for p in pts]
     interval = trim_stages.frame_interval(pts)
@@ -766,18 +741,21 @@ def split_scenarios(
         audio_spans = []
         min_overlap = 0.0
 
+    pts = call_media(trim_stages.frame_times, video_path, context=f"probe frame times of {video_path}")
     clips_dir.mkdir(parents=True, exist_ok=True)
     clips: list[dict[str, Any]] = []
     endpoint_errors: list[str] = []
     for index, (stage_id, begin_s, end_s, raw_window) in enumerate(windows, start=1):
         slug = slugify(stage_id)
         clip_path = clips_dir / f"{index:02d}_{slug}.mp4"
-        part_times = cut_scenario_clip(video_path, begin_s, end_s, clip_path, audio_info, audio_spans, min_overlap)
+        part_times = cut_scenario_clip(
+            video_path, begin_s, end_s, pts, clip_path, audio_info, audio_spans, min_overlap
+        )
         if raw_plan is not None and raw_window is not None:
             endpoint_errors.extend(
                 trim_stages.endpoint_failures(
                     raw_window,
-                    [trim_stages.nearest_frame(raw_plan["pts"], seconds) for seconds in part_times],
+                    [trim_stages.nearest_frame(pts, seconds) for seconds in part_times],
                     raw_plan["pushes"],
                     raw_plan["record"],
                     raw_plan["frame_ms"],
@@ -904,41 +882,36 @@ def concatenate_clips(clip_paths: list[Path], out_path: Path) -> None:
     sample_rate = next((info[0] for info in audio_infos if info is not None), "48000")
     channel_layout = next((info[1] for info in audio_infos if info is not None), "stereo")
 
-    command = ["ffmpeg", "-v", "error", "-y"]
-    for path in clip_paths:
-        command += ["-i", str(path)]
-
-    filters: list[str] = []
-    concat_inputs: list[str] = []
-    for index, (path, info) in enumerate(zip(clip_paths, audio_infos)):
-        filters.append(f"[{index}:v]setpts=PTS-STARTPTS[v{index}]")
+    with tempfile.TemporaryDirectory() as directory:
+        # The clips come from one encoder with one set of options, so their pictures are joined as they are. A clip's sound
+        # may outlast its pictures, so the list names how long the pictures last.
+        durations = [
+            call_media(trim_stages.video_end_seconds, path, context=f"probe video duration of {path}") for path in clip_paths
+        ]
+        listing = Path(directory) / "clips.txt"
+        listing.write_text("".join(
+            f"file {shlex.quote(str(path.resolve()))}\nduration {dur:.6f}\n"
+            for path, dur in zip(clip_paths, durations)
+        ), encoding="utf-8")
+        command = ["ffmpeg", "-v", "error", "-y", "-an", "-f", "concat", "-safe", "0", "-i", str(listing)]
+        outputs = ["-map", "0:v", "-c:v", "copy"]
         if any_audio:
-            if info is not None:
-                filters.append(f"[{index}:a]asetpts=PTS-STARTPTS,aresample={sample_rate}[a{index}]")
-            else:
-                dur = probe_clip(path)["durationSeconds"]
-                filters.append(f"anullsrc=r={sample_rate}:cl={channel_layout},atrim=duration={dur:.6f}[a{index}]")
-            concat_inputs.append(f"[v{index}][a{index}]")
-        else:
-            concat_inputs.append(f"[v{index}]")
-
-    if any_audio:
-        filters.append(f"{''.join(concat_inputs)}concat=n={len(clip_paths)}:v=1:a=1[v][a]")
-        command += [
-            "-filter_complex", ";".join(filters),
-            "-map", "[v]", "-map", "[a]",
-            *VIDEO_CODEC_ARGS, *trim_stages.AUDIO_CODEC_ARGS,
-            "-movflags", "+faststart", str(out_path),
-        ]
-    else:
-        filters.append(f"{''.join(concat_inputs)}concat=n={len(clip_paths)}:v=1:a=0[v]")
-        command += [
-            "-filter_complex", ";".join(filters),
-            "-map", "[v]",
-            *VIDEO_CODEC_ARGS,
-            "-movflags", "+faststart", str(out_path),
-        ]
-    run_ffmpeg(command, f"concatenate {len(clip_paths)} clips into {out_path.name}")
+            filters: list[str] = []
+            next_input = 1
+            for index, (path, info, dur) in enumerate(zip(clip_paths, audio_infos, durations)):
+                if info is not None:
+                    command += ["-vn", "-i", str(path)]
+                    filters.append(f"[{next_input}:a]asetpts=PTS-STARTPTS,aresample={sample_rate},"
+                                   f"apad=whole_dur={dur:.6f},atrim=end={dur:.6f}[a{index}]")
+                    next_input += 1
+                else:
+                    filters.append(f"anullsrc=r={sample_rate}:cl={channel_layout},atrim=duration={dur:.6f}[a{index}]")
+            joined = "".join(f"[a{index}]" for index in range(len(clip_paths)))
+            filters.append(f"{joined}concat=n={len(clip_paths)}:v=0:a=1[a]")
+            command += ["-filter_complex", ";".join(filters)]
+            outputs += ["-map", "[a]", *trim_stages.AUDIO_CODEC_ARGS]
+        run_ffmpeg([*command, *outputs, "-movflags", "+faststart", str(out_path)],
+                   f"concatenate {len(clip_paths)} clips into {out_path.name}")
 
 
 def run_delta(

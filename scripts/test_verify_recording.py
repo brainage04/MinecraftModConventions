@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import device_under_test  # noqa: F401  sets the card the tests run on
 import verify_recording
 
 

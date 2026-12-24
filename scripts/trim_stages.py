@@ -539,11 +539,16 @@ def cut_film(source_video: Path, clips: list, pts: list, out_path: Path, review:
                 write_clocks(encoder.stdin)
             if encoder.returncode != 0:
                 raise SystemExit(f"ffmpeg could not cut {source_video}: exit {encoder.returncode}")
-        kept = []
-        for line in (Path(directory) / KEPT_TIMES).read_text().splitlines():
-            ticks, base = line.split()
-            kept.append(float(int(ticks) * Fraction(base)))
-    return kept, results
+        return kept_times(Path(directory) / KEPT_TIMES), results
+
+
+def kept_times(path: Path) -> list:
+    """The times in seconds in a file that ffmpeg wrote as `{ptsi} {tbi}`, one picture on each line."""
+    times = []
+    for line in path.read_text().splitlines():
+        ticks, base = line.split()
+        times.append(float(int(ticks) * Fraction(base)))
+    return times
 
 
 def clips_of(shown: list, clips: list) -> list:
