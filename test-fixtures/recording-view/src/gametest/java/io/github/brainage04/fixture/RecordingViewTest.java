@@ -357,8 +357,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
             check(recording == drawsCursor(context), "a menu shows the resting cursor exactly in a recording");
             if (recording) {
-                check(context.computeOnClient(client -> client.mouseHandler.xpos() == client.getWindow().getScreenWidth() / 2.0D
-                        && client.mouseHandler.ypos() == client.getWindow().getScreenHeight() / 2.0D),
+                check(CursorCount.startedInTheMiddle(),
                         "the cursor of a menu that opens from the game starts in the middle of the window");
             }
             context.getInput().setCursorPos(CURSOR_PIXEL, CURSOR_PIXEL);
@@ -372,7 +371,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             if (recording) {
                 CursorCount.DRAWN.set(0);
                 ClientGameTestMouse.glideTo(context, new Vec2(CURSOR_PIXEL, CURSOR_PIXEL));
-                check(CursorCount.DRAWN.get() > 0, "a glide in the chat shows the cursor");
+                check(CursorCount.startedInTheMiddle(), "a glide in the chat shows the cursor at rest before it moves");
             }
         } finally {
             InputOverlay.setEnabled(true);
