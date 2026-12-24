@@ -1140,11 +1140,11 @@ permissions:
 
 jobs:
   config:
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v3.12.2
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v3.12.3
 
   build:
     needs: config
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v3.12.2
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v3.12.3
     with:
       settings: ${{ needs.config.outputs.settings }}
 ```
