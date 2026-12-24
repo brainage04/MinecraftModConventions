@@ -40,6 +40,7 @@ public final class InputOverlay {
 
     static final InputOverlayState STATE = new InputOverlayState();
     private static volatile boolean enabled = true;
+    private static volatile boolean onLeft;
 
     /** The keys of the player's moves and hits, which light only while they are down so that their timing shows. */
     private static final List<String> TIMED_MAPPINGS =
@@ -64,6 +65,11 @@ public final class InputOverlay {
         return enabled && ClientGameTestRecordingSession.isEnabled();
     }
 
+    /** Moves the keyboard to the bottom left corner until the film ends, for a mod with its own HUD at the right. */
+    public static void setOnLeft(boolean value) {
+        onLeft = value;
+    }
+
     public static void setEnabled(boolean value) {
         enabled = value;
     }
@@ -73,6 +79,7 @@ public final class InputOverlay {
         Arrays.fill(KEY_PROGRESS, 0.0F);
         Arrays.fill(MOUSE_PROGRESS, 0.0F);
         lastNanos = 0L;
+        onLeft = false;
     }
 
     static int currentClicks(Minecraft client, boolean attack) {
@@ -303,8 +310,12 @@ public final class InputOverlay {
 
     private static int[] origin(Minecraft client) {
         int guiScale = client.getWindow().getGuiScale();
-        return panelOrigin(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
+        int[] origin = panelOrigin(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
                 width(guiScale), height(guiScale));
+        if (onLeft) {
+            origin[0] = SCREEN_MARGIN;
+        }
+        return origin;
     }
 
     private static boolean isShown() {

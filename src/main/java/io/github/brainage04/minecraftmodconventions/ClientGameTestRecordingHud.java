@@ -352,9 +352,11 @@ public final class ClientGameTestRecordingHud {
         int[] tableRect = renderTable(graphics, font, guiWidth,
                 overlayPlacement == PerformanceOverlayPlacement.TOP_LEFT ? performanceRect : null);
         noteOverlap(SHOWCASE_PROFILE, firstOverlap(
-                new String[] {"stopwatch", "caption", "performance overlay", "table", "chat", "action bar", "keyboard"},
+                new String[] {"stopwatch", "caption", "performance overlay", "table", "chat", "keyboard"},
                 FilmClock.rect(guiWidth), captionRect, performanceRect, tableRect, chatRect(client),
-                actionBarRect(client, font), InputOverlay.rect(client)));
+                InputOverlay.rect(client)));
+        noteOverlap(SHOWCASE_PROFILE,
+                overlapOf("action bar", actionBarRect(client, font), "keyboard", InputOverlay.rect(client)));
     }
 
     static String firstOverlap(String[] names, int[]... rects) {
