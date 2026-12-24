@@ -34,6 +34,16 @@ public final class InputOverlay {
     /** The grey from which black text is easier to read than white. Both have 4.5 to 1 or more against their side of it. */
     private static final int BLACK_TEXT_FROM = 118;
 
+    static final long TRANSITION_NANOS = 100_000_000L;
+    /** How long a key other than a move or a hit stays lit, so that a viewer can find it. */
+    static final long READABLE_MILLIS = 700L;
+    /** How long a key lights for a letter typed into a text field. */
+    static final long TYPED_MILLIS = 100L;
+
+    static final InputOverlayState STATE = new InputOverlayState();
+    private static volatile boolean enabled = true;
+    private static volatile boolean onLeft;
+
     /** The keys of the player's moves and hits, which light only while they are down so that their timing shows. */
     private static final List<String> TIMED_MAPPINGS =
             List.of("forward", "left", "back", "right", "jump", "attack", "use", "sneak", "sprint");
