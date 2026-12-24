@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import io.github.brainage04.minecraftmodconventions.mixin.GuiTextAccessor;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -36,6 +37,7 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
     private static final int NO_MOUSE = -1;
     private static final float WHOLE_TICK = 1.0F;
     private static final int OPAQUE = 255;
+    static final String GAME = "the game's HUD";
     private static final String VANILLA_PACKAGE = "net.minecraft.";
 
     record Box(int x, int y, int width, int height) {
@@ -90,8 +92,16 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
     record Group(Box box, boolean scrolls, boolean vanilla, List<Widget> widgets) {
     }
 
-    /** {@code whole} is the text's full size and {@code shown} what the clip area leaves of it. */
-    record Text(String text, Box whole, Box shown, int colour, Widget owner, boolean scrolls, boolean fromMod, String hud) {
+    /** Letters without a space between them, from {@code x} to {@code right} on the screen. */
+    record Word(String text, int x, int right) {
+    }
+
+    /**
+     * {@code whole} is the text's full size and {@code shown} what the clip area leaves of it. {@code scale} is its size
+     * beside the game's own text, and {@code edged} says that a shadow is drawn with it.
+     */
+    record Text(String text, List<Word> words, Box whole, Box shown, int colour, float scale, boolean edged, Widget owner,
+                boolean scrolls, boolean fromMod, String hud) {
         boolean isFree() {
             return owner == null || owner.kind() == Kind.TEXT;
         }
@@ -114,9 +124,13 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
 
     /** @param added the widgets a mod put into one of the game's own screens, or null when the whole screen is the mod's */
     static UiLayout of(Minecraft client, Screen screen, Predicate<AbstractWidget> added) {
+        return of(client, screen, added, NO_MOUSE, NO_MOUSE);
+    }
+
+    static UiLayout of(Minecraft client, Screen screen, Predicate<AbstractWidget> added, int mouseX, int mouseY) {
         GuiRenderState state = new GuiRenderState();
         UiTrace.Frame frame = UiTrace.read(() -> screen.extractRenderStateWithTooltipAndSubtitles(
-                new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE), NO_MOUSE, NO_MOUSE, WHOLE_TICK));
+                new GuiGraphicsExtractor(client, state, mouseX, mouseY), mouseX, mouseY, WHOLE_TICK));
         List<Group> groups = new ArrayList<>();
         Group root = new Group(new Box(0, 0, screen.width, screen.height), false, false, new ArrayList<>());
         groups.add(root);
@@ -132,6 +146,10 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
         return layout;
     }
 
+    static List<AbstractWidget> widgets(Screen screen) {
+        return screen.children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast).toList();
+    }
+
     static UiLayout ofHuds(Minecraft client, Map<String, Consumer<GuiGraphicsExtractor>> huds) {
         UiLayout layout = new UiLayout(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
                 false, List.of(), new ArrayList<>(), new ArrayList<>());
@@ -141,6 +159,23 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
             layout.read(client.font, state, true, name, _ -> null);
         });
         return layout;
+    }
+
+    /** What the game itself draws in the same frame, as one more HUD element with the name {@link #GAME}. */
+    UiLayout withGameHud(Minecraft client) {
+        GuiRenderState state = new GuiRenderState();
+        client.gui.hud.extractRenderState(new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE), DeltaTracker.ONE);
+        UiLayout all = new UiLayout(width, height, false, List.of(), new ArrayList<>(), new ArrayList<>());
+        all.read(client.font, state, true, GAME, _ -> null);
+        // The frame holds the registered elements too.
+        List<Text> gameTexts = all.texts.stream()
+                .filter(text -> texts.stream().noneMatch(own -> own.text.equals(text.text) && own.whole.equals(text.whole))).toList();
+        List<Shape> gameShapes = all.shapes.stream()
+                .filter(shape -> shapes.stream().noneMatch(own -> own.box.equals(shape.box) && own.isSameSprite(shape))).toList();
+        UiLayout both = new UiLayout(width, height, blursHud, groups, new ArrayList<>(texts), new ArrayList<>(shapes));
+        both.texts.addAll(gameTexts);
+        both.shapes.addAll(gameShapes);
+        return both;
     }
 
     UiLayout onlyHud(String name) {
@@ -222,7 +257,9 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
             }
             Box shownBox = Box.of(shown);
             Widget owner = drawer.apply(drawn);
-            texts.add(new Text(text, Box.of(whole), shownBox, fields.minecraftmodconventions$getColor(), owner,
+            float scale = drawn.pose.m00();
+            texts.add(new Text(text, wordsOf(font, fields.minecraftmodconventions$getText(), Box.of(whole).x(), scale), Box.of(whole), shownBox,
+                    fields.minecraftmodconventions$getColor(), scale, fields.minecraftmodconventions$hasShadow(), owner,
                     groups.stream().anyMatch(group -> group.scrolls && group.box.holds(shownBox)),
                     allFromMod || owner != null && owner.fromMod, hud));
         });
@@ -249,6 +286,35 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
             return true;
         });
         return text.toString();
+    }
+
+    private static List<Word> wordsOf(Font font, FormattedCharSequence letters, int left, float scale) {
+        List<Word> words = new ArrayList<>();
+        StringBuilder word = new StringBuilder();
+        int[] at = {0, 0};
+        letters.accept((_, style, codePoint) -> {
+            boolean space = Character.isSpaceChar(codePoint);
+            if (space) {
+                endWord(words, word, left, at, scale);
+            } else if (word.isEmpty()) {
+                at[1] = at[0];
+            }
+            if (!space) {
+                word.appendCodePoint(codePoint);
+            }
+            at[0] += font.width(FormattedCharSequence.codepoint(codePoint, style));
+            return true;
+        });
+        endWord(words, word, left, at, scale);
+        return words;
+    }
+
+    /** {@code at} holds where the next letter goes and where the word began. */
+    private static void endWord(List<Word> words, StringBuilder word, int left, int[] at, float scale) {
+        if (!word.isEmpty()) {
+            words.add(new Word(word.toString(), left + Math.round(at[1] * scale), left + Math.round(at[0] * scale)));
+            word.setLength(0);
+        }
     }
 
     private static Shape shapeOf(GuiElementRenderState element, Box box, String hud) {

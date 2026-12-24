@@ -18,4 +18,7 @@ public interface GuiTextAccessor {
 
     @Accessor("color")
     int minecraftmodconventions$getColor();
+
+    @Accessor("dropShadow")
+    boolean minecraftmodconventions$hasShadow();
 }
