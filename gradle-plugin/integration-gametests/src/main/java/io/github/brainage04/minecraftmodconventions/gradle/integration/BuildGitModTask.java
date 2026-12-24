@@ -28,7 +28,7 @@ import java.util.List;
 
 /**
  * Builds the release JARs of a Git mod once per Gradle user home and commit. The commit hash alone is the key: it names
- * the same sources whichever repository serves it.
+ * the same sources whichever repo serves it.
  */
 @UntrackedTask(because = "Its output is shared by every build of this Gradle user home, under a lock of its own.")
 public abstract class BuildGitModTask extends DefaultTask {
