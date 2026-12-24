@@ -408,7 +408,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             CaptureProgress captureProgress = new CaptureProgress(System.nanoTime());
             while (gradleProcess.isAlive() && !stopSignal.exists()) {
                 requireCaptureHealthy(clientCaptureFailure.get());
-                if (!captureProgress.advances(progress.toPath(), System.nanoTime())) {
+                if (gameCapture && !captureProgress.advances(progress.toPath(), System.nanoTime())) {
                     throw new GradleException("The game has drawn nothing for " + CaptureProgress.LIMIT_SECONDS
                             + " seconds, so the recording stops and frees the graphics card. jstack shows where it hangs.");
                 }

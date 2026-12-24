@@ -4,7 +4,7 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
-**3.12.3 ends a take that hangs.** A film that ended while its server still generated chunks never finished, because the server waited for ever for its last chunks. It now stops as it does outside a recording. `recordClientGameTest` also gives up when the game draws nothing for five minutes, and frees the graphics card.
+**3.12.3 ends a take that hangs.** A film that ended while its server still generated chunks never finished, because the server waited for ever for its last chunks. It now stops as it does outside a recording. `recordClientGameTest` also gives up when the game draws nothing for five minutes, and frees the graphics card. This covers the default capture, which takes the game's own pictures. A screen grab (`GTR_RECORDING_CAPTURE=x11grab`) keeps recording a frozen window.
 
 **3.12.2 lets mods move on GitHub.** 3.12.1 names a template whose workflows pin 3.12.0, so `check conventions` fails for a mod that pins 3.12.1. `scripts/release_guard.py` now stops a release whose template pins another version. A film, a gallery and a client GameTest see [15 June](#date), so chests are no presents at Christmas. The gallery task finds a module that is not called `fabric`, `NaturalGallery.arrive` prepares a view in one call, and `gallery_mixins` names mixins for a gallery.
 

@@ -16,7 +16,6 @@ class CaptureProgressTest {
     private static final long LIMIT = TimeUnit.SECONDS.toNanos(CaptureProgress.LIMIT_SECONDS);
     private static final long SECOND = TimeUnit.SECONDS.toNanos(1);
 
-    /** ffmpeg goes on writing while the game hangs, always with the same frame. */
     @Test
     void aFilmWithoutNewFramesReachesTheLimitAndALongOneDoesNot(@TempDir Path folder) throws IOException {
         Path progress = folder.resolve("progress.txt");
