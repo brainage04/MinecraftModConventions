@@ -889,6 +889,32 @@ class DeltaFilmTest(unittest.TestCase):
                 self.assertIn(str(events), stderr.getvalue())
                 self.assertIn("line 2", stderr.getvalue())
 
+    def test_raw_mode_cuts_the_planned_frames_and_names_a_caption_that_is_not_in_the_picture(self) -> None:
+        video = self.root / "raw.mp4"
+        make_multi_stage_video(video, [("a", "color=c=red", 2.0)], with_audio=False)
+        count, start_ms = frame_count(video), 1_000_000
+        log = self.root / "raw.log"
+        log.write_text(f"STAGE_START {start_ms + 500} a\nSTAGE_END {start_ms + 1500} a\n", encoding="utf-8")
+        events = self.root / "raw.events.jsonl"
+        lines = [{"event": "manifest", "time_millis": start_ms},
+                 {"event": "caption", "time_millis": start_ms, "caption_id": 1, "text": "a"},
+                 {"event": "tick", "time_millis": start_ms}, {"event": "tick", "time_millis": start_ms + 1900}]
+        events.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        captions = self.root / "raw.captions.bin"
+        meta = self.root / "raw.json"
+        meta.write_text(json.dumps({"events": str(events), "frameCaptions": str(captions),
+                                    "boundaries": {"selectedStartEpochSeconds": start_ms / 1000.0}}), encoding="utf-8")
+
+        def split(ids):
+            captions.write_bytes(b"MMCFCAP1" + struct.pack("<I", count) + struct.pack(f"<{count}I", *ids))
+            return delta_film.split_scenarios(video, self.root / "raw_clips", log_path=log, meta_path=meta)
+
+        (clip,) = split([1] * count)
+        # Frames 15 to 48 at 30 fps: 0.5 s to the 0.12 s after 1.5 s.
+        self.assertEqual(frame_count(Path(clip["clipPath"])), 34)
+        with self.assertRaisesRegex(delta_film.DeltaFilmError, "R5 FAIL stage a: .*no caption"):
+            split([1] * 48 + [0] * (count - 48))
+
     def test_corrupt_video_malformed_stages_and_missing_ffmpeg_return_input_error(self) -> None:
         corrupt_mp4 = self.root / "corrupt.mp4"
         corrupt_mp4.write_bytes(b"not a valid mp4 file")

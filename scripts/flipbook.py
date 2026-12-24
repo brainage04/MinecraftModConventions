@@ -776,11 +776,12 @@ def measuring(layout, width, height) -> tuple:
         "[whole]" + ",".join([*shrink(width, height, layout.width, layout.height), CARD.fetch]) + "[small]",
         "[small]split=2[small0][small1]",
         f"[small0]scale={ANALYSIS_WIDTH}:{analysis_height(width, height)}:flags=area,format=gbrp[colour]",
-        "[small1]scale=out_range=pc,format=yuv420p,split=2[picture][panel]",
+        # Grey is taken from the RGB picture, as the frame-format comparison did. `signalstats` reads no grey pictures.
+        "[small1]format=rgb24,format=gray,scale=in_range=pc:out_range=pc,format=yuv420p,split=2[picture][panel]",
         f"[picture]signalstats,{statistic('YAVG', LUMA_NUMBERS)},{statistic('YDIF', CHANGE_NUMBERS)},nullsink",
         f"[panel]crop={x1 - x0}:{y1 - y0}:{x0}:{y0}:exact=1,signalstats,{statistic('YDIF', CAPTION_NUMBERS)},nullsink",
         f"[full]{CARD.fetch},split={len(caps)}" + "".join(f"[cap{i}]" for i in caps),
-        *(f"[cap{i}]crop={w}:{h}:{x}:{y}:exact=1,scale=1:1:flags=area:out_range=pc,format=gray[strip{i}]"
+        *(f"[cap{i}]crop={w}:{h}:{x}:{y}:exact=1,format=rgb24,format=gray,scale=1:1:flags=area[strip{i}]"
           for i, (_, (x, y, w, h)) in enumerate(layout.patches)),
         "".join(f"[strip{i}]" for i in caps) + f"hstack=inputs={len(caps)}[strips]",
     ]

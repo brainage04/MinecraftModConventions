@@ -777,8 +777,7 @@ def split_scenarios(
             endpoint_errors.extend(
                 trim_stages.endpoint_failures(
                     raw_window,
-                    part_times,
-                    raw_plan["pts"],
+                    [trim_stages.nearest_frame(raw_plan["pts"], seconds) for seconds in part_times],
                     raw_plan["pushes"],
                     raw_plan["record"],
                     raw_plan["frame_ms"],

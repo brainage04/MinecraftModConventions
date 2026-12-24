@@ -22,6 +22,7 @@ without an NVIDIA card gets an error.
 """
 import argparse
 import bisect
+import contextlib
 import itertools
 import json
 import re
@@ -523,7 +524,8 @@ def cut_film(source_video: Path, clips: list, pts: list, out_path: Path, review:
         outputs += measured
 
     def write_clocks(pipe) -> None:
-        with pipe:
+        # An ffmpeg that stops early, as on a host without a card, is reported by its exit status.
+        with contextlib.suppress(BrokenPipeError), pipe:
             for frame in range(frames):
                 pipe.write(clock_picture(clock_text(frame / rate), scale)[2])
 
