@@ -41,12 +41,11 @@ def numbers(version: str) -> tuple[int, ...]:
     return tuple(map(int, version.split(".")))
 
 
-def require_newest(checkout: Path) -> str:
+def require_version(checkout: Path, newest: str) -> str:
     properties = checkout / "gradle.properties"
     used = USED.search(properties.read_text(encoding="utf-8")) if properties.is_file() else None
     if not used:
         raise FilmVersionError(f"{properties} has no {VERSION_KEY} such as 3.11.0")
-    newest = newest_release()
     if numbers(used[1]) < numbers(newest):
         raise FilmVersionError(f"{checkout} is on MinecraftModConventions {used[1]}, and {newest} is out. "
                                f"Move {VERSION_KEY} to {newest} before you film or take pictures.")
@@ -58,7 +57,7 @@ def main(arguments: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        print(f"MinecraftModConventions {require_newest(Path(arguments[0]))}")
+        print(f"MinecraftModConventions {require_version(Path(arguments[0]), newest_release())}")
     except FilmVersionError as failure:
         print(failure, file=sys.stderr)
         return 1

@@ -20,7 +20,7 @@ class RequireFilmVersionTaskTest {
     @Test
     void aJobKeepsItsVersionUntilTheOldestUsableOneIsRaised() throws IOException {
         Path oldest = Files.writeString(directory.resolve("oldest-film-version"), "3.9.0\n");
-        assertDoesNotThrow(task("3.10.0", oldest)::check, "a job sent before 3.11.0 came out");
+        assertDoesNotThrow(task("3.10.0", oldest)::check, "newer than the oldest usable version");
         assertDoesNotThrow(task("3.9.0", oldest)::check);
         Files.writeString(oldest, "3.11.0\n");
         GradleException failure = assertThrows(GradleException.class, task("3.10.0", oldest)::check);

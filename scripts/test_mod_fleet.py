@@ -90,6 +90,37 @@ class RecordingOutputLayoutTest(unittest.TestCase):
             self.assertEqual(Path(metadata["video"]), expected_video.resolve())
             self.assertEqual(Path(metadata["recordingDirectory"]), output.resolve())
 
+    def test_a_release_during_the_first_film_does_not_stop_the_second(self) -> None:
+        with TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            names = ["First", "Second"]
+            for name in names:
+                (root / name).mkdir()
+                (root / name / "gradle.properties").write_text("minecraftmodconventions_version=3.11.0\n")
+            central = root / "maven-metadata.xml"
+            central.write_text("<release>3.11.0</release>")
+
+            def record_while_a_version_is_released(
+                command: list[str], cwd: Path, env: dict[str, str], log_path: Path
+            ) -> None:
+                recording = Path(env["GTR_RECORDING_DIR"]) / cwd.name
+                recording.with_suffix(".mp4").write_bytes(b"video")
+                recording.with_suffix(".json").write_text("{}")
+                central.write_text("<release>3.12.0</release>")
+
+            def record() -> list[str]:
+                results = mod_fleet.run_recordings(
+                    {"repositories": [{"name": name, "recording": {"enabled": True}} for name in names]},
+                    {"repositories": [{"name": name, "recording": {"ready": True, "missing": []}} for name in names]},
+                    root, root / "output", includes=set(), dry_run=False, fail_fast=False, resume=False,
+                )
+                return [result["status"] for result in results]
+
+            with patch.object(mod_fleet, "run_streaming", side_effect=record_while_a_version_is_released), \
+                    patch.object(film_version, "METADATA", central.as_uri()):
+                self.assertEqual(record(), ["passed", "passed"])
+                self.assertEqual(record(), ["failed", "failed"], "films sent after the release")
+
 
 class VanillaIdentityScanTest(unittest.TestCase):
     patterns = mod_fleet.vanilla_identity_patterns()
