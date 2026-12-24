@@ -2,11 +2,10 @@ package io.github.brainage04.minecraftmodconventions.gradle.production;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -15,7 +14,8 @@ import java.util.stream.Stream;
 
 final class MessageRules {
     private static final String WORD = "[a-z][A-Za-z0-9]*";
-    private static final String ID = "[a-z][a-z0-9_.-]*:[a-z_][a-z0-9_./-]*";
+    /** Digits alone after another word than minecraft are a port, as in localhost:25565. */
+    private static final String ID = "(?:[a-z][a-z0-9_.-]*:[0-9]*[a-z_][a-z0-9_./-]*|minecraft:[0-9]+\\b)";
     /** {@code Iron Ore (minecraft:iron_ore)}, where the player types the id and reads the name. */
     private static final Pattern NAMED = Pattern.compile(
             "([A-Z][\\w' -]*) \\((" + ID + "|[a-z][a-z0-9_]*)\\)");
@@ -81,7 +81,7 @@ final class MessageRules {
             return lines.stream().filter(line -> !line.isBlank() && !line.startsWith("#")).map(line -> {
                 int first = line.indexOf(" | ");
                 int last = line.lastIndexOf(" | ");
-                if (first < 0 || first == last || line.substring(last + 3).isBlank()) {
+                if (first < 0 || first == last || line.substring(first + 3, last).isBlank() || line.substring(last + 3).isBlank()) {
                     throw new IllegalArgumentException(
                             "A message exception needs `RULE | regular expression | reason`: " + line);
                 }
@@ -106,7 +106,7 @@ final class MessageRules {
 
     List<String> findings(List<Message> messages) {
         Set<String> findings = new LinkedHashSet<>();
-        Map<Integer, String> labelledAnswers = new HashMap<>();
+        Set<Integer> labelledAnswers = new HashSet<>();
         for (Message message : messages) {
             for (Rule rule : broken(message, labelledAnswers)) {
                 if (exceptions.stream().noneMatch(allowed ->
@@ -125,9 +125,10 @@ final class MessageRules {
         return id.contains(":") ? parts.allMatch(words::contains) : parts.anyMatch(words::contains);
     }
 
-    private List<Rule> broken(Message message, Map<Integer, String> labelledAnswers) {
+    private List<Rule> broken(Message message, Set<Integer> labelledAnswers) {
         List<Rule> broken = new ArrayList<>();
         String text = message.text();
+        boolean chat = message.kind().equals(MessageCollector.CHAT);
         boolean labelled = text.startsWith(label);
         String body = (labelled ? text.substring(label.length()) : text).strip();
         String named = NAMED.matcher(body).replaceAll(match ->
@@ -143,17 +144,16 @@ final class MessageRules {
         if (ONE_OF_MANY.matcher(body).find()) {
             broken.add(Rule.PLURAL);
         }
-        if (message.kind().equals(MessageCollector.CHAT) && !labelled
-                && (message.answer() == 0 || !labelledAnswers.containsKey(message.answer()))) {
+        if (chat && !labelled
+                && (message.answer() == 0 || !labelledAnswers.contains(message.answer()))) {
             broken.add(Rule.LABEL_MISSING);
         }
-        boolean labelledBefore = labelled && message.answer() > 0
-                && !text.equals(labelledAnswers.getOrDefault(message.answer(), text));
+        boolean labelledBefore = chat && labelled && message.answer() > 0 && labelledAnswers.contains(message.answer());
         if (labelled && (repeatedName.matcher(body).find() || body.contains(label)) || labelledBefore) {
             broken.add(Rule.LABEL_REPEATED);
         }
-        if (labelled) {
-            labelledAnswers.putIfAbsent(message.answer(), text);
+        if (chat && labelled) {
+            labelledAnswers.add(message.answer());
         }
         return broken;
     }

@@ -26,6 +26,8 @@ class MessageRulesTest {
             chat       | [MapTool] config.maptool.gone                             | RAW_ID
             chat       | [MapTool] Use /maptool give when minecraft:stone appears  | RAW_ID
             chat       | [MapTool] Use /maptool give and minecraft:stone appears   | RAW_ID
+            chat       | [MapTool] Selected minecraft:11                           | RAW_ID
+            chat       | [MapTool] Selected songs:11_remix                         | RAW_ID
             chat       | [MapTool] Joined localhost:25565, see https://example.com |
             chat       | [MapTool] gap: 4                                          | SETTING_KEY
             chat       | [MapTool] Gap: 4\\nhud: enabled                          | SETTING_KEY
@@ -66,8 +68,9 @@ class MessageRulesTest {
         assertEquals(List.of(), rules(List.of("chat\t7\t[MapTool] One", "chat\t7\tTwo")));
         assertEquals(List.of("LABEL_MISSING"), rules(List.of("chat\t0\t[MapTool] One", "chat\t0\tTwo")));
         assertEquals(List.of(), rules(List.of("chat\t-7\t[MapTool] One", "chat\t-7\tTwo", "chat\t-7\t[MapTool] Three")));
-        // The server sends a message and the client of the same test shows it.
-        assertEquals(List.of(), rules(List.of("chat\t7\t[MapTool] One", "chat\t7\t[MapTool] One")));
+        assertEquals(List.of("LABEL_REPEATED"), rules(List.of("chat\t7\t[MapTool] One", "chat\t7\t[MapTool] One")));
+        assertEquals(List.of("LABEL_MISSING"), rules(List.of("action bar\t7\t[MapTool] One", "chat\t7\tTwo")));
+        assertEquals(List.of(), rules(List.of("action bar\t7\t[MapTool] One", "chat\t7\t[MapTool] Two")));
     }
 
     @Test
@@ -76,6 +79,7 @@ class MessageRulesTest {
         assertEquals(List.of("SETTING_KEY", "PLURAL"),
                 rules(message, "LABEL_MISSING | ^viewer: | a viewer wrote it"));
         assertThrows(IllegalArgumentException.class, () -> rules(message, "LABEL_MISSING | ^viewer: | "));
+        assertThrows(IllegalArgumentException.class, () -> rules(message, "LABEL_MISSING |  | a viewer wrote it"));
         assertThrows(IllegalArgumentException.class, () -> rules(message, "LABEL | ^viewer: | a viewer wrote it"));
     }
 

@@ -54,8 +54,10 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     private static final String PROPERTY = "minecraftmodconventions.messageCollector";
     /** The game's own form of a translation's arguments (TranslatableContents.java). */
     private static final Pattern PLACEHOLDER = Pattern.compile("%(?:(\\d+)\\$)?s|%%");
-    /** Ten ticks. The lines of one key press follow at once, but a busy server can pause between two of them. */
+    /** The lines of one key press follow at once, but a busy computer can pause between two of them. */
     private static final long BURST_NANOS = 500_000_000L;
+    /** Repeats a reply, which is checked where it goes to the sender, to the other operators. */
+    private static final String ADMIN_ECHO = "chat.type.admin";
     private static final String GAME_LANGUAGE = "/assets/minecraft/lang/en_us.json";
 
     private static final ClassDesc COMPONENT = ClassDesc.of("net.minecraft.network.chat.Component");
@@ -305,7 +307,10 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
                 throw new UncheckedIOException(exception);
             }
         }
-        return gameTexts.contains('"' + key + "\":");
+        Matcher text = Pattern.compile('"' + Pattern.quote(key) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(gameTexts);
+        // A frame without words of its own, such as "[%s] %s", holds what the mod says.
+        return text.find() && (key.equals(ADMIN_ECHO)
+                || PLACEHOLDER.matcher(text.group(1)).replaceAll("").codePoints().anyMatch(Character::isLetter));
     }
 
     private String argument(Object argument) {

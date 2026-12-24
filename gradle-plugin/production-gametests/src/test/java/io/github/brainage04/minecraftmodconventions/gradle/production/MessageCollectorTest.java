@@ -89,6 +89,10 @@ class MessageCollectorTest {
                         player.sendSystemMessage(new Component(
                                 new Translation("mod.missing"), java.util.List.of(), "minecraft:stone"), false);
                         player.sendSystemMessage(Component.of(" "), false);
+                        player.sendSystemMessage(new Component(new Translation("chat.type.announcement"),
+                                java.util.List.of(), "[Mod] minecraft:stone"), false);
+                        player.sendSystemMessage(new Component(new Translation("chat.type.admin"),
+                                java.util.List.of(), "[Player: Saved]"), false);
                         player.sendSystemMessage(new Component(new Translation("commands.time.set"),
                                 java.util.List.of(Component.of(" minecraft:stone")), "Time minecraft:stone"), false);
                         new net.minecraft.commands.CommandSourceStack().sendSuccess(
@@ -104,7 +108,9 @@ class MessageCollectorTest {
                 """);
         Path language = directory.resolve("assets/minecraft/lang/en_us.json");
         Files.createDirectories(language.getParent());
-        Files.writeString(language, "{\n\"commands.time.set\": \"Time\"\n}");
+        Files.writeString(language, """
+                {"commands.time.set": "Time", "chat.type.announcement": "[%s] %s", "chat.type.admin": "[%s: %s]"}
+                """);
         source("test/Test", """
                 package test;
                 public class Test {
@@ -139,6 +145,7 @@ class MessageCollectorTest {
                 "chat\t1\t[Mod] Gap is 100% of 1",
                 "chat\t1\tminecraft:stone",
                 "chat\t1\t ",
+                "chat\t1\t[Mod] minecraft:stone",
                 "chat\t1\tTime minecraft:stone",
                 "chat\t-4\tTwo",
                 "chat\t-4\tlines"), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
