@@ -209,7 +209,7 @@ final class UiHudRules {
                 }
             }
         }
-        side(element, screenWidth, findings);
+        side(element, !pairs.isEmpty(), screenWidth, findings);
     }
 
     /** How many words the name before a colon has, or 0 when the line has no name and value. */
@@ -233,7 +233,7 @@ final class UiHudRules {
     }
 
     /** Text follows its side of the screen: left on the left, right on the right, centred in the middle. */
-    private static void side(Element element, int screenWidth, List<Finding> findings) {
+    private static void side(Element element, boolean usesBothEdges, int screenWidth, List<Finding> findings) {
         boolean left = element.all(element::touchesLeft);
         boolean right = element.all(element::touchesRight);
         boolean centred = element.all(element::isCentred);
@@ -246,9 +246,9 @@ final class UiHudRules {
         String wrong = null;
         if (Math.abs(before - after) <= 2 * ROUNDING) {
             wrong = "is in the middle of the screen, and its lines are not centred";
-        } else if (box.x() >= screenWidth / 2 && left) {
+        } else if (!usesBothEdges && box.x() >= screenWidth / 2 && left) {
             wrong = "is on the right of the screen, and its lines are aligned left";
-        } else if (box.right() <= screenWidth / 2 && right) {
+        } else if (!usesBothEdges && box.right() <= screenWidth / 2 && right) {
             wrong = "is on the left of the screen, and its lines are aligned right";
         }
         if (wrong != null) {
@@ -436,6 +436,11 @@ final class UiHudRules {
         for (Element element : elements) {
             for (Box piece : pieces) {
                 int apart = distance(element.box(), piece);
+                if (apart < 0) {
+                    findings.add(new Finding(Rule.PLACES, "covers " + element.name(), "%s covers the game's own HUD by %d by %d".formatted(
+                            element.name(), element.box().sharedWidth(piece), element.box().sharedHeight(piece)), List.of(element.box(), piece)));
+                    break;
+                }
                 if (apart > 0 && apart < usual) {
                     findings.add(new Finding(Rule.PLACES, "close " + element.name(), "%s is %d away from the game's own HUD, and %d from the edge of the screen"
                             .formatted(element.name(), apart, usual), List.of(element.box(), piece)));
