@@ -163,7 +163,7 @@ test {
 
 tasks.register('uiChecksFixture', Exec) {
     group = 'verification'
-    description = 'Runs test-fixtures/ui-checks, which shows every UI check a case to report and a case to pass, then runs a client GameTest at 100 ticks per second (needs xvfb-run).'
+    description = 'Runs test-fixtures/ui-checks, which shows every UI check a case to report and a case to pass, checks that a tick waits for late packets, then runs a client GameTest at 100 ticks per second (needs xvfb-run).'
     dependsOn 'jar', ':gradle-plugin:client-gametest-recorder:jar', ':gradle-plugin:production-gametests:jar'
     workingDir = file('test-fixtures/ui-checks')
     inputs.dir('test-fixtures/ui-checks/src')

@@ -135,6 +135,10 @@ public final class FilmPace {
         server = null;
     }
 
+    static MinecraftServer runningServer() {
+        return server;
+    }
+
     public static void serverTicking() {
         serverTicked = false;
         tickDue = false;
