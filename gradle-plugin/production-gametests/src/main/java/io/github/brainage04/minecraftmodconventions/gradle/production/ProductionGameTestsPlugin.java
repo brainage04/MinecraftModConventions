@@ -149,6 +149,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
         task.includeRuntimeLibrariesInClasspath();
         task.getUseXVFB().convention(productionExtension.getClientUseXvfb());
         task.getSilenceAudio().convention(productionExtension.getClientSilenceAudio());
+        task.getJvmArgs().add(ClientLaunchEnvironment.FIRST_COMPILER_ONLY);
         task.getJvmArgs().add("-Dfabric.client.gametest");
         if (productionExtension.getDisableClientNetworkSynchronizer().get()) {
             task.getJvmArgs().add("-Dfabric.client.gametest.disableNetworkSynchronizer=true");

@@ -553,6 +553,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             run.name("NeoForge Client GameTest");
             run.source(gameTest);
             run.runDir(runDirectory.getAbsolutePath());
+            run.vmArg(ClientLaunchEnvironment.FIRST_COMPILER_ONLY);
             run.property(NEOFORGE_CLIENT_GAMETEST_PROPERTY, "true");
             run.property("devauth.enabled", "false");
         });

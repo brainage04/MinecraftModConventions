@@ -75,6 +75,7 @@ class PluginComponentIsolationTest {
                 productionGameTests {
                     includeFabricApiDependency = false
                     runtimeLibraryDependencies.add("example:runtime-library:1.0")
+                    clientJvmArgs.add('-Dfixture.own=true')
                 }
 
                 tasks.register('verifyProductionIsolation') {
@@ -100,8 +101,10 @@ class PluginComponentIsolationTest {
                         assert project.tasks.named('runProductionServerGameTest').get().mods.files.any {
                             it.name.endsWith('-production-gametest.jar')
                         }
-                        assert project.tasks.named('runProductionClientGameTest').get().jvmArgs.get()
-                                .contains('-Dminecraftmodconventions.clientGameTest=true')
+                        def clientArguments = project.tasks.named('runProductionClientGameTest').get().jvmArgs.get()
+                        assert clientArguments.contains('-Dminecraftmodconventions.clientGameTest=true')
+                        assert clientArguments.indexOf('-XX:TieredStopAtLevel=1') < clientArguments.indexOf('-Dfixture.own=true')
+                        assert clientArguments.contains('-XX:TieredStopAtLevel=1')
                     }
                 }
                 """);
