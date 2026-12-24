@@ -334,7 +334,7 @@ public final class InputOverlay {
     }
 
     /**
-     * The game centres the cursor when a screen opens only if it had grabbed the mouse (MouseHandler.releaseMouse
+     * The game centres the cursor when a screen opens only if it had grabbed the mouse (MouseHandler.java:414-421
      * in 26.3). In a film the cursor would otherwise start where it was last left.
      */
     private static void centreCursor(Minecraft client) {

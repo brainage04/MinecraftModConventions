@@ -141,7 +141,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         RealClockCalls.requirePace(getRealPace().getOrNull(), getFilmClasses(), getGameTestClasses());
         boolean gameCapture = capturesGame(env(CAPTURE_SOURCE_ENV, DEFAULT_CAPTURE_SOURCE));
         String requestedFps = env(ClientGameTestOptions.CAPTURE_FPS_ENV, "");
-        int frameRate = captureFrameRate(gameCapture, requestedFps);
+        int frameRate = ClientGameTestOptions.recordingFrameRate(requestedFps);
         String gpuDisplay = ClientGpuCapture.display(getRecordingDisplay().get());
         if (gpuDisplay == null) {
             throw new GradleException("A recording needs a graphics card, and the recording display '"
@@ -749,15 +749,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                     + "=game. The client was not started.";
         }
         return null;
-    }
-
-    static int captureFrameRate(boolean gameCapture, String requestedRate) {
-        if (requestedRate == null || requestedRate.isBlank()) {
-            return ClientGameTestOptions.DEFAULT_CAPTURE_FPS;
-        }
-        return gameCapture
-                ? ClientGameTestOptions.gameCaptureFrameRate(requestedRate)
-                : parsePositiveInt(requestedRate, ClientGameTestOptions.CAPTURE_FPS_ENV);
     }
 
     static List<Integer> tornFramesToReplace(boolean screenGrab, long firstKept, long endKept,

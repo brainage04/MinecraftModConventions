@@ -350,6 +350,12 @@ class ServerTest(unittest.TestCase):
         cut_out = self.readings([20.0] * 180) + self.readings([None] * 60, tick_rate=None, start=4000.0)
         self.assertIsNone(film_checks.server_note(cut_out, self.STAGES, FPS))
 
+    def test_a_take_needs_a_card_and_60_frames_a_second_or_more(self):
+        take = {"gpu": {"active": True}, "videoEncoder": "h264_nvenc"}
+        for fps, faults in (("60", 0), ("120", 0), ("59", 1), ("30", 1), ("", 1), (None, 1)):
+            self.assertEqual(len(film_checks.card_failures({**take, "fps": fps})), faults, fps)
+        self.assertEqual(len(film_checks.card_failures({"fps": "60"})), 2)
+
     def test_the_summary_leaves_out_a_rule_that_was_not_judged(self):
         with tempfile.TemporaryDirectory() as folder:
             video = Path(folder) / "film.mp4"

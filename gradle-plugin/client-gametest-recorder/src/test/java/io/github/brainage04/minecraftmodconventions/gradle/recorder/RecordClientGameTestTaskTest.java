@@ -435,13 +435,6 @@ class RecordClientGameTestTaskTest {
     }
 
     @Test
-    void aRecordingRunsAt60FramesASecondUnlessItAsksForAnotherRate() {
-        assertEquals(60, RecordClientGameTestTask.captureFrameRate(true, ""));
-        assertEquals(60, RecordClientGameTestTask.captureFrameRate(false, null));
-        assertEquals(30, RecordClientGameTestTask.captureFrameRate(true, "30"));
-    }
-
-    @Test
     void onlyAScreenGrabIsCheckedForTornFrames() {
         AtomicBoolean checked = new AtomicBoolean();
         assertEquals(List.of(), RecordClientGameTestTask.tornFramesToReplace(false, 10, 100, () -> {

@@ -60,4 +60,4 @@ nix shell nixpkgs#ffmpeg-full nixpkgs#xdpyinfo --command \
   ./gradlew --no-daemon :fabric:recordClientGameTest
 ```
 
-A game capture opens no window and plays no sound. For a screen grab on a shared host, point `PULSE_SERVER` at a private PulseAudio session. The recorder creates its own audio sink and leaves the desktop's default sink alone. MP4s, metadata and kept run directories go to `build/recordings`, and `GTR_RECORDING_DIR` selects another directory.
+An `offscreen` game capture opens no window and plays no sound. With an X display chosen, the client's window opens there. For a screen grab on a shared host, point `PULSE_SERVER` at a private PulseAudio session. The recorder creates its own audio sink and leaves the desktop's default sink alone. MP4s, metadata and kept run directories go to `build/recordings`, and `GTR_RECORDING_DIR` selects another directory.
