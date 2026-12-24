@@ -63,7 +63,6 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     private static final Set<String> COMMAND_RUNNERS =
             Set.of("com.mojang.brigadier.CommandDispatcher", "net.minecraft.commands.Commands");
 
-    /** Class name, then the methods that take the message as their first argument. */
     private static final Map<String, List<Hook>> HOOKS = Map.of(
             "net/minecraft/server/level/ServerPlayer", List.of(new Hook(SEND_SYSTEM_MESSAGE, WITH_SWITCH, CHAT)),
             PACKETS + "SetTitleTextPacket", List.of(new Hook(ConstantDescs.INIT_NAME, ONE_COMPONENT, TITLE)),

@@ -133,10 +133,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     configureClientRun(task, productionExtension, gameTestJar, prepareRuns, runtimeLibraries);
                 }
         );
-        // A message that is not fit for players fails the tests before a film, not the finished film.
-        if (!ClientGameTestOptions.recording(project.getProviders()).get()) {
-            WriteTestServerAgentTask.loadIntoProductionRun(project, run, ClientGameTestProductionRunTask::getJvmArgs);
-        }
+        WriteTestServerAgentTask.loadIntoProductionRun(project, run, ClientGameTestProductionRunTask::getJvmArgs);
         return run;
     }
 
@@ -174,7 +171,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
             Configuration runtimeLibraries,
             TaskProvider<? extends Task> clientRun
     ) {
-        project.getTasks().register(
+        TaskProvider<VanillaServerClientGameTestRunTask> run = project.getTasks().register(
                 VANILLA_SERVER_CLIENT_GAMETEST_TASK,
                 VanillaServerClientGameTestRunTask.class,
                 task -> {
@@ -191,6 +188,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     task.getServerDir().convention(project.getLayout().getBuildDirectory().dir("run/vanillaServer"));
                 }
         );
+        WriteTestServerAgentTask.loadIntoProductionRun(project, run, VanillaServerClientGameTestRunTask::getJvmArgs);
     }
 
     private static void registerGallery(Project project, Configuration runtimeLibraries) {

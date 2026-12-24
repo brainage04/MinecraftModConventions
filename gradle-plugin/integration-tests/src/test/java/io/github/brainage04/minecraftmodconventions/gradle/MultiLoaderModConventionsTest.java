@@ -289,7 +289,7 @@ class MultiLoaderModConventionsTest {
                             }.toSet()
                             assert loaded == [
                                     ':fabric:runGameTest', ':fabric:runProductionClientGameTest',
-                                    ':fabric:runProductionServerGameTest',
+                                    ':fabric:runProductionServerGameTest', ':fabric:runVanillaServerClientGameTest',
                                     ':neoforge:runGameTest', ':neoforge:runProductionServerGameTest'].toSet()
                             assert project(':fabric').tasks.findByName('runServer') != null
                             assert project(':neoforge').tasks.findByName('runServer') != null

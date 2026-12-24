@@ -26,6 +26,7 @@ import java.util.jar.Manifest;
 @DisableCachingByDefault(because = "Writes one small JAR; caching costs more than writing it again")
 public abstract class WriteTestServerAgentTask extends DefaultTask {
     public static final String NAME = "writeTestServerAgent";
+    private static final String AGENT_JAR = "test-server-agent.jar";
     private static final String JVM_ARGUMENT = "-javaagent:";
     private static final String AGENT_PACKAGE = TestServerAgent.class.getPackageName().replace('.', '/') + "/";
     private static final List<String> AGENT_CLASSES = List.of(
@@ -69,7 +70,7 @@ public abstract class WriteTestServerAgentTask extends DefaultTask {
         return project.getTasks().register(NAME, WriteTestServerAgentTask.class, task -> {
             task.setDescription("Writes the Java agent that stops the GameTest servers from waiting for the disk and collects the messages.");
             task.getAgentJar().set(project.getLayout().getBuildDirectory()
-                    .file("minecraftmodconventions/test-server-agent.jar"));
+                    .file("minecraftmodconventions/" + AGENT_JAR));
         });
     }
 
@@ -99,7 +100,7 @@ public abstract class WriteTestServerAgentTask extends DefaultTask {
 
     /** The JVM arguments of one run for another run, which gets the agent with a folder of its own. */
     public static List<String> withoutAgent(List<String> jvmArguments) {
-        return jvmArguments.stream().filter(argument -> !argument.startsWith(JVM_ARGUMENT)).toList();
+        return jvmArguments.stream().filter(argument -> !(argument.startsWith(JVM_ARGUMENT) && argument.contains(AGENT_JAR + "="))).toList();
     }
 
     private static String jvmArgument(Project project, Task run, TaskProvider<WriteTestServerAgentTask> agent) {

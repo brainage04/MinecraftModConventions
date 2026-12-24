@@ -1045,12 +1045,12 @@ Every GameTest run, on both loaders, on servers and in clients, collects the cha
 | Rule | Fails on |
 | --- | --- |
 | `RAW_ID` | `minecraft:iron_ore`, `#c:ores/iron`, `block.minecraft.iron_ore`. `Iron Ore (minecraft:iron_ore)` passes, for an id that the player types |
-| `SETTING_KEY` | a word with an underscore, or a line that starts with a lower-case word and a colon, such as `gap: 4` |
+| `SETTING_KEY` | a word such as `never_arrived` or `showDate`, or a line that starts with a lower-case word and a colon, such as `gap: 4` |
 | `PLURAL` | `1 entries`, `all 1 map chunks` |
 | `LABEL_MISSING` | a chat message that does not start with `[<mod_name>]`, unless an earlier line of the same answer does. Titles and the action bar need no label |
 | `LABEL_REPEATED` | a second label in one message or in one command's answer, or the mod's name right after the label |
 
-A message counts as the mod's own when a class of its `main` or `client` source set is on the call stack. The game's own translated messages are skipped, and so are the words of a command that the text tells the player to type. A film run collects nothing, because the same tests run before it.
+A message counts as the mod's own when a class of its `main` or `client` source set is on the call stack. The game's own translated messages are skipped, and so are the words of a command that the text tells the player to type.
 
 An exception is a line in the mod's `gradle/message-exceptions.txt`, with a reason:
 

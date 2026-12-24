@@ -14,10 +14,10 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Stream;
 
 /** Has a GameTest run collect the mod's messages and fails the run when one is not fit for players. */
@@ -117,22 +117,23 @@ final class MessageCheck {
         return names;
     }
 
-    private static Set<String> translations(FileCollection resources, String modId) {
-        Set<String> keys = new HashSet<>();
+    private static Map<String, String> translations(FileCollection resources, String modId) {
+        Map<String, String> translations = new HashMap<>();
         for (File directory : resources.getFiles()) {
             Path language = directory.toPath().resolve("assets/" + modId + "/lang/en_us.json");
             if (Files.exists(language)) {
                 try {
-                    keys.addAll(JsonParser.parseString(Files.readString(language)).getAsJsonObject().keySet());
+                    JsonParser.parseString(Files.readString(language)).getAsJsonObject().entrySet()
+                            .forEach(entry -> translations.put(entry.getKey(), entry.getValue().getAsString()));
                 } catch (IOException exception) {
                     throw new UncheckedIOException(exception);
                 }
             }
         }
-        return keys;
+        return translations;
     }
 
-    static void check(Path directory, String modName, Set<String> translations, Path exceptionsFile) {
+    static void check(Path directory, String modName, Map<String, String> translations, Path exceptionsFile) {
         Path file = directory.resolve(MessageCollector.MESSAGES_FILE);
         if (!Files.exists(file)) {
             throw new GradleException("The GameTest run collected no messages: " + file + " is missing.");
