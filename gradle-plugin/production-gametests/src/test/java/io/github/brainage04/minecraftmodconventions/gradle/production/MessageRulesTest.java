@@ -36,7 +36,9 @@ class MessageRulesTest {
             chat       | [MapTool] The limit is maximumHomes                       | SETTING_KEY
             chat       | [MapTool] The value of never_arrived is 8                 | SETTING_KEY
             chat       | [MapTool] Use /maptool config never_arrived 8 to change it |
+            chat       | [MapTool] Use /maptool to change maximumHomes              | SETTING_KEY
             chat       | [MapTool] The log says why: config/map_tool.json          |
+            chat       | [MapTool] Saved vanilla_items_8x8.webp                    |
             chat       | [MapTool] 1 entries                                       | PLURAL
             chat       | [MapTool] all 1 map chunks received                       | PLURAL
             chat       | [MapTool] 11 entries, level 1 is next                     |

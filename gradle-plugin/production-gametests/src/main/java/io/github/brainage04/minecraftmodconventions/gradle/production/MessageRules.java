@@ -24,7 +24,7 @@ final class MessageRules {
                     + "|(?<![\\w./-])(?:block|item|entity|effect|enchantment|biome|config|gamerule|key|commands?|gui|chat)"
                     + "\\.[a-z0-9_-]+\\.[a-z0-9_.-]+");
     private static final Pattern KEY_IN_TEXT = Pattern.compile(
-            "(?<![\\w./:-])(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+|[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*)(?![\\w./:-]\\w)");
+            "(?<![\\w./:-])(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+|[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*)(?!\\w|[./:-]\\w)");
     private static final Pattern KEY_AT_LINE_START = Pattern.compile("(?m)^" + WORD + "(?=: | = )");
     /** The translation of a setting's name, whose last part is the setting's key. */
     private static final Pattern SETTING_TRANSLATION = Pattern.compile("(?:.*\\.)?(?:config|settings?|options?)\\..*?([^.]+)");
@@ -32,8 +32,12 @@ final class MessageRules {
             "(?<![\\w.,:/#-])(?<!\\d )1 (?:(?!(?:of|in|at|on|to|for|and|or|is|was|has|does)\\b)[a-z]+ )?"
                     + "(?!(?:is|was|has|does|less|times|always|series|species)\\b)[a-z]*(?:[a-hj-rtv-z]s|menus)\\b",
             Pattern.CASE_INSENSITIVE);
+    private static final String JOINING_WORD = "(?:to|for|and|or|in|on|with|from|if|the|a|an|then|is|was|again|first|shows"
+            + "|lists|when|whenever|while|until|because|after|before|as|once|by|at|of|so|but|which|that|instead|unless"
+            + "|although|though|whether|since|than|into|without|where|any|all|each|every|this|your|you|it|not|now)\\b";
     /** A command that the message tells the player to type. Its words may be keys, but an id still needs its name. */
-    private static final Pattern COMMAND = Pattern.compile("(?<![\\w/])/[a-z][\\w:-]*(?: [A-Za-z0-9_<>|\\[\\].*-]+)*");
+    private static final Pattern COMMAND = Pattern.compile(
+            "(?<![\\w/])/[a-z][\\w:-]*(?: (?!" + JOINING_WORD + ")[A-Za-z0-9_<>|\\[\\].*-]+)*");
 
     enum Rule {
         RAW_ID("a raw id"),
