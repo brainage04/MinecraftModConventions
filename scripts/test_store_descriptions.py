@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import contextlib
 import io
-import json
 import subprocess
 import sys
 import tempfile
@@ -20,31 +19,43 @@ from test_curseforge_sync import FakeCurseForge, recorded_live
 README = "# Sample\n\n[Guide](docs/guide.md)\n"
 WANTED = "# Sample\n\n[Guide](https://github.com/brainage04/Sample/blob/HEAD/docs/guide.md)\n"
 SLUG = "sample-mod"
-DRAFT, APPROVED = 1, 4
+SOURCE = "https://github.com/brainage04/Sample"
+NEW, APPROVED = 1, 4
 
 
 class FakeModrinth(store_descriptions.Modrinth):
     """Modrinth at its HTTP boundary."""
 
-    def __init__(self, status: str = "draft", source: str = "https://github.com/brainage04/Sample") -> None:
+    def __init__(self, status: str = "draft", source: str | None = SOURCE) -> None:
         super().__init__("token")
-        self.page = {"slug": SLUG, "status": status, "body": "Old", "source_url": source}
+        self.pages = [{"slug": SLUG, "status": status, "body": "Old", "source_url": source}]
         self.drops_saves = False
+        self.refuses = False
+
+    @property
+    def body(self) -> str:
+        return self.pages[0]["body"]
 
     def request(self, method: str, path: str, body: dict | None = None) -> object:
-        if method == "PATCH":
-            assert path == f"/project/{SLUG}" and body is not None
-            if not self.drops_saves:
-                self.page |= body
-            return None
-        return dict(self.page) if path == f"/project/{SLUG}" else [dict(self.page)]
+        if self.refuses:
+            raise SyncError("Modrinth answered 429")
+        if path == "/user/brainage04/projects":
+            return [dict(page) for page in self.pages]
+        assert path == f"/project/{SLUG}"
+        if method == "PATCH" and not self.drops_saves:
+            self.pages[0] |= body or {}
+        return dict(self.pages[0])
 
 
-def curseforge(status: int = DRAFT, slug: str = SLUG) -> FakeCurseForge:
-    projects = recorded_live()["projects"]
-    site = FakeCurseForge(projects=[{**projects[0], "id": 123456, "slug": slug}])
-    site.page["project"]["status"] = status
-    return site
+class FakeAuthorSite(FakeCurseForge):
+    def __init__(self, status: int = NEW, slug: str = SLUG, source: str | None = SOURCE, files: tuple = ()) -> None:
+        super().__init__(projects=[{**recorded_live()["projects"][0], "id": 123456, "slug": slug}])
+        self.page["project"]["status"] = status
+        self.page["source"]["sourceHostUrl"] = source
+        self.files = list(files)
+
+    def request(self, method: str, path: str) -> dict:
+        return self.answer(self.files) if path.startswith("/_api/project-files?") else super().request(method, path)
 
 
 class StoreDescriptionsTest(unittest.TestCase):
@@ -55,10 +66,8 @@ class StoreDescriptionsTest(unittest.TestCase):
         (self.origin / "docs").mkdir(parents=True)
         (self.origin / "docs/guide.md").write_text("Guide")
         (self.origin / "README.md").write_text(README)
-        git = ["git", "-C", str(self.origin), "-c", "user.name=t", "-c", "user.email=t@example.com"]
-        for command in (["init", "--quiet"], ["add", "."], ["commit", "--quiet", "--message", "Readme"]):
-            subprocess.run([*git, *command], check=True)
-        self.public = ["Sample"]
+        subprocess.run(["git", "init", "--quiet", str(self.origin)], check=True)
+        self.commit("Readme")
         environment = {
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": f"url.{self.origin.as_uri()}.insteadOf",
@@ -66,82 +75,121 @@ class StoreDescriptionsTest(unittest.TestCase):
         }
         for patch in (
             mock.patch.dict("os.environ", environment),
-            mock.patch.object(
-                store_descriptions, "github", lambda *_: json.dumps([{"name": name} for name in self.public])
-            ),
+            mock.patch.object(store_descriptions, "property_by_repo", self.slugs),
             mock.patch.object(store_descriptions, "REREAD_DEADLINE_SECONDS", 0),
         ):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def run_sync(self, modrinth: FakeModrinth, site: FakeCurseForge, *argv: str) -> tuple[int, str, str]:
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = store_descriptions.run(
-                store_descriptions.parse_args(list(argv)), modrinth, curseforge_sync.CurseForgeClient(site)
+    def commit(self, message: str) -> None:
+        git = ["git", "-C", str(self.origin), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run([*git, "add", "--all"], check=True)
+        subprocess.run([*git, "commit", "--quiet", "--message", message], check=True)
+
+    def slugs(self, owner: str, key: str, skipped: set[str], public_only: bool) -> dict[str, str]:
+        self.assertEqual((owner, key, public_only), ("brainage04", "project_slug", True))
+        return {"Sample": SLUG}
+
+    def run_sync(self, modrinth: FakeModrinth, site: FakeAuthorSite, *argv: str) -> tuple[list[str], str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            problems = store_descriptions.run(
+                store_descriptions.parse_args(list(argv)), modrinth, lambda: curseforge_sync.CurseForgeClient(site)
             )
-        return code, out.getvalue(), err.getvalue()
+        return problems, out.getvalue()
+
+    def assert_untouched(self, modrinth: FakeModrinth, site: FakeAuthorSite) -> None:
+        self.assertEqual((modrinth.body, site.writes), ("Old", []))
 
     def test_drafts_get_the_readme_with_absolute_links_and_a_second_run_writes_nothing(self) -> None:
-        modrinth, site = FakeModrinth(), curseforge()
-        self.assertEqual(self.run_sync(modrinth, site)[0], 0)
-        self.assertEqual(modrinth.page["body"], WANTED)
+        modrinth, site = FakeModrinth(), FakeAuthorSite()
+        self.assertEqual(self.run_sync(modrinth, site)[0], [])
+        self.assertEqual(modrinth.body, WANTED)
         self.assertEqual(site.page["description"], {"Description": WANTED, "DescriptionType": 5})
         self.assertEqual([list(body) for _method, _path, body in site.writes], [["description"]])
-        self.assertEqual(self.run_sync(modrinth, site)[1], "Checked 1 mods\n")
+        self.assertEqual(self.run_sync(modrinth, site), ([], "Checked 1 mods\n"))
         self.assertEqual(len(site.writes), 1)
 
     def test_a_dry_run_writes_nothing(self) -> None:
-        modrinth, site = FakeModrinth(), curseforge()
+        modrinth, site = FakeModrinth(), FakeAuthorSite()
         self.assertIn("Sample: CurseForge would be updated", self.run_sync(modrinth, site, "--dry-run")[1])
-        self.assertEqual((modrinth.page["body"], site.writes), ("Old", []))
+        self.assert_untouched(modrinth, site)
 
-    def test_a_page_others_can_see_is_only_reported_until_it_is_named(self) -> None:
-        for status in ("processing", "approved"):
-            modrinth, site = FakeModrinth(status), curseforge(APPROVED)
-            text = self.run_sync(modrinth, site)[1]
-            self.assertIn(f"Modrinth differs from the README, not written because the page is {status}", text)
-            self.assertIn("CurseForge differs from the README, not written because the page is approved", text)
-            self.assertEqual((modrinth.page["body"], site.writes), ("Old", []))
+    def test_a_page_others_can_see_keeps_its_text_and_shows_the_difference_until_it_is_named(self) -> None:
+        for status, site, shown in (
+            ("processing", FakeAuthorSite(files=({"id": 1},)), "in review"),
+            ("approved", FakeAuthorSite(APPROVED), "approved"),
+        ):
+            modrinth = FakeModrinth(status)
+            site.page["description"] = {"Description": "<h1>Sample</h1><p>A &lt;b&gt;</p>", "DescriptionType": 1}
+            problems, text = self.run_sync(modrinth, site)
+            self.assertEqual(problems, [])
+            self.assertIn(f"Sample: Modrinth is {status}, so this difference is not written", text)
+            self.assertIn(f"Sample: CurseForge is {shown}, so this difference is not written", text)
+            for line in ("-Old", "-A <b>", "+[Guide](https://github.com/brainage04/Sample/blob/HEAD/docs/guide.md)"):
+                self.assertIn(f"    {line}\n", text)
+            self.assert_untouched(modrinth, site)
         self.run_sync(modrinth, site, "--published", "Sample")
-        self.assertEqual((modrinth.page["body"], site.page["description"]["Description"]), (WANTED, WANTED))
+        self.assertEqual((modrinth.body, site.page["description"]["Description"]), (WANTED, WANTED))
 
     def test_a_misspelled_published_repo_stops_before_any_write(self) -> None:
-        modrinth, site = FakeModrinth(), curseforge()
+        modrinth, site = FakeModrinth(), FakeAuthorSite()
         with self.assertRaisesRegex(SyncError, "called Smaple"):
             self.run_sync(modrinth, site, "--published", "Smaple")
-        self.assertEqual((modrinth.page["body"], site.writes), ("Old", []))
+        self.assert_untouched(modrinth, site)
 
-    def test_a_private_repo_is_left_out(self) -> None:
-        self.public = []
-        modrinth, site = FakeModrinth(), curseforge()
-        self.assertEqual(self.run_sync(modrinth, site)[:2], (0, "Checked 0 mods\n"))
-        self.assertEqual((modrinth.page["body"], site.writes), ("Old", []))
+    def test_a_page_of_another_repo_with_the_same_slug_is_never_written(self) -> None:
+        for source in ("https://github.com/brainage04/Other", "https://github.com/somebody/Sample", None):
+            modrinth, site = FakeModrinth(source=source), FakeAuthorSite(source=source)
+            problems, _text = self.run_sync(modrinth, site, "--published", "Sample")
+            self.assertEqual(
+                problems,
+                [f"Sample: the {store} page {SLUG} links to another source" for store in ("Modrinth", "CurseForge")],
+            )
+            self.assert_untouched(modrinth, site)
 
-    def test_a_broken_readme_link_or_a_missing_page_fails_the_run(self) -> None:
-        code, _out, err = self.run_sync(FakeModrinth(), curseforge(slug="other"))
-        self.assertEqual((code, err), (1, f"Sample: CurseForge has no page with the slug {SLUG}\n"))
-        code, _out, err = self.run_sync(FakeModrinth(source="https://github.com/somebody/Sample"), curseforge())
-        self.assertEqual((code, err), (1, f"{SLUG}: its Modrinth page names no repo of brainage04 as its source\n"))
+    def test_a_page_on_one_store_is_written_and_the_missing_one_is_named(self) -> None:
+        modrinth, site = FakeModrinth(), FakeAuthorSite()
+        modrinth.pages = []
+        self.assertEqual(self.run_sync(modrinth, site)[0], ["Sample: no page on Modrinth"])
+        self.assertEqual(site.page["description"]["Description"], WANTED)
+        modrinth, site = FakeModrinth(), FakeAuthorSite(slug="other")
+        self.assertEqual(self.run_sync(modrinth, site)[0], ["Sample: no page on CurseForge"])
+        self.assertEqual(modrinth.body, WANTED)
+
+    def test_a_store_that_refuses_does_not_stop_the_other(self) -> None:
+        modrinth, site = FakeModrinth(), FakeAuthorSite()
+        modrinth.refuses = True
+        self.assertEqual(self.run_sync(modrinth, site)[0], ["Modrinth stopped: Modrinth answered 429"])
+        self.assertEqual(site.page["description"]["Description"], WANTED)
+
+    def test_a_broken_readme_link_is_named_and_nothing_is_written(self) -> None:
         (self.origin / "docs/guide.md").rename(self.origin / "docs/other.md")
-        subprocess.run(
-            ["git", "-C", str(self.origin), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--quiet",
-             "--all", "--message", "Break the link"],
-            check=True,
+        self.commit("Break the link")
+        modrinth, site = FakeModrinth(), FakeAuthorSite()
+        self.assertEqual(
+            self.run_sync(modrinth, site)[0],
+            ["Sample: README link points to a path that does not exist: docs/guide.md"],
         )
-        modrinth = FakeModrinth()
-        code, _out, err = self.run_sync(modrinth, curseforge())
-        self.assertEqual((code, modrinth.page["body"]), (1, "Old"))
-        self.assertIn("Sample: README link points to a path that does not exist: docs/guide.md", err)
+        self.assert_untouched(modrinth, site)
 
-    def test_a_save_that_does_not_stick_is_an_error(self) -> None:
-        modrinth = FakeModrinth()
+    def test_a_save_that_does_not_stick_or_resets_another_setting_is_a_problem(self) -> None:
+        modrinth, site = FakeModrinth(), FakeAuthorSite()
         modrinth.drops_saves = True
-        with self.assertRaisesRegex(SyncError, "Modrinth still shows the old description"):
-            self.run_sync(modrinth, curseforge())
-        client = curseforge_sync.CurseForgeClient(curseforge())
-        with self.assertRaisesRegex(SyncError, "CurseForge still shows the old description of 123456"):
-            store_descriptions.await_descriptions(client, {123456: (WANTED, 5)})
+        original = site.json_request
+
+        def save(method: str, path: str, value: dict) -> dict:
+            site.page["project"].update(unlisted=False)
+            return original(method, path, value)
+
+        site.json_request = save
+        self.assertEqual(
+            self.run_sync(modrinth, site)[0],
+            [
+                "Sample: Modrinth still shows the old description after the save",
+                "Sample: CurseForge after the save: unlisted: has false, was true",
+            ],
+        )
 
 
 if __name__ == "__main__":

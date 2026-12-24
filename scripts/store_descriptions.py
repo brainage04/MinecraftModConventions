@@ -3,16 +3,19 @@
 
 usage: MODRINTH_TOKEN=... scripts/store_descriptions.py [--dry-run] [--published REPO,...]
 
-The mods are the public GitHub repos that the account's Modrinth pages name as their source. The same slug finds the
-CurseForge page. The README comes from the default branch.
+A mod is a public GitHub repo with a project_slug in gradle.properties. Its page is the one with that slug whose source
+link is the repo. The README comes from the default branch.
 
-Drafts are written. A page that players or a store's reviewers can already see is only reported, unless --published
-names its repo. Only the description is written, nothing is submitted for review and no file is uploaded.
+Drafts are written. For a page that players or a store's reviewers can already see, the difference is only printed,
+unless --published names its repo. Only the description is written, nothing is submitted for review and no file is
+uploaded.
 """
 
 from __future__ import annotations
 
 import argparse
+import difflib
+import html
 import json
 import os
 import re
@@ -22,26 +25,31 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from curseforge_session import ChromeSession, SyncError
 from curseforge_sync import (
-    ERROR_MAX_CHARS, REREAD_DEADLINE_SECONDS, REREAD_INTERVAL_SECONDS, CurseForgeClient, absolutize_readme,
-    render_description,
+    ERROR_MAX_CHARS, HTML_DESCRIPTION_TYPE, PROJECT_STATUS, REREAD_DEADLINE_SECONDS, REREAD_INTERVAL_SECONDS,
+    CurseForgeClient, LiveProject, absolutize_readme, render_description, save_faults,
 )
-from github_fleet import REPOSITORY_LIMIT, GitHubError, github
+from github_fleet import GitHubError, property_by_repo
 
 OWNER = "brainage04"
+TEMPLATE = "ModernMinecraftModTemplate"
+SLUG_KEY = "project_slug"
 MODRINTH_API = "https://api.modrinth.com/v2"
 USER_AGENT = f"{OWNER}/MinecraftModConventions"
 REQUEST_TIMEOUT_SECONDS = 60
 CLONES_AT_ONCE = 8
-MODRINTH_DRAFT = "draft"
-CURSEFORGE_DRAFT = "new"
-SOURCE_URL = re.compile(rf"https://github\.com/{OWNER}/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
+DRAFT = "draft"
+IN_REVIEW = "in review"
+CURSEFORGE_NEW = "new"
+BLOCK_END = re.compile(r"(</(?:p|li|h\d|tr|summary)>|<br\s*/?>)")
+TAG = re.compile(r"<[^>]+>")
 
 
 @dataclass(frozen=True)
@@ -49,6 +57,9 @@ class Mod:
     repo: str
     slug: str
     readme: str
+
+    def owns(self, source_url: str | None) -> bool:
+        return (source_url or "").rstrip("/").lower() == f"https://github.com/{OWNER}/{self.repo}".lower()
 
 
 class Modrinth:
@@ -66,23 +77,11 @@ class Modrinth:
             with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
                 text = response.read()
         except urllib.error.HTTPError as error:
-            raise SyncError(f"Modrinth answered {error.code} to {method} {path}: {error.read().decode(errors='replace')}") from error
+            answer = error.read().decode(errors="replace")
+            raise SyncError(f"Modrinth answered {error.code} to {method} {path}: {answer}") from error
         except OSError as error:
             raise SyncError(f"Modrinth can't be reached: {error}") from error
         return json.loads(text) if text else None
-
-    def pages(self) -> list[dict[str, Any]]:
-        return self.request("GET", f"/user/{OWNER}/projects")
-
-    def save(self, slug: str, body: str) -> None:
-        self.request("PATCH", f"/project/{slug}", {"body": body})
-        if self.request("GET", f"/project/{slug}")["body"] != body:
-            raise SyncError(f"Modrinth still shows the old description of {slug} after the save")
-
-
-def public_repos() -> set[str]:
-    options = ["--visibility", "public", "--no-archived", "--source", "--limit", REPOSITORY_LIMIT, "--json", "name"]
-    return {repo["name"] for repo in json.loads(github("repo", "list", OWNER, *options))}
 
 
 def fetch_readme(repo: str) -> str:
@@ -98,77 +97,119 @@ def fetch_readme(repo: str) -> str:
         return absolutize_readme(readme.read_text(encoding="utf-8"), f"{OWNER}/{repo}", root, root)
 
 
-def read_mods(pages: list[dict[str, Any]], problems: list[str]) -> list[Mod]:
-    public = public_repos()
-    slugs: dict[str, str] = {}
-    for page in pages:
-        source = SOURCE_URL.fullmatch(page["source_url"] or "")
-        if source is None:
-            problems.append(f"{page['slug']}: its Modrinth page names no repo of {OWNER} as its source")
-        elif source[1] in public:
-            slugs[source[1]] = page["slug"]
-
-    def read(repo: str) -> Mod | None:
-        try:
-            return Mod(repo, slugs[repo], fetch_readme(repo))
-        except SyncError as error:
-            problems.append(f"{repo}: {error}")
-            return None
-
-    with ThreadPoolExecutor(CLONES_AT_ONCE) as pool:
-        return [mod for mod in pool.map(read, sorted(slugs, key=str.lower)) if mod is not None]
+def visible_lines(text: str, is_html: bool) -> list[str]:
+    if is_html:
+        text = html.unescape(TAG.sub("", BLOCK_END.sub(r"\1\n", text)))
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 @dataclass
 class Sync:
     dry_run: bool
     published: set[str]
+    problems: list[str] = field(default_factory=list)
 
-    def decide(self, mod: Mod, store: str, status: str, is_draft: bool, is_same: bool) -> bool:
-        """Prints what happens to a page and returns whether to write it."""
-        if is_same:
-            return False
-        if not is_draft and mod.repo not in self.published:
-            print(f"{mod.repo}: {store} differs from the README, not written because the page is {status}")
-            return False
-        print(f"{mod.repo}: {store} {'would be' if self.dry_run else 'is being'} updated")
-        return not self.dry_run
+    def read_mods(self) -> list[Mod]:
+        slugs = property_by_repo(OWNER, SLUG_KEY, {TEMPLATE}, public_only=True)
 
-    def modrinth(self, modrinth: Modrinth, pages: list[dict[str, Any]], mods: list[Mod]) -> None:
-        by_slug = {page["slug"]: page for page in pages}
+        def read(repo: str) -> Mod | None:
+            try:
+                return Mod(repo, slugs[repo], fetch_readme(repo))
+            except SyncError as error:
+                self.problems.append(f"{repo}: {error}")
+                return None
+
+        with ThreadPoolExecutor(CLONES_AT_ONCE) as pool:
+            return [mod for mod in pool.map(read, slugs) if mod is not None]
+
+    def may_write(self, mod: Mod, store: str, status: str, live: list[str], wanted: list[str]) -> bool:
+        """Says what happens to a page that differs, and prints the difference when it stays as it is."""
+        if status == DRAFT or mod.repo in self.published:
+            print(f"{mod.repo}: {store} {'would be' if self.dry_run else 'is being'} updated")
+            return not self.dry_run
+        print(f"{mod.repo}: {store} is {status}, so this difference is not written")
+        for line in difflib.unified_diff(live, wanted, store, "README.md", n=0, lineterm=""):
+            print(f"    {line}")
+        return False
+
+    def modrinth(self, modrinth: Modrinth, mods: list[Mod]) -> set[str]:
+        """Returns the repos that have a page."""
+        pages = {page["slug"]: page for page in modrinth.request("GET", f"/user/{OWNER}/projects")}
+        found = set()
         for mod in mods:
-            page = by_slug[mod.slug]
-            if self.decide(mod, "Modrinth", page["status"], page["status"] == MODRINTH_DRAFT, page["body"] == mod.readme):
-                modrinth.save(mod.slug, mod.readme)
-
-    def curseforge(self, client: CurseForgeClient, mods: list[Mod], problems: list[str]) -> None:
-        ids = {project["slug"]: int(project["id"]) for project in client.list_projects()}
-        sent: dict[int, tuple[str, int]] = {}
-        for mod in mods:
-            project_id = ids.get(mod.slug)
-            if project_id is None:
-                problems.append(f"{mod.repo}: CurseForge has no page with the slug {mod.slug}")
+            page = pages.get(mod.slug)
+            if page is None:
                 continue
-            wanted = render_description(client, mod.readme)
-            status = client.load_status(project_id)
-            is_same = client.load_description(project_id) == wanted
-            if self.decide(mod, "CurseForge", status, status == CURSEFORGE_DRAFT, is_same):
-                text, kind = wanted
-                client.save_project(project_id, {"description": {"description": text, "descriptionType": kind}})
-                sent[project_id] = wanted
-        await_descriptions(client, sent)
+            found.add(mod.repo)
+            if not mod.owns(page["source_url"]):
+                self.problems.append(f"{mod.repo}: the Modrinth page {mod.slug} links to another source")
+            elif page["body"] != mod.readme and self.may_write(
+                mod, "Modrinth", page["status"], visible_lines(page["body"], False), visible_lines(mod.readme, False)
+            ):
+                modrinth.request("PATCH", f"/project/{mod.slug}", {"body": mod.readme})
+                if modrinth.request("GET", f"/project/{mod.slug}")["body"] != mod.readme:
+                    self.problems.append(f"{mod.repo}: Modrinth still shows the old description after the save")
+        return found
+
+    def curseforge(self, client: CurseForgeClient, mods: list[Mod]) -> set[str]:
+        """Returns the repos that have a page."""
+        ids = {project["slug"]: int(project["id"]) for project in client.list_projects()}
+        found = set()
+        saved: list[tuple[str, LiveProject, dict[str, Any]]] = []
+        for mod in mods:
+            if mod.slug not in ids:
+                continue
+            found.add(mod.repo)
+            live = client.load_project(ids[mod.slug])
+            if not mod.owns(live.source["sourceHostUrl"]):
+                self.problems.append(f"{mod.repo}: the CurseForge page {mod.slug} links to another source")
+                continue
+            text, kind = render_description(client, mod.readme)
+            if (live.description, live.description_type) != (text, kind) and self.may_write(
+                mod,
+                "CurseForge",
+                curseforge_status(client, live),
+                visible_lines(live.description, live.description_type == HTML_DESCRIPTION_TYPE),
+                visible_lines(text, kind == HTML_DESCRIPTION_TYPE),
+            ):
+                body = {"description": {"description": text, "descriptionType": kind}}
+                client.save_project(live.project_id, body)
+                saved.append((mod.repo, live, body))
+        self.await_saves(client, saved)
+        return found
+
+    def await_saves(self, client: CurseForgeClient, saved: list[tuple[str, LiveProject, dict[str, Any]]]) -> None:
+        """Rereads until every page shows what was sent and kept the rest, because CurseForge's servers keep separate
+        copies of a page."""
+        deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
+        while saved:
+            faults = {
+                repo: save_faults(before, client.load_project(before.project_id), sent, set(), False)
+                for repo, before, sent in saved
+            }
+            saved = [entry for entry in saved if faults[entry[0]]]
+            if saved and time.monotonic() >= deadline:
+                self.problems += [f"{repo}: CurseForge after the save: {'; '.join(faults[repo])}" for repo, *_ in saved]
+                return
+            if saved:
+                time.sleep(REREAD_INTERVAL_SECONDS)
+
+    def store(self, name: str, copy: Callable[[], set[str]]) -> set[str] | None:
+        """One store that refuses a request doesn't keep the README from the other one."""
+        try:
+            return copy()
+        except SyncError as error:
+            self.problems.append(f"{name} stopped: {error}")
+            return None
 
 
-def await_descriptions(client: CurseForgeClient, sent: dict[int, tuple[str, int]]) -> None:
-    """Rereads until every page shows what was sent, because CurseForge's servers keep separate copies of a page."""
-    deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
-    while sent := {number: wanted for number, wanted in sent.items() if client.load_description(number) != wanted}:
-        if time.monotonic() >= deadline:
-            raise SyncError(
-                f"CurseForge still shows the old description of {', '.join(map(str, sent))} "
-                f"{REREAD_DEADLINE_SECONDS} seconds after the save"
-            )
-        time.sleep(REREAD_INTERVAL_SECONDS)
+def curseforge_status(client: CurseForgeClient, live: LiveProject) -> str:
+    """CurseForge calls a project new until it is approved. Its review starts with the first file."""
+    number = live.raw_project["status"]
+    status = PROJECT_STATUS.get(number, f"status-{number}")
+    if status != CURSEFORGE_NEW:
+        return status
+    return IN_REVIEW if client.has_files(live.project_id) else DRAFT
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -181,20 +222,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def run(args: argparse.Namespace, modrinth: Modrinth, client: CurseForgeClient) -> int:
-    problems: list[str] = []
-    pages = modrinth.pages()
-    mods = read_mods(pages, problems)
+def run(args: argparse.Namespace, modrinth: Modrinth, connect: Callable[[], CurseForgeClient]) -> list[str]:
+    """Returns what went wrong."""
+    sync = Sync(args.dry_run, args.published)
+    mods = sync.read_mods()
     unknown = args.published - {mod.repo for mod in mods}
     if unknown:
-        raise SyncError(f"No public mod with a Modrinth page is called {', '.join(sorted(unknown))}")
-    sync = Sync(args.dry_run, args.published)
-    sync.modrinth(modrinth, pages, mods)
-    sync.curseforge(client, mods, problems)
-    for problem in problems:
-        print(problem, file=sys.stderr)
+        raise SyncError(f"No public mod is called {', '.join(sorted(unknown))}")
+    on_modrinth = sync.store("Modrinth", lambda: sync.modrinth(modrinth, mods))
+    on_curseforge = sync.store("CurseForge", lambda: sync.curseforge(connect(), mods))
+    if on_modrinth is not None and on_curseforge is not None:
+        sync.problems += [f"{repo}: no page on CurseForge" for repo in sorted(on_modrinth - on_curseforge)]
+        sync.problems += [f"{repo}: no page on Modrinth" for repo in sorted(on_curseforge - on_modrinth)]
     print(f"Checked {len(mods)} mods")
-    return 1 if problems else 0
+    return sync.problems
 
 
 def main() -> int:
@@ -203,16 +244,21 @@ def main() -> int:
     if not token:
         print("store_descriptions: MODRINTH_TOKEN is not set", file=sys.stderr)
         return 1
-    try:
+    redact: Callable[[str], str] = str
+
+    def connect() -> CurseForgeClient:
+        nonlocal redact
         session = ChromeSession()
-    except SyncError as error:
-        print(f"store_descriptions: {error}", file=sys.stderr)
-        return 1
+        redact = session.redact
+        return CurseForgeClient(session)
+
     try:
-        return run(args, Modrinth(token), CurseForgeClient(session))
+        problems = run(args, Modrinth(token), connect)
     except (SyncError, GitHubError) as error:
-        print(f"store_descriptions: {session.redact(str(error))[:ERROR_MAX_CHARS]}", file=sys.stderr)
-        return 1
+        problems = [str(error)]
+    for problem in problems:
+        print(f"store_descriptions: {redact(problem)[:ERROR_MAX_CHARS]}", file=sys.stderr)
+    return 1 if problems else 0
 
 
 if __name__ == "__main__":

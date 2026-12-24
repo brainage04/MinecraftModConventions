@@ -73,9 +73,9 @@ An optional `.curseforge/project.json` holds what Modrinth has no field for: `pr
 
 ### Descriptions of all mods
 
-`MODRINTH_TOKEN=<token> python3 scripts/store_descriptions.py` copies the README on every public mod's default branch to its Modrinth and CurseForge page. It finds the mods through the source links of the account's Modrinth pages and writes only a description that differs. A page that is no longer a draft is reported and left alone, unless `--published REPO,...` names its repo. `--dry-run` writes nothing.
+`MODRINTH_TOKEN=<token> python3 scripts/store_descriptions.py` copies the README on every public mod's default branch to its Modrinth and CurseForge page. A mod is a repo with a `project_slug`, and its page is the one with that slug whose source link is the repo. For a page that is in review or public the command prints the difference and writes nothing, unless `--published REPO,...` names the repo. `--dry-run` writes nothing at all.
 
-Run it on a schedule: a release updates only the Modrinth page, so without it a README change reaches neither a draft nor CurseForge.
+A timer on Thomas's PC runs it every six hours, because a release updates only the Modrinth page.
 
 ### Session
 

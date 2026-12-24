@@ -946,11 +946,6 @@ def details_from_recorded(project: Any, social: Any) -> dict[str, Any]:
     }
 
 
-def description_from_recorded(value: Any) -> tuple[str, int]:
-    description = _expect_object(value, "/_api/projects/description/<id>", ("Description", "DescriptionType"))
-    return str(description["Description"]), int(description["DescriptionType"])
-
-
 def live_from_recorded(responses: dict[str, Any]) -> LiveProject:
     """Build a LiveProject from recorded GET responses (no personal data in tests)."""
     if "projects" in responses:
@@ -959,7 +954,11 @@ def live_from_recorded(responses: dict[str, Any]) -> LiveProject:
             raise EndpointShapeError("Unexpected response shape from GET /_api/projects: entries lack id or slug")
     details = details_from_recorded(responses["project"], responses["social"])
     project = details["raw_project"]
-    description, description_type = description_from_recorded(responses.get("description"))
+    description = _expect_object(
+        responses.get("description"),
+        "/_api/projects/description/<id>",
+        ("Description", "DescriptionType"),
+    )
     license_data = _expect_object(
         responses.get("license"),
         "/_api/project-license/license/<id>",
@@ -978,8 +977,8 @@ def live_from_recorded(responses: dict[str, Any]) -> LiveProject:
             )
     return LiveProject(
         project_id=int(project["id"]),
-        description=description,
-        description_type=description_type,
+        description=str(description["Description"]),
+        description_type=int(description["DescriptionType"]),
         license_id=int(license_data["licenseId"]),
         license_body=str(license_data.get("licenseBody") or ""),
         allow_distribution=bool(license_data["allowDistribution"]),
@@ -1074,13 +1073,10 @@ class CurseForgeClient:
             }
         )
 
-    def load_description(self, project_id: int) -> tuple[str, int]:
-        return description_from_recorded(self._get(f"/_api/projects/description/{project_id}"))
-
-    def load_status(self, project_id: int) -> str:
-        path = f"/_api/projects/{project_id}"
-        status = _expect_object(self._get(path), path, ("status",))["status"]
-        return PROJECT_STATUS.get(status, f"status-{status}")
+    def has_files(self, project_id: int) -> bool:
+        filters = json.dumps({"projectId": project_id})
+        query = urllib.parse.urlencode({"filter": filters, "range": "[0,0]", "sort": '["id","DESC"]'})
+        return bool(_expect_list(self._get(f"/_api/project-files?{query}"), "/_api/project-files"))
 
     def category_names(self) -> dict[int, str]:
         path = f"/_api/projects/{CLASS_ID}/categories"
@@ -1235,6 +1231,13 @@ def _changed_outside_save(before: LiveProject, live: LiveProject, sent: dict[str
     ]
 
 
+def save_faults(
+    before: LiveProject, live: LiveProject, sent: dict[str, Any], retitled: set[int], avatar_checked_as_image: bool
+) -> list[str]:
+    """What a read after a save shows wrong: a sent value that is missing, or another value that changed."""
+    return _unsaved(sent, live, avatar_checked_as_image) + _changed_outside_save(before, live, sent, retitled)
+
+
 def verify_saved(
     client: CurseForgeClient,
     before: LiveProject,
@@ -1248,7 +1251,7 @@ def verify_saved(
     deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
     while True:
         live, rows = load_page(client, project_id, desired)
-        wrong = _unsaved(sent, live, "icon" in fields) + _changed_outside_save(before, live, sent, retitled)
+        wrong = save_faults(before, live, sent, retitled, "icon" in fields)
         if "gallery" not in fields and len(live.gallery) != len(before.gallery):
             wrong.append(f"gallery: has {len(live.gallery)} images, had {len(before.gallery)}")
         wrong += [f"{row.field}: {row.note}" for row in rows if row.field in fields & IMAGE_FIELDS and row.changed]
