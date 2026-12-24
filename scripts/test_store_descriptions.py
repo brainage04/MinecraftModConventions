@@ -146,7 +146,12 @@ class StoreDescriptionsTest(unittest.TestCase):
         self.commit("Add a command")
         site.page["description"] = {"Description": "<p><b>rendered</b></p>", "DescriptionType": 1}
         text = self.run_sync(FakeModrinth(), site)[1]
-        self.assertIn("    -<p><b>rendered</b></p>\n    +<p>rendered</p>\n", text)
+        self.assertIn("    -'<p><b>rendered</b></p>'\n    +'<p>rendered</p>'\n", text)
+        site.page["description"] = {"Description": "<p>rendered</p>", "DescriptionType": 5}
+        self.assertIn("    -<p>rendered</p>\n    +rendered\n", self.run_sync(FakeModrinth(), site)[1])
+        modrinth = FakeModrinth("approved")
+        modrinth.pages[0]["body"] = "# Sample\n\nUse `/a <b>`"
+        self.assertIn("    -'Use `/a <b>`'\n    +'Use `/a <b>`\\n'\n", self.run_sync(modrinth, site)[1])
 
     def test_a_misspelled_published_repo_stops_before_any_write(self) -> None:
         modrinth, site = FakeModrinth(), FakeAuthorSite()

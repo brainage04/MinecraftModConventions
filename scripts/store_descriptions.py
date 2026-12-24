@@ -105,6 +105,10 @@ def visible_lines(text: str, is_html: bool) -> list[str]:
     return [line.strip() for line in text.splitlines() if line.strip()]
 
 
+def source_lines(text: str, is_html: bool) -> list[str]:
+    return ["HTML" if is_html else "Markdown", *map(repr, text.splitlines(keepends=True))]
+
+
 @dataclass
 class Sync:
     dry_run: bool
@@ -133,7 +137,7 @@ class Sync:
         print(f"{mod.repo}: {store} is {status}, so this difference is not written")
         before, after = visible_lines(*live), visible_lines(*wanted)
         if before == after:
-            before, after = live[0].splitlines(), wanted[0].splitlines()
+            before, after = source_lines(*live), source_lines(*wanted)
         for line in difflib.unified_diff(before, after, store, "README.md", n=0, lineterm=""):
             print(f"    {line}")
         return False
