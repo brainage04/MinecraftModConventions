@@ -6,6 +6,7 @@ import io.github.brainage04.minecraftmodconventions.UiReport;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -44,11 +45,15 @@ public final class UiChecksTest implements FabricClientGameTest {
     private static final String TEXT = "text cut off, overlapping or off the screen";
     private static final String NUMBERS = "moves when only its numbers change";
     private static final String MOTION = "moves with no setting to turn it off";
+    private static final String LINES = "lines that do not line up";
+    private static final String PLACES = "uneven places on the screen";
     private static final int LEFT = 20;
+    private static final int PADDING = 4;
     private static final int SLIDE_MILLIS = 400;
     private static final BiConsumer<FixtureScreen, GuiGraphicsExtractor> NOTHING = (_, _) -> { };
 
     private final Map<String, String> expected = new LinkedHashMap<>();
+    private final List<String> expectedOnHud = new ArrayList<>();
     private final UiChecks checks = UiChecks.forMod("ui_checks_fixture");
     private int number = 9;
     private boolean motion = true;
@@ -77,9 +82,12 @@ public final class UiChecksTest implements FabricClientGameTest {
                 wrong.add(name + " should give " + (message == null ? "nothing" : message) + " and gave " + found);
             }
         });
-        unexpected.forEach(finding -> wrong.add("no case expects " + finding));
+        wrong.addAll(differences(expectedOnHud, unexpected));
         motionSettingCounts(context, wrong);
-        ClientGameTestServers.withDedicatedServer(context, "UI checks fixture", _ -> vanillaPasses(context, wrong));
+        ClientGameTestServers.withDedicatedServer(context, "UI checks fixture", _ -> {
+            vanillaPasses(context, wrong);
+            hudInAWorld(context, wrong);
+        });
         failsWhenAsked(context, wrong);
         if (!wrong.isEmpty()) {
             throw new AssertionError(String.join("\n", wrong));
@@ -264,8 +272,9 @@ public final class UiChecksTest implements FabricClientGameTest {
         checks.hud("Height", graphics -> {
             String shown = String.valueOf(number);
             graphics.fill(LEFT, 178, 100, 190, 0x80000000);
-            hudText(graphics, shown, 40 - Minecraft.getInstance().font.width(shown), 180);
-            hudText(graphics, "blocks", 44, 180);
+            Font font = Minecraft.getInstance().font;
+            graphics.text(font, shown, 40 - font.width(shown), 180, 0xFFFFFFFF);
+            graphics.text(font, "blocks", 44, 180, 0xFFFFFFFF);
         });
         expected.put("Small window", NUMBERS + ": the box of the Small window went from");
         checks.hud("Small window", graphics -> hudText(graphics, (isSmallWindow() ? number : 9) + " only there", 200, 150));
@@ -278,17 +287,46 @@ public final class UiChecksTest implements FabricClientGameTest {
             overSpeed.accept(screen, graphics);
         }).withoutBlur());
         passes("Over the HUD with blur", _ -> { }, overSpeed);
-        expected.put("HUD", TEXT + ": \"100\" in Left overlaps \"100\" in Right");
+        expectedOnHud.add("HUD: " + TEXT + ": \"100\" in Left overlaps \"100\" in Right");
+        expectedOnHud.add("HUD: " + PLACES + ": the boxes of Left and Right overlap");
         checks.hud("Left", graphics -> hudText(graphics, "100", 200, 180));
         checks.hud("Right", graphics -> hudText(graphics, "100", 200, 182));
     }
 
+    /** In a dark box, which is what makes white text readable on snow. */
     private static void hudText(GuiGraphicsExtractor graphics, String text, int x, int y) {
+        Font font = Minecraft.getInstance().font;
+        graphics.fill(x - PADDING, y - PADDING, x + font.width(text) - 1 + PADDING, y + font.lineHeight + PADDING, 0x80000000);
         graphics.text(Minecraft.getInstance().font, text, x, y, 0xFFFFFFFF);
     }
 
     private static boolean isSmallWindow() {
         return Minecraft.getInstance().getWindow().getWidth() < 1920;
+    }
+
+    private static List<String> differences(List<String> expected, List<String> findings) {
+        List<String> wrong = new ArrayList<>();
+        expected.stream().filter(start -> findings.stream().noneMatch(finding -> finding.startsWith(start)))
+                .forEach(start -> wrong.add("nothing reports " + start));
+        findings.stream().filter(finding -> expected.stream().noneMatch(finding::startsWith))
+                .forEach(finding -> wrong.add("no case expects " + finding));
+        return wrong;
+    }
+
+    /** What only a real frame shows: words as the game draws them, the game's own HUD, and a state that moves an element. */
+    private static void hudInAWorld(ClientGameTestContext context, List<String> wrong) {
+        boolean[] raining = {false};
+        UiReport report = UiChecks.forMod("ui_checks_fixture_hud")
+                .hud("Filled up", graphics -> hudText(graphics, "8,   64,   8", LEFT, 60))
+                .hud("Plain", graphics -> hudText(graphics, "8, 64, 8", LEFT, 100))
+                .hud("Over the hotbar", graphics -> hudText(graphics, "Ready", graphics.guiWidth() / 2, graphics.guiHeight() - 15))
+                .hud("Jumps", graphics -> hudText(graphics, "Clear", LEFT, raining[0] ? 170 : 140))
+                .hudState("rain", _ -> raining[0] = true, _ -> raining[0] = false)
+                .run(context);
+        wrong.addAll(differences(List.of(
+                "HUD: " + LINES + ": \"8, 64, 8\" is filled up with spaces, in Filled up",
+                "HUD: " + PLACES + ": Over the hotbar covers the game's own HUD",
+                "HUD: " + PLACES + ": Jumps moved by 0,30, and nothing is in the way at the old place"), report.findings()));
     }
 
     private void motion() {

@@ -192,8 +192,11 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
 
     private UiLayout gameFrame(Minecraft client) {
         GuiRenderState state = new GuiRenderState();
-        client.gui.hud.extractRenderState(new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE), DeltaTracker.ONE);
         UiLayout frame = new UiLayout(width, height, false, List.of(), new ArrayList<>(), new ArrayList<>());
+        if (client.level == null) {
+            return frame;
+        }
+        client.gui.hud.extractRenderState(new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE), DeltaTracker.ONE);
         frame.read(client.font, state, true, GAME, _ -> null);
         return frame;
     }
