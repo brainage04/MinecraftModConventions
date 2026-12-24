@@ -7,8 +7,12 @@ import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
 import io.github.brainage04.minecraftmodconventions.FilmMeasurements;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import io.github.brainage04.minecraftmodconventions.RecordingView;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
@@ -37,6 +41,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int AUTOSAVE_TICKS = 10;
     private static final AtomicInteger SAVES = new AtomicInteger();
     private static final int CURSOR_PIXEL = 300;
+    private static final int CAPTION_HEADER = 0x55FFFF;
+    private static final int EFFECT_ICONS_BOTTOM = 25;
     private static final int CLICK_RATE = 5;
     private static final int CLICK_COUNT = 15;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
@@ -215,6 +221,10 @@ public final class RecordingViewTest implements FabricClientGameTest {
         System.out.println("VIEW blindEnd=" + blind.environmentalEnd);
         check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
         checkCursorWithoutKeyCaps(context, recording);
+        if (recording) {
+            checkCaptionInAMenu(context);
+            checkCaptionBelowEffectIcons(context, server);
+        }
         check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
         checkClickCounter(context);
     }
@@ -222,6 +232,55 @@ public final class RecordingViewTest implements FabricClientGameTest {
     /** A series longer than a second, so that clicks leave the counter while others arrive. */
     private static void checkClickCounter(ClientGameTestContext context) {
         FilmMeasurements.click(context, "clicks", "A steady click series", InputConstants.MOUSE_BUTTON_LEFT, CLICK_RATE, CLICK_COUNT);
+    }
+
+    /** A menu darkens the world and the HUD behind it, and the caption explains that menu. */
+    private static void checkCaptionInAMenu(ClientGameTestContext context) {
+        ClientGameTestRecorder.showStep(context, "caption", "A caption", "");
+        context.waitTicks(CURSOR_TICKS);
+        int open = headerRows(context, "caption-in-the-world")[1];
+        context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
+        context.waitTicks(CURSOR_TICKS);
+        int inMenu = headerRows(context, "caption-in-a-menu")[1];
+        context.runOnClient(client -> client.gui.setScreen(null));
+        System.out.println("VIEW caption header pixels in the world=" + open + " in a menu=" + inMenu);
+        check(open > 0 && open == inMenu, "a menu leaves the caption as bright as it was");
+    }
+
+    private static void checkCaptionBelowEffectIcons(ClientGameTestContext context, TestDedicatedServerContext server) {
+        server.runCommand("effect clear @a");
+        context.waitTicks(CURSOR_TICKS);
+        int without = headerRows(context, "caption-without-effects")[0];
+        server.runCommand("effect give @a minecraft:speed 60");
+        context.waitTicks(CURSOR_TICKS);
+        int with = headerRows(context, "caption-with-effects")[0];
+        server.runCommand("effect clear @a");
+        context.waitTicks(CURSOR_TICKS);
+        int after = headerRows(context, "caption-after-effects")[0];
+        int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
+        System.out.println("VIEW caption top without=" + without + " with=" + with + " after=" + after + " scale=" + scale);
+        check(with - without == EFFECT_ICONS_BOTTOM * scale, "the caption starts below the effect icon");
+        check(after == without, "the caption goes back once the icon is gone");
+    }
+
+    /** The first row with the cyan of the caption's header, and how many of its pixels there are. */
+    private static int[] headerRows(ClientGameTestContext context, String name) {
+        try {
+            BufferedImage picture = ImageIO.read(context.takeScreenshot(name).toFile());
+            int first = -1;
+            int count = 0;
+            for (int y = 0; y < picture.getHeight() / 2; y++) {
+                for (int x = picture.getWidth() / 2; x < picture.getWidth(); x++) {
+                    if ((picture.getRGB(x, y) & 0xFFFFFF) == CAPTION_HEADER) {
+                        first = first < 0 ? y : first;
+                        count++;
+                    }
+                }
+            }
+            return new int[] {first, count};
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
     }
 
     private static void checkCursorWithoutKeyCaps(ClientGameTestContext context, boolean recording) {

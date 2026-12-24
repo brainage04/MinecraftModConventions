@@ -20,7 +20,7 @@ class InputOverlayLayoutTest {
     private static final int GUI_SCALE = 3;
 
     private static List<List<FilmKeyboard.Key>> panels() {
-        return List.of(FilmKeyboard.KEYS, FilmKeyboard.MOUSE, FilmKeyboard.MOUSE_WITH_SIDES);
+        return List.of(FilmKeyboard.KEYS, FilmKeyboard.MOUSE);
     }
 
     @Test
@@ -28,7 +28,7 @@ class InputOverlayLayoutTest {
         for (List<FilmKeyboard.Key> keys : panels()) {
             boolean mouse = keys != FilmKeyboard.KEYS;
             int width = mouse ? FilmKeyboard.MOUSE_WIDTH : FilmKeyboard.WIDTH;
-            int height = mouse ? FilmKeyboard.mouseHeight(keys == FilmKeyboard.MOUSE_WITH_SIDES) : FilmKeyboard.HEIGHT;
+            int height = mouse ? FilmKeyboard.MOUSE_HEIGHT : FilmKeyboard.HEIGHT;
             Map<Integer, Integer> rowEnds = new HashMap<>();
             for (FilmKeyboard.Key key : keys) {
                 assertTrue(key.y() + key.height() <= height - FilmKeyboard.PADDING, key.name());
@@ -59,17 +59,17 @@ class InputOverlayLayoutTest {
         Set<String> silent = Set.of("key.keyboard.fn", "key.keyboard.a1", "key.keyboard.a2", "key.keyboard.a3",
                 "key.keyboard.mode", FilmKeyboard.CPS, FilmKeyboard.WHEEL_UP, FilmKeyboard.WHEEL_DOWN);
         Set<String> names = new HashSet<>();
-        for (List<FilmKeyboard.Key> keys : List.of(FilmKeyboard.KEYS, FilmKeyboard.MOUSE_WITH_SIDES)) {
+        for (List<FilmKeyboard.Key> keys : List.of(FilmKeyboard.KEYS, FilmKeyboard.MOUSE)) {
             for (FilmKeyboard.Key key : keys) {
                 assertTrue(names.add(key.name()), key.name() + " occurs twice");
             }
         }
         names.removeAll(silent);
-        assertEquals(104 - 1 + 5, names.size());
+        assertEquals(104 - 1 + 9, names.size());
         for (String name : names) {
             InputConstants.Type type = name.startsWith("key.mouse") ? InputConstants.Type.MOUSE : InputConstants.Type.KEYBOARD;
-            assertEquals(name, InputConstants.getKey(name).getName());
-            assertEquals(type, InputConstants.getKey(name).getType());
+            assertEquals(name, type == InputConstants.Type.MOUSE && name.matches(".*\\d")
+                    ? type.getOrCreate(Integer.parseInt(name.substring(name.length() - 1))).getName() : InputConstants.getKey(name).getName());
         }
     }
 
@@ -89,14 +89,12 @@ class InputOverlayLayoutTest {
     @Test
     void theKeyboardLeavesTheHotbarItsIndicatorTheChatAndTheMarginFree() {
         int width = InputOverlay.width(GUI_SCALE);
-        for (boolean sides : new boolean[] {false, true}) {
-            int height = Math.ceilDiv(FilmKeyboard.height(sides), GUI_SCALE);
-            int[] origin = InputOverlay.panelOrigin(GUI_WIDTH, GUI_HEIGHT, width, height);
-            assertEquals(GUI_WIDTH - 5, origin[0] + width);
-            assertTrue(origin[0] >= InputOverlay.chatColumnWidth(1.0, 1.0) + 5, "left edge " + origin[0]);
-            // The attack indicator starts 20 pixels above the bottom edge, and an open chat's input bar 14.
-            assertTrue(origin[1] + height <= GUI_HEIGHT - 20, "bottom edge " + (origin[1] + height));
-        }
+        int height = Math.ceilDiv(FilmKeyboard.TOTAL_HEIGHT, GUI_SCALE);
+        int[] origin = InputOverlay.panelOrigin(GUI_WIDTH, GUI_HEIGHT, width, height);
+        assertEquals(GUI_WIDTH - 5, origin[0] + width);
+        assertTrue(origin[0] >= InputOverlay.chatColumnWidth(1.0, 1.0) + 5, "left edge " + origin[0]);
+        // The attack indicator starts 20 pixels above the bottom edge, and an open chat's input bar 14.
+        assertTrue(origin[1] + height <= GUI_HEIGHT - 20, "bottom edge " + (origin[1] + height));
     }
 
     @Test

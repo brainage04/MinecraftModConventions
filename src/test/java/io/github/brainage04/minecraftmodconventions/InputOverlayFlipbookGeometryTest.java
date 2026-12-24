@@ -44,7 +44,7 @@ class InputOverlayFlipbookGeometryTest {
         int left = VIDEO_WIDTH - InputOverlay.SCREEN_MARGIN * GUI_SCALE - FilmKeyboard.WIDTH;
         int top = VIDEO_HEIGHT - FilmKeyboard.ABOVE_BOTTOM * GUI_SCALE - FilmKeyboard.HEIGHT;
         int mouseLeft = FilmKeyboard.WIDTH - FilmKeyboard.MOUSE_WIDTH;
-        int mouseTop = -FilmKeyboard.PANEL_GAP - FilmKeyboard.mouseHeight(false);
+        int mouseTop = -FilmKeyboard.PANEL_GAP - FilmKeyboard.MOUSE_HEIGHT;
         JsonObject video = cells.getAsJsonObject("video");
         for (Map.Entry<String, String> name : names.entrySet()) {
             boolean mouse = name.getValue().startsWith("key.mouse");

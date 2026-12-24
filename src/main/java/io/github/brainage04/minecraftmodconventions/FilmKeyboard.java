@@ -9,9 +9,9 @@ import java.util.Objects;
 
 /** Thomas's keyboard, and the mouse above it, in video pixels. */
 final class FilmKeyboard {
-    static final String CPS = "cps";
-    static final String WHEEL_UP = "wheel.up";
-    static final String WHEEL_DOWN = "wheel.down";
+    static final String CPS = "key.mouse.clicks";
+    static final String WHEEL_UP = "key.mouse.wheel.up";
+    static final String WHEEL_DOWN = "key.mouse.wheel.down";
     /** From one key's left edge to the next one's. */
     private static final int UNIT = 29;
     private static final double UNITS = 22.5;
@@ -43,28 +43,34 @@ final class FilmKeyboard {
     };
 
     static final int HEIGHT = ROWS.length * UNIT - KEY_GAP + 2 * PADDING;
-    static final int MOUSE_WIDTH = 6 * UNIT;
-    private static final int MOUSE_INNER = MOUSE_WIDTH - 2 * PADDING;
+    // The numbers of the side buttons are SDL's, which the game's controls show as "Button 4" (SDLEventHandler.java:126).
+    private static final String[] MOUSE_ROWS = {
+        "LMB:left:2 MMB:middle:2 RMB:right:2",
+        "4: 5: 6: 7: 8: 9:",
+        "@up:wheel.up @down:wheel.down :clicks:4",
+    };
+    static final int MOUSE_WIDTH = 6 * UNIT - KEY_GAP + 2 * PADDING;
+    static final int MOUSE_HEIGHT = MOUSE_ROWS.length * UNIT - KEY_GAP + 2 * PADDING;
+    /** The keyboard with the mouse above it. */
+    static final int TOTAL_HEIGHT = HEIGHT + PANEL_GAP + MOUSE_HEIGHT;
 
     /** A key's place from the top left corner of its panel. */
     record Key(String name, String label, int x, int y, int width, int height) {
     }
 
-    static final List<Key> KEYS = keys();
-    static final List<Key> MOUSE = mouse(false);
-    /** With a first row for the side buttons and the wheel. */
-    static final List<Key> MOUSE_WITH_SIDES = mouse(true);
+    static final List<Key> KEYS = keys("key.keyboard.", ROWS);
+    static final List<Key> MOUSE = keys("key.mouse.", MOUSE_ROWS);
 
     private static final Map<Integer, List<String>> TYPED = typed();
 
     private FilmKeyboard() {
     }
 
-    private static List<Key> keys() {
+    private static List<Key> keys(String prefix, String[] table) {
         List<Key> keys = new ArrayList<>();
-        for (int row = 0; row < ROWS.length; row++) {
+        for (int row = 0; row < table.length; row++) {
             double at = 0.0;
-            for (String spec : ROWS[row].split(" ")) {
+            for (String spec : table[row].split(" ")) {
                 String[] parts = spec.split(":", -1);
                 boolean gap = parts[0].equals("|");
                 double wide = gap ? Double.parseDouble(parts[1]) : parts.length > 2 ? Double.parseDouble(parts[2]) : 1.0;
@@ -73,7 +79,7 @@ final class FilmKeyboard {
                 if (!gap) {
                     int rows = parts.length > 3 ? Integer.parseInt(parts[3]) : 1;
                     String name = parts[1].isEmpty() ? parts[0].toLowerCase(Locale.ROOT) : parts[1];
-                    keys.add(new Key("key.keyboard." + name, parts[0], x, PADDING + row * UNIT,
+                    keys.add(new Key(prefix + name, parts[0], x, PADDING + row * UNIT,
                             (int) Math.round(PADDING + at * UNIT) - KEY_GAP - x, rows * UNIT - KEY_GAP));
                 }
             }
@@ -81,44 +87,9 @@ final class FilmKeyboard {
         return List.copyOf(keys);
     }
 
-    private static List<Key> mouse(boolean sides) {
-        List<Key> keys = new ArrayList<>();
-        int y = PADDING;
-        int height = UNIT - KEY_GAP;
-        if (sides) {
-            String[][] names = {{"key.mouse.4", "M4"}, {WHEEL_UP, "@up"}, {WHEEL_DOWN, "@down"}, {"key.mouse.5", "M5"}};
-            for (int index = 0; index < names.length; index++) {
-                int x = PADDING + index * (MOUSE_INNER + KEY_GAP) / names.length;
-                int end = PADDING + (index + 1) * (MOUSE_INNER + KEY_GAP) / names.length - KEY_GAP;
-                keys.add(new Key(names[index][0], names[index][1], x, y, end - x, height));
-            }
-            y += UNIT;
-        }
-        int side = (int) Math.round((MOUSE_INNER - 2 * KEY_GAP) * 0.36);
-        int middle = MOUSE_INNER - 2 * KEY_GAP - 2 * side;
-        keys.add(new Key("key.mouse.left", "LMB", PADDING, y, side, height));
-        keys.add(new Key("key.mouse.middle", "MMB", PADDING + side + KEY_GAP, y, middle, height));
-        keys.add(new Key("key.mouse.right", "RMB", PADDING + side + middle + 2 * KEY_GAP, y, side, height));
-        keys.add(new Key(CPS, "", PADDING, y + UNIT, MOUSE_INNER, height));
-        return List.copyOf(keys);
-    }
-
-    static int mouseHeight(boolean sides) {
-        return (sides ? 3 : 2) * UNIT - KEY_GAP + 2 * PADDING;
-    }
-
-    static int height(boolean sides) {
-        return HEIGHT + PANEL_GAP + mouseHeight(sides);
-    }
-
-    static boolean isSide(String name) {
-        return MOUSE_WITH_SIDES.stream().anyMatch(key -> key.name().equals(name))
-                && MOUSE.stream().noneMatch(key -> key.name().equals(name));
-    }
-
     static boolean has(String name) {
         return KEYS.stream().anyMatch(key -> key.name().equals(name))
-                || MOUSE_WITH_SIDES.stream().anyMatch(key -> key.name().equals(name));
+                || MOUSE.stream().anyMatch(key -> key.name().equals(name));
     }
 
     private static Map<Integer, List<String>> typed() {

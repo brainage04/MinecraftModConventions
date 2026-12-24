@@ -153,7 +153,7 @@ SCREEN_MARGIN = 5
 # is the same at every GUI scale. The mouse sits above the keyboard. `InputOverlayFlipbookGeometryTest` runs
 # `overlay_cells` and fails when `FilmKeyboard` disagrees.
 CAP_CELLS = {"W": (76, 61, 27), "A": (54, 90, 27), "S": (83, 90, 27), "D": (112, 90, 27), "Space": (126, 148, 158),
-             "LMB": (486, -65, 59), "RMB": (595, -65, 59), "SHIFT": (3, 119, 63), "CTRL": (3, 148, 49)}
+             "LMB": (482, -94, 56), "RMB": (598, -94, 56), "SHIFT": (3, 119, 63), "CTRL": (3, 148, 49)}
 # The part of each key above its legend: the keys are translucent, so what a strip reads depends on where it is.
 PATCH_INSET = 2
 PATCH_HEIGHT = 3

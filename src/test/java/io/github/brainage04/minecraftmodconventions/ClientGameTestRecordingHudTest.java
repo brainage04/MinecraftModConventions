@@ -172,7 +172,7 @@ class ClientGameTestRecordingHudTest {
 
     @Test
     void aBottomRightOverlayStaysAboveTheKeysWithChatOpenOrClosed() {
-        int keysTop = SHOWCASE_GUI_HEIGHT - FilmKeyboard.ABOVE_BOTTOM - Math.ceilDiv(FilmKeyboard.height(false), 3);
+        int keysTop = SHOWCASE_GUI_HEIGHT - FilmKeyboard.ABOVE_BOTTOM - Math.ceilDiv(FilmKeyboard.TOTAL_HEIGHT, 3);
         for (boolean chatOpen : new boolean[] {false, true}) {
             int[] position = ClientGameTestRecordingHud.performancePanel(true, PerformanceOverlayPlacement.BOTTOM_RIGHT,
                     SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM,
@@ -364,7 +364,7 @@ class ClientGameTestRecordingHudTest {
         int widest = FilmClock.mostPanelWidth(SHOWCASE_GUI_WIDTH);
         int[] debug = {5, 5, widest, ClientGameTestRecordingHud.panelHeight(longestLines(widest - 8).size())};
         int width = InputOverlay.width(3);
-        int height = Math.ceilDiv(FilmKeyboard.height(true), 3);
+        int height = Math.ceilDiv(FilmKeyboard.TOTAL_HEIGHT, 3);
         int[] origin = InputOverlay.panelOrigin(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, width, height);
         assertNull(ClientGameTestRecordingHud.firstOverlap(new String[] {"chat", "debug", "keyboard"},
                 chat, debug, new int[] {origin[0], origin[1], width, height}));

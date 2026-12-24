@@ -47,10 +47,7 @@ public final class InputOverlay {
 
     private static final float[] KEY_PROGRESS = new float[FilmKeyboard.KEYS.size()];
 
-    private static final float[] MOUSE_PROGRESS = new float[FilmKeyboard.MOUSE_WITH_SIDES.size()];
-
-    /** Whether the film has used a side button or the wheel, which then stay in the picture. */
-    private static boolean sidesUsed;
+    private static final float[] MOUSE_PROGRESS = new float[FilmKeyboard.MOUSE.size()];
 
     private static final InputOverlayState.Frame FRAME = new InputOverlayState.Frame();
 
@@ -75,7 +72,6 @@ public final class InputOverlay {
         STATE.clear();
         Arrays.fill(KEY_PROGRESS, 0.0F);
         Arrays.fill(MOUSE_PROGRESS, 0.0F);
-        sidesUsed = false;
         lastNanos = 0L;
     }
 
@@ -103,7 +99,6 @@ public final class InputOverlay {
         RecordingEvents.key(key.getName(), action);
         RuntimeChecks.key(key.getName(), action);
         long now = clickTime();
-        sidesUsed |= FilmKeyboard.isSide(key.getName());
         if (action == InputConstants.RELEASE) {
             STATE.keyUp(key.getName());
         } else {
@@ -142,7 +137,6 @@ public final class InputOverlay {
 
     public static void onScroll(double amount) {
         if (amount != 0.0) {
-            sidesUsed = true;
             STATE.scrolled(amount > 0.0 ? FilmKeyboard.WHEEL_UP : FilmKeyboard.WHEEL_DOWN, clickTime());
             if (Minecraft.getInstance().gui.screen() != null) {
                 HiddenChanges.visibleInput();
@@ -165,8 +159,8 @@ public final class InputOverlay {
             return;
         }
         graphics.nextStratum();
+        ClientGameTestRecordingHud.renderPanels(graphics);
         if (ClientGameTestRecordingHud.scenic()) {
-            ClientGameTestRecordingHud.renderPanels(graphics);
             return;
         }
         if (enabled) {
@@ -204,7 +198,6 @@ public final class InputOverlay {
         long elapsed = lastNanos == 0L ? 0L : nowNanos - lastNanos;
         lastNanos = nowNanos;
         int guiScale = client.getWindow().getGuiScale();
-        int mouseHeight = FilmKeyboard.mouseHeight(sidesUsed);
         int bottom = (client.getWindow().getGuiScaledHeight() - FilmKeyboard.ABOVE_BOTTOM) * guiScale;
         int keyboardTop = bottom - FilmKeyboard.HEIGHT;
         int right = (origin[0] + width(guiScale)) * guiScale;
@@ -212,19 +205,17 @@ public final class InputOverlay {
         graphics.pose().scale(1.0F / guiScale, 1.0F / guiScale);
         renderPanel(graphics, client, FilmKeyboard.KEYS, KEY_PROGRESS, right - FilmKeyboard.WIDTH, keyboardTop,
                 FilmKeyboard.WIDTH, FilmKeyboard.HEIGHT, now, elapsed);
-        renderPanel(graphics, client, sidesUsed ? FilmKeyboard.MOUSE_WITH_SIDES : FilmKeyboard.MOUSE, MOUSE_PROGRESS,
-                right - FilmKeyboard.MOUSE_WIDTH, keyboardTop - FilmKeyboard.PANEL_GAP - mouseHeight,
-                FilmKeyboard.MOUSE_WIDTH, mouseHeight, now, elapsed);
+        renderPanel(graphics, client, FilmKeyboard.MOUSE, MOUSE_PROGRESS,
+                right - FilmKeyboard.MOUSE_WIDTH, keyboardTop - FilmKeyboard.PANEL_GAP - FilmKeyboard.MOUSE_HEIGHT,
+                FilmKeyboard.MOUSE_WIDTH, FilmKeyboard.MOUSE_HEIGHT, now, elapsed);
         graphics.pose().popMatrix();
-        OverlayStillness.drawn(new OverlayStillness.Frame("keyboard", List.of(origin[0], origin[1], sidesUsed),
+        OverlayStillness.drawn(new OverlayStillness.Frame("keyboard", List.of(origin[0], origin[1]),
                 origin[0], origin[1], width(guiScale), height(guiScale)));
     }
 
     private static void renderPanel(GuiGraphicsExtractor graphics, Minecraft client, List<FilmKeyboard.Key> keys,
             float[] progress, int left, int top, int width, int height, long now, long elapsed) {
         graphics.fill(left, top, left + width, top + height, BODY_COLOUR);
-        // Rows fill from the end, so that a key keeps its place in the array when the mouse gets another row.
-        int offset = progress.length - keys.size();
         for (int index = 0; index < keys.size(); index++) {
             FilmKeyboard.Key key = keys.get(index);
             String label = key.label();
@@ -238,9 +229,9 @@ public final class InputOverlay {
                 KeyMapping timed = timedMapping(client, key.name());
                 boolean down = STATE.typedWithin(key.name(), now, TYPED_MILLIS)
                         || (timed == null ? STATE.pressedWithin(key.name(), now, READABLE_MILLIS) : timed.isDown());
-                STATE.frame(key.name(), progress[offset + index] == 0.0F, FRAME);
-                lit = progressAfter(progress[offset + index], FRAME, down, elapsed);
-                progress[offset + index] = lit;
+                STATE.frame(key.name(), progress[index] == 0.0F, FRAME);
+                lit = progressAfter(progress[index], FRAME, down, elapsed);
+                progress[index] = lit;
             }
             int x = left + key.x();
             int y = top + key.y();
@@ -255,7 +246,7 @@ public final class InputOverlay {
     }
 
     private static int height(int guiScale) {
-        return Math.ceilDiv(FilmKeyboard.height(sidesUsed), guiScale);
+        return Math.ceilDiv(FilmKeyboard.TOTAL_HEIGHT, guiScale);
     }
 
     static String cpsLabel(int attackClicks, int useClicks) {

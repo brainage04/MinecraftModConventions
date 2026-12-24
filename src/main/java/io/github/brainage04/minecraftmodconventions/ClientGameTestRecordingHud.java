@@ -6,6 +6,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.resources.Identifier;
 
 import io.github.brainage04.minecraftmodconventions.RecordingPerformanceStats.OverlayLine;
@@ -33,6 +34,7 @@ public final class ClientGameTestRecordingHud {
     private static FilmVersion filmVersion;
     private static List<String> widestCaption = List.of();
     private static int performanceBottom;
+    private static int leastCaptionTop;
     static final int MAX_BLOCK_LINES = 4;
     private static final String ELLIPSIS = "…";
     private static final int MAX_LOG_LINES = 6;
@@ -164,6 +166,10 @@ public final class ClientGameTestRecordingHud {
         overlayPlacement = Objects.requireNonNull(placement, "placement");
     }
 
+    static void captionTop(int top) {
+        leastCaptionTop = top;
+    }
+
     static int performanceBottom() {
         return performanceBottom;
     }
@@ -233,6 +239,7 @@ public final class ClientGameTestRecordingHud {
         tableShape = null;
         overlap.set(null);
         caption = "";
+        leastCaptionTop = 0;
         captionTextLines = 0;
         captionShownTick = 0;
         captionShownGuiTick = 0;
@@ -261,7 +268,8 @@ public final class ClientGameTestRecordingHud {
     }
 
     private static void render(GuiGraphicsExtractor graphics, net.minecraft.client.DeltaTracker deltaTracker) {
-        if (!scenic) {
+        // A recording draws the panels last of all, or a menu's background would darken them.
+        if (!ClientGameTestRecordingSession.isEnabled()) {
             renderPanels(graphics);
         }
     }
@@ -284,9 +292,10 @@ public final class ClientGameTestRecordingHud {
     }
 
     static void renderPanels(GuiGraphicsExtractor graphics) {
-        int captionTop = EffectIcons.takeCaptionTop();
+        int captionTop = Math.max(leastCaptionTop, EffectIcons.takeCaptionTop());
         Minecraft client = Minecraft.getInstance();
-        if (client.player == null || !isEnabledForEnvironment() || UiTrace.isChecking()) {
+        if (client.player == null || !isEnabledForEnvironment() || UiTrace.isChecking()
+                || client.gui.hud.isHidden() && !scenic || client.gui.screen() instanceof LevelLoadingScreen) {
             return;
         }
 
