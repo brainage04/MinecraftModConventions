@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.github.brainage04.fixture.mixin.AutosaveTimerAccessor;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestStages;
 import io.github.brainage04.minecraftmodconventions.FilmMeasurements;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import io.github.brainage04.minecraftmodconventions.RecordingView;
@@ -222,8 +223,10 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
         checkCursorWithoutKeyCaps(context, recording);
         if (recording) {
-            checkCaptionInAMenu(context);
-            checkCaptionBelowEffectIcons(context, server);
+            ClientGameTestStages.hold(() -> {
+                checkCaptionInAMenu(context);
+                checkCaptionBelowEffectIcons(context, server);
+            });
         }
         check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
         checkClickCounter(context);

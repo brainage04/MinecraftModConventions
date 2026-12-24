@@ -371,6 +371,18 @@ class ClientGameTestRecordingHudTest {
     }
 
     @Test
+    void anActionBarTextThatReachesTheKeyboardFails() {
+        int[] keyboard = {416, 239, 219, 97};
+        String shortText = "Damage: 234";
+        String longText = "Arrows in the last second: 10, damage: 234";
+        assertNull(ClientGameTestRecordingHud.overlapOf("action bar", ClientGameTestRecordingHud.actionBarRect(
+                SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, GameFont.WIDTH.applyAsInt(shortText)), "keyboard", keyboard));
+        String fault = ClientGameTestRecordingHud.overlapOf("action bar", ClientGameTestRecordingHud.actionBarRect(
+                SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, GameFont.WIDTH.applyAsInt(longText)), "keyboard", keyboard);
+        assertTrue(fault.startsWith("R7 FAIL"), fault);
+    }
+
+    @Test
     void theCaptionMovesBelowTheEffectIconsOnlyWhileTheyAreDrawn() {
         EffectIcons.takeCaptionTop();
         assertEquals(5, EffectIcons.takeCaptionTop());

@@ -10,6 +10,7 @@ import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.resources.Identifier;
 
 import io.github.brainage04.minecraftmodconventions.RecordingPerformanceStats.OverlayLine;
+import io.github.brainage04.minecraftmodconventions.mixin.HudAccessor;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -351,9 +352,9 @@ public final class ClientGameTestRecordingHud {
         int[] tableRect = renderTable(graphics, font, guiWidth,
                 overlayPlacement == PerformanceOverlayPlacement.TOP_LEFT ? performanceRect : null);
         noteOverlap(SHOWCASE_PROFILE, firstOverlap(
-                new String[] {"stopwatch", "caption", "performance overlay", "table", "chat", "keyboard"},
+                new String[] {"stopwatch", "caption", "performance overlay", "table", "chat", "action bar", "keyboard"},
                 FilmClock.rect(guiWidth), captionRect, performanceRect, tableRect, chatRect(client),
-                InputOverlay.rect(client)));
+                actionBarRect(client, font), InputOverlay.rect(client)));
     }
 
     static String firstOverlap(String[] names, int[]... rects) {
@@ -378,6 +379,22 @@ public final class ClientGameTestRecordingHud {
         int height = (int) Math.ceil(lines * FONT_LINE_HEIGHT * (client.options.chatLineSpacing().get() + 1.0) * scale);
         return lines == 0 ? null : new int[] {0, client.getWindow().getGuiScaledHeight() - CHAT_BOTTOM_MARGIN - height,
                 InputOverlay.chatColumnWidth(client), height};
+    }
+
+    /** The text above the hotbar, or null while there is none. */
+    private static int[] actionBarRect(Minecraft client, Font font) {
+        HudAccessor hud = (HudAccessor) client.gui.hud;
+        if (client.gui.hud.isHidden() || hud.minecraftmodconventions$actionBar() == null
+                || hud.minecraftmodconventions$actionBarTicks() <= 0) {
+            return null;
+        }
+        return actionBarRect(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
+                font.width(hud.minecraftmodconventions$actionBar()));
+    }
+
+    // Hud.extractOverlayMessage, Hud.java:345-350 in 26.3.
+    static int[] actionBarRect(int guiWidth, int guiHeight, int textWidth) {
+        return new int[] {guiWidth / 2 - textWidth / 2, guiHeight - 72, textWidth, FONT_LINE_HEIGHT};
     }
 
     private static int[] renderTable(GuiGraphicsExtractor graphics, Font font, int guiWidth, int[] overlayAbove) {
