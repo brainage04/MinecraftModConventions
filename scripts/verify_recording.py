@@ -2,7 +2,7 @@
 """Verifies that a showcase recording meets MMC's quality and settings standard.
 
 usage: verify_recording.py VIDEO.mp4 [META.json] [--options OPTIONS.txt]
-                           [--min-unique-fps 12.0] [--allow-software-renderer]
+                           [--min-unique-fps 12.0]
                            [--video-only] [--width 1920] [--height 1080] [--fps 60]
                            [--gui-scale 3] [--fov 70]
                            [--overlay-version 2] [--json]
@@ -12,9 +12,8 @@ Checks:
   2. Effective unique-FPS gate (ffmpeg -vf mpdecimate): rejects software-crawl recordings
      whose duplicated frames yield low real unique FPS (e.g. 4.8 fps) while passing true
      60 fps showcase takes, using unrounded duration and frame-rate math.
-  3. Hardware renderer check (from metadata glRenderer / boundaries.perfRenderer): fails
-     closed if renderer is missing or is a software rasterizer (llvmpipe, mesa offscreen,
-     softpipe, swrast, Microsoft Basic Render) unless --allow-software-renderer is passed.
+  3. Graphics card check (rule R23): fails unless the metadata says gpu.active true and
+     videoEncoder h264_nvenc, and when the renderer is missing or a software rasterizer.
   4. Settings consistency (from metadata, boundaries, and optional options.txt): enforces
      showcase profile, consistent guiScale (3), window dimensions (1920x1080), default
      FOV (70), fovEffectScale (0.0), recording-wide perfSettingsConsistent == true, and
@@ -35,6 +34,8 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+
+from film_checks import card_failures
 
 EXIT_PASS = 0
 EXIT_FAIL = 1
@@ -233,7 +234,6 @@ def verify_recording(
     expected_gui_scale: int = SHOWCASE_GUI_SCALE,
     expected_fov: int = SHOWCASE_FOV,
     expected_overlay_version: str = OVERLAY_STANDARD_VERSION,
-    allow_software_renderer: bool = False,
     video_only: bool = False,
 ) -> dict[str, Any]:
     if min_unique_fps < 0.0 or not math.isfinite(min_unique_fps):
@@ -276,6 +276,7 @@ def verify_recording(
 
     if meta is None:
         for skipped_name in (
+            "graphics_card",
             "renderer",
             "profile",
             "gui_scale",
@@ -293,6 +294,9 @@ def verify_recording(
     else:
         boundaries = meta.get("boundaries") or {}
 
+        software = card_failures(meta)
+        record("graphics_card", not software, "; ".join(software) or "drawn and compressed by the card")
+
         raw_gl_renderer = meta.get("glRenderer")
         raw_perf_renderer = boundaries.get("perfRenderer")
         renderer = (
@@ -303,10 +307,7 @@ def verify_recording(
         if not renderer:
             record("renderer", False, "missing from metadata/boundaries")
         else:
-            software = software_flag or is_software_renderer(renderer)
-            renderer_ok = allow_software_renderer or not software
-            note = " (allowed by flag)" if (software and allow_software_renderer) else ""
-            record("renderer", renderer_ok, f"{renderer}{note}")
+            record("renderer", not software_flag and not is_software_renderer(renderer), renderer)
 
         if meta.get("profile") is None or str(meta["profile"]).strip() == "":
             record("profile", False, "missing from metadata")
@@ -453,11 +454,6 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_MIN_UNIQUE_FPS,
         help=f"Minimum effective unique FPS via mpdecimate (default {DEFAULT_MIN_UNIQUE_FPS}).",
     )
-    parser.add_argument(
-        "--allow-software-renderer",
-        action="store_true",
-        help="Do not fail when metadata reports a software rasterizer such as llvmpipe.",
-    )
     parser.add_argument("--width", type=int, default=SHOWCASE_WIDTH, help=f"Expected width (default {SHOWCASE_WIDTH}).")
     parser.add_argument(
         "--height", type=int, default=SHOWCASE_HEIGHT, help=f"Expected height (default {SHOWCASE_HEIGHT})."
@@ -491,7 +487,6 @@ def main(argv: list[str] | None = None) -> int:
             expected_gui_scale=args.gui_scale,
             expected_fov=args.fov,
             expected_overlay_version=args.overlay_version,
-            allow_software_renderer=args.allow_software_renderer,
             video_only=args.video_only,
         )
     except InputError as error:

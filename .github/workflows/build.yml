@@ -63,7 +63,7 @@ jobs:
       - name: install client test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb x11-utils mesa-utils libflite1 libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1 libxss1 libxkbcommon0 ffmpeg pipewire-bin
+          sudo apt-get install -y xvfb x11-utils mesa-utils libflite1 libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1 libxss1 libxkbcommon0
 
       - name: setup jdk
         uses: actions/setup-java@v5
@@ -83,8 +83,6 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
           # Ubuntu 24.04's Xvfb has no sRGB-capable GLX visual, so SDL must use EGL; see reusable-client-gametests.yml.
           SDL_VIDEO_FORCE_EGL: '1'
-          # Blank selects the virtual display: the runner has no graphics card for the default offscreen recording.
-          GTR_RECORDING_DISPLAY: ''
         run: ./gradlew recordingViewFixture
         timeout-minutes: 25
 

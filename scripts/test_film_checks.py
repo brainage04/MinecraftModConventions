@@ -354,14 +354,16 @@ class ServerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             video = Path(folder) / "film.mp4"
             video.with_suffix(".stages.json").write_text(json.dumps(self.STAGES))
-            for tick_rate, summary in ((20.0, "R11, R12, R14, R16, R17, R18 and R19 pass."),
-                                       (None, "R11, R12, R14, R17, R18 and R19 pass.")):
+            metadata = video.with_suffix(".json")
+            metadata.write_text(json.dumps({"gpu": {"active": True}, "videoEncoder": "h264_nvenc"}))
+            for tick_rate, summary in ((20.0, "R11, R12, R14, R16, R17, R18, R19 and R23 pass."),
+                                       (None, "R11, R12, R14, R17, R18, R19 and R23 pass.")):
                 log = Path(folder) / "film.events.jsonl"
                 log.write_text("\n".join(map(json.dumps, self.readings([tick_rate] * 180, tick_rate=tick_rate))))
                 with mock.patch.object(film_checks, "video_height_and_rate", return_value=(1080, FPS)), \
                         mock.patch.object(film_checks, "film_failures", return_value=[]), \
                         contextlib.redirect_stdout(io.StringIO()) as printed:
-                    self.assertEqual(film_checks.main([str(video), "--events", str(log)]), 0)
+                    self.assertEqual(film_checks.main([str(video), "--events", str(log), "--metadata", str(metadata)]), 0)
                 self.assertEqual(printed.getvalue().splitlines()[-1], summary)
 
     def test_footage_without_readings_does_not_pass(self):

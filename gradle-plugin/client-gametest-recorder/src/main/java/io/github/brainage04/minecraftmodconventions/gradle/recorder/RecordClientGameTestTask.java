@@ -54,7 +54,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
-@DisableCachingByDefault(because = "The task controls external Minecraft, Xvfb, PulseAudio, and ffmpeg processes.")
+@DisableCachingByDefault(because = "The task controls external Minecraft, PulseAudio, and ffmpeg processes.")
 public abstract class RecordClientGameTestTask extends DefaultTask {
     static final int MUX_QUEUE_PACKETS = 4096;
 
@@ -69,6 +69,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     private static final char KEYFRAME_FLAG = 'K';
     private static final int RAW_PROBE_BYTES = 32;
     private static final int RAW_ANALYSIS_MICROS = 1;
+    private static final long DISPLAY_WAIT_POLL_MS = 1000L;
     private static final long CAPTURE_STOP_POLL_MS = 10L;
     private static final long CAPTURE_STATUS_POLL_MS = 50L;
     private static final long AUDIO_COVERAGE_TIMEOUT_SECONDS = 30L;
@@ -81,10 +82,9 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     private static final long FAILED_TAKE_ENCODER_SECONDS = 10L;
     private static final long KILLED_PROCESS_EXIT_SECONDS = 2L;
 
-    static final String VIDEO_ENCODER_ENV = "GTR_RECORDING_VIDEO_ENCODER";
-
-    private static final String CARD_ENCODER = "h264_nvenc";
-    private static final String CPU_ENCODER = "libx264";
+    static final String VIDEO_ENCODER = "h264_nvenc";
+    static final List<String> VIDEO_ENCODER_ARGUMENTS = List.of(
+            "-c:v", VIDEO_ENCODER, "-preset", "p4", "-rc", "constqp", "-qp", "18", "-bf", "0", "-forced-idr", "1");
 
     static final String TEAR_CHECK_ENV = "GTR_RECORDING_TEAR_CHECK";
 
@@ -141,9 +141,15 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         RealClockCalls.requirePace(getRealPace().getOrNull(), getFilmClasses(), getGameTestClasses());
         boolean gameCapture = capturesGame(env(CAPTURE_SOURCE_ENV, DEFAULT_CAPTURE_SOURCE));
         String requestedFps = env(ClientGameTestOptions.CAPTURE_FPS_ENV, "");
-        int frameRate = captureFrameRate(gameCapture, requestedFps, true);
-        String gpuDisplayRequest = getRecordingDisplay().getOrElse("");
-        boolean offscreen = ClientLaunchEnvironment.OFFSCREEN.equals(ClientGpuCapture.display(gpuDisplayRequest));
+        int frameRate = captureFrameRate(gameCapture, requestedFps);
+        String gpuDisplay = ClientGpuCapture.display(getRecordingDisplay().get());
+        if (gpuDisplay == null) {
+            throw new GradleException("A recording needs a graphics card, and the recording display '"
+                    + getRecordingDisplay().get() + "' names none. Unset " + ClientGpuCapture.DISPLAY_ENV + " and -P"
+                    + ClientGpuCapture.DISPLAY_PROPERTY + " to record offscreen on the card, or name an X display that a"
+                    + " card draws. The client was not started.");
+        }
+        boolean offscreen = ClientLaunchEnvironment.OFFSCREEN.equals(gpuDisplay);
         String offscreenProblem = offscreenFailure(offscreen, gameCapture, System.getProperty("os.name", ""));
         if (offscreenProblem != null) {
             throw new GradleException(offscreenProblem);
@@ -151,8 +157,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         requireTools(offscreen
                 ? List.of("ffmpeg", "ffprobe")
                 : gameCapture
-                ? List.of("ffmpeg", "ffprobe", "Xvfb", "xdpyinfo")
-                : List.of("ffmpeg", "ffprobe", "Xvfb", "xdpyinfo", "pactl"));
+                ? List.of("ffmpeg", "ffprobe", "xdpyinfo")
+                : List.of("ffmpeg", "ffprobe", "xdpyinfo", "pactl"));
 
         File projectDir = getProjectDirectory().get().getAsFile();
         String timestamp = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC).format(Instant.now());
@@ -162,21 +168,13 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         String recordingTrace = env("GTR_RECORDING_TRACE", "false");
         File runDir = getRunDirectory().get().getAsFile();
         int startWaitSeconds = parsePositiveInt(env("GTR_RECORDING_START_WAIT_SECONDS", "90"), "GTR_RECORDING_START_WAIT_SECONDS");
-        String xvfbScreen = env(ClientGameTestOptions.RECORDER_SCREEN_ENV, ClientGameTestOptions.DEFAULT_RECORDER_SCREEN);
+        String recorderScreen = env(ClientGameTestOptions.RECORDER_SCREEN_ENV, ClientGameTestOptions.DEFAULT_RECORDER_SCREEN);
         double prePadding = parsePadding(env("GTR_RECORDING_PRE_PADDING_SECONDS", "0.5"));
         double postPadding = parsePadding(env("GTR_RECORDING_POST_PADDING_SECONDS", "0.5"));
-        String videoEncoderName = env(VIDEO_ENCODER_ENV, "");
-        if (videoEncoderName.isEmpty()) {
-            videoEncoderName = gameCapture && !gpuDisplayRequest.isBlank()
-                    && runCommand(encoderProbeCommand(videoEncoder(CARD_ENCODER)), Map.of(), true).status() == 0
-                    ? CARD_ENCODER : CPU_ENCODER;
-        }
-        getLogger().lifecycle("Compressing the capture with {}.", videoEncoderName);
-        List<String> videoEncoder = videoEncoder(videoEncoderName);
         boolean failOnTornFrames = failsOnTornFrames(env(TEAR_CHECK_ENV, "fail"));
         Double minUniqueFps = EffectiveFrameRate.parseMinUniqueFps(env(EffectiveFrameRate.MIN_UNIQUE_FPS_ENV, ""));
-        CommandResult encoderProbe = runCommand(encoderProbeCommand(videoEncoder), Map.of(), true);
-        String encoderProblem = encoderProbeFailure(videoEncoderName, encoderProbe.status(), encoderProbe.output());
+        CommandResult encoderProbe = runCommand(encoderProbeCommand(VIDEO_ENCODER_ARGUMENTS), Map.of(), true);
+        String encoderProblem = encoderProbeFailure(VIDEO_ENCODER, encoderProbe.status(), encoderProbe.output());
         if (encoderProblem != null) {
             throw new GradleException(encoderProblem);
         }
@@ -213,8 +211,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 alsoftConfig.getAbsolutePath());
         File keptRunDir = new File(recordingDir, safeRecordingName + "-" + timestamp + "-run");
         String recordingStartedAt = DateTimeFormatter.ISO_INSTANT.format(Instant.now());
-        String xvfbDisplay = env("GTR_RECORDING_XVFB_DISPLAY", "");
-        Process xvfbProcess = null;
         Process gradleProcess = null;
         Process ffmpegProcess = null;
         Integer ffmpegStatus = null;
@@ -229,8 +225,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         AtomicBoolean soundFailed = new AtomicBoolean();
         Map<String, Object> boundaryEvidence = new LinkedHashMap<>();
         boolean audioRouteVerified = false;
-        String gpuDisplay = null;
-        String gpuFallback = null;
         String glRenderer = "";
         String sdlVideoDriver = "";
         boolean audioDecoded = false;
@@ -261,25 +255,20 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         deleteIfExists(audioPipe.toPath());
         AtomicBoolean gameSoundCaptured = new AtomicBoolean();
 
+        CardDisplay display = null;
+        if (offscreen) {
+            getLogger().lifecycle("Rendering the client offscreen on the machine's graphics card through EGL, with no"
+                    + " X display or window; the capture reads the game's own picture.");
+        } else {
+            display = takeCardDisplay(gpuDisplay);
+            recorderScreen = ClientGameTestOptions.DEFAULT_RECORDER_SCREEN;
+        }
         Path memoryCgroup = ownCgroup(Path.of("/proc/self/cgroup"), Path.of("/sys/fs/cgroup"));
         String previousMemoryLow = memoryCgroup == null ? null : protectMemory(memoryCgroup);
         if (previousMemoryLow != null) {
             getLogger().lifecycle("Protecting the recording job's memory up to its limit from sibling reclaim ({}).", memoryCgroup);
         }
-        DisplayResolution display = null;
         try {
-            display = startDisplay(gpuDisplayRequest, xvfbDisplay, xvfbScreen);
-            xvfbDisplay = display.display();
-            xvfbScreen = display.screen();
-            xvfbProcess = display.process();
-            gpuDisplay = display.gpuDisplay();
-            gpuFallback = display.fallbackReason();
-            frameRate = captureFrameRate(gameCapture, requestedFps, gpuDisplay != null);
-            String rateProblem = captureRateFailure(frameRate, gpuDisplay, gpuFallback);
-            if (rateProblem != null) {
-                throw new RecordingPreflightException(rateProblem);
-            }
-
             if (audioRoute.virtualSink()) {
                 audioSinkId = createVirtualAudioSink(audioSinkName);
                 Files.writeString(alsoftConfig.toPath(), """
@@ -297,15 +286,14 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
 
             processEnvironment.clear();
             processEnvironment.putAll(System.getenv());
-            if (xvfbDisplay != null) {
-                processEnvironment.put("DISPLAY", xvfbDisplay);
+            if (!offscreen) {
+                processEnvironment.put("DISPLAY", gpuDisplay);
             }
-            processEnvironment.put(ClientGpuCapture.DISPLAY_ENV, gpuDisplay == null ? "" : gpuDisplay);
+            processEnvironment.put(ClientGpuCapture.DISPLAY_ENV, gpuDisplay);
             ClientLaunchEnvironment.selectVideoDriver(processEnvironment);
-            processEnvironment.put(ClientGameTestOptions.RECORDER_SCREEN_ENV, xvfbScreen);
+            processEnvironment.put(ClientGameTestOptions.RECORDER_SCREEN_ENV, recorderScreen);
             processEnvironment.putAll(audioRoute.environment());
             processEnvironment.put("GTR_RECORDING_MANAGED_XVFB", "true");
-            processEnvironment.put("GTR_RECORDING_XVFB_SCREEN", xvfbScreen);
             processEnvironment.put("GTR_RECORDING_NAME", recordingName);
             processEnvironment.put("GTR_RECORDING_PROFILE", recordingProfile);
             processEnvironment.put("GTR_RECORDING_TRACE", recordingTrace);
@@ -366,7 +354,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 if (startFailure != null) {
                     throw new GradleException(startFailure);
                 }
-                String videoSize = videoSizeFromXvfbScreen(xvfbScreen);
+                String videoSize = videoSize(recorderScreen);
                 List<String> ffmpegCommand;
                 long captureStartFrames = 0;
                 if (gameCapture) {
@@ -376,20 +364,16 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                     getLogger().lifecycle("Recording the game's own picture and sound to {}", output.getAbsolutePath());
                     ffmpegCommand = gameCaptureCommand(frameRate, videoSize, captureStartFrames, videoPipe.getAbsolutePath(),
                             audioPipe.getAbsolutePath(), progress.getAbsolutePath(), audioProgress.getAbsolutePath(),
-                            rawCapture.getAbsolutePath(), videoEncoder);
+                            rawCapture.getAbsolutePath());
                 } else {
-                    int[] grab = gpuDisplay == null
-                            ? new int[] {0, 0}
-                            : windowGrabOffset(windowSignal, xvfbDisplay, display.displayScreen(), videoSize);
-                    if (gpuDisplay != null) {
-                        boundaryEvidence.put("captureOffset", grab[0] + "," + grab[1]);
-                        getLogger().lifecycle("Capturing the client's window at +{},{} of display {}.",
-                                grab[0], grab[1], xvfbDisplay);
-                    }
-                    getLogger().lifecycle("Recording display {} to {}", xvfbDisplay, output.getAbsolutePath());
-                    ffmpegCommand = captureCommand(Integer.toString(frameRate), videoSize, xvfbDisplay, audioRoute.source(),
+                    int[] grab = windowGrabOffset(windowSignal, gpuDisplay, display.screen(), videoSize);
+                    boundaryEvidence.put("captureOffset", grab[0] + "," + grab[1]);
+                    getLogger().lifecycle("Capturing the client's window at +{},{} of display {}.",
+                            grab[0], grab[1], gpuDisplay);
+                    getLogger().lifecycle("Recording display {} to {}", gpuDisplay, output.getAbsolutePath());
+                    ffmpegCommand = captureCommand(Integer.toString(frameRate), videoSize, gpuDisplay, audioRoute.source(),
                             progress.getAbsolutePath(), audioProgress.getAbsolutePath(), rawCapture.getAbsolutePath(),
-                            grab[0], grab[1], videoEncoder);
+                            grab[0], grab[1]);
                 }
                 ProcessBuilder ffmpegBuilder = new ProcessBuilder(ffmpegCommand);
                 ffmpegBuilder.directory(projectDir);
@@ -462,8 +446,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             }
             gradleStatus = gradleProcess.exitValue();
             logThread.join(1000L);
-        } catch (RecordingPreflightException exception) {
-            throw exception;
         } catch (IOException | RuntimeException exception) {
             captureFailure = exception.toString();
             getLogger().error("Client GameTest recording failed; retaining raw evidence.", exception);
@@ -494,15 +476,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             if (!audioSinkId.isBlank()) {
                 runCommand(List.of("pactl", "unload-module", audioSinkId), Map.of(), true);
             }
-            if (xvfbProcess != null && xvfbProcess.isAlive()) {
-                xvfbProcess.destroy();
-                waitForProcess(xvfbProcess, 2, TimeUnit.SECONDS);
-                if (xvfbProcess.isAlive()) {
-                    xvfbProcess.destroyForcibly();
-                }
-            }
             if (display != null) {
-                display.release();
+                display.lock().close();
             }
             deleteIfExists(startSignal.toPath());
             deleteIfExists(windowSignal.toPath());
@@ -521,7 +496,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (recordingStopObserved && rawCapture.isFile()) {
             try {
                 trimToWorldBoundaries(rawCapture, output, boundaryEvidence, prePadding, postPadding, frameRate,
-                        gpuDisplay != null && !gameCapture, failOnTornFrames, gameCapture ? rawCaptions : null, captions,
+                        failOnTornFrames, gameCapture ? rawCaptions : null, captions,
                         filmComment(boundaryEvidence, commit));
             } catch (RuntimeException exception) {
                 if (captureFailure == null) {
@@ -602,13 +577,10 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                     + " with SDL's " + expectedVideoDriver + " driver"
                     + (offscreen ? "." : " on the recorder's own display."));
         }
-        if (gpuDisplay != null) {
-            String rendererProblem = ClientGpuCapture.rendererFailure(glRenderer, getExpectedRenderer().getOrElse(""));
-            if (rendererProblem != null) {
-                recordingFailures.add("The recording display " + gpuDisplay + " did not render the recording: "
-                        + rendererProblem + ". Record on a host without a display, or ask for the virtual display "
-                        + "with an empty " + ClientGpuCapture.DISPLAY_ENV + ".");
-            }
+        String rendererProblem = ClientGpuCapture.rendererFailure(glRenderer, getExpectedRenderer().getOrElse(""));
+        if (rendererProblem != null) {
+            recordingFailures.add("The graphics card did not draw the recording on display " + gpuDisplay + ": "
+                    + rendererProblem + ".");
         }
         if (boundaryEvidence.containsKey("clockDriftUs")
                 && Math.abs(Long.parseLong(boundaryEvidence.get("clockDriftUs").toString())) > 10_000L) {
@@ -629,7 +601,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         metadataModel.put("startedAt", recordingStartedAt);
         metadataModel.put("finishedAt", DateTimeFormatter.ISO_INSTANT.format(Instant.now()));
         metadataModel.put("gradleStatus", gradleStatus);
-        metadataModel.put("captureMode", gpuDisplay == null ? "xvfb" : offscreen ? ClientLaunchEnvironment.OFFSCREEN : "x11");
+        metadataModel.put("captureMode", offscreen ? ClientLaunchEnvironment.OFFSCREEN : "x11");
         metadataModel.put("captureSource", gameCapture ? "game" : "x11grab");
         metadataModel.put("glRenderer", glRenderer.isEmpty() ? null : glRenderer);
         metadataModel.put("sdlVideoDriver", sdlVideoDriver.isEmpty() ? null : sdlVideoDriver);
@@ -642,15 +614,13 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         metadataModel.put("overlayStandardVersion", boundaryEvidence.get("perfOverlayStandardVersion"));
         metadataModel.put("host", hostName());
         Map<String, Object> gpuModel = new LinkedHashMap<>();
-        gpuModel.put("requestedDisplay", gpuDisplayRequest.isEmpty() ? null : gpuDisplayRequest);
         gpuModel.put("display", gpuDisplay);
-        gpuModel.put("fallbackReason", gpuFallback);
-        gpuModel.put("active", gpuActive(gpuDisplay, glRenderer));
+        gpuModel.put("active", rendererProblem == null);
         metadataModel.put("gpu", gpuModel);
         metadataModel.put("fps", Integer.toString(frameRate));
-        metadataModel.put("videoEncoder", videoEncoderName);
-        metadataModel.put("clientFrameCap", ClientGameTestOptions.frameCap(gpuDisplay != null, frameRate));
-        metadataModel.put("xvfbScreen", xvfbScreen);
+        metadataModel.put("videoEncoder", VIDEO_ENCODER);
+        metadataModel.put("clientFrameCap", ClientGameTestOptions.frameCap(true, frameRate));
+        metadataModel.put("recorderScreen", recorderScreen);
         metadataModel.put("video", output.getAbsolutePath());
         metadataModel.put("videoSaved", videoSaved);
         metadataModel.put("recordingStartObserved", recordingStartObserved);
@@ -749,16 +719,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return failures;
     }
 
-    static List<String> videoEncoder(String name) {
-        return switch (name) {
-            case "libx264" -> List.of(
-                    "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-crf", "18", "-pix_fmt", "yuv420p");
-            case "h264_nvenc" -> List.of("-c:v", "h264_nvenc", "-preset", "p4", "-rc", "constqp", "-qp", "18",
-                    "-bf", "0", "-forced-idr", "1");
-            default -> throw new GradleException(VIDEO_ENCODER_ENV + " must be libx264 or h264_nvenc, not " + name);
-        };
-    }
-
     static List<String> encoderProbeCommand(List<String> encoder) {
         List<String> command = new ArrayList<>(List.of(
                 "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256", "-frames:v", "1"));
@@ -771,9 +731,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         if (status == 0) {
             return null;
         }
-        return "ffmpeg cannot encode with " + encoder + " on this host, so the client was not started ("
-                + VIDEO_ENCODER_ENV + "=" + encoder + "): " + output.strip()
-                + (encoder.equals("libx264") ? "" : ". Unset " + VIDEO_ENCODER_ENV + " to encode on the CPU with libx264.");
+        return "ffmpeg cannot encode with " + encoder + " on this host, so the client was not started. A recording"
+                + " needs an NVIDIA card: " + output.strip();
     }
 
     static String offscreenFailure(boolean offscreen, boolean gameCapture, String osName) {
@@ -792,41 +751,18 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return null;
     }
 
-    static int captureFrameRate(boolean gameCapture, String requestedRate, boolean cardDisplay) {
+    static int captureFrameRate(boolean gameCapture, String requestedRate) {
         if (requestedRate == null || requestedRate.isBlank()) {
-            return cardDisplay
-                    ? ClientGameTestOptions.DEFAULT_CAPTURE_FPS
-                    : ClientGameTestOptions.MAX_VIRTUAL_DISPLAY_FPS;
+            return ClientGameTestOptions.DEFAULT_CAPTURE_FPS;
         }
         return gameCapture
                 ? ClientGameTestOptions.gameCaptureFrameRate(requestedRate)
                 : parsePositiveInt(requestedRate, ClientGameTestOptions.CAPTURE_FPS_ENV);
     }
 
-    static String captureRateFailure(int frameRate, String gpuDisplay, String fallbackReason) {
-        if (frameRate <= ClientGameTestOptions.MAX_VIRTUAL_DISPLAY_FPS || gpuDisplay != null) {
-            return null;
-        }
-        return ClientGameTestOptions.CAPTURE_FPS_ENV + "=" + frameRate + " needs a recording display on the card, "
-                + "and this recording got the virtual display"
-                + (fallbackReason == null ? "" : " (" + fallbackReason + ")")
-                + ", where the client presents at most " + ClientGameTestOptions.MAX_VIRTUAL_DISPLAY_FPS
-                + " frames a second. Set " + ClientGpuCapture.DISPLAY_ENV + "=" + ClientLaunchEnvironment.OFFSCREEN
-                + " to record on the card, or " + ClientGameTestOptions.CAPTURE_FPS_ENV + "="
-                + ClientGameTestOptions.MAX_VIRTUAL_DISPLAY_FPS
-                + " for the virtual display. The client was not started.";
-    }
-
-    static boolean gpuActive(String gpuDisplay, String glRenderer) {
-        return gpuDisplay != null
-                && glRenderer != null
-                && !glRenderer.isBlank()
-                && !ClientGpuCapture.isSoftwareRenderer(glRenderer);
-    }
-
-    static List<Integer> tornFramesToReplace(boolean cardDisplay, long firstKept, long endKept,
+    static List<Integer> tornFramesToReplace(boolean screenGrab, long firstKept, long endKept,
             Supplier<List<Integer>> rawTornFrames) {
-        if (!cardDisplay) {
+        if (!screenGrab) {
             return List.of();
         }
         return rawTornFrames.get().stream()
@@ -940,7 +876,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     }
 
     static List<String> gameCaptureCommand(int frameRate, String videoSize, long startFrames, String videoPipe,
-            String audioPipe, String progress, String audioProgress, String rawCapture, List<String> encoder) {
+            String audioPipe, String progress, String audioProgress, String rawCapture) {
         long startSamples = Math.round(startFrames * (double) GAME_SOUND_RATE / frameRate);
         List<String> command = new ArrayList<>(List.of(
                 "ffmpeg", "-y", "-copyts", "-stats_period", "0.05", "-progress", progress,
@@ -954,7 +890,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 "-map", "0:v:0", "-map", "1:a:0",
                 // setpts/asetpts shifts raw timestamps. -itsoffset leaves raw PCM at zero in ffmpeg 8.1.
                 "-vf", "vflip,setpts=PTS+" + startFrames, "-af", "asetpts=PTS+" + startSamples));
-        command.addAll(encoder);
+        command.addAll(VIDEO_ENCODER_ARGUMENTS);
         command.addAll(List.of("-g", Integer.toString(KEYFRAME_INTERVAL),
                 "-force_key_frames", "expr:lt(n," + OPENING_KEYFRAMES + ")",
                 "-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "pcm_s16le",
@@ -1010,15 +946,31 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                 "-c:a", "aac", "-b:a", "160k", "-metadata", "comment=" + filmComment, "-movflags", "+faststart", output);
     }
 
+    /** Cuts a film whose first picture is no keyframe, or that needs a torn frame replaced. */
+    static List<String> recompressCommand(String rawCapture, String output, int startIndex, int endIndex, double start,
+            double end, List<Integer> torn, String filmComment) {
+        String from = String.format(Locale.ROOT, "%.6f", start);
+        List<String> command = new ArrayList<>(List.of("ffmpeg", "-y", "-copyts", "-i", rawCapture,
+                "-filter_complex", "[0:v]trim=start_frame=" + startIndex + ":end_frame=" + endIndex
+                        + ",setpts=PTS-STARTPTS[trimmed];" + TornFrames.repairFilter("trimmed", "video", torn),
+                "-map", "[video]", "-map", "0:a:0",
+                "-af", "atrim=start=" + from + ":end=" + String.format(Locale.ROOT, "%.6f", end)
+                        + ",asetpts=PTS-" + from + "/TB,volume=0.5"));
+        command.addAll(VIDEO_ENCODER_ARGUMENTS);
+        command.addAll(List.of("-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "aac", "-b:a", "160k",
+                "-metadata", "comment=" + filmComment, "-movflags", "+faststart", output));
+        return command;
+    }
+
     static List<String> captureCommand(String fps, String videoSize, String display, String audioSource,
-            String progress, String audioProgress, String rawCapture, int offsetX, int offsetY, List<String> encoder) {
+            String progress, String audioProgress, String rawCapture, int offsetX, int offsetY) {
         String input = display + ".0+" + offsetX + "," + offsetY;
         List<String> command = new ArrayList<>(List.of(
                 "ffmpeg", "-y", "-copyts", "-stats_period", "0.05", "-progress", progress,
                 "-f", "x11grab", "-framerate", fps, "-video_size", videoSize, "-draw_mouse", "0", "-i", input,
                 "-f", "pulse", "-thread_queue_size", "1024", "-i", audioSource,
                 "-map", "0:v:0", "-map", "1:a:0"));
-        command.addAll(encoder);
+        command.addAll(VIDEO_ENCODER_ARGUMENTS);
         command.addAll(List.of("-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "pcm_s16le",
                 "-stats_mux_pre:a:0", audioProgress,
                 "-stats_mux_pre_fmt:a:0", "{pts} {tb}",
@@ -1061,88 +1013,39 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
     }
 
-    private DisplayResolution startDisplay(String requested, String configuredDisplay, String configuredScreen) {
-        String gpuDisplay = ClientGpuCapture.display(requested);
-        if (ClientLaunchEnvironment.OFFSCREEN.equals(gpuDisplay)) {
-            getLogger().lifecycle("Rendering the client offscreen on the machine's graphics card through EGL, with no"
-                    + " X display or window; the capture reads the game's own picture.");
-            return new DisplayResolution(null, configuredScreen, configuredScreen, null, gpuDisplay, null, null);
-        }
-        String fallback = null;
-        if (gpuDisplay != null) {
-            ExclusiveDisplayLock lock = null;
-            try {
-                lock = ExclusiveDisplayLock.tryAcquire(gpuDisplay);
-            } catch (UncheckedIOException exception) {
-                fallback = exception.getMessage();
-            }
-            if (lock == null) {
-                if (fallback == null) {
-                    fallback = "X display " + gpuDisplay + " is recording for another job (its lock "
-                            + ExclusiveDisplayLock.lockFile(gpuDisplay) + " is held)";
-                }
-                getLogger().lifecycle(
-                        "Recording display {} is taken; recording on the recorder's own virtual display. {}",
-                        gpuDisplay, fallback);
-            } else {
-                CommandResult info = runCommand(List.of("xdpyinfo", "-display", gpuDisplay), Map.of(), true);
-                String screen = ClientGpuCapture.screen(info.output());
-                if (info.status() == 0 && !screen.isEmpty()) {
-                    String standard = ClientGameTestOptions.DEFAULT_RECORDER_SCREEN;
-                    if (!ClientGpuCapture.fits(screen, standard)) {
-                        lock.close();
-                        throw new GradleException("The recording display " + gpuDisplay + " is " + screen
-                                + ", too small to record at the standard " + standard + " window and capture. Point "
-                                + ClientGpuCapture.DISPLAY_ENV + " at a display of at least that size, or set it to"
-                                + " an empty value to record on the recorder's own virtual display.");
-                    }
-                    getLogger().lifecycle("Recording X display {} ({}), which renders with the machine's graphics card.",
-                            gpuDisplay, screen);
-                    getLogger().lifecycle("The client's window is visible on that display while it runs; it is the"
-                            + " standard {}, and the capture starts at the window once it shows.", standard);
-                    return new DisplayResolution(gpuDisplay, standard, screen, null, gpuDisplay, null, lock);
-                }
-                lock.close();
-                fallback = "X display " + gpuDisplay + " does not answer: "
-                        + info.output().lines().findFirst().orElse("");
-                getLogger().warn(
-                        "The recording display {} was ignored; recording on the recorder's own virtual display. {}",
-                        requested, fallback);
+    /** Waits while another recording uses the display. */
+    CardDisplay takeCardDisplay(String display) {
+        ExclusiveDisplayLock lock = ExclusiveDisplayLock.tryAcquire(display);
+        if (lock == null) {
+            getLogger().lifecycle("Another recording uses the graphics card's display {} (it holds {}). Waiting for it.",
+                    display, ExclusiveDisplayLock.lockFile(display));
+            while (lock == null) {
+                sleep(DISPLAY_WAIT_POLL_MS);
+                lock = ExclusiveDisplayLock.tryAcquire(display);
             }
         }
-        String display = configuredDisplay;
-        if (display.isBlank()) {
-            display = findFreeXvfbDisplay();
-        }
-        if (!display.startsWith(":")) {
-            display = ":" + display;
-        }
-        String displayNumber = display.substring(1);
-        if (!displayNumber.matches("[0-9]+")
-                || new File("/tmp/.X" + displayNumber + "-lock").exists()
-                || new File("/tmp/.X11-unix/X" + displayNumber).exists()) {
-            throw new GradleException("Refusing to attach to an existing or invalid X display: " + display);
-        }
-        getLogger().lifecycle("Starting virtual X display {} ({})...", display, configuredScreen);
-        Process xvfb = null;
         try {
-            xvfb = new ProcessBuilder("Xvfb", display, "-screen", "0", configuredScreen, "-nolisten", "tcp")
-                    .redirectErrorStream(true)
-                    .start();
-        } catch (IOException exception) {
-            throw new UncheckedIOException("Failed to start Xvfb: " + display, exception);
-        }
-        try {
-            waitForXDisplay(display, xvfb);
+            CommandResult info = runCommand(List.of("xdpyinfo", "-display", display), Map.of(), true);
+            String screen = ClientGpuCapture.screen(info.output());
+            if (info.status() != 0 || screen.isEmpty()) {
+                throw new GradleException("The graphics card's display " + display + " does not answer, so the client was"
+                        + " not started: " + info.output().strip());
+            }
+            String standard = ClientGameTestOptions.DEFAULT_RECORDER_SCREEN;
+            if (!ClientGpuCapture.fits(screen, standard)) {
+                throw new GradleException("The recording display " + display + " is " + screen
+                        + ", too small to record at the standard " + standard + " window and capture. Point "
+                        + ClientGpuCapture.DISPLAY_ENV + " at a display of at least that size.");
+            }
+            getLogger().lifecycle("Recording X display {} ({}), which renders with the machine's graphics card.",
+                    display, screen);
+            getLogger().lifecycle("The client's window is visible on that display while it runs; it is the"
+                    + " standard {}, and the capture starts at the window once it shows.", standard);
+            return new CardDisplay(screen, lock);
         } catch (RuntimeException exception) {
-            xvfb.destroy();
-            waitForProcess(xvfb, 2, TimeUnit.SECONDS);
-            if (xvfb.isAlive()) {
-                xvfb.destroyForcibly();
-            }
+            lock.close();
             throw exception;
         }
-        return new DisplayResolution(display, configuredScreen, configuredScreen, xvfb, null, fallback, null);
     }
 
     private int[] windowGrabOffset(File windowSignal, String display, String displayScreen, String videoSize) {
@@ -1355,30 +1258,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
     }
 
-    private String findFreeXvfbDisplay() {
-        for (int number = 90; number <= 130; number++) {
-            if (!new File("/tmp/.X" + number + "-lock").exists() && !new File("/tmp/.X11-unix/X" + number).exists()) {
-                return Integer.toString(number);
-            }
-        }
-        throw new GradleException("Expected to find a free X display between :90 and :130.");
-    }
-
-    private void waitForXDisplay(String displayName, Process xvfbProcess) {
-        long deadline = System.currentTimeMillis() + 10_000L;
-        while (System.currentTimeMillis() < deadline) {
-            if (!xvfbProcess.isAlive()) {
-                throw new GradleException("Xvfb exited before becoming ready.");
-            }
-            CommandResult check = runCommand(List.of("xdpyinfo", "-display", displayName), Map.of(), true);
-            if (check.status() == 0) {
-                return;
-            }
-            sleep(100L);
-        }
-        throw new GradleException("Timed out waiting for X display " + displayName + ".");
-    }
-
     // Must use pactl over PULSE_SERVER. Direct pw-cli bypasses PULSE_SERVER and hits another session.
     private String createVirtualAudioSink(String sinkName) {
         boolean exists = runCommand(List.of("pactl", "list", "short", "sinks")).output().lines()
@@ -1472,7 +1351,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     }
 
     private void trimToWorldBoundaries(File raw, File output, Map<String, Object> evidence,
-            double prePadding, double postPadding, int fps, boolean cardDisplay, boolean failOnTornFrames,
+            double prePadding, double postPadding, int fps, boolean failOnTornFrames,
             File rawCaptions, File captions, String filmComment) {
         double firstTick = Long.parseLong(evidence.get("firstWorldTickStartUs").toString()) / 1_000_000.0;
         double lastTick = Long.parseLong(evidence.get("lastWorldTickEndUs").toString()) / 1_000_000.0;
@@ -1524,27 +1403,19 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             throw new UncheckedIOException(exception);
         }
         boolean copied = gameCapture && window.startsOnKeyframe();
-        String start = String.format(Locale.ROOT, "%.6f", selectedStart);
-        String end = String.format(Locale.ROOT, "%.6f", selectedEnd);
-        List<Integer> torn = tornFramesToReplace(cardDisplay, startIndex, endIndex, () -> tornFrames(raw));
+        List<Integer> torn = tornFramesToReplace(!gameCapture, startIndex, endIndex, () -> tornFrames(raw));
         if (!torn.isEmpty()) {
             getLogger().lifecycle("Replacing {} torn frame(s) with the frame before each: {}", torn.size(), torn);
         }
         runCommand(copied
                 ? copyCommand(raw.getAbsolutePath(), output.getAbsolutePath(), selectedStart, selectedEnd,
                         endIndex - startIndex, filmComment)
-                : List.of("ffmpeg", "-y", "-copyts", "-i", raw.getAbsolutePath(),
-                "-filter_complex", "[0:v]trim=start_frame=" + startIndex + ":end_frame=" + endIndex
-                        + ",setpts=PTS-STARTPTS[trimmed];" + TornFrames.repairFilter("trimmed", "video", torn),
-                "-map", "[video]", "-map", "0:a:0",
-                "-af", "atrim=start=" + start + ":end=" + end + ",asetpts=PTS-" + start + "/TB,volume=0.5",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
-                "-fps_mode", "passthrough", "-enc_time_base:v", "demux", "-c:a", "aac", "-b:a", "160k",
-                "-metadata", "comment=" + filmComment, "-movflags", "+faststart", output.getAbsolutePath()));
+                : recompressCommand(raw.getAbsolutePath(), output.getAbsolutePath(), startIndex, endIndex, selectedStart,
+                        selectedEnd, torn, filmComment));
         if (rawCaptions != null) {
             writeFrameCaptions(rawCaptions, captions, rawFrameSeconds, startIndex, endIndex, evidence, fps, torn);
         }
-        if (cardDisplay) {
+        if (!gameCapture) {
             evidence.put("tornFramesReplaced", torn);
             List<Integer> left = tornFrames(output);
             if (!left.isEmpty()) {
@@ -1751,10 +1622,10 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         return sanitized.isBlank() ? "client-gametest" : sanitized;
     }
 
-    private static String videoSizeFromXvfbScreen(String xvfbScreen) {
-        String[] parts = xvfbScreen.split("x");
+    private static String videoSize(String screen) {
+        String[] parts = screen.split("x");
         if (parts.length < 2) {
-            throw new GradleException("Expected GTR_RECORDING_XVFB_SCREEN to look like WIDTHxHEIGHTxDEPTH, got: " + xvfbScreen);
+            throw new GradleException("Expected " + ClientGameTestOptions.RECORDER_SCREEN_ENV + " to look like WIDTHxHEIGHTxDEPTH, got: " + screen);
         }
         return parts[0] + "x" + parts[1];
     }
@@ -1828,18 +1699,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     private record CommandResult(int status, String output) {
     }
 
-    private static final class RecordingPreflightException extends GradleException {
-        private RecordingPreflightException(String message) {
-            super(message);
-        }
-    }
-
-    private record DisplayResolution(String display, String screen, String displayScreen, Process process,
-            String gpuDisplay, String fallbackReason, ExclusiveDisplayLock lock) {
-        private void release() {
-            if (lock != null) {
-                lock.close();
-            }
-        }
+    record CardDisplay(String screen, ExclusiveDisplayLock lock) {
     }
 }
