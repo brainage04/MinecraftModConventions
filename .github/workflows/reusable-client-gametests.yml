@@ -12,26 +12,11 @@ on:
         required: false
         default: '25'
         type: string
-      run_client_gametests:
-        description: Run the non-recorded client GameTest suite
-        required: false
-        default: true
-        type: boolean
-      record_client_gametests:
-        description: Record a client GameTest profile
-        required: false
-        default: false
-        type: boolean
-      recording_profile:
-        description: Optional profile exposed to the recorded client run
+      gradle_task:
+        description: Client GameTest task to run; without it the task follows from the plugins that the build scripts name
         required: false
         default: ''
         type: string
-      recording_trace:
-        description: Request trace metadata during the recorded run
-        required: false
-        default: false
-        type: boolean
       timeout_minutes:
         description: Time limit in minutes of each step that runs Gradle
         required: false
@@ -127,7 +112,13 @@ jobs:
       - name: detect client test support
         id: client-test-support
         shell: bash
+        env:
+          GRADLE_TASK: ${{ inputs.gradle_task }}
         run: |
+          if [ -n "${GRADLE_TASK}" ]; then
+            printf 'present=true\nrun_task=%s\n' "${GRADLE_TASK}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           MOD_SIDE="$(sed -n 's/^mod_side=//p' gradle.properties)"
           # A repository using the multi-loader conventions never names the recorder plug-in in
           # its own build files: MultiLoaderModConventionsPlugin applies it. Without this
@@ -150,23 +141,15 @@ jobs:
             --include='build.gradle.kts' \
             --quiet -e 'io.github.brainage04.multiloader-mod-conventions' .; then
             echo 'run_task=:fabric:runProductionClientGameTest' >> "$GITHUB_OUTPUT"
-            echo 'record_task=:fabric:recordClientGameTest' >> "$GITHUB_OUTPUT"
           else
             echo 'run_task=runClientGameTest' >> "$GITHUB_OUTPUT"
-            echo 'record_task=recordClientGameTest' >> "$GITHUB_OUTPUT"
           fi
 
       - name: install client test tools
         if: steps.client-test-support.outputs.present == 'true'
-        env:
-          RECORD_CLIENT_GAMETESTS: ${{ inputs.record_client_gametests }}
         run: |
-          packages=(xvfb x11-utils mesa-utils libflite1 libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1 libxss1 libxkbcommon0)
-          if [ "${RECORD_CLIENT_GAMETESTS}" = 'true' ]; then
-            packages+=(ffmpeg pipewire-bin)
-          fi
           sudo apt-get update
-          sudo apt-get install -y "${packages[@]}"
+          sudo apt-get install -y xvfb x11-utils mesa-utils libflite1 libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1 libxss1 libxkbcommon0
 
       - name: validate gradle wrapper
         if: steps.client-test-support.outputs.present == 'true'
@@ -237,7 +220,7 @@ jobs:
 
       - name: run client GameTests
         timeout-minutes: ${{ inputs.timeout_minutes }}
-        if: steps.client-test-support.outputs.present == 'true' && inputs.run_client_gametests
+        if: steps.client-test-support.outputs.present == 'true'
         env:
           ALSOFT_DRIVERS: 'null'
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -253,28 +236,6 @@ jobs:
             export CLIENT_GAMETEST_PROFILE="$REQUESTED_CLIENT_GAMETEST_PROFILE"
           fi
           xvfb-run -a --server-args="-screen 0 1280x720x24" ./gradlew --no-daemon "${GRADLE_TASK}"
-
-      - name: record client GameTests
-        timeout-minutes: ${{ inputs.timeout_minutes }}
-        if: steps.client-test-support.outputs.present == 'true' && inputs.record_client_gametests
-        env:
-          ALSOFT_DRIVERS: 'null'
-          LIBGL_ALWAYS_SOFTWARE: '1'
-          # See "run client GameTests".
-          SDL_VIDEO_FORCE_EGL: '1'
-          GTR_RECORDING_NAME: ${{ inputs.recording_profile || 'client-gametest' }}
-          GTR_RECORDING_PROFILE: ${{ inputs.recording_profile }}
-          GTR_RECORDING_TRACE: ${{ inputs.recording_trace && 'true' || 'false' }}
-          GRADLE_TASK: ${{ steps.client-test-support.outputs.record_task }}
-        run: ./gradlew --no-daemon "${GRADLE_TASK}"
-
-      - name: store client GameTest recordings
-        if: always() && steps.client-test-support.outputs.present == 'true' && inputs.record_client_gametests
-        uses: actions/upload-artifact@v7
-        with:
-          retention-days: 3
-          name: client-gametest-recordings
-          path: build/recordings/
 
       - name: store client GameTest reports
         if: failure() && steps.client-test-support.outputs.present == 'true'
