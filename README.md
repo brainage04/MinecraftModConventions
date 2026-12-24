@@ -1019,6 +1019,11 @@ The harness starts the server, connects the client, and always disconnects, fini
 - text that is cut off, overlaps something or leaves the screen. A screen without the blur behind it must also stay clear of the registered HUD elements
 - a HUD element that moves or resizes when only its numbers change
 - a screen that moves by itself in its first second and has no setting that turns motion off
+- HUD lines that do not line up: a line filled up with spaces, a name and value away from the edges the other lines use, some lines at both edges and others at one, a value less than three spaces from its name, and lines that do not follow their side of the screen
+- HUD text that leaves its box, is off its centre or is closer to the sides than to the top
+- HUD text that is hard to read on snow or at night, or drawn so small that the font loses pixels
+- HUD boxes that overlap, have different gaps or edges, or keep another distance from the game's own HUD than from the edge of the screen
+- a HUD element that moves while nothing is in the way at its old place
 
 A mod registers its screens and HUD elements once, in a client GameTest that is already in a world:
 
@@ -1033,6 +1038,8 @@ UiChecks.forMod("example")
         // each step changes numbers the HUD shows and leaves its words alone, and the last one puts them back
         .changeNumbers(context -> server.runCommand("tp @a 1234 64 1234"))
         .changeNumbers(context -> server.runCommand("tp @a 8 64 8"))
+        // the HUD is judged in this state too, for example with what the game itself then draws
+        .hudState("two boss bars", context -> addBossBars(server), context -> removeBossBars(server))
         // the mod's own option, where false turns motion off
         .motionSetting(() -> config.animations, on -> config.animations = on)
         .run(context);
@@ -1041,6 +1048,8 @@ UiChecks.forMod("example")
 Findings are warnings: the log names each one with its size in GUI units, and `ui-checks/<mod id>/report.md` in the client's run directory lists them with a marked screenshot each. The report ends with what the check saw on each screen, so a HUD element that drew nothing stands out. `.failOnFindings()` turns the findings into a failed test.
 
 The game's own look is never a finding. Its screens, its option lists and screens built by Cloth Config or YACL are skipped, and centred buttons of the game's standard widths (120, 150 and 200) or square icon buttons may be narrower than the rows above them. A gap of 12 or more counts as the space between two sections and may differ.
+
+`checkUiRegistration` under `check` fails a mod with a screen or HUD element that no client GameTest gives to `UiChecks`, and names the class and the call to add. It counts a class that extends a `Screen`, one that implements a HUD element or registers a HUD layer, and a mixin that adds widgets to one of the game's screens. A class that players never see says so with `// convention: <reason>` on the line above it. `-PstrictQuality=false` skips the check.
 
 `./gradlew uiChecksFixture` runs the checks on one bad and one good case each (it needs `xvfb-run`).
 

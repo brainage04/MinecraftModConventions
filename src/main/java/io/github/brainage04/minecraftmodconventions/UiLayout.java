@@ -169,7 +169,9 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
         all.read(client.font, state, true, GAME, _ -> null);
         // The frame holds the registered elements too.
         List<Text> gameTexts = all.texts.stream()
-                .filter(text -> texts.stream().noneMatch(own -> own.text.equals(text.text) && own.whole.equals(text.whole))).toList();
+                .filter(text -> texts.stream().noneMatch(own -> own.text.equals(text.text) && own.whole.equals(text.whole)))
+                .map(text -> new Text(text.text, text.words, text.whole, text.shown, text.colour, text.scale, text.edged, null, false, false, GAME))
+                .toList();
         List<Shape> gameShapes = all.shapes.stream()
                 .filter(shape -> shapes.stream().noneMatch(own -> own.box.equals(shape.box) && own.isSameSprite(shape))).toList();
         UiLayout both = new UiLayout(width, height, blursHud, groups, new ArrayList<>(texts), new ArrayList<>(shapes));

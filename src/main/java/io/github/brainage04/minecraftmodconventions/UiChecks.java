@@ -212,7 +212,7 @@ public final class UiChecks {
         report.saw(screen.name, layout.groups().stream().mapToLong(group -> group.widgets().size()).sum(), layout.texts().size());
         report.add(context, screen.name, view.toString(), UiRules.judge(layout));
         if (screen.added == null && !layout.blursHud()) {
-            addHud(context, screen.name, view,
+            addHud(context, screen.name, view.toString(),
                     UiRules.overHud(layout, context.computeOnClient(client -> UiLayout.ofHuds(client, huds))), report);
         }
     }
@@ -279,29 +279,29 @@ public final class UiChecks {
     private void checkHuds(ClientGameTestContext context, View view, UiReport report) {
         closeScreen(context);
         List<UiLayout> seen = new ArrayList<>();
-        seen.add(judgeHuds(context, view, report));
+        UiLayout usual = judgeHuds(context, view, view.toString(), report);
+        seen.add(usual);
         dump(context, view, "");
         for (HudState state : hudStates) {
+            String seenIn = view + " with " + state.name;
             state.begin.accept(context);
             context.waitTicks(STATE_TICKS);
-            judgeHuds(context, view, report);
+            UiLayout during = judgeHuds(context, view, seenIn, report);
             dump(context, view, state.name);
-            if (view.width == SMALL_WIDTH) {
-                context.takeScreenshot("state-" + state.name.replace(' ', '-'));
-            }
+            addHud(context, "HUD", seenIn, UiHudRules.moves(usual, during), report);
             state.end.accept(context);
             context.waitTicks(STATE_TICKS);
         }
         for (Consumer<ClientGameTestContext> step : numberChanges) {
             step.accept(context);
             context.waitTicks(SETTLE_TICKS);
-            UiLayout after = judgeHuds(context, view, report);
+            UiLayout after = judgeHuds(context, view, view.toString(), report);
             dump(context, view, "numbers " + seen.size());
             for (String name : huds.keySet()) {
                 context.<List<Finding>, RuntimeException>computeOnClient(client -> seen.stream()
                                 .map(before -> numbersMoved(client, name, before.onlyHud(name), after.onlyHud(name)))
                                 .filter(Objects::nonNull).limit(1).toList())
-                        .forEach(moved -> addHud(context, name, view, List.of(moved), report));
+                        .forEach(moved -> addHud(context, name, view.toString(), List.of(moved), report));
             }
             seen.add(after);
         }
@@ -311,15 +311,17 @@ public final class UiChecks {
         UiDump.write(modId, "HUD", view.toString(), state, context.computeOnClient(client -> UiLayout.ofHuds(client, huds).withGameHud(client)));
     }
 
-    private UiLayout judgeHuds(ClientGameTestContext context, View view, UiReport report) {
-        UiLayout layout = context.computeOnClient(client -> UiLayout.ofHuds(client, huds));
+    private UiLayout judgeHuds(ClientGameTestContext context, View view, String seenIn, UiReport report) {
+        UiLayout layout = context.computeOnClient(client -> UiLayout.ofHuds(client, huds).withGameHud(client));
         huds.keySet().forEach(name -> report.saw(name, 0, layout.onlyHud(name).texts().size()));
-        addHud(context, "HUD", view, UiRules.judge(layout), report);
+        List<Finding> findings = new ArrayList<>(UiRules.judge(layout));
+        findings.addAll(UiHudRules.judge(layout, view.scale));
+        addHud(context, "HUD", seenIn, findings, report);
         return layout;
     }
 
-    private void addHud(ClientGameTestContext context, String place, View view, List<Finding> findings, UiReport report) {
-        UiTrace.picture(huds.values(), () -> report.add(context, place, view.toString(), findings));
+    private void addHud(ClientGameTestContext context, String place, String seenIn, List<Finding> findings, UiReport report) {
+        UiTrace.picture(huds.values(), () -> report.add(context, place, seenIn, findings));
     }
 
     private static Finding numbersMoved(Minecraft client, String name, UiLayout before, UiLayout after) {
