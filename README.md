@@ -1049,7 +1049,7 @@ Findings are warnings: the log names each one with its size in GUI units, and `u
 
 The game's own look is never a finding. Its screens, its option lists and screens built by Cloth Config or YACL are skipped, and centred buttons of the game's standard widths (120, 150 and 200) or square icon buttons may be narrower than the rows above them. A gap of 12 or more counts as the space between two sections and may differ.
 
-`checkUiRegistration` under `check` fails a mod with a screen or HUD element that no client GameTest gives to `UiChecks`, and names the class and the call to add. It counts a class that extends a `Screen`, one that implements a HUD element or registers a HUD layer, and a mixin that adds widgets to one of the game's screens. A class that players never see says so with `// convention: <reason>` on the line above it. `-PstrictQuality=false` skips the check.
+`checkUiRegistration` under `check` fails a mod with a screen or HUD element that no client GameTest gives to `UiChecks`, and names the class and the call to add. It counts a class that extends a `Screen`, one that implements a HUD element or registers a HUD layer, a mixin that adds widgets to one of the game's screens, and a mixin into `Hud` or `Gui` that draws. A class that players never see says so with `// convention: <reason>` on the line above it. `-PstrictQuality=false` skips the check.
 
 `./gradlew uiChecksFixture` runs the checks on one bad and one good case each (it needs `xvfb-run`).
 

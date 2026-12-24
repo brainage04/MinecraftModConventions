@@ -18,6 +18,9 @@ final class UiRegistrationScanner {
     private static final Pattern HUD_INTERFACE = Pattern.compile("\\w*HudElement|GuiLayer");
     /** Fabric's and NeoForge's ways to put something on the HUD. */
     private static final Set<String> HUD_REGISTRIES = Set.of("HudElementRegistry", "RegisterGuiLayersEvent");
+    /** The game's classes that draw the HUD. */
+    private static final Set<String> HUD_CLASSES = Set.of("Hud", "Gui");
+    private static final String GRAPHICS = "GuiGraphicsExtractor";
     private static final Set<String> ADDED_WIDGETS = Set.of("addRenderableWidget", "addRenderableOnly", "addWidget");
 
     enum Drawn {
@@ -64,6 +67,7 @@ final class UiRegistrationScanner {
         List<Token> tokens = lexed.tokens();
         List<Finding> findings = new ArrayList<>();
         boolean isMixin = tokens.stream().anyMatch(token -> token.is("Mixin"));
+        boolean isHudMixin = isMixin && mixesIntoHud(tokens);
         Token type = null;
         for (int index = 0; index + 1 < tokens.size(); index++) {
             Token token = tokens.get(index);
@@ -79,11 +83,25 @@ final class UiRegistrationScanner {
                 }
             } else if (type != null && isMixin && ADDED_WIDGETS.contains(token.text()) && tokens.get(index + 1).is("(")) {
                 add(findings, lexed.optOuts(), type, Drawn.WIDGETS);
-            } else if (type != null && HUD_REGISTRIES.contains(token.text()) && !isImported(tokens, index)) {
+            } else if (type != null && !isImported(tokens, index)
+                    && (HUD_REGISTRIES.contains(token.text()) || isHudMixin && token.is(GRAPHICS))) {
                 add(findings, lexed.optOuts(), type, Drawn.HUD);
             }
         }
         return findings;
+    }
+
+    private static boolean mixesIntoHud(List<Token> tokens) {
+        for (int index = 0; index + 2 < tokens.size(); index++) {
+            if (tokens.get(index).is("@") && tokens.get(index + 1).is("Mixin")) {
+                for (int target = index + 2; target < tokens.size() && !tokens.get(target).is(")"); target++) {
+                    if (HUD_CLASSES.contains(tokens.get(target).text())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static boolean isAbstract(List<Token> tokens, int keyword) {

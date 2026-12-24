@@ -43,6 +43,19 @@ class UiRegistrationScannerTest {
                     }
                 }
                 """;
+        String hudMixin = """
+                import net.minecraft.client.gui.GuiGraphicsExtractor;
+                @Mixin(Hud.class)
+                abstract class HudMixin {
+                    private void drawNumbers(GuiGraphicsExtractor graphics, CallbackInfo info) {}
+                }
+                """;
+        String quietHudMixin = """
+                @Mixin(Hud.class)
+                abstract class HudMixin {
+                    private void hideCrosshair(CallbackInfo info) {}
+                }
+                """;
         return Stream.of(
                 arguments("screen", screen, NO_TEST, List.of("1 ShopScreen SCREEN")),
                 arguments("screen of a menu", menu, NO_TEST, List.of("1 ShopScreen SCREEN")),
@@ -54,6 +67,9 @@ class UiRegistrationScannerTest {
                 arguments("HUD layer", layer, NO_TEST, List.of("2 ModFabric HUD")),
                 arguments("widgets in a game screen", mixin, NO_TEST, List.of("2 MerchantScreenMixin WIDGETS")),
                 arguments("registered widgets", mixin, "UiChecks.forMod(ID).vanillaScreen(\"Trading\", a, b);", List.of()),
+                arguments("mixin that draws on the HUD", hudMixin, NO_TEST, List.of("3 HudMixin HUD")),
+                arguments("registered HUD mixin", hudMixin, "UiChecks.forMod(ID).hud(name, graphics -> {});", List.of()),
+                arguments("HUD mixin that draws nothing", quietHudMixin, NO_TEST, List.of()),
                 arguments("base class", "public abstract class BaseScreen extends Screen {}", NO_TEST, List.of()),
                 arguments("reason", "// convention: only the tests open it\n" + screen, NO_TEST, List.of()),
                 arguments("reason without words", "// convention:\n" + screen, NO_TEST, List.of("2 ShopScreen SCREEN")),
