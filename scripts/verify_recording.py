@@ -3,7 +3,7 @@
 
 usage: verify_recording.py VIDEO.mp4 [META.json] [--options OPTIONS.txt]
                            [--min-unique-fps 12.0]
-                           [--video-only] [--width 1920] [--height 1080] [--fps 60]
+                           [--width 1920] [--height 1080] [--fps 60]
                            [--gui-scale 3] [--fov 70]
                            [--overlay-version 2] [--json]
 
@@ -19,8 +19,7 @@ Checks:
      FOV (70), fovEffectScale (0.0), recording-wide perfSettingsConsistent == true, and
      matching MMC overlayStandardVersion.
 
-Metadata is required by default (failing closed with exit 2 if missing); pass --video-only
-to check only video geometry, nominal FPS, and effective unique FPS.
+Metadata is required: a film without it ends with exit 2.
 Exits 0 when every check passes, 1 when any quality gate fails, and 2 on invalid arguments
 or missing/malformed inputs.
 """
@@ -173,31 +172,24 @@ def is_software_renderer(renderer: str | None) -> bool:
     return bool(renderer and SOFTWARE_RENDERER_RE.search(renderer))
 
 
-def resolve_meta_path(video_path: Path, explicit_meta: Path | None, video_only: bool) -> Path | None:
-    if video_only:
-        if explicit_meta is not None:
-            raise InputError("Cannot combine --video-only with an explicit META.json path")
-        return None
+def resolve_meta_path(video_path: Path, explicit_meta: Path | None) -> Path:
     candidate = explicit_meta if explicit_meta is not None else video_path.with_suffix(".json")
     if not candidate.is_file():
-        raise InputError(
-            f"Metadata file not found at {candidate}; pass META.json or --video-only for video-only checks"
-        )
+        raise InputError(f"Metadata file not found at {candidate}: pass META.json")
     return candidate
 
 
 def resolve_options_path(
-    meta: dict[str, Any] | None,
+    meta: dict[str, Any],
     explicit_options: Path | None,
 ) -> Path | None:
     if explicit_options is not None:
         return explicit_options
-    if meta:
-        kept_run = meta.get("keptRunDirectory")
-        if kept_run:
-            candidate = Path(str(kept_run)) / "options.txt"
-            if candidate.is_file():
-                return candidate
+    kept_run = meta.get("keptRunDirectory")
+    if kept_run:
+        candidate = Path(str(kept_run)) / "options.txt"
+        if candidate.is_file():
+            return candidate
     return None
 
 
@@ -234,15 +226,14 @@ def verify_recording(
     expected_gui_scale: int = SHOWCASE_GUI_SCALE,
     expected_fov: int = SHOWCASE_FOV,
     expected_overlay_version: str = OVERLAY_STANDARD_VERSION,
-    video_only: bool = False,
 ) -> dict[str, Any]:
     if min_unique_fps < 0.0 or not math.isfinite(min_unique_fps):
         raise InputError(f"min_unique_fps must be a non-negative finite number, got {min_unique_fps}")
 
     video_info = probe_video_stream(video_path)
     fps_info = measure_unique_fps(video_path, video_info)
-    resolved_meta = resolve_meta_path(video_path, meta_path, video_only)
-    meta = load_metadata(resolved_meta) if resolved_meta is not None else None
+    resolved_meta = resolve_meta_path(video_path, meta_path)
+    meta = load_metadata(resolved_meta)
     resolved_options = resolve_options_path(meta, options_path)
     options = parse_options_file(resolved_options) if resolved_options is not None else None
 
@@ -274,131 +265,113 @@ def verify_recording(
         f"{video_info['rawDurationSeconds']:.3f}s; minimum {min_unique_fps:.1f} fps)",
     )
 
-    if meta is None:
-        for skipped_name in (
-            "graphics_card",
-            "renderer",
-            "profile",
-            "gui_scale",
-            "window_dimensions",
-            "fov",
-            "fov_effect_scale",
-            "settings_consistency",
-            "overlay_standard_version",
-        ):
-            checks.append({
-                "check": skipped_name,
-                "status": "NOT CHECKED",
-                "detail": "skipped by --video-only",
-            })
+    boundaries = meta.get("boundaries") or {}
+
+    software = card_failures(meta)
+    record("graphics_card", not software, "; ".join(software) or "drawn and compressed by the card")
+
+    raw_gl_renderer = meta.get("glRenderer")
+    raw_perf_renderer = boundaries.get("perfRenderer")
+    renderer = (
+        (str(raw_gl_renderer).strip() if raw_gl_renderer is not None else "")
+        or (str(raw_perf_renderer).strip() if raw_perf_renderer is not None else "")
+    )
+    software_flag = str(boundaries.get("perfSoftwareRenderer", "")).strip().lower() == "true"
+    if not renderer:
+        record("renderer", False, "missing from metadata/boundaries")
     else:
-        boundaries = meta.get("boundaries") or {}
+        record("renderer", not software_flag and not is_software_renderer(renderer), renderer)
 
-        software = card_failures(meta)
-        record("graphics_card", not software, "; ".join(software) or "drawn and compressed by the card")
+    if meta.get("profile") is None or str(meta["profile"]).strip() == "":
+        record("profile", False, "missing from metadata")
+    else:
+        profile = str(meta["profile"]).strip()
+        record("profile", profile == SHOWCASE_PROFILE, f"{profile!r} (expected {SHOWCASE_PROFILE!r})")
 
-        raw_gl_renderer = meta.get("glRenderer")
-        raw_perf_renderer = boundaries.get("perfRenderer")
-        renderer = (
-            (str(raw_gl_renderer).strip() if raw_gl_renderer is not None else "")
-            or (str(raw_perf_renderer).strip() if raw_perf_renderer is not None else "")
+    observed_scales: dict[str, int] = {}
+    if meta.get("guiScale") is not None:
+        observed_scales["metadata.guiScale"] = parse_int_value(meta["guiScale"], "metadata.guiScale")
+    if boundaries.get("perfGuiScale") is not None:
+        observed_scales["boundaries.perfGuiScale"] = parse_int_value(
+            boundaries["perfGuiScale"], "boundaries.perfGuiScale"
         )
-        software_flag = str(boundaries.get("perfSoftwareRenderer", "")).strip().lower() == "true"
-        if not renderer:
-            record("renderer", False, "missing from metadata/boundaries")
-        else:
-            record("renderer", not software_flag and not is_software_renderer(renderer), renderer)
+    if options is not None and "guiScale" in options:
+        observed_scales["options.txt"] = parse_int_value(options["guiScale"], "options.txt guiScale")
 
-        if meta.get("profile") is None or str(meta["profile"]).strip() == "":
-            record("profile", False, "missing from metadata")
-        else:
-            profile = str(meta["profile"]).strip()
-            record("profile", profile == SHOWCASE_PROFILE, f"{profile!r} (expected {SHOWCASE_PROFILE!r})")
+    if not observed_scales:
+        record("gui_scale", False, f"missing from metadata/boundaries/options (expected {expected_gui_scale})")
+    else:
+        mismatches = [
+            f"{source}={value}" for source, value in observed_scales.items() if value != expected_gui_scale
+        ]
+        summary = ", ".join(f"{source}={value}" for source, value in observed_scales.items())
+        record("gui_scale", not mismatches, f"{summary} (expected {expected_gui_scale})")
 
-        observed_scales: dict[str, int] = {}
-        if meta.get("guiScale") is not None:
-            observed_scales["metadata.guiScale"] = parse_int_value(meta["guiScale"], "metadata.guiScale")
-        if boundaries.get("perfGuiScale") is not None:
-            observed_scales["boundaries.perfGuiScale"] = parse_int_value(
-                boundaries["perfGuiScale"], "boundaries.perfGuiScale"
-            )
-        if options is not None and "guiScale" in options:
-            observed_scales["options.txt"] = parse_int_value(options["guiScale"], "options.txt guiScale")
+    raw_win_w = boundaries.get("perfWindowWidth")
+    raw_win_h = boundaries.get("perfWindowHeight")
+    if raw_win_w is None or raw_win_h is None:
+        record(
+            "window_dimensions",
+            False,
+            f"missing perfWindowWidth/perfWindowHeight in boundaries (expected {expected_width}x{expected_height})",
+        )
+    else:
+        win_w = parse_int_value(raw_win_w, "boundaries.perfWindowWidth")
+        win_h = parse_int_value(raw_win_h, "boundaries.perfWindowHeight")
+        record(
+            "window_dimensions",
+            win_w == expected_width and win_h == expected_height,
+            f"{win_w}x{win_h} (expected {expected_width}x{expected_height})",
+        )
 
-        if not observed_scales:
-            record("gui_scale", False, f"missing from metadata/boundaries/options (expected {expected_gui_scale})")
-        else:
-            mismatches = [
-                f"{source}={value}" for source, value in observed_scales.items() if value != expected_gui_scale
-            ]
-            summary = ", ".join(f"{source}={value}" for source, value in observed_scales.items())
-            record("gui_scale", not mismatches, f"{summary} (expected {expected_gui_scale})")
+    if boundaries.get("perfFov") is None:
+        record("fov", False, f"missing perfFov in boundaries (expected {expected_fov})")
+    else:
+        fov = parse_int_value(boundaries["perfFov"], "boundaries.perfFov")
+        record("fov", fov == expected_fov, f"{fov} (expected {expected_fov})")
 
-        raw_win_w = boundaries.get("perfWindowWidth")
-        raw_win_h = boundaries.get("perfWindowHeight")
-        if raw_win_w is None or raw_win_h is None:
-            record(
-                "window_dimensions",
-                False,
-                f"missing perfWindowWidth/perfWindowHeight in boundaries (expected {expected_width}x{expected_height})",
-            )
-        else:
-            win_w = parse_int_value(raw_win_w, "boundaries.perfWindowWidth")
-            win_h = parse_int_value(raw_win_h, "boundaries.perfWindowHeight")
-            record(
-                "window_dimensions",
-                win_w == expected_width and win_h == expected_height,
-                f"{win_w}x{win_h} (expected {expected_width}x{expected_height})",
-            )
+    if boundaries.get("perfFovEffectScale") is None:
+        record(
+            "fov_effect_scale",
+            False,
+            f"missing perfFovEffectScale in boundaries (expected {SHOWCASE_FOV_EFFECT_SCALE:.2f})",
+        )
+    else:
+        fov_scale = parse_float_value(boundaries["perfFovEffectScale"], "boundaries.perfFovEffectScale")
+        record(
+            "fov_effect_scale",
+            abs(fov_scale - SHOWCASE_FOV_EFFECT_SCALE) <= 1e-6,
+            f"{fov_scale:.2f} (expected {SHOWCASE_FOV_EFFECT_SCALE:.2f})",
+        )
 
-        if boundaries.get("perfFov") is None:
-            record("fov", False, f"missing perfFov in boundaries (expected {expected_fov})")
-        else:
-            fov = parse_int_value(boundaries["perfFov"], "boundaries.perfFov")
-            record("fov", fov == expected_fov, f"{fov} (expected {expected_fov})")
+    raw_consistent = boundaries.get("perfSettingsConsistent")
+    if raw_consistent is None:
+        record("settings_consistency", False, "missing perfSettingsConsistent in boundaries")
+    else:
+        consistent = str(raw_consistent).strip().lower() == "true"
+        drift = str(boundaries.get("perfSettingsDrift", "")).strip()
+        detail = "consistent across all sampled frames" if consistent else f"drifted during capture ({drift or 'unspecified'})"
+        record("settings_consistency", consistent, detail)
 
-        if boundaries.get("perfFovEffectScale") is None:
-            record(
-                "fov_effect_scale",
-                False,
-                f"missing perfFovEffectScale in boundaries (expected {SHOWCASE_FOV_EFFECT_SCALE:.2f})",
-            )
-        else:
-            fov_scale = parse_float_value(boundaries["perfFovEffectScale"], "boundaries.perfFovEffectScale")
-            record(
-                "fov_effect_scale",
-                abs(fov_scale - SHOWCASE_FOV_EFFECT_SCALE) <= 1e-6,
-                f"{fov_scale:.2f} (expected {SHOWCASE_FOV_EFFECT_SCALE:.2f})",
-            )
-
-        raw_consistent = boundaries.get("perfSettingsConsistent")
-        if raw_consistent is None:
-            record("settings_consistency", False, "missing perfSettingsConsistent in boundaries")
-        else:
-            consistent = str(raw_consistent).strip().lower() == "true"
-            drift = str(boundaries.get("perfSettingsDrift", "")).strip()
-            detail = "consistent across all sampled frames" if consistent else f"drifted during capture ({drift or 'unspecified'})"
-            record("settings_consistency", consistent, detail)
-
-        overlay_version = meta.get("overlayStandardVersion") or boundaries.get("perfOverlayStandardVersion")
-        if overlay_version is None or str(overlay_version).strip() == "":
-            record(
-                "overlay_standard_version",
-                False,
-                f"missing from metadata/boundaries (expected {expected_overlay_version!r})",
-            )
-        else:
-            ver_str = str(overlay_version).strip()
-            record(
-                "overlay_standard_version",
-                ver_str == expected_overlay_version,
-                f"{ver_str!r} (expected {expected_overlay_version!r})",
-            )
+    overlay_version = meta.get("overlayStandardVersion") or boundaries.get("perfOverlayStandardVersion")
+    if overlay_version is None or str(overlay_version).strip() == "":
+        record(
+            "overlay_standard_version",
+            False,
+            f"missing from metadata/boundaries (expected {expected_overlay_version!r})",
+        )
+    else:
+        ver_str = str(overlay_version).strip()
+        record(
+            "overlay_standard_version",
+            ver_str == expected_overlay_version,
+            f"{ver_str!r} (expected {expected_overlay_version!r})",
+        )
 
     failed = [check for check in checks if check["status"] == "FAIL"]
     return {
         "video": str(video_path),
-        "metadata": str(resolved_meta) if resolved_meta is not None else None,
+        "metadata": str(resolved_meta),
         "options": str(resolved_options) if resolved_options is not None else None,
         "passed": not failed,
         "videoInfo": {
@@ -440,14 +413,9 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         type=Path,
         default=None,
-        help="Recording metadata JSON (defaults to <video>.json; required unless --video-only).",
+        help="Recording metadata JSON (defaults to <video>.json).",
     )
     parser.add_argument("--options", type=Path, default=None, help="Optional Minecraft options.txt to cross-check.")
-    parser.add_argument(
-        "--video-only",
-        action="store_true",
-        help="Check only video geometry, nominal FPS, and effective unique FPS without requiring metadata.",
-    )
     parser.add_argument(
         "--min-unique-fps",
         type=float,
@@ -487,7 +455,6 @@ def main(argv: list[str] | None = None) -> int:
             expected_gui_scale=args.gui_scale,
             expected_fov=args.fov,
             expected_overlay_version=args.overlay_version,
-            video_only=args.video_only,
         )
     except InputError as error:
         print(f"error: {error}", file=sys.stderr)
