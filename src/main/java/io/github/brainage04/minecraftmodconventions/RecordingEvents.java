@@ -97,6 +97,11 @@ public final class RecordingEvents {
 
     public static void chatDrawn(final java.util.List<net.minecraft.client.multiplayer.chat.GuiMessage.Line> lines,
                                  final int offset, final int count) {
+        if (HiddenChanges.awaitsChatLine()) {
+            for (int i = offset; i < Math.min(lines.size(), offset + count); i++) {
+                HiddenChanges.chatShown(lines.get(i).parent().content().getString());
+            }
+        }
         final RecordingEventLog active = log;
         if (active == null || !FilmAdvancements.pending()) {
             return;

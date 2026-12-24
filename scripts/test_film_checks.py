@@ -39,6 +39,8 @@ class MotionTest(unittest.TestCase):
     def test_per_tick_free_camera_and_an_intentionally_static_picture(self):
         self.assertIn("every 3 frames", film_checks.stepped_motion([1.94, 0.04, 0.13, 1.90, 0.02, 0.25] * 10, FPS)[0])
         self.assertEqual([], film_checks.stepped_motion([0.0] * 60, FPS))
+        water = [0.9, 0.01, 0.0, 0.02, 0.0, 0.01]
+        self.assertEqual([], film_checks.stepped_motion(water * 10, FPS))
         self.assertEqual([], film_checks.stepped_motion([1.9, 1.7, 1.8] * 20, FPS))
 
     def test_a_stuttering_camera_and_a_walking_player_fail_but_a_still_shot_and_a_cut_do_not(self):

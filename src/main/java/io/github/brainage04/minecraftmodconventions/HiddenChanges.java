@@ -30,11 +30,10 @@ import java.util.stream.Stream;
 /**
  * R20: a setting changes, or a command replies, only right after an input that the picture shows. What a task of the
  * film script does itself fails at any time. One exception: a film has one client, so a second player's command is
- * shown by a chat line {@code <name> /command} that the filming player gets before the command runs.
+ * shown by a chat line {@code <name> /command} that the picture shows before the command runs.
  */
 public final class HiddenChanges {
     static final String COMMAND_REPLY = "command reply";
-    static final String SECOND_PLAYER_COMMAND = "second player's command";
     /** How long after its input a change may come. */
     static final int CAUSE_TICKS = 20;
     private static final int NEVER = -CAUSE_TICKS - 1;
@@ -51,8 +50,9 @@ public final class HiddenChanges {
     private static Map<Path, SavedFile> files = Map.of();
     /** The commands that the script sent for the player without typing them. */
     private static final Queue<String> UNTYPED_COMMANDS = new ConcurrentLinkedQueue<>();
-    /** The chat lines that no command sent the filming player in this stage. */
-    private static final Queue<String> CHAT_LINES = new ConcurrentLinkedQueue<>();
+    /** The chat lines that no command sent the filming player in this stage, until the picture shows them. */
+    private static final Queue<String> SENT_LINES = new ConcurrentLinkedQueue<>();
+    private static final Queue<String> SHOWN_LINES = new ConcurrentLinkedQueue<>();
     private static @Nullable UUID commandSender;
     private static boolean commandHidden;
     private static boolean commandShownInChat;
@@ -75,10 +75,11 @@ public final class HiddenChanges {
         beginStage(readFiles(FabricLoader.getInstance().getConfigDir(), Map.of()));
     }
 
-    private static void beginStage(Map<Path, SavedFile> before) {
+    private static synchronized void beginStage(Map<Path, SavedFile> before) {
         FOUND.clear();
         UNTYPED_COMMANDS.clear();
-        CHAT_LINES.clear();
+        SENT_LINES.clear();
+        SHOWN_LINES.clear();
         lastInput = NEVER;
         ALLOWED_IN_STAGE.clear();
         files = before;
@@ -164,18 +165,30 @@ public final class HiddenChanges {
         commandSender = sender;
         commandHidden = true;
         String line = "<" + name + "> /" + command;
-        commandShownInChat = CHAT_LINES.remove(line);
+        commandShownInChat = SHOWN_LINES.remove(line);
         if (commandShownInChat) {
-            visibleInput();
-        } else {
-            found(SECOND_PLAYER_COMMAND, name + " ran /" + command + " without the chat line \"" + line + "\" before it");
+            noteFileChanges();
+        } else if (RuntimeChecks.isStageOpen()) {
+            FOUND.add(name + " ran /" + command + " before the picture showed the chat line \"" + line
+                    + "\". Send the line, wait until the chat shows it, and then run the command");
         }
     }
 
     /** Server thread. A chat line that no command sent. */
     public static void chatLine(UUID recipient, String text) {
         if (RuntimeChecks.isStageOpen() && RuntimeChecks.isFilmingPlayer(recipient)) {
-            CHAT_LINES.add(text);
+            SENT_LINES.add(text);
+        }
+    }
+
+    static boolean awaitsChatLine() {
+        return !SENT_LINES.isEmpty();
+    }
+
+    /** Client thread. The picture shows this chat line. */
+    static void chatShown(String text) {
+        if (SENT_LINES.remove(text)) {
+            SHOWN_LINES.add(text);
         }
     }
 
@@ -186,6 +199,9 @@ public final class HiddenChanges {
 
     /** Server thread. */
     public static void commandEnded() {
+        if (commandShownInChat) {
+            takeFiles();
+        }
         commandSender = null;
         commandHidden = false;
         commandShownInChat = false;
@@ -200,18 +216,27 @@ public final class HiddenChanges {
 
     /** Hands what the server and the client found to the open stage. */
     static void collect() {
-        if (RuntimeChecks.isStageOpen()) {
-            Path directory = FabricLoader.getInstance().getConfigDir();
-            Map<Path, SavedFile> now = readFiles(directory, files);
-            for (Path file : changedFiles(files, now)) {
-                String name = "config " + directory.relativize(file).toString().replace('\\', '/');
-                changed(name, "a mod setting changed in " + name, false);
-            }
-            files = now;
-        }
+        noteFileChanges();
         for (String found = FOUND.poll(); found != null; found = FOUND.poll()) {
             RecordingFaults.note(RecordingFaults.Rule.R20, found);
         }
+    }
+
+    private static synchronized void noteFileChanges() {
+        if (!RuntimeChecks.isStageOpen()) {
+            return;
+        }
+        Path directory = FabricLoader.getInstance().getConfigDir();
+        Map<Path, SavedFile> before = files;
+        takeFiles();
+        for (Path file : changedFiles(before, files)) {
+            String name = "config " + directory.relativize(file).toString().replace('\\', '/');
+            changed(name, "a mod setting changed in " + name, false);
+        }
+    }
+
+    private static synchronized void takeFiles() {
+        files = readFiles(FabricLoader.getInstance().getConfigDir(), files);
     }
 
     private static List<Path> changedFiles(Map<Path, SavedFile> before, Map<Path, SavedFile> now) {

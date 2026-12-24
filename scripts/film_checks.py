@@ -57,6 +57,8 @@ TICK_MILLIS = 50
 # A 160 by 90 luma sample from the middle of the world, below the clock and the panels' changing numbers.
 WORLD_SAMPLE = "crop=iw*0.6:ih*0.4:iw*0.2:ih*0.3,scale=160:90:flags=area"
 REPEAT_DIFF = 0.04
+# Water and lava change every 2 ticks in a still shot ("frametime": 2 in water_still.png.mcmeta).
+TEXTURE_FRAMES_PER_SECOND = 10
 # One pixel of a 1080p picture at the film's 70 degree field of view. A smaller turn need not change it.
 PIXEL_DEGREES = 70 / 1080
 # Blocks a tick, as the recorder's VISIBLE_STEP for each of its three frames.
@@ -300,7 +302,7 @@ def stepped_motion(changes: list[float], fps: Fraction) -> list[str]:
     last = len(changes) - second
     for first in [*range(0, last, second), last] if last >= 0 else []:
         window = changes[first:first + second]
-        for stride in range(2, second // 10 + 1):
+        for stride in range(2, second // TEXTURE_FRAMES_PER_SECOND):
             for phase in range(stride):
                 low = min(window[phase::stride])
                 if low < REPEAT_DIFF:

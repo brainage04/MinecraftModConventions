@@ -66,8 +66,7 @@ public final class ClientGameTestStages {
 
     /**
      * Lets one change happen in the open stage without a visible input. R20 names it: {@code "gamerule <id>"},
-     * {@code "config <file>"}, {@code "option <caption>"}, {@code "command reply"} or
-     * {@code "second player's command"}.
+     * {@code "config <file>"}, {@code "option <caption>"} or {@code "command reply"}.
      */
     public static void allowHiddenChange(
             final ClientGameTestContext context, final String name, final String reason) {
