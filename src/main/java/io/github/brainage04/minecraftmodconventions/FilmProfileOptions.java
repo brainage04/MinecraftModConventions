@@ -30,6 +30,7 @@ final class FilmProfileOptions {
         out[FilmProfile.CAMERA_TYPE.ordinal()] = options.getCameraType().ordinal();
         out[FilmProfile.NOTIFICATION_DISPLAY_TIME.ordinal()] = FilmProfile.encode(options.notificationDisplayTime().get());
         out[FilmProfile.AUTO_SUGGESTIONS.ordinal()] = FilmProfile.encode(options.autoSuggestions().get());
+        out[FilmProfile.SHOW_SUBTITLES.ordinal()] = FilmProfile.encode(options.showSubtitles().get());
         out[FilmProfile.GAMMA.ordinal()] = FilmProfile.encode(options.gamma().get());
         out[FilmProfile.GUI_SCALE.ordinal()] = options.guiScale().get();
         out[FilmProfile.RENDER_DISTANCE.ordinal()] = options.renderDistance().get();
@@ -48,7 +49,7 @@ final class FilmProfileOptions {
     static boolean holds(Options options, OptionInstance<?> option) {
         return Stream.of(options.fov(), options.fovEffectScale(), options.bobView(), options.damageTiltStrength(),
                 options.screenEffectScale(), options.darknessEffectScale(), options.notificationDisplayTime(),
-                options.autoSuggestions(), options.gamma(), options.guiScale(), options.renderDistance(),
+                options.autoSuggestions(), options.showSubtitles(), options.gamma(), options.guiScale(), options.renderDistance(),
                 options.simulationDistance(), options.particles(), options.chunkSectionFadeInTime(),
                 options.entityDistanceScaling(), options.cloudStatus(), options.biomeBlendRadius(),
                 options.ambientOcclusion(), options.entityShadows(), options.weatherRadius(), options.attackIndicator())
@@ -76,6 +77,7 @@ final class FilmProfileOptions {
             }
             case SMART_CULL -> client.smartCull = flag;
             case AUTO_SUGGESTIONS -> options.autoSuggestions().set(flag);
+            case SHOW_SUBTITLES -> options.showSubtitles().set(flag);
             case GAMMA -> options.gamma().set(real);
             case GUI_SCALE -> options.guiScale().set(number);
             case RENDER_DISTANCE -> options.renderDistance().set(number);

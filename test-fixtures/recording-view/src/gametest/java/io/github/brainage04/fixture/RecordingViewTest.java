@@ -50,6 +50,9 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int KEYBOARD_BODY = 0x141414;
     private static final int KEYBOARD_KEY = 0x444444;
     private static final int KEYBOARD_PIXELS = 657 * 178;
+    /** The least by which a subtitle's backdrop darkens white, and the least area of three rows. */
+    private static final int SUBTITLE_SHADE = 40;
+    private static final int SUBTITLE_PIXELS = 10_000;
     private static final int CLICK_RATE = 5;
     private static final int CLICK_COUNT = 15;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
@@ -236,6 +239,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
                 checkCaptionBelowEffectIcons(context, server);
             });
             ClientGameTestStages.hold(() -> checkKeyboardOnAnyBackground(context, server));
+            ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
             checkHiddenChange(context, server);
         }
         check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
@@ -296,6 +300,37 @@ public final class RecordingViewTest implements FabricClientGameTest {
         }
         System.out.println("VIEW keyboard pixels body=" + body + " keys=" + keys);
         check(body > 0 && keys > KEYBOARD_PIXELS / 2, "the keyboard shows its body and its keys");
+        server.runCommand("effect clear @a");
+        buildRoom(server, "air");
+        context.waitTicks(SETTLE_TICKS);
+    }
+
+    private static void checkSubtitlesAboveTheKeys(ClientGameTestContext context, TestDedicatedServerContext server) {
+        server.runCommand("effect give @a minecraft:night_vision 60 0 true");
+        BufferedImage silent = keyboardOn(context, server, "white_concrete");
+        for (String sound : new String[] {"block.anvil.land", "block.bell.use", "entity.experience_orb.pickup"}) {
+            server.runCommand("execute as @a at @s run playsound minecraft:" + sound + " master @s");
+        }
+        context.waitTicks(CURSOR_TICKS);
+        BufferedImage named = picture(context, "subtitles");
+        int keysTop = silent.getHeight();
+        int lowest = 0;
+        int darkened = 0;
+        for (int y = silent.getHeight() / 2; y < silent.getHeight(); y++) {
+            for (int x = silent.getWidth() * 3 / 4; x < silent.getWidth(); x++) {
+                int before = silent.getRGB(x, y) & 0xFFFFFF;
+                if (before == KEYBOARD_BODY || before == KEYBOARD_KEY) {
+                    keysTop = Math.min(keysTop, y);
+                }
+                if ((named.getRGB(x, y) & 0xFF) + SUBTITLE_SHADE < (before & 0xFF)) {
+                    lowest = y;
+                    darkened++;
+                }
+            }
+        }
+        System.out.println("VIEW subtitles darkened=" + darkened + " lowest=" + lowest + " keys from=" + keysTop);
+        check(darkened > SUBTITLE_PIXELS, "a film shows the names of its sounds");
+        check(lowest < keysTop, "the subtitles end above the mouse and the keyboard");
         server.runCommand("effect clear @a");
         buildRoom(server, "air");
         context.waitTicks(SETTLE_TICKS);

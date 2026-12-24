@@ -48,6 +48,7 @@
     "RuntimeChecksContainerInputMixin",
     "RuntimeChecksMinecraftMixin",
     "RuntimeChecksPacketSendMixin",
+    "SubtitleOverlayMixin",
     "UiTraceStateMixin",
     "UiTraceWidgetMixin"
   ],
