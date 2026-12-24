@@ -124,13 +124,17 @@ class Sync:
         with ThreadPoolExecutor(CLONES_AT_ONCE) as pool:
             return [mod for mod in pool.map(read, slugs) if mod is not None]
 
-    def may_write(self, mod: Mod, store: str, status: str, live: list[str], wanted: list[str]) -> bool:
-        """Says what happens to a page that differs, and prints the difference when it stays as it is."""
+    def may_write(self, mod: Mod, store: str, status: str, live: tuple[str, bool], wanted: tuple[str, bool]) -> bool:
+        """Says what happens to a page that differs, and prints the difference when it stays as it is: the text a reader sees,
+        or the source when only the formatting differs. Both sides are the text and whether it is HTML."""
         if status == DRAFT or mod.repo in self.published:
             print(f"{mod.repo}: {store} {'would be' if self.dry_run else 'is being'} updated")
             return not self.dry_run
         print(f"{mod.repo}: {store} is {status}, so this difference is not written")
-        for line in difflib.unified_diff(live, wanted, store, "README.md", n=0, lineterm=""):
+        before, after = visible_lines(*live), visible_lines(*wanted)
+        if before == after:
+            before, after = live[0].splitlines(), wanted[0].splitlines()
+        for line in difflib.unified_diff(before, after, store, "README.md", n=0, lineterm=""):
             print(f"    {line}")
         return False
 
@@ -146,7 +150,7 @@ class Sync:
             if not mod.owns(page["source_url"]):
                 self.problems.append(f"{mod.repo}: the Modrinth page {mod.slug} links to another source")
             elif page["body"] != mod.readme and self.may_write(
-                mod, "Modrinth", page["status"], visible_lines(page["body"], False), visible_lines(mod.readme, False)
+                mod, "Modrinth", page["status"], (page["body"], False), (mod.readme, False)
             ):
                 modrinth.request("PATCH", f"/project/{mod.slug}", {"body": mod.readme})
                 if modrinth.request("GET", f"/project/{mod.slug}")["body"] != mod.readme:
@@ -172,8 +176,8 @@ class Sync:
                     mod,
                     "CurseForge",
                     curseforge_status(client, live),
-                    visible_lines(live.description, live.description_type == HTML_DESCRIPTION_TYPE),
-                    visible_lines(text, kind == HTML_DESCRIPTION_TYPE),
+                    (live.description, live.description_type == HTML_DESCRIPTION_TYPE),
+                    (text, kind == HTML_DESCRIPTION_TYPE),
                 ):
                     body = {"description": {"description": text, "descriptionType": kind}}
                     client.save_project(live.project_id, body)

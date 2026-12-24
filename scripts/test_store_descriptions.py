@@ -140,6 +140,14 @@ class StoreDescriptionsTest(unittest.TestCase):
         self.run_sync(modrinth, site, "--published", "Sample")
         self.assertEqual((modrinth.body, site.page["description"]["Description"]), (WANTED, WANTED))
 
+    def test_a_difference_in_formatting_alone_is_shown_too(self) -> None:
+        site = FakeAuthorSite(APPROVED)
+        (self.origin / "README.md").write_text("# Sample\n\nUse `/a <b>`\n")
+        self.commit("Add a command")
+        site.page["description"] = {"Description": "<p><b>rendered</b></p>", "DescriptionType": 1}
+        text = self.run_sync(FakeModrinth(), site)[1]
+        self.assertIn("    -<p><b>rendered</b></p>\n    +<p>rendered</p>\n", text)
+
     def test_a_misspelled_published_repo_stops_before_any_write(self) -> None:
         modrinth, site = FakeModrinth(), FakeAuthorSite()
         with self.assertRaisesRegex(SyncError, "called Smaple"):
