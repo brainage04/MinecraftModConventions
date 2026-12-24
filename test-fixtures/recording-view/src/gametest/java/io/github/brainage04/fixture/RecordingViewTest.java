@@ -142,7 +142,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
-        if (System.getenv("CLIP_MEASURE") != null) {
+        if (System.getenv("CLIP_MEASURE") != null || System.getenv(RecordedServerStopTest.ENVIRONMENT) != null) {
             return;
         }
         String expected = System.getenv("EXPECTED_RECORDING_VIEW");

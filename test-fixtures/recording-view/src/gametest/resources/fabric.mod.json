@@ -5,6 +5,6 @@
   "environment": "client",
   "mixins": ["recording-view.mixins.json"],
   "entrypoints": {
-    "fabric-client-gametest": ["io.github.brainage04.fixture.RecordingViewTest", "io.github.brainage04.fixture.ClipMeasureTest"]
+    "fabric-client-gametest": ["io.github.brainage04.fixture.RecordingViewTest", "io.github.brainage04.fixture.RecordedServerStopTest", "io.github.brainage04.fixture.ClipMeasureTest"]
   }
 }
