@@ -29,6 +29,9 @@ class MessageRulesTest {
             chat       | [MapTool] Selected minecraft:11                           | RAW_ID
             chat       | [MapTool] Selected songs:11_remix                         | RAW_ID
             chat       | [MapTool] Selected songs:11                               | RAW_ID
+            chat       | [MapTool] Selected minecraft:1234                         | RAW_ID
+            chat       | [MapTool] Selected c:11                                   | RAW_ID
+            chat       | [MapTool] Joined mc.example.com:25565                     |
             chat       | [MapTool] Marked x:12 z:-4                                |
             chat       | [MapTool] Joined localhost:25565, see https://example.com |
             chat       | [MapTool] gap: 4                                          | SETTING_KEY

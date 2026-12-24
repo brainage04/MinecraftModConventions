@@ -1050,7 +1050,7 @@ Every GameTest run, on both loaders, on servers and in clients, collects the cha
 | `LABEL_MISSING` | a chat message that does not start with `[<mod_name>]`, unless an earlier line of the same answer, or of lines that reach the player at once, does. Titles and the action bar need no label |
 | `LABEL_REPEATED` | a second label in one message or in one command's answer, or the mod's name right after the label |
 
-A message counts as the mod's own when a class of its `main` or `client` source set is on the call stack. The game's own translated messages are skipped with their arguments, unless the translation is only a frame such as `[%s] %s`, and `SETTING_KEY` skips the words of a command that the text tells the player to type.
+A message counts as the mod's own when a class of its `main` or `client` source set is on the call stack. The game's own translated messages are skipped with their arguments, unless the translation is only a frame such as `[%s] %s`. The echo of a reply to the other operators is skipped too, and `SETTING_KEY` skips the words of a command that the text tells the player to type.
 
 An exception is a line in the mod's `gradle/message-exceptions.txt`, with a reason:
 
