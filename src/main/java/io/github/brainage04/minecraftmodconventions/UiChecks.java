@@ -196,8 +196,6 @@ public final class UiChecks {
                 addHud(context, screen.name, view.toString(), context.computeOnClient(client ->
                         UiRules.overHud(read(client, screen), UiLayout.ofHuds(client, huds).shownNow(client))), report);
             }
-            UiDump.write(modId, screen.name, view.toString(), "skipped", read(context, screen));
-            UiDump.write(modId, screen.name, view.toString(), "game", context.computeOnClient(client -> UiLayout.ofHuds(client, huds).withGameHud(client)));
             report.skip(screen.name, skipped);
             return;
         }
@@ -207,12 +205,6 @@ public final class UiChecks {
         }
         context.waitTicks(SETTLE_TICKS);
         UiLayout layout = read(context, screen);
-        UiDump.write(modId, screen.name, view.toString(), "", layout);
-        for (AbstractWidget widget : context.computeOnClient(client -> UiLayout.widgets(client.gui.screen()))) {
-            UiDump.write(modId, screen.name, view.toString(), "hover " + widget.getMessage().getString(), context.computeOnClient(client ->
-                    UiLayout.of(client, client.gui.screen(), screen.added, widget.getX() + widget.getWidth() / 2, widget.getY() + widget.getHeight() / 2)));
-        }
-        UiDump.write(modId, screen.name, view.toString(), "game", context.computeOnClient(client -> UiLayout.ofHuds(client, huds).withGameHud(client)));
         report.saw(screen.name, layout.groups().stream().mapToLong(group -> group.widgets().size()).sum(), layout.texts().size());
         report.add(context, screen.name, view.toString(), UiRules.judge(layout));
         report.add(context, screen.name, view.toString(), context.computeOnClient(client -> hovered(client, screen)));
@@ -302,13 +294,11 @@ public final class UiChecks {
         List<UiLayout> seen = new ArrayList<>();
         UiLayout usual = judgeHuds(context, view, view.toString(), report);
         seen.add(usual);
-        dump(context, view, "");
         for (HudState state : hudStates) {
             String seenIn = view + " with " + state.name;
             state.begin.accept(context);
             context.waitTicks(STATE_TICKS);
             UiLayout during = judgeHuds(context, view, seenIn, report);
-            dump(context, view, state.name);
             addHud(context, "HUD", seenIn, UiHudRules.moves(usual, during), report);
             state.end.accept(context);
             context.waitTicks(STATE_TICKS);
@@ -317,7 +307,6 @@ public final class UiChecks {
             step.accept(context);
             context.waitTicks(SETTLE_TICKS);
             UiLayout after = judgeHuds(context, view, view.toString(), report);
-            dump(context, view, "numbers " + seen.size());
             for (String name : huds.keySet()) {
                 context.<List<Finding>, RuntimeException>computeOnClient(client -> seen.stream()
                                 .map(before -> numbersMoved(client, name, before.onlyHud(name), after.onlyHud(name)))
@@ -326,10 +315,6 @@ public final class UiChecks {
             }
             seen.add(after);
         }
-    }
-
-    private void dump(ClientGameTestContext context, View view, String state) {
-        UiDump.write(modId, "HUD", view.toString(), state, context.computeOnClient(client -> UiLayout.ofHuds(client, huds).withGameHud(client)));
     }
 
     private UiLayout judgeHuds(ClientGameTestContext context, View view, String seenIn, UiReport report) {
