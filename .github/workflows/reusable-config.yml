@@ -1,0 +1,87 @@
+name: reusable CI settings
+
+on:
+  workflow_call:
+    outputs:
+      settings:
+        description: JSON object with the settings, for the settings input of the other workflows
+        value: ${{ jobs.config.outputs.settings }}
+      run_gametests:
+        description: false when only documents changed since a commit that passed, otherwise true
+        value: ${{ jobs.config.outputs.run_gametests }}
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  config:
+    runs-on: ${{ fromJSON(vars.CI_CONFIG_RUNNER || '"ubuntu-24.04"') }}
+    # On a self-hosted runner this also covers the wait for capacity in a job-started hook.
+    timeout-minutes: ${{ vars.CI_CONFIG_RUNNER && 360 || 5 }}
+    outputs:
+      settings: ${{ steps.props.outputs.settings }}
+      run_gametests: ${{ steps.gametests.outputs.run }}
+    steps:
+      - name: checkout repository
+        uses: actions/checkout@v5
+
+      - name: read CI settings from gradle.properties
+        id: props
+        shell: bash
+        run: |
+          # Every per-mod CI input lives in gradle.properties, so the caller workflows are identical in every mod.
+          get() { sed -n -E "s/^$1[[:space:]]*=[[:space:]]*//p" gradle.properties | tail -n 1 | tr -d '\r' | sed -E 's/[[:space:]]+$//'; }
+          flag() {
+            local value
+            value="$(get "$1")"
+            value="${value:-$2}"
+            if [ "${value}" != true ] && [ "${value}" != false ]; then
+              echo "gradle.properties: $1 must be true or false, not '${value}'" >&2
+              exit 1
+            fi
+            printf '%s' "${value}"
+          }
+          runner="$(get ci_runner)"
+          runner="${runner:-\"ubuntu-24.04\"}"
+          if ! printf '%s' "${runner}" | jq -e '(type == "string" and test("[^[:space:]]")) or (type == "array" and length > 0 and all(type == "string" and test("[^[:space:]]")))' > /dev/null; then
+            echo "gradle.properties: ci_runner must be a non-empty JSON string such as \"ubuntu-24.04\" or an array of strings such as [\"self-hosted\",\"minecraft\"], not '${runner}'" >&2
+            exit 1
+          fi
+          prepare_baritone="$(flag ci_prepare_baritone false)"
+          build_task="$(get ci_build_task)"
+          jq -cn \
+            --argjson runner "${runner}" \
+            --argjson is_template "$([ "${GITHUB_REPOSITORY}" = brainage04/ModernMinecraftModTemplate ] && echo true || echo false)" \
+            --arg build_task "${build_task:-build}" \
+            --argjson prepare_baritone "${prepare_baritone}" \
+            --arg prepare_siblings "$(get ci_prepare_siblings)" \
+            --arg client_gametest_profile "$(get ci_client_gametest_profile)" \
+            '$ARGS.named | "settings=\(tojson)"' -r >> "${GITHUB_OUTPUT}"
+
+      - name: decide whether the GameTests run
+        id: gametests
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          # They are left out only when it is proven that nothing changed since a commit whose own run passed, except
+          # docs/ and the Markdown files at the root. A comparison lists at most 300 files. A PR always runs them, since it
+          # tests a merge with the target branch that no earlier run has seen.
+          api() { curl -sSf -H "Authorization: Bearer ${GH_TOKEN}" "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/$1"; }
+          only_documents() {
+            api "compare/${BASE}...${GITHUB_SHA}" | jq -e '.status == "ahead" and (.files | length > 0 and length < 300
+              and all(.[]; [.filename, .previous_filename // empty] | all(.[]; test("^docs/|^[^/]+\\.md$"))))' > /dev/null
+          }
+          base_passed() {
+            local workflow="${GITHUB_WORKFLOW_REF%@*}"
+            api "actions/workflows/${workflow##*/}/runs?head_sha=${BASE}&status=success&event=push" |
+              jq -e '.total_count > 0' > /dev/null
+          }
+          run=true
+          if [ -n "${BASE}" ] && [ -n "${BASE//0/}" ] && only_documents && base_passed; then
+            run=false
+            echo "Only documents changed since ${BASE}, which passed: the GameTests do not run again."
+          fi
+          echo "run=${run}" >> "${GITHUB_OUTPUT}"

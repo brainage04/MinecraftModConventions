@@ -6,6 +6,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 **3.12.0 records films up to four times as fast and gives every scene a second of room.** On a graphics card a recording runs as fast as the game can draw it, and the video encoder of the card compresses it once ([Speed](#client-gametest-recording)). The server does not autosave while it films, and the encoder gets as long as the film lasts to finish. Each scene holds one second before its first input and after its last. The debug panel at the top left shows the mod, the loader and the Minecraft version in three rows, and the video file carries the same text. The stopwatch sits at the top centre and the caption at the top right. A whole keyboard and the mouse buttons show every key the game receives. Film rules R20 and R21 fail a change that the picture does not explain and an item that a scene lays down and picks up again. Film rule R19 allows the first frame of a movement, which still shows the old position. A recording runs on an NVIDIA card or fails with the reason: the recorder no longer has a virtual display or a CPU encoder, and film rule R23 fails a take without a card. Client GameTests can run at up to 100 ticks per second, and the GameTest servers no longer wait for the disk. The workflow check fails a call to a shared workflow with an input or secret that it does not have.
 
+CI runs each GameTest suite once. `reusable-config.yml` reads a mod's settings for all jobs, and a commit that changes only documents runs no GameTests when the commit before it passed ([Workflows](#workflows)). `reusable-mod-build.yml`, `reusable-client-gametests.yml` and `reusable-production-gametests.yml` require its `settings` output, so a mod with its own `build.yml` adds the config job.
+
 To move a mod to 3.12.0, set `realPace` in the `clientGameTestRecorder` block if the mod or its film reads the real clock. `recordClientGameTest` names the calls. Record on a machine with an NVIDIA card, and remove a blank `GTR_RECORDING_DISPLAY`, `GTR_RECORDING_VIDEO_ENCODER` and `GTR_RECORDING_XVFB_DISPLAY`.
 
 **3.11.0 moves every mod in one sweep and checks more of a film.** [`scripts/mod_sweep.py`](#move-every-mod-to-a-new-version) brings every mod to a version. The release workflow stops while a mod is behind, and a film or gallery needs the newest version. `SETTING_NAME` fails a build when a config key or game rule has no English name. The film checks cover setting names, command replies, advancement messages and scenes that wait before or after the action. Gallery pictures hide the edge of the loaded chunks, and a player who shoots has to look along the arrow.
@@ -1106,8 +1108,8 @@ modPublishing {
 
 Consumer workflows call these and only supply triggers, profiles, artifact patterns and project IDs:
 
-- `reusable-mod-build.yml` – `build` (`gradle_task` overrides it; a multi-loader mod that also calls `reusable-production-gametests.yml` passes `build -x :fabric:runGameTest`, since Loom's `check` runs that suite and `runAllGameTests` runs it again)
-- `reusable-client-gametests.yml` – Fabric client GameTests and recordings (`:fabric:runProductionClientGameTest`, `:fabric:recordClientGameTest`)
+- `reusable-mod-build.yml` – `build` (`ci_build_task` in `gradle.properties` overrides it). A mod that also calls `reusable-production-gametests.yml` passes `skip_fabric_gametests: true`, since `runAllGameTests` runs the suite that Loom adds to `check`
+- `reusable-client-gametests.yml` – Fabric client GameTests (`:fabric:runProductionClientGameTest`). Films are not recorded on GitHub, whose machines have no graphics card
 - `reusable-production-gametests.yml` – `runAllGameTests`, every development and production GameTest run, including integration GameTest suites, which fetch and build their extra mods in Gradle (`gradle_task` overrides it)
   A consumer with its own exact-coverage sharding runner may set `test_runner: tools/run_production_shards.py`.
   The workflow invokes that repository-local Python script with `build/test-lanes/ci` followed by
@@ -1116,16 +1118,29 @@ Consumer workflows call these and only supply triggers, profiles, artifact patte
 - `reusable-neoforge-gametests.yml` – `:neoforge:runProductionServerGameTest` alone (`gradle_task` overrides it, for example with `:neoforge:runGameTest`)
 - `reusable-multiloader-release.yml` – GitHub, Modrinth and CurseForge release of both loader JARs
 
-Every reusable workflow takes a `runner` input, a JSON `runs-on` value defaulting to `"ubuntu-24.04"`; private mods pass their self-hosted runner labels:
+`reusable-config.yml` reads the `ci_*` keys of `gradle.properties` once per run and returns them as `settings`, which the build and the two GameTest workflows require. It also returns `run_gametests`. This is `false` when a push changes only `docs/` or Markdown files at the root and the `build` run of the push before it passed. The caller grants `actions: read`, which that check needs:
 
 ```yaml
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  config:
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v3.12.0
+
+  build:
+    needs: config
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v3.12.0
     with:
-      runner: '["self-hosted","minecraft"]'
+      settings: ${{ needs.config.outputs.settings }}
 ```
 
-The client and production GameTest workflows set `SDL_VIDEO_FORCE_EGL=1` for the steps that start a client. Minecraft 26.3 asks SDL3 for an sRGB-capable OpenGL framebuffer, and Ubuntu 24.04's Xvfb (21.1.12) offers no sRGB-capable GLX visual, so through GLX the client fails with "Couldn't find matching GLX visual" before any test runs; through EGL it finds one. This holds on self-hosted runners built from Ubuntu 24.04 too, so the workflows force EGL on every runner, and every runner needs EGL installed: `libegl1` and `libegl-mesa0`. The client workflow's package step installs them with the rest of its packages through `sudo apt-get`. The production workflow installs them through `sudo apt-get` only when `libEGL.so.1` or `libEGL_mesa.so.0` is missing, so a self-hosted runner without sudo or apt runs it as long as its image has both.
+The config job runs before `ci_runner` is known, so it runs on `ubuntu-24.04`. A repo with its own runner names it in its Actions variable `CI_CONFIG_RUNNER`, in the same JSON form.
 
-The forced EGL path is meant for the Xvfb display the workflows record and test on. A CI recording on a card display is not supported: the recorder's client would inherit `SDL_VIDEO_FORCE_EGL=1` and `LIBGL_ALWAYS_SOFTWARE=1` from the workflow step and render in software through EGL instead of on the card through its GLX.
+`runAllGameTests` includes the client run of `reusable-client-gametests.yml`. When that job runs the suite in the same workflow run, the production job passes `gradle_task: runAllGameTests -x :fabric:runProductionClientGameTest`, and the client job names the same task in its own `gradle_task`. When it is switched off, the production job keeps the plain `runAllGameTests`. The template's `build.yml` picks between the two.
+
+The client and production GameTest workflows set `SDL_VIDEO_FORCE_EGL=1` for the steps that start a client. Minecraft 26.3 asks SDL3 for an sRGB-capable OpenGL framebuffer, and Ubuntu 24.04's Xvfb (21.1.12) offers no sRGB-capable GLX visual, so through GLX the client fails with "Couldn't find matching GLX visual" before any test runs. Through EGL it finds one. This holds on self-hosted runners built from Ubuntu 24.04 too, so the workflows force EGL on every runner, and every runner needs EGL installed: `libegl1` and `libegl-mesa0`. The client workflow's package step installs them with the rest of its packages through `sudo apt-get`. The production workflow installs them through `sudo apt-get` only when `libEGL.so.1` or `libEGL_mesa.so.0` is missing, so a self-hosted runner without sudo or apt runs it as long as its image has both.
 
 The build and GameTest workflows take `timeout_minutes`, the time limit of each step that runs Gradle (default 20, client GameTests 40); a mod whose `runAllGameTests` takes longer passes its own. The jobs themselves may take 360 minutes, so a self-hosted runner can hold a job until it has capacity (for example in a job-started hook) without eating into the steps' limits. None of them passes `--refresh-dependencies`: it made every job re-check every dependency against the remote repositories, and a network hiccup failed the build.
 

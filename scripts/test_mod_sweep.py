@@ -12,7 +12,7 @@ from unittest.mock import patch
 import mod_sweep
 
 BASELINE = mod_sweep.load_json(mod_sweep.DEFAULT_MANIFEST)["baseline"]
-PIN = "jobs:\n  build:\n    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v{}\n"
+PIN = "jobs:\n  build:\n    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v{}\n"
 
 
 def git(folder: Path, *arguments: str) -> str:
