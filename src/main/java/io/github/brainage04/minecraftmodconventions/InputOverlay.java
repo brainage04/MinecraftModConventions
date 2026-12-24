@@ -330,7 +330,7 @@ public final class InputOverlay {
     }
 
     static boolean showCursor() {
-        return STATE.showCursor();
+        return ClientGameTestRecordingSession.isEnabled() && STATE.showCursor();
     }
 
     /**
