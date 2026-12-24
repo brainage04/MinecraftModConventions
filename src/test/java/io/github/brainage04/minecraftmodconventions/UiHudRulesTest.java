@@ -42,6 +42,11 @@ class UiHudRulesTest {
             return this;
         }
 
+        Drawing icon(String hud, int x, int y) {
+            layout.shapes().add(new Shape(new Box(x, y, 16, 16), 0, 0, 0, false, false, hud));
+            return this;
+        }
+
         Drawing line(String hud, int x, int y, String line) {
             return line(hud, x, y, line, WHITE, 1);
         }
@@ -153,6 +158,10 @@ class UiHudRulesTest {
                         drawing().box("Key", 4, 4, 31, 17, HALF_DARK).line("Key", 5, 8, "Shift"),
                         "\"Shift\" in Key has 1 at the side and needs at least 4",
                         drawing().box("Key", 4, 4, 37, 17, HALF_DARK).line("Key", 8, 8, "Shift")),
+                arguments("a number that touches its icon",
+                        drawing().box("Armour", 4, 4, 60, 40, HALF_DARK).icon("Armour", 10, 10).line("Armour", 10, 26, "105"),
+                        "\"105\" in Armour is 0 away from the shape beside it, and needs 2",
+                        drawing().box("Armour", 4, 4, 60, 40, HALF_DARK).icon("Armour", 10, 10).line("Armour", 10, 28, "105")),
                 arguments("white text on snow",
                         drawing().line("Date", 4, 4, "18:07"),
                         "Date has no outline, and white text on snow has a contrast of 1.0 there: it needs 3.0, which takes a darker backdrop",
@@ -195,5 +204,18 @@ class UiHudRulesTest {
         assertEquals(List.of("Date moved by 0,26, and nothing is in the way at the old place"),
                 UiHudRules.moves(before.layout, hidden.layout).stream().map(UiRules.Finding::message).toList());
         assertEquals(List.of(), UiHudRules.moves(before.layout, inTheWay.layout));
+    }
+
+    @Test
+    void namesWhatLeftItsNeighbour() {
+        Drawing before = drawing().element("Date", 300, 4, "18:07").element("Keys", 337, 4, "W S").element("Food", 337, 21, "F D");
+        Drawing bar = drawing().box(UiLayout.GAME, 337, 3, 30, 20, WHITE);
+        Drawing lower = drawing().element("Date", 200, 4, "18:07").element("Keys", 237, 30, "W S").element("Food", 237, 47, "F D");
+        Drawing aside = drawing().element("Date", 200, 4, "18:07").element("Keys", 237, 4, "W S").element("Food", 337, 24, "F D");
+        bar.layout.shapes().forEach(shape -> List.of(lower, aside).forEach(drawing -> drawing.layout.shapes().add(shape)));
+        assertEquals(List.of("Keys is 26 lower than Date, and the two stood level before"),
+                UiHudRules.moves(before.layout, lower.layout).stream().map(UiRules.Finding::message).toList());
+        assertEquals(List.of("Keys is 100 beside the edge of Food, and the two stood above each other before"),
+                UiHudRules.moves(before.layout, aside.layout).stream().map(UiRules.Finding::message).toList());
     }
 }

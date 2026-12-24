@@ -8,6 +8,7 @@ import io.github.brainage04.minecraftmodconventions.UiRules.Finding;
 import io.github.brainage04.minecraftmodconventions.UiRules.Rule;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -443,6 +444,9 @@ final class UiHudRules {
             }
         }
         for (Neighbours pair : neighbours) {
+            if (!pair.isOneStack(layout)) {
+                continue;
+            }
             Box one = pair.first().box();
             Box other = pair.second().box();
             boolean isRight = one.x() >= layout.width() / 2;
@@ -508,61 +512,92 @@ final class UiHudRules {
         return Math.max(-one.sharedWidth(other), -one.sharedHeight(other));
     }
 
-    /** What moved from {@code before} to {@code after} although its old place, or one on the way there, is free. */
+    /** What moved from {@code before} to {@code after} although its old place is free, or away from its neighbours. */
     static List<Finding> moves(UiLayout before, UiLayout after) {
         List<Finding> findings = new ArrayList<>();
-        Map<String, Element> old = new LinkedHashMap<>();
-        elements(before).forEach(element -> old.put(element.name(), element));
-        List<Element> now = elements(after);
-        columns(old, now, after, findings);
+        Map<String, Element> now = new LinkedHashMap<>();
+        elements(after).forEach(element -> now.put(element.name(), element));
         List<Box> pieces = pieces(after);
-        Map<String, List<Element>> groups = new LinkedHashMap<>();
-        for (Element element : now) {
-            Element from = old.get(element.name());
-            if (from != null && from.box().width() == element.box().width() && from.box().height() == element.box().height()
-                    && (from.box().x() != element.box().x() || from.box().y() != element.box().y())) {
-                groups.computeIfAbsent((element.box().x() - from.box().x()) + "," + (element.box().y() - from.box().y()), _ -> new ArrayList<>()).add(element);
-            }
-        }
-        for (List<Element> group : groups.values()) {
-            Box to = group.getFirst().box();
-            Box from = old.get(group.getFirst().name()).box();
-            int across = to.x() - from.x();
-            int down = to.y() - from.y();
-            int margin = margin(before);
-            boolean free = isFree(group, now, pieces, -across, -down, margin)
-                    || across != 0 && down != 0 && (isFree(group, now, pieces, -across, 0, margin) || isFree(group, now, pieces, 0, -down, margin));
-            if (free) {
-                String names = String.join(", ", group.stream().map(Element::name).toList());
+        int margin = margin(before);
+        for (List<Element> stack : stacks(elements(before))) {
+            List<Element> moved = stack.stream().filter(old -> now.containsKey(old.name())
+                    && (now.get(old.name()).box().x() != old.box().x() || now.get(old.name()).box().y() != old.box().y())).toList();
+            // An element that comes, goes or changes its size moves the others of its stack.
+            boolean sameSizes = stack.stream().allMatch(old -> now.containsKey(old.name())
+                    && now.get(old.name()).box().width() == old.box().width() && now.get(old.name()).box().height() == old.box().height());
+            if (!moved.isEmpty() && sameSizes && moved.stream().allMatch(old -> isFree(old.box(), stack, now.values(), pieces, margin))) {
+                String names = String.join(", ", moved.stream().map(Element::name).toList());
+                Box from = moved.getFirst().box();
+                Box to = now.get(moved.getFirst().name()).box();
                 findings.add(new Finding(Rule.PLACES, "moved " + names, "%s moved by %d,%d, and nothing is in the way at the old place"
-                        .formatted(names, across, down), List.of(from, to)));
+                        .formatted(names, to.x() - from.x(), to.y() - from.y()), List.of(from, to)));
             }
         }
+        neighbours(elements(before), now, pieces, before, findings);
         return findings;
     }
 
-    /** Elements that stand above each other and share their outer edge stay together. */
-    private static void columns(Map<String, Element> old, List<Element> now, UiLayout layout, List<Finding> findings) {
-        for (Element moved : now) {
-            for (Element stayed : now) {
-                Element from = old.get(moved.name());
-                Element other = old.get(stayed.name());
-                if (from == null || other == null || from == other) {
+    /** Elements that touch, or nearly do, move together. */
+    private static List<List<Element>> stacks(List<Element> elements) {
+        List<List<Element>> stacks = new ArrayList<>();
+        for (Element element : elements) {
+            List<Element> joined = new ArrayList<>(List.of(element));
+            stacks.removeIf(stack -> {
+                boolean joins = stack.stream().anyMatch(other -> distance(other.box(), element.box()) < UiRules.SECTION_GAP);
+                if (joins) {
+                    joined.addAll(stack);
+                }
+                return joins;
+            });
+            stacks.add(joined);
+        }
+        return stacks;
+    }
+
+    private static boolean isFree(Box place, List<Element> stack, Collection<Element> now, List<Box> pieces, int margin) {
+        return pieces.stream().allMatch(piece -> distance(place, piece) >= margin)
+                && now.stream().filter(other -> stack.stream().noneMatch(member -> member.name().equals(other.name())))
+                        .allMatch(other -> distance(place, other.box()) >= 0);
+    }
+
+    /** Elements above each other keep their shared outer edge, and elements beside each other stay level where they have room. */
+    private static void neighbours(List<Element> old, Map<String, Element> now, List<Box> pieces, UiLayout layout, List<Finding> findings) {
+        for (Element from : old) {
+            Element moved = now.get(from.name());
+            for (Element other : old) {
+                Element stayed = now.get(other.name());
+                if (from == other || moved == null || stayed == null || distance(from.box(), other.box()) < 0
+                        || distance(from.box(), other.box()) >= UiRules.SECTION_GAP) {
                     continue;
                 }
                 boolean isRight = from.box().x() >= layout.width() / 2;
-                int gap = -from.box().sharedHeight(other.box());
-                boolean stood = from.box().sharedWidth(other.box()) > 0 && gap >= 0 && gap < UiRules.SECTION_GAP
-                        && Math.abs(edge(from, isRight) - edge(other, isRight)) <= from.tolerance();
-                if (stood && Math.abs(edge(stayed, isRight) - edge(other, isRight)) <= ROUNDING
-                        && Math.abs(edge(moved, isRight) - edge(from, isRight)) > UiRules.SECTION_GAP) {
-                    findings.add(new Finding(Rule.PLACES, "column " + moved.name(), "%s moved aside by %d, and %s stayed where the two stood above each other"
-                            .formatted(moved.name(), Math.abs(edge(moved, isRight) - edge(from, isRight)), stayed.name()),
+                boolean isAbove = from.box().sharedWidth(other.box()) > 0;
+                int before = isAbove ? edge(from, isRight) - edge(other, isRight) : from.box().y() - other.box().y();
+                int after = isAbove ? edge(moved, isRight) - edge(stayed, isRight) : moved.box().y() - stayed.box().y();
+                boolean hasLeft = isAbove ? Math.abs(edge(moved, isRight) - edge(from, isRight)) > UiRules.SECTION_GAP
+                        : after > 0 && !keepsLevel(from, old, now) && isFree(new Box(moved.box().x(), stayed.box().y() + before, moved.box().width(), moved.box().height()),
+                                List.of(from), now.values(), pieces, spaceAround(stayed, pieces, margin(layout)));
+                if (Math.abs(before) <= 2 * ROUNDING && Math.abs(after) > 2 * ROUNDING && hasLeft) {
+                    findings.add(new Finding(Rule.PLACES, "left " + moved.name() + " and " + stayed.name(),
+                            "%s is %d %s %s, and the two stood %s before".formatted(moved.name(), Math.abs(after),
+                                    isAbove ? "beside the edge of" : "lower than", stayed.name(), isAbove ? "above each other" : "level"),
                             List.of(moved.box(), stayed.box())));
-                    break;
                 }
             }
         }
+    }
+
+    /** Whether the element still stands level with one that it was level with, which it then follows. */
+    private static boolean keepsLevel(Element from, List<Element> old, Map<String, Element> now) {
+        Element moved = now.get(from.name());
+        return old.stream().filter(other -> other != from && now.containsKey(other.name()) && from.box().sharedWidth(other.box()) <= 0
+                        && distance(from.box(), other.box()) < UiRules.SECTION_GAP && Math.abs(from.box().y() - other.box().y()) <= 2 * ROUNDING)
+                .anyMatch(other -> Math.abs(moved.box().y() - now.get(other.name()).box().y()) <= 2 * ROUNDING);
+    }
+
+    /** The space that an element keeps from the game's own HUD, up to {@code most}. */
+    private static int spaceAround(Element element, List<Box> pieces, int most) {
+        return Math.clamp(pieces.stream().mapToInt(piece -> distance(element.box(), piece)).min().orElse(most), 0, most);
     }
 
     private static int edge(Element element, boolean isRight) {
@@ -571,14 +606,6 @@ final class UiHudRules {
 
     private static int margin(UiLayout layout) {
         return elements(layout).stream().mapToInt(element -> Math.min(element.box().x(), element.box().y())).filter(distance -> distance >= 0).min().orElse(0);
-    }
-
-    private static boolean isFree(List<Element> group, List<Element> all, List<Box> pieces, int across, int down, int margin) {
-        return group.stream().allMatch(element -> {
-            Box box = new Box(element.box().x() + across, element.box().y() + down, element.box().width(), element.box().height());
-            return pieces.stream().allMatch(piece -> distance(box, piece) >= margin)
-                    && all.stream().filter(other -> !group.contains(other)).allMatch(other -> distance(box, other.box()) >= 0);
-        });
     }
 
     private static Finding finding(Rule rule, Element element, String kind, String message, Line... lines) {
