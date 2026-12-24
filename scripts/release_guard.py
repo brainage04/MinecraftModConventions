@@ -12,6 +12,7 @@ Exits 1 and names every mod that is behind.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
@@ -19,10 +20,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+from conventions_check import WORKFLOW_CALL, WORKFLOWS
 from github_fleet import GitHubError, github, mod_versions
 from mod_fleet import DEFAULT_MANIFEST, load_json
 
 REPOSITORY = "brainage04/MinecraftModConventions"
+TEMPLATE = "brainage04/ModernMinecraftModTemplate"
+TEMPLATE_REF = Path(__file__).with_name("conventions-template-ref")
 EXCEPTION = re.compile(r"^Fleet-exception:[ \t]*(\S.*)$", re.M)
 TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 
@@ -46,6 +50,18 @@ def tag_text(tag: str) -> str:
     if target["type"] != "tag":
         return ""
     return json.loads(github("api", f"repos/{REPOSITORY}/git/tags/{target['sha']}"))["message"]
+
+
+def template_problem(tag: str) -> str | None:
+    """conventions_check.py compares a mod's workflows byte for byte with this template commit, so it has to pin the tag."""
+    commit = TEMPLATE_REF.read_text(encoding="utf-8").strip()
+    pins = set()
+    for workflow in WORKFLOWS:
+        content = json.loads(github("api", f"repos/{TEMPLATE}/contents/{workflow}?ref={commit}"))["content"]
+        pins |= {call[2] for call in WORKFLOW_CALL.finditer(base64.b64decode(content).decode())}
+    if pins == {tag}:
+        return None
+    return f"{TEMPLATE_REF.name} names template commit {commit[:8]}, whose workflows pin {', '.join(sorted(map(str, pins)))}, not {tag}"
 
 
 def allowed(tag: str, text: str, skipped: dict[str, str], public_only: bool) -> bool:
@@ -84,6 +100,9 @@ def main(arguments: list[str]) -> int:
     if bool(args.commit) != bool(args.notes):
         parser.error("--commit and --notes belong together")
     try:
+        if problem := template_problem(args.tag):
+            print(problem, file=sys.stderr)
+            return 1
         if not args.commit:
             print("This checks the public mods. The private ones are checked before the tag is made.")
             return 0 if allowed(args.tag, tag_text(args.tag), {}, True) else 1

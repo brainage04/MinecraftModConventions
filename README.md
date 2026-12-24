@@ -4,6 +4,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
+**3.12.2 lets mods move on GitHub.** 3.12.1 names a template whose workflows pin 3.12.0, so `check conventions` fails for a mod that pins 3.12.1. `scripts/release_guard.py` now stops a release whose template pins another version.
+
 **3.12.1 shows subtitles in every film.** The [film profile](#film-profile) switches the game's subtitles on, and a film draws them above its keyboard. A film that shows no sound names on purpose opts out with `allowSettingForTake(context, "showSubtitles", reason)`. 3.12.0 was never published, so 3.12.1 follows 3.11.0.
 
 **3.12.1 records films up to four times as fast and gives every scene a second of room.** On a graphics card a recording runs as fast as the game can draw it, and the video encoder of the card compresses it once ([Speed](#client-gametest-recording)). The server does not autosave while it films, and the encoder gets as long as the film lasts to finish. Each scene holds one second before its first input and after its last. The debug panel at the top left shows the mod, the loader and the Minecraft version in three rows, and the video file carries the same text. The stopwatch sits at the top centre and the caption at the top right. A whole keyboard and the mouse buttons show every key the game receives. Film rules R20 and R21 fail a change that the picture does not explain and an item that a scene lays down and picks up again. Film rule R19 allows the first frame of a movement, which still shows the old position. A recording runs on an NVIDIA card or fails with the reason: the recorder no longer has a virtual display or a CPU encoder, and film rule R23 fails a take without a card. Client GameTests can run at up to 100 ticks per second, and the GameTest servers no longer wait for the disk. The workflow check fails a call to a shared workflow with an input or secret that it does not have.
@@ -1131,11 +1133,11 @@ permissions:
 
 jobs:
   config:
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v3.12.1
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v3.12.2
 
   build:
     needs: config
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v3.12.1
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v3.12.2
     with:
       settings: ${{ needs.config.outputs.settings }}
 ```

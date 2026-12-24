@@ -1073,6 +1073,11 @@ class CurseForgeClient:
             }
         )
 
+    def has_files(self, project_id: int) -> bool:
+        filters = json.dumps({"projectId": project_id})
+        query = urllib.parse.urlencode({"filter": filters, "range": "[0,0]", "sort": '["id","DESC"]'})
+        return bool(_expect_list(self._get(f"/_api/project-files?{query}"), "/_api/project-files"))
+
     def category_names(self) -> dict[int, str]:
         path = f"/_api/projects/{CLASS_ID}/categories"
         value = _expect_object(self._get(path), path, ("categories",))
@@ -1144,16 +1149,15 @@ def fetch_public_bytes(url: str) -> bytes:
         raise SyncError(f"Could not download {url}: {exc}") from exc
 
 
-def render_description(client: CurseForgeClient, desired: DesiredProject) -> None:
-    """A save escapes every < in Markdown, so `/home <name>` would show as `/home &lt;name&gt;`. A README with one is sent
-    as the HTML that CurseForge's own preview makes of it. CurseForge does not render <details>: its summary becomes a
-    heading."""
-    if "<" not in desired.description:
-        return
-    markdown = re.sub(r"<details>\s*<summary>(.*?)</summary>", r"### \1", desired.description, flags=re.DOTALL)
+def render_description(client: CurseForgeClient, markdown: str) -> tuple[str, int]:
+    """The text and type to save. A save escapes every < in Markdown, so `/home <name>` would show as
+    `/home &lt;name&gt;`. A README with one is sent as the HTML that CurseForge's own preview makes of it. CurseForge does
+    not render <details>: its summary becomes a heading."""
+    if "<" not in markdown:
+        return markdown, MARKDOWN_DESCRIPTION_TYPE
+    markdown = re.sub(r"<details>\s*<summary>(.*?)</summary>", r"### \1", markdown, flags=re.DOTALL)
     markdown = markdown.replace("</details>\n", "")
-    desired.description = client.preview_html(markdown)
-    desired.description_type = HTML_DESCRIPTION_TYPE
+    return client.preview_html(markdown), HTML_DESCRIPTION_TYPE
 
 
 def load_page(client: CurseForgeClient, project_id: int, desired: DesiredProject) -> tuple[LiveProject, list[DiffRow]]:
@@ -1227,6 +1231,16 @@ def _changed_outside_save(before: LiveProject, live: LiveProject, sent: dict[str
     ]
 
 
+def save_faults(
+    before: LiveProject, live: LiveProject, sent: dict[str, Any], fields: set[str], retitled: set[int]
+) -> list[str]:
+    """What a read after a save shows wrong: a sent value that is missing, or another value that changed."""
+    wrong = _unsaved(sent, live, "icon" in fields) + _changed_outside_save(before, live, sent, retitled)
+    if "gallery" not in fields and len(live.gallery) != len(before.gallery):
+        wrong.append(f"gallery: has {len(live.gallery)} images, had {len(before.gallery)}")
+    return wrong
+
+
 def verify_saved(
     client: CurseForgeClient,
     before: LiveProject,
@@ -1240,9 +1254,7 @@ def verify_saved(
     deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
     while True:
         live, rows = load_page(client, project_id, desired)
-        wrong = _unsaved(sent, live, "icon" in fields) + _changed_outside_save(before, live, sent, retitled)
-        if "gallery" not in fields and len(live.gallery) != len(before.gallery):
-            wrong.append(f"gallery: has {len(live.gallery)} images, had {len(before.gallery)}")
+        wrong = save_faults(before, live, sent, fields, retitled)
         wrong += [f"{row.field}: {row.note}" for row in rows if row.field in fields & IMAGE_FIELDS and row.changed]
         if not wrong:
             return
@@ -1413,7 +1425,7 @@ def run(args: argparse.Namespace, client: CurseForgeClient, out: Any) -> None:
         args.repo, project_id=args.project_id, curseforge_config_path=args.curseforge_config
     )
     project_id = find_project_id(client.list_projects(), desired)
-    render_description(client, desired)
+    desired.description, desired.description_type = render_description(client, desired.description)
     if args.create:
         if project_id is not None:
             raise SyncError(f"CurseForge project {project_id} already exists for {desired.name}")

@@ -23,6 +23,7 @@ class ReleaseGuardTest(unittest.TestCase):
         self.public = {"First": "3.10.0", "Website": None}
         self.private = {"Hidden": "3.10.0"}
         self.text = "3.11.0"
+        self.template_pin = "v3.11.0"
         for module in (github_fleet, release_guard):
             replaced = patch.object(module, "github", self.github)
             replaced.start()
@@ -39,6 +40,9 @@ class ReleaseGuardTest(unittest.TestCase):
             return json.dumps({"message": self.text})
         if "matching-refs" in path:
             return json.dumps([{"ref": f"refs/tags/{tag}"} for tag in TAGS])
+        if path.startswith(f"repos/{release_guard.TEMPLATE}/"):
+            call = f"    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@{self.template_pin}\n"
+            return json.dumps({"content": base64.b64encode(call.encode()).decode()})
         version = (self.public | self.private)[path.split("/")[2]]
         if version is None:
             raise github_fleet.GitHubError("gh: Not Found (HTTP 404)")
@@ -71,6 +75,13 @@ class ReleaseGuardTest(unittest.TestCase):
             self.assertEqual(self.run_guard()[0], 1)
         with patch.dict("os.environ", {"GITHUB_RUN_ATTEMPT": "2"}):
             self.assertEqual(self.run_guard()[0], 0)
+
+    def test_a_template_that_pins_another_version_stops_the_release_whatever_the_notes_say(self) -> None:
+        self.template_pin = "v3.10.0"
+        self.text = "Fix\n\nFleet-exception: films crash\n"
+        code, output = self.run_guard()
+        self.assertEqual(code, 1)
+        self.assertIn("whose workflows pin v3.10.0, not v3.11.0", output)
 
     def test_an_empty_pin_is_behind(self) -> None:
         self.public["First"] = ""
