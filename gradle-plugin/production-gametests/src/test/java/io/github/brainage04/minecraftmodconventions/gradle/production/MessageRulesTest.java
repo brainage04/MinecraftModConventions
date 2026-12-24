@@ -21,11 +21,15 @@ class MessageRulesTest {
             chat       | [MapTool] Allowed: #c:ores/iron                           | RAW_ID
             chat       | [MapTool] block.minecraft.iron_ore is allowed             | RAW_ID
             chat       | [MapTool] Failed (minecraft:iron_ore)                     | RAW_ID
+            chat       | [MapTool] Gold Ore (minecraft:iron_ore)                   | RAW_ID
+            chat       | [MapTool] Use /maptool give when minecraft:stone appears  | RAW_ID
             chat       | [MapTool] Use /maptool give and minecraft:stone appears   | RAW_ID
             chat       | [MapTool] Joined localhost:25565, see https://example.com |
             chat       | [MapTool] gap: 4                                          | SETTING_KEY
             chat       | [MapTool] Gap: 4\\nhud: enabled                          | SETTING_KEY
             chat       | [MapTool] gap                                             | SETTING_KEY
+            chat       | [MapTool] Settings:\\ngap                               | SETTING_KEY
+            action bar | enabled                                                   |
             chat       | [MapTool] showDate: true                                  | SETTING_KEY
             chat       | [MapTool] The limit is maximumHomes                       | SETTING_KEY
             chat       | [MapTool] The value of never_arrived is 8                 | SETTING_KEY
@@ -35,7 +39,7 @@ class MessageRulesTest {
             chat       | [MapTool] all 1 map chunks received                       | PLURAL
             chat       | [MapTool] 11 entries, level 1 is next                     |
             chat       | [MapTool] Use /maptool to list 1 entries                  | PLURAL
-            chat       | [MapTool] 1 bonus, 1 status, 1 axis and 1 of 4 maps       |
+            chat       | [MapTool] 1 bonus, 1 status, 1 series and 1 of 4 maps     |
             chat       | [MapTool] 1 grass block                                   |
             chat       | HUD hidden.                                               | LABEL_MISSING
             action bar | HUD hidden.                                               |
@@ -59,12 +63,12 @@ class MessageRulesTest {
     }
 
     @Test
-    void skipsTheGamesOwnMessages() {
-        assertEquals(List.of(), rules(List.of("chat\t0\tcommands.time.set\tSet the time to 1")));
+    void readsTranslationsAsThePlayerDoes() {
         assertEquals(List.of("LABEL_MISSING"), rules(List.of("chat\t0\tmaptool.hidden\tHUD hidden.")));
         assertEquals(List.of("RAW_ID"), rules(List.of("chat\t0\tconfig.maptool.gone\t[MapTool] config.maptool.gone")));
-        // A server shows the key of a text that the player's client translates.
-        assertEquals(List.of("PLURAL"), rules(List.of("chat\t0\tconfig.maptool.one\tconfig.maptool.one")));
+        assertEquals(List.of("PLURAL"), rules(List.of("chat\t0\tmaptool.count\tmaptool.count\t1")));
+        assertEquals(List.of("RAW_ID"), rules(List.of("chat\t0\tmaptool.item\tmaptool.item\t4\tminecraft:stone")));
+        assertEquals(List.of("RAW_ID", "LABEL_MISSING"), rules(List.of("chat\t0\tmaptool.missing\tminecraft:stone")));
     }
 
     @Test
@@ -77,7 +81,8 @@ class MessageRulesTest {
     }
 
     private static List<String> rules(List<String> lines, String... exceptions) {
-        return new MessageRules("MapTool", Map.of("maptool.hidden", "HUD hidden.", "config.maptool.one", "[MapTool] 1 maps"), MessageRules.Allowed.parse(List.of(exceptions)))
+        return new MessageRules("MapTool", Map.of("maptool.hidden", "HUD hidden.", "maptool.count", "[MapTool] %s maps",
+                "maptool.item", "[MapTool] 100%% of %2$s", "config.maptool.gap", "Gap"), MessageRules.Allowed.parse(List.of(exceptions)))
                 .findings(lines.stream().map(MessageRules.Message::parse).toList()).stream()
                 .map(finding -> finding.substring(1, finding.indexOf(']'))).toList();
     }

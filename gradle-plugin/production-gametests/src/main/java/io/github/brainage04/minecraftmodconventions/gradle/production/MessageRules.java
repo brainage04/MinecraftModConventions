@@ -8,8 +8,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 final class MessageRules {
     private static final String WORD = "[a-z][A-Za-z0-9]*";
@@ -23,15 +26,19 @@ final class MessageRules {
                     + "\\.[a-z0-9_-]+\\.[a-z0-9_.-]+");
     private static final Pattern KEY_IN_TEXT = Pattern.compile(
             "(?<![\\w./:-])(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+|[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*)(?![\\w./:-]\\w)");
-    private static final Pattern KEY_AT_LINE_START = Pattern.compile("(?m)^" + WORD + "(?=: | = )|\\A" + WORD + "\\z");
-    /** A word in -us, -is or -ss, such as bonus, axis or class, is a singular. */
+    private static final Pattern KEY_AT_LINE_START = Pattern.compile("(?m)^" + WORD + "(?=: | = )");
+    /** The translation of a setting's name, whose last part is the setting's key. */
+    private static final Pattern SETTING_TRANSLATION = Pattern.compile("(?:.*\\.)?(?:config|settings?|options?)\\..*?([^.]+)");
+    /** The game's own form of a translation's arguments (TranslatableContents.java). */
+    private static final Pattern PLACEHOLDER = Pattern.compile("%(?:(\\d+)\\$)?s|%%");
     private static final Pattern ONE_OF_MANY = Pattern.compile(
             "(?<![\\w.,:/#-])(?<!\\d )1 (?:(?!(?:of|in|at|on|to|for|and|or|is|was|has|does)\\b)[a-z]+ )?"
-                    + "(?!(?:is|was|has|does|less|times|always)\\b)[a-z]*(?:[a-hj-rtv-z]s|menus)\\b",
+                    + "(?!(?:is|was|has|does|less|times|always|series|species)\\b)[a-z]*(?:[a-hj-rtv-z]s|menus)\\b",
             Pattern.CASE_INSENSITIVE);
     /** A command that the message tells the player to type, up to the first word that joins it to the sentence. */
     private static final Pattern COMMAND = Pattern.compile("(?<![\\w/])/[a-z][\\w:-]*"
-            + "(?: (?!(?:to|for|and|or|in|on|with|from|if|the|a|then|is|was|again|first|shows|lists)\\b)[A-Za-z0-9_<>|\\[\\]:.*-]+)*");
+            + "(?: (?!(?:to|for|and|or|in|on|with|from|if|the|a|an|then|is|was|again|first|shows|lists|when|while|until|because"
+            + "|after|before|as|once|by|at|of|so|but|which|that|instead)\\b)[A-Za-z0-9_<>|\\[\\]:.*-]+)*");
 
     enum Rule {
         RAW_ID("a raw id"),
@@ -48,13 +55,26 @@ final class MessageRules {
     }
 
     /** @param answer the command that the message answers, or 0 */
-    record Message(String kind, int answer, String translationKey, String text) {
+    record Message(String kind, int answer, String translationKey, String text, List<String> arguments) {
         static Message parse(String line) {
             String[] fields = line.split("\t", -1);
-            if (fields.length != 4) {
+            if (fields.length < 4) {
                 throw new IllegalArgumentException("Not a collected message: " + line);
             }
-            return new Message(fields[0], Integer.parseInt(fields[1]), fields[2], unescape(fields[3]));
+            return new Message(fields[0], Integer.parseInt(fields[1]), fields[2], unescape(fields[3]),
+                    Arrays.stream(fields).skip(4).map(Message::unescape).toList());
+        }
+
+        Message translated(String template) {
+            AtomicInteger next = new AtomicInteger();
+            String filled = PLACEHOLDER.matcher(template).replaceAll(place -> {
+                if (place.group().equals("%%")) {
+                    return "%";
+                }
+                int index = place.group(1) == null ? next.getAndIncrement() : Integer.parseInt(place.group(1)) - 1;
+                return Matcher.quoteReplacement(arguments.get(index));
+            });
+            return new Message(kind, answer, translationKey, text.replace(translationKey, filled), arguments);
         }
 
         private static String unescape(String text) {
@@ -87,12 +107,15 @@ final class MessageRules {
     private final String label;
     private final Pattern repeatedName;
     private final Map<String, String> modTranslations;
+    private final Set<String> settingKeys;
     private final List<Allowed> exceptions;
 
     MessageRules(String modName, Map<String, String> modTranslations, List<Allowed> exceptions) {
         this.label = "[" + modName + "]";
         this.repeatedName = Pattern.compile("^" + Pattern.quote(modName) + "\\b", Pattern.CASE_INSENSITIVE);
         this.modTranslations = modTranslations;
+        this.settingKeys = modTranslations.keySet().stream().map(SETTING_TRANSLATION::matcher)
+                .filter(Matcher::matches).map(setting -> setting.group(1)).collect(Collectors.toSet());
         this.exceptions = exceptions;
     }
 
@@ -100,14 +123,9 @@ final class MessageRules {
         Set<String> findings = new LinkedHashSet<>();
         Map<Integer, String> labelledAnswers = new HashMap<>();
         for (Message collected : messages) {
-            String key = collected.translationKey();
-            boolean resolved = !key.isEmpty() && !collected.text().contains(key);
-            if (resolved && !modTranslations.containsKey(key)) {
-                continue; // The game's own message, which the mod only set off.
-            }
             // A server does not load a mod's language file, but the player's client does.
-            Message message = resolved || !modTranslations.containsKey(key) ? collected : new Message(collected.kind(),
-                    collected.answer(), key, collected.text().replace(key, modTranslations.get(key)));
+            Message message = modTranslations.containsKey(collected.translationKey())
+                    ? collected.translated(modTranslations.get(collected.translationKey())) : collected;
             for (Rule rule : broken(message, labelledAnswers)) {
                 if (exceptions.stream().noneMatch(allowed ->
                         allowed.rule() == rule && allowed.text().matcher(message.text()).find())) {
@@ -121,7 +139,8 @@ final class MessageRules {
 
     private static boolean names(String name, String id) {
         List<String> words = Arrays.asList(name.toLowerCase(Locale.ROOT).split("[^a-z0-9]+"));
-        return Arrays.stream(id.substring(id.indexOf(':') + 1).split("[^a-z0-9]+")).anyMatch(words::contains);
+        Stream<String> parts = Arrays.stream(id.substring(id.indexOf(':') + 1).split("[^a-z0-9]+"));
+        return id.contains(":") ? parts.allMatch(words::contains) : parts.anyMatch(words::contains);
     }
 
     private List<Rule> broken(Message message, Map<Integer, String> labelledAnswers) {
@@ -134,7 +153,8 @@ final class MessageRules {
         if (RAW_ID.matcher(words).find()) {
             broken.add(Rule.RAW_ID);
         }
-        if (KEY_IN_TEXT.matcher(words).find() || KEY_AT_LINE_START.matcher(words).find()) {
+        if (KEY_IN_TEXT.matcher(words).find() || KEY_AT_LINE_START.matcher(words).find()
+                || words.lines().map(String::strip).anyMatch(settingKeys::contains)) {
             broken.add(Rule.SETTING_KEY);
         }
         if (ONE_OF_MANY.matcher(body).find()) {

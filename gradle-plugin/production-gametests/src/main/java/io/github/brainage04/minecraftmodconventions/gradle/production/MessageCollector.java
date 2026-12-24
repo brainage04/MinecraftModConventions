@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions.gradle.production;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassHierarchyResolver;
@@ -14,6 +15,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.instrument.ClassFileTransformer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -26,13 +28,12 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
  * Runs inside the game's JVM beside {@link TestServerAgent} and uses nothing but the JDK. Writes every chat, title and
- * action bar message that the mod's own code sends or shows, one per line: kind, answer, translation key and text.
+ * action bar message that the mod's own code sends or shows, one per line: kind, answer, translation key, text and the
+ * translation's arguments. The game's own translated messages are left out.
  *
  * <p>The game's classes cannot see this one, so the code added to them reaches it through a system property that holds
  * a {@link BiConsumer}.
@@ -47,7 +48,8 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     private static final String COMMAND = "command";
     private static final String PROPERTY = "minecraftmodconventions.messageCollector";
     private static final int KEY_DEPTH = 8;
-    private static final Pattern TRANSLATION = Pattern.compile("^translation\\{key='([^']*)'");
+    private static final String TRANSLATION = "translation{";
+    private static final String GAME_LANGUAGE = "/assets/minecraft/lang/en_us.json";
 
     private static final ClassDesc COMPONENT = ClassDesc.of("net.minecraft.network.chat.Component");
     private static final ClassDesc PARSE_RESULTS = ClassDesc.of("com.mojang.brigadier.ParseResults");
@@ -82,6 +84,7 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
 
     private final Set<String> modClasses;
     private final Path messages;
+    private String gameTexts;
     private final AtomicInteger commands = new AtomicInteger();
     private final ThreadLocal<Integer> command = ThreadLocal.withInitial(() -> 0);
 
@@ -187,7 +190,14 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
             return;
         }
         int answer = classes.stream().anyMatch(COMMAND_RUNNERS::contains) ? command.get() : 0;
-        String line = Stream.of(kind, Integer.toString(answer), translationKey(message), text(message))
+        Object translation = translation(message);
+        String key = translation == null ? "" : (String) call(translation, "getKey");
+        if (!key.isEmpty() && isGameText(message, key)) {
+            return;
+        }
+        Object[] arguments = key.isEmpty() ? new Object[0] : (Object[]) call(translation, "getArgs");
+        String line = Stream.concat(Stream.of(kind, Integer.toString(answer), key, text(message)),
+                        Stream.of(arguments).map(MessageCollector::argument))
                 .map(MessageCollector::escape)
                 .reduce((left, right) -> left + '\t' + right)
                 .orElseThrow() + '\n';
@@ -200,22 +210,38 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         }
     }
 
-    /** The key of a translated message, also when a style wraps it, and nothing for the mod's own literal text. */
-    private static String translationKey(Object message) {
+    /** The translation that a message consists of, also when a style wraps it, and nothing for literal text. */
+    private static Object translation(Object message) {
         Object part = message;
         for (int depth = 0; depth < KEY_DEPTH; depth++) {
-            String contents = String.valueOf(call(part, "getContents"));
-            Matcher translation = TRANSLATION.matcher(contents);
-            if (translation.find()) {
-                return translation.group(1);
+            Object contents = call(part, "getContents");
+            if (contents.toString().startsWith(TRANSLATION)) {
+                return contents;
             }
             List<?> siblings = (List<?>) call(part, "getSiblings");
-            if (!contents.equals("empty") || siblings.isEmpty()) {
-                return "";
+            if (!contents.toString().equals("empty") || siblings.isEmpty()) {
+                return null;
             }
             part = siblings.getFirst();
         }
-        return "";
+        return null;
+    }
+
+    private synchronized boolean isGameText(Object message, String key) {
+        if (gameTexts == null) {
+            try (InputStream language = message.getClass().getResourceAsStream(GAME_LANGUAGE)) {
+                gameTexts = new String(language.readAllBytes(), StandardCharsets.UTF_8);
+            } catch (IOException exception) {
+                throw new UncheckedIOException(exception);
+            }
+        }
+        return gameTexts.contains('"' + key + "\":");
+    }
+
+    private static String argument(Object argument) {
+        return argument != null && Stream.of(argument.getClass().getMethods())
+                .anyMatch(method -> method.getName().equals("getString") && method.getParameterCount() == 0)
+                ? text(argument) : String.valueOf(argument);
     }
 
     private static String text(Object message) {

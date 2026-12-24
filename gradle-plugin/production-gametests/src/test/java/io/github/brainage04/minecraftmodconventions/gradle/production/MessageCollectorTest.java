@@ -75,12 +75,23 @@ class MessageCollectorTest {
                         player.sendSystemMessage(Component.of("One\\nline"), false);
                         player.sendSystemMessage(Component.of("Bar"), true);
                         new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(Component.of("Title"));
-                        Component game = new Component("translation{key='commands.time.set', args=[1]}", java.util.List.of(), "Time");
+                        Component game = new Component(new Translation("commands.time.set", 1), java.util.List.of(), "Time");
+                        Component own = new Component(new Translation("mod.set", Component.of("Gap"), 1), java.util.List.of(), "mod.set");
+                        player.sendSystemMessage(own, false);
                         new net.minecraft.commands.CommandSourceStack().sendSuccess(
                                 () -> new Component("empty", java.util.List.of(game), "Time"), true);
                     }
                 }
                 """);
+        source("mod/Translation", """
+                package mod;
+                public record Translation(String getKey, Object... getArgs) {
+                    public String toString() { return "translation{key='" + getKey + "'}"; }
+                }
+                """);
+        Path language = directory.resolve("assets/minecraft/lang/en_us.json");
+        Files.createDirectories(language.getParent());
+        Files.writeString(language, "{\n\"commands.time.set\": \"Time\"\n}");
         source("test/Test", """
                 package test;
                 public class Test {
@@ -108,7 +119,7 @@ class MessageCollectorTest {
                 "chat\t2\t\tOne\\nline",
                 "action bar\t2\t\tBar",
                 "title\t2\t\tTitle",
-                "chat\t2\tcommands.time.set\tTime"), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
+                "chat\t2\tmod.set\tmod.set\tGap\t1"), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
     }
 
     private File agentJar() throws IOException {
