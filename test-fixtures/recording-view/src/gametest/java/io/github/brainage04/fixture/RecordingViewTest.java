@@ -44,6 +44,9 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int CURSOR_PIXEL = 300;
     private static final int CAPTION_HEADER = 0x55FFFF;
     private static final int EFFECT_ICONS_BOTTOM = 25;
+    private static final int KEYBOARD_BODY = 0x141414;
+    private static final int KEYBOARD_KEY = 0x444444;
+    private static final int KEYBOARD_PIXELS = 657 * 178;
     private static final int CLICK_RATE = 5;
     private static final int CLICK_COUNT = 15;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
@@ -226,6 +229,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestStages.hold(() -> {
                 checkCaptionInAMenu(context);
                 checkCaptionBelowEffectIcons(context, server);
+                checkKeyboardOnAnyBackground(context, server);
             });
         }
         check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
@@ -266,24 +270,60 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(after == without, "the caption goes back once the icon is gone");
     }
 
-    /** The first row with the cyan of the caption's header, and how many of its pixels there are. */
-    private static int[] headerRows(ClientGameTestContext context, String name) {
-        try {
-            BufferedImage picture = ImageIO.read(context.takeScreenshot(name).toFile());
-            int first = -1;
-            int count = 0;
-            for (int y = 0; y < picture.getHeight() / 2; y++) {
-                for (int x = picture.getWidth() / 2; x < picture.getWidth(); x++) {
-                    if ((picture.getRGB(x, y) & 0xFFFFFF) == CAPTION_HEADER) {
-                        first = first < 0 ? y : first;
-                        count++;
-                    }
+    /** The white background tells the keyboard's two greys from the world. The same pixels must keep them on the others. */
+    private static void checkKeyboardOnAnyBackground(ClientGameTestContext context, TestDedicatedServerContext server) {
+        server.runCommand("effect give @a minecraft:night_vision 60 0 true");
+        BufferedImage white = keyboardOn(context, server, "white_concrete");
+        BufferedImage black = keyboardOn(context, server, "black_concrete");
+        BufferedImage grass = keyboardOn(context, server, "grass_block");
+        int body = 0;
+        int keys = 0;
+        for (int y = white.getHeight() / 2; y < white.getHeight(); y++) {
+            for (int x = white.getWidth() / 2; x < white.getWidth(); x++) {
+                int colour = white.getRGB(x, y) & 0xFFFFFF;
+                if (colour != KEYBOARD_BODY && colour != KEYBOARD_KEY) {
+                    continue;
                 }
+                body += colour == KEYBOARD_BODY ? 1 : 0;
+                keys += colour == KEYBOARD_KEY ? 1 : 0;
+                check((black.getRGB(x, y) & 0xFFFFFF) == colour && (grass.getRGB(x, y) & 0xFFFFFF) == colour,
+                        "the keyboard's pixel " + x + ", " + y + " depends on the background");
             }
-            return new int[] {first, count};
+        }
+        System.out.println("VIEW keyboard pixels body=" + body + " keys=" + keys);
+        check(body > 0 && keys > KEYBOARD_PIXELS / 2, "the keyboard shows its body and its keys");
+        server.runCommand("effect clear @a");
+        context.waitTicks(CURSOR_TICKS);
+    }
+
+    private static BufferedImage keyboardOn(ClientGameTestContext context, TestDedicatedServerContext server, String block) {
+        server.runCommand("execute in minecraft:the_nether run fill -8 71 -8 8 81 8 minecraft:" + block + " hollow");
+        context.waitTicks(SETTLE_TICKS);
+        return picture(context, "keyboard-on-" + block);
+    }
+
+    private static BufferedImage picture(ClientGameTestContext context, String name) {
+        try {
+            return ImageIO.read(context.takeScreenshot(name).toFile());
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
+    }
+
+    /** The first row with the cyan of the caption's header, and how many of its pixels there are. */
+    private static int[] headerRows(ClientGameTestContext context, String name) {
+        BufferedImage picture = picture(context, name);
+        int first = -1;
+        int count = 0;
+        for (int y = 0; y < picture.getHeight() / 2; y++) {
+            for (int x = picture.getWidth() / 2; x < picture.getWidth(); x++) {
+                if ((picture.getRGB(x, y) & 0xFFFFFF) == CAPTION_HEADER) {
+                    first = first < 0 ? y : first;
+                    count++;
+                }
+            }
+        }
+        return new int[] {first, count};
     }
 
     private static void checkCursorWithoutKeyCaps(ClientGameTestContext context, boolean recording) {
