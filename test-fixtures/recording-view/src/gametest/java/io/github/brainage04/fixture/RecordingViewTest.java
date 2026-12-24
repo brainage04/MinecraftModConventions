@@ -364,6 +364,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
             check(recording == drawsCursor(context), "a menu shows the cursor with the key caps off exactly in a recording");
             context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
             check(recording == drawsCursor(context), "a menu that opens from a menu shows the resting cursor");
+            check(!recording || context.computeOnClient(client -> client.mouseHandler.xpos() == CURSOR_PIXEL
+                    && client.mouseHandler.ypos() == CURSOR_PIXEL), "a menu that opens from a menu leaves the cursor where it is");
             context.runOnClient(client -> client.gui.setScreen(null));
             context.waitTick();
             context.runOnClient(client -> client.gui.setScreen(new ChatScreen("", false)));

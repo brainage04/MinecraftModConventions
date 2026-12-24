@@ -136,6 +136,8 @@ public final class InputOverlay {
     }
 
     private static boolean noScreenBefore;
+    private static double cursorBeforeX;
+    private static double cursorBeforeY;
     private static boolean causesChanges(Minecraft client, InputConstants.Key key) {
         return causesChanges(key, client.gui.screen() != null, client.gui.screen() instanceof ChatScreen,
                 enabled && !ClientGameTestRecordingHud.scenic(),
@@ -314,13 +316,18 @@ public final class InputOverlay {
 
     public static void onScreenChanging(Minecraft client) {
         noScreenBefore = client.gui.screen() == null;
-        STATE.cursorScreenChanging(client.mouseHandler.xpos(), client.mouseHandler.ypos());
+        cursorBeforeX = client.mouseHandler.xpos();
+        cursorBeforeY = client.mouseHandler.ypos();
+        STATE.cursorScreenChanging(cursorBeforeX, cursorBeforeY);
     }
 
     public static void onScreenChanged(Minecraft client) {
         boolean filmed = ClientGameTestRecordingSession.isEnabled() && hasFreeCursor(client);
         if (filmed && noScreenBefore) {
-            centreCursor(client);
+            Window window = client.getWindow();
+            putCursor(client, window.getScreenWidth() / 2.0D, window.getScreenHeight() / 2.0D);
+        } else if (filmed) {
+            putCursor(client, cursorBeforeX, cursorBeforeY);
         }
         STATE.cursorScreenChanged(client.gui.screen(), client.mouseHandler.xpos(), client.mouseHandler.ypos());
         // The chat is for typing, and gets its cursor when a glide starts.
@@ -334,13 +341,11 @@ public final class InputOverlay {
     }
 
     /**
-     * The game centres the cursor when a screen opens only if it had grabbed the mouse (MouseHandler.java:414-421
-     * in 26.3). In a film the cursor would otherwise start where it was last left.
+     * A screen that opens takes the cursor from the system's pointer (MouseHandler.resyncMousePosition in 26.3), and the
+     * game centres it before only if it had grabbed the mouse (MouseHandler.java:414-421). A film moves no such pointer.
      */
-    private static void centreCursor(Minecraft client) {
-        Window window = client.getWindow();
-        client.mouseHandler.onMove(
-                window.handle(), window.getScreenWidth() / 2.0D, window.getScreenHeight() / 2.0D, 0.0D, 0.0D);
+    private static void putCursor(Minecraft client, double x, double y) {
+        client.mouseHandler.onMove(client.getWindow().handle(), x, y, 0.0D, 0.0D);
     }
 
     private static boolean cursorPointing(Minecraft client) {

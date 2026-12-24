@@ -51,7 +51,7 @@ Loom also creates `:common:runClient`, `:common:runServer` and `:common:runClien
 
 ## Recording on a shared host
 
-`recordClientGameTest` needs an NVIDIA card and an ffmpeg with `h264_nvenc`. A screen grab (`GTR_RECORDING_CAPTURE=x11grab`) also needs `xdpyinfo`, `pactl` and an ffmpeg with X11 capture and PulseAudio input, on NixOS `ffmpeg-full`:
+`recordClientGameTest` needs an NVIDIA card and an ffmpeg with `h264_nvenc`. On an X display it also needs `xdpyinfo`. A screen grab (`GTR_RECORDING_CAPTURE=x11grab`) also needs `pactl` and an ffmpeg with X11 capture and PulseAudio input, on NixOS `ffmpeg-full`:
 
 ```shell
 heavy status
