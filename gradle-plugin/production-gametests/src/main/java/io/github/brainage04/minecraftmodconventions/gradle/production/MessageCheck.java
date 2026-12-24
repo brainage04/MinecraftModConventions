@@ -34,16 +34,41 @@ final class MessageCheck {
                 .get().getAsFile();
     }
 
-    static void attach(Project project, Task run) {
-        Path directory = directory(project, run.getName()).toPath();
+    /** Registers the tasks around a run; {@link #surround} orders them, so the run's own actions stay as they are. */
+    static void register(Project project, String runName) {
+        Path directory = directory(project, runName).toPath();
         Project root = project.getRootProject();
         FileCollection classes = shipped(project, true);
         FileCollection resources = shipped(project, false);
         Path exceptions = root.file(EXCEPTIONS_FILE).toPath();
-        run.dependsOn(classes);
-        run.doFirst("collectMessages", _ -> prepare(directory, classes));
-        run.doLast("checkMessages", _ -> check(directory, property(root, "mod_name"),
-                translations(resources, property(root, "mod_id")), exceptions));
+        project.getTasks().register(collectTask(runName), task -> {
+            task.setDescription("Names the mod's classes, whose messages " + runName + " collects.");
+            task.dependsOn(classes);
+            task.doLast(_ -> prepare(directory, classes));
+        });
+        project.getTasks().register(checkTask(runName), task -> {
+            task.setDescription("Fails when a message of " + runName + " is not fit for players.");
+            task.onlyIf("the GameTests passed", _ -> passed(project.getTasks().getByName(runName)));
+            task.doLast(_ -> check(directory, property(root, "mod_name"),
+                    translations(resources, property(root, "mod_id")), exceptions));
+        });
+    }
+
+    static void surround(Task run) {
+        run.dependsOn(collectTask(run.getName()));
+        run.finalizedBy(checkTask(run.getName()));
+    }
+
+    private static boolean passed(Task run) {
+        return run.getState().getFailure() == null && run.getState().getDidWork();
+    }
+
+    private static String collectTask(String runName) {
+        return "collectMessagesOf" + runName.substring("run".length());
+    }
+
+    private static String checkTask(String runName) {
+        return "checkMessagesOf" + runName.substring("run".length());
     }
 
     private static String property(Project root, String name) {

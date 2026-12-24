@@ -75,10 +75,11 @@ public abstract class WriteTestServerAgentTask extends DefaultTask {
 
     public static void loadIntoDevelopmentRun(Project project, String runName) {
         TaskProvider<WriteTestServerAgentTask> agent = agent(project);
+        MessageCheck.register(project, runName);
         project.getTasks().withType(JavaExec.class).matching(run -> run.getName().equals(runName)).configureEach(run -> {
             run.dependsOn(agent);
             run.jvmArgs(jvmArgument(project, run, agent));
-            MessageCheck.attach(project, run);
+            MessageCheck.surround(run);
         });
     }
 
@@ -88,10 +89,11 @@ public abstract class WriteTestServerAgentTask extends DefaultTask {
             Function<T, ListProperty<String>> jvmArguments
     ) {
         TaskProvider<WriteTestServerAgentTask> agent = agent(project);
+        MessageCheck.register(project, run.getName());
         run.configure(task -> {
             task.dependsOn(agent);
             jvmArguments.apply(task).add(jvmArgument(project, task, agent));
-            MessageCheck.attach(project, task);
+            MessageCheck.surround(task);
         });
     }
 
