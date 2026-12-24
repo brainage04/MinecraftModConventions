@@ -32,6 +32,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
             "minecraftmodconventions.developmentClientGameTestRun";
     public static final String GALLERY_TASK = "captureGallery";
     public static final String GALLERY_ENTRYPOINT_PROPERTY = "gallery_entrypoint";
+    public static final String GALLERY_MIXINS_PROPERTY = "gallery_mixins";
     public static final String AGGREGATE_TASK_PROPERTY = "minecraftmodconventions.productionGameTestsAggregate";
 
     @Override
@@ -196,6 +197,9 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                 project.getTasks().register("prepareGallery", PrepareGalleryTask.class, task -> {
                     task.getModId().set(requiredProperty(project, "mod_id"));
                     task.getEntrypoint().set(entrypoint.toString().strip());
+                    task.getMixinConfigs().set(project.getProviders().gradleProperty(GALLERY_MIXINS_PROPERTY)
+                            .map(configs -> configs.isBlank() ? List.<String>of() : List.of(configs.strip().split("\\s+")))
+                            .orElse(List.of()));
                     task.getModJson().set(build.map(directory -> directory.file("gallery-mod/fabric.mod.json")));
                     task.getRunDir().set(build.map(directory -> directory.dir("run/gallery")));
                 });

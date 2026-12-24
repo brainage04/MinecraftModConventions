@@ -61,6 +61,7 @@ public final class ClientGameTestRecordingSession {
         if (!ENABLED) {
             return;
         }
+        FixedCalendar.requireOrdinaryDay();
         synchronized (ClientGameTestRecordingSession.class) {
             if (ready && !finished) {
                 return;

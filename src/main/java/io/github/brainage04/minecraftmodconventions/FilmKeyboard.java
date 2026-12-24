@@ -18,8 +18,6 @@ final class FilmKeyboard {
     private static final int KEY_GAP = 2;
     static final int PADDING = ShowcaseStandard.SHOWCASE_GUI_SCALE;
     static final int WIDTH = (int) Math.ceil(UNITS * UNIT) - KEY_GAP + 2 * PADDING;
-    /** In GUI pixels, above the hotbar and its attack indicator (Hud.java:612 in 26.3). */
-    static final int ABOVE_BOTTOM = 24;
     /** Between the keyboard and the mouse. */
     static final int PANEL_GAP = 6;
 

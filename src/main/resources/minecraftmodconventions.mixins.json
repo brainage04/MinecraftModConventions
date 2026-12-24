@@ -12,10 +12,14 @@
     "HiddenGameRuleMixin",
     "PlayerAdvancementsMixin",
     "RecordingMinecraftServerMixin",
-    "ServerGamePacketListenerImplMixin"
+    "ServerGamePacketListenerImplMixin",
+    "SpecialDatesMixin"
   ],
   "client": [
+    "ActionBarMixin",
+    "AttackIndicatorMixin",
     "ChatComponentAccessor",
+    "ChatScreenAccessor",
     "ClientAdvancementsMixin",
     "ClientGameTestInputMixin",
     "ClientLevelAccessor",
@@ -31,6 +35,7 @@
     "FilmSectionMixin",
     "HiddenOptionMixin",
     "HudAccessor",
+    "LocalTimeMixin",
     "RecordingCarriedItemMixin",
     "RecordingChatComponentMixin",
     "RecordingGuiGraphicsMixin",
@@ -45,6 +50,7 @@
     "RuntimeChecksContainerInputMixin",
     "RuntimeChecksMinecraftMixin",
     "RuntimeChecksPacketSendMixin",
+    "SubtitleOverlayMixin",
     "UiTraceStateMixin",
     "UiTraceWidgetMixin"
   ],

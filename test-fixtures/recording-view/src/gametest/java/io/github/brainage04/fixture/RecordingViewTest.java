@@ -2,15 +2,18 @@ package io.github.brainage04.fixture;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.brainage04.fixture.mixin.AutosaveTimerAccessor;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestMouse;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestStages;
 import io.github.brainage04.minecraftmodconventions.FilmMeasurements;
+import io.github.brainage04.minecraftmodconventions.FilmSubtitles;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import io.github.brainage04.minecraftmodconventions.RecordingView;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.imageio.ImageIO;
@@ -18,12 +21,14 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.phys.Vec2;
 
 /**
  * Runs with the mixins of the recording view applied (a recording) or not (a plain run) and checks
@@ -47,6 +52,15 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int KEYBOARD_BODY = 0x141414;
     private static final int KEYBOARD_KEY = 0x444444;
     private static final int KEYBOARD_PIXELS = 657 * 178;
+    /** The least by which a subtitle's backdrop darkens white, and the least area of three rows. */
+    private static final int SUBTITLE_SHADE = 40;
+    private static final int SUBTITLE_PIXELS = 10_000;
+    private static final int SUBTITLE_HALF_WIDTH = 60;
+    private static final int SUBTITLES_FROM_BOTTOM = 35;
+    private static final int CAPTION_FROM_TOP = 20;
+    private static final int MOUSE_FROM_BOTTOM = 80;
+    private static final int KEYBOARD_FROM_BOTTOM = 20;
+    private static final int ROW_IN_TABLE = 15;
     private static final int CLICK_RATE = 5;
     private static final int CLICK_COUNT = 15;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
@@ -233,7 +247,9 @@ public final class RecordingViewTest implements FabricClientGameTest {
                 checkCaptionBelowEffectIcons(context, server);
             });
             ClientGameTestStages.hold(() -> checkKeyboardOnAnyBackground(context, server));
+            ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
             checkHiddenChange(context, server);
+            checkSubtitlesThatReachAPanel(context);
         }
         check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
         checkClickCounter(context);
@@ -298,6 +314,37 @@ public final class RecordingViewTest implements FabricClientGameTest {
         context.waitTicks(SETTLE_TICKS);
     }
 
+    private static void checkSubtitlesAboveTheKeys(ClientGameTestContext context, TestDedicatedServerContext server) {
+        server.runCommand("effect give @a minecraft:night_vision 60 0 true");
+        BufferedImage silent = keyboardOn(context, server, "white_concrete");
+        for (String sound : new String[] {"block.anvil.land", "block.bell.use", "entity.experience_orb.pickup"}) {
+            server.runCommand("execute as @a at @s run playsound minecraft:" + sound + " master @s");
+        }
+        context.waitTicks(CURSOR_TICKS);
+        BufferedImage named = picture(context, "subtitles");
+        int keysTop = silent.getHeight();
+        int lowest = 0;
+        int darkened = 0;
+        for (int y = silent.getHeight() / 2; y < silent.getHeight(); y++) {
+            for (int x = silent.getWidth() * 3 / 4; x < silent.getWidth(); x++) {
+                int before = silent.getRGB(x, y) & 0xFFFFFF;
+                if (before == KEYBOARD_BODY || before == KEYBOARD_KEY) {
+                    keysTop = Math.min(keysTop, y);
+                }
+                if ((named.getRGB(x, y) & 0xFF) + SUBTITLE_SHADE < (before & 0xFF)) {
+                    lowest = y;
+                    darkened++;
+                }
+            }
+        }
+        System.out.println("VIEW subtitles darkened=" + darkened + " lowest=" + lowest + " keys from=" + keysTop);
+        check(darkened > SUBTITLE_PIXELS, "a film shows the names of its sounds");
+        check(lowest < keysTop, "the subtitles end above the mouse and the keyboard");
+        server.runCommand("effect clear @a");
+        buildRoom(server, "air");
+        context.waitTicks(SETTLE_TICKS);
+    }
+
     private static void buildRoom(TestDedicatedServerContext server, String block) {
         server.runCommand("execute in minecraft:the_nether run fill -8 71 -8 8 81 8 minecraft:" + block + " hollow");
     }
@@ -348,18 +395,77 @@ public final class RecordingViewTest implements FabricClientGameTest {
                 "a gamerule that the script sets fails R20 right after a key");
     }
 
+    private static void checkSubtitlesThatReachAPanel(ClientGameTestContext context) {
+        ClientGameTestRecorder.showTable("Table", List.of("Column"), List.of(List.of("Cell")), "", true);
+        int inTable = ClientGameTestRecorder.performanceOverlayBottom(context) + ROW_IN_TABLE;
+        for (String panel : new String[] {"caption", "table", "mouse", "keyboard"}) {
+            ClientGameTestRecorder.showStep(context, "subtitles-over-" + panel, "Subtitles over the " + panel, "");
+            context.runOnClient(client -> {
+                int guiWidth = client.getWindow().getGuiScaledWidth();
+                // The table is at the left edge, so only a row as wide as the picture reaches it.
+                float x = panel.equals("table") ? guiWidth / 2.0F : guiWidth - SUBTITLE_HALF_WIDTH;
+                int guiHeight = client.getWindow().getGuiScaledHeight();
+                float lowest = guiHeight - SUBTITLES_FROM_BOTTOM;
+                float lift = lowest - FilmSubtitles.placeRow(x, lowest);
+                float y = switch (panel) {
+                    case "caption" -> CAPTION_FROM_TOP;
+                    case "table" -> inTable;
+                    case "mouse" -> guiHeight - MOUSE_FROM_BOTTOM;
+                    default -> guiHeight - KEYBOARD_FROM_BOTTOM;
+                };
+                FilmSubtitles.placeRow(x, lift + y);
+            });
+            context.waitTicks(CURSOR_TICKS);
+            String failure = "";
+            try {
+                ClientGameTestRecorder.showStep(context, "after-subtitles-over-" + panel, "The next scene", "");
+            } catch (AssertionError expected) {
+                failure = expected.getMessage();
+            }
+            System.out.println("VIEW subtitles over the " + panel + ": " + failure);
+            check(failure.contains("R7") && failure.contains("subtitles") && failure.contains(panel),
+                    "R7 names subtitles that reach the " + panel);
+            context.waitTicks(CURSOR_TICKS);
+        }
+        ClientGameTestRecorder.clearTable();
+    }
+
     private static void checkCursorWithoutKeyCaps(ClientGameTestContext context, boolean recording) {
         InputOverlay.setEnabled(false);
         try {
             context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
-            context.waitTicks(CURSOR_TICKS);
-            CursorCount.DRAWN.set(0);
+            check(recording == drawsCursor(context), "a menu shows the resting cursor exactly in a recording");
+            if (recording) {
+                check(CursorCount.startedInTheMiddle(),
+                        "the cursor of a menu that opens from the game starts in the middle of the window");
+            }
             context.getInput().setCursorPos(CURSOR_PIXEL, CURSOR_PIXEL);
-            context.waitTicks(CURSOR_TICKS);
-            check(recording == (CursorCount.DRAWN.get() > 0), "a menu shows the cursor with the key caps off exactly in a recording");
+            check(recording == drawsCursor(context), "a menu shows the cursor with the key caps off exactly in a recording");
+            context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
+            check(recording == drawsCursor(context), "a menu that opens from a menu shows the resting cursor");
+            check(!recording || context.computeOnClient(client -> client.mouseHandler.xpos() == CURSOR_PIXEL
+                    && client.mouseHandler.ypos() == CURSOR_PIXEL), "a menu that opens from a menu leaves the cursor where it is");
+            context.runOnClient(client -> client.gui.setScreen(null));
+            context.waitTick();
+            context.runOnClient(client -> client.gui.setScreen(new ChatScreen("", false)));
+            check(!drawsCursor(context), "the chat shows no cursor before it moves");
+            if (recording) {
+                CursorCount.DRAWN.set(0);
+                ClientGameTestMouse.glideTo(context, new Vec2(CURSOR_PIXEL, CURSOR_PIXEL));
+                check(CursorCount.startedInTheMiddle(), "a glide in the chat shows the cursor at rest before it moves");
+                // As the game does after a clicked command (ClientPacketListener.java:2686-2691).
+                context.runOnClient(client -> client.gui.setScreen(client.gui.screen()));
+                check(!drawsCursor(context), "the chat hides the cursor again after a clicked command");
+            }
         } finally {
             InputOverlay.setEnabled(true);
             context.runOnClient(client -> client.gui.setScreen(null));
         }
+    }
+
+    private static boolean drawsCursor(ClientGameTestContext context) {
+        CursorCount.DRAWN.set(0);
+        context.waitTicks(CURSOR_TICKS);
+        return CursorCount.DRAWN.get() > 0;
     }
 }

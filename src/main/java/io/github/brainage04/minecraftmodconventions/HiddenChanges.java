@@ -5,6 +5,7 @@ import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.OptionInstance;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.server.level.ServerPlayer;
 import org.jspecify.annotations.Nullable;
 
@@ -15,6 +16,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -29,7 +31,8 @@ import java.util.stream.Stream;
 
 /**
  * R20: a setting changes, or a command replies, only right after an input that the picture shows. What a task of the
- * film script does itself fails at any time.
+ * film script does itself fails at any time. One exception: a film has one client, so a second player's command is
+ * shown by a chat line {@code <name> /command} that the picture shows before the command runs.
  */
 public final class HiddenChanges {
     static final String COMMAND_REPLY = "command reply";
@@ -49,8 +52,12 @@ public final class HiddenChanges {
     private static Map<Path, SavedFile> files = Map.of();
     /** The commands that the script sent for the player without typing them. */
     private static final Queue<String> UNTYPED_COMMANDS = new ConcurrentLinkedQueue<>();
+    /** The chat lines that no command sent the filming player in this stage, until the picture shows them. */
+    private static final Queue<String> SENT_LINES = new ConcurrentLinkedQueue<>();
+    private static final Queue<String> SHOWN_LINES = new ConcurrentLinkedQueue<>();
     private static @Nullable UUID commandSender;
     private static boolean commandHidden;
+    private static boolean commandShownInChat;
 
     private HiddenChanges() {
     }
@@ -70,9 +77,11 @@ public final class HiddenChanges {
         beginStage(readFiles(FabricLoader.getInstance().getConfigDir(), Map.of()));
     }
 
-    private static void beginStage(Map<Path, SavedFile> before) {
+    private static synchronized void beginStage(Map<Path, SavedFile> before) {
         FOUND.clear();
         UNTYPED_COMMANDS.clear();
+        SENT_LINES.clear();
+        SHOWN_LINES.clear();
         lastInput = NEVER;
         ALLOWED_IN_STAGE.clear();
         files = before;
@@ -123,7 +132,7 @@ public final class HiddenChanges {
     }
 
     public static void gameRule(String rule, Object before, Object after) {
-        if (RuntimeChecks.isStageOpen() && !before.equals(after)) {
+        if (RuntimeChecks.isStageOpen() && !before.equals(after) && !commandShownInChat) {
             changed("gamerule " + rule, "the gamerule " + rule + " went from " + before + " to " + after,
                     commandHidden || isScripted());
         }
@@ -147,7 +156,68 @@ public final class HiddenChanges {
 
     /** Server thread. A command of the console has no sender. */
     public static void commandStarted(@Nullable ServerPlayer sender, String command) {
-        commandStarted(sender == null ? null : sender.getUUID(), command);
+        if (sender == null || RuntimeChecks.isFilmingPlayer(sender.getUUID())) {
+            commandStarted(sender == null ? null : sender.getUUID(), command);
+        } else {
+            secondPlayerCommandStarted(sender.getUUID(), sender.getScoreboardName(), command);
+        }
+    }
+
+    static void secondPlayerCommandStarted(UUID sender, String name, String command) {
+        commandSender = sender;
+        commandHidden = true;
+        String line = "<" + name + "> /" + command;
+        commandShownInChat = SHOWN_LINES.remove(line);
+        if (commandShownInChat) {
+            noteFileChanges();
+        } else if (RuntimeChecks.isStageOpen()) {
+            FOUND.add(name + " ran /" + command + " before the picture showed the chat line \"" + line
+                    + "\". Send the line, wait until the chat shows it, and then run the command");
+        }
+    }
+
+    /** Server thread. A chat line that no command sent. */
+    public static void chatLine(UUID recipient, String text) {
+        if (RuntimeChecks.isStageOpen() && RuntimeChecks.isFilmingPlayer(recipient)) {
+            SENT_LINES.add(text);
+        }
+    }
+
+    static boolean awaitsChatLine() {
+        return !SENT_LINES.isEmpty();
+    }
+
+    /** The messages whose every line lies between these indexes, where each entry of {@code lines} is a line's message. */
+    static <T> List<T> wholeMessages(List<T> lines, int from, int to) {
+        List<T> whole = new ArrayList<>();
+        int start = from;
+        while (start < to) {
+            T message = lines.get(start);
+            int end = start + 1;
+            while (end < lines.size() && lines.get(end) == message) {
+                end++;
+            }
+            if (end <= to && (start == 0 || lines.get(start - 1) != message)) {
+                whole.add(message);
+            }
+            start = end;
+        }
+        return whole;
+    }
+
+    /** Client thread. The picture shows this whole message. */
+    public static void chatDrawn(List<GuiMessage.Line> lines, int offset) {
+        if (awaitsChatLine()) {
+            int end = Math.min(lines.size(), offset + ClientGameTestCommands.shownChatLines(Minecraft.getInstance()));
+            wholeMessages(lines.stream().map(GuiMessage.Line::parent).toList(), offset, end)
+                    .forEach(message -> chatShown(message.content().getString()));
+        }
+    }
+
+    static void chatShown(String text) {
+        if (SENT_LINES.remove(text)) {
+            SHOWN_LINES.add(text);
+        }
     }
 
     static void commandStarted(@Nullable UUID sender, String command) {
@@ -157,8 +227,12 @@ public final class HiddenChanges {
 
     /** Server thread. */
     public static void commandEnded() {
+        if (commandShownInChat) {
+            takeFiles();
+        }
         commandSender = null;
         commandHidden = false;
+        commandShownInChat = false;
     }
 
     /** Server thread. Another player's command may send the filming player a message of its own accord. */
@@ -170,18 +244,27 @@ public final class HiddenChanges {
 
     /** Hands what the server and the client found to the open stage. */
     static void collect() {
-        if (RuntimeChecks.isStageOpen()) {
-            Path directory = FabricLoader.getInstance().getConfigDir();
-            Map<Path, SavedFile> now = readFiles(directory, files);
-            for (Path file : changedFiles(files, now)) {
-                String name = "config " + directory.relativize(file).toString().replace('\\', '/');
-                changed(name, "a mod setting changed in " + name, false);
-            }
-            files = now;
-        }
+        noteFileChanges();
         for (String found = FOUND.poll(); found != null; found = FOUND.poll()) {
             RecordingFaults.note(RecordingFaults.Rule.R20, found);
         }
+    }
+
+    private static synchronized void noteFileChanges() {
+        if (!RuntimeChecks.isStageOpen()) {
+            return;
+        }
+        Path directory = FabricLoader.getInstance().getConfigDir();
+        Map<Path, SavedFile> before = files;
+        takeFiles();
+        for (Path file : changedFiles(before, files)) {
+            String name = "config " + directory.relativize(file).toString().replace('\\', '/');
+            changed(name, "a mod setting changed in " + name, false);
+        }
+    }
+
+    private static synchronized void takeFiles() {
+        files = readFiles(FabricLoader.getInstance().getConfigDir(), files);
     }
 
     private static List<Path> changedFiles(Map<Path, SavedFile> before, Map<Path, SavedFile> now) {

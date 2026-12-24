@@ -4,6 +4,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.production.ClientLaun
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
@@ -37,9 +38,7 @@ final class ClientGpuCapture {
     static String resolveDisplay(
             String propertyValue,
             String environmentValue,
-            HostDisplay hostDisplay,
-            boolean linux,
-            boolean gameCapture) {
+            HostDisplay hostDisplay) {
         if (propertyValue != null) {
             return propertyValue.strip();
         }
@@ -49,7 +48,7 @@ final class ClientGpuCapture {
         if (hostDisplay != null && !hostDisplay.display().isEmpty()) {
             return hostDisplay.display().strip();
         }
-        return linux && gameCapture ? ClientLaunchEnvironment.OFFSCREEN : "";
+        return ClientLaunchEnvironment.OFFSCREEN;
     }
 
     record HostDisplay(String display, String expectedRenderer) {
@@ -70,7 +69,7 @@ final class ClientGpuCapture {
                 return new HostDisplay(tokens[0], tokens.length > 1 ? tokens[1].strip() : "");
             }
         } catch (IOException exception) {
-            return HostDisplay.NONE;
+            throw new UncheckedIOException("Cannot read the recording display from " + file, exception);
         }
         return HostDisplay.NONE;
     }
@@ -79,12 +78,12 @@ final class ClientGpuCapture {
         return readHostFile(file).display();
     }
 
-    static String rendererFailure(String glRenderer, String expectedRenderer) {
+    static String rendererFailure(String glRenderer, boolean softwareDevice, String expectedRenderer) {
         String renderer = glRenderer == null ? "" : glRenderer.strip();
         if (renderer.isEmpty()) {
             return "the client named no graphics device, so nothing proves it rendered on the card";
         }
-        if (isSoftwareRenderer(renderer)) {
+        if (softwareDevice || isSoftwareRenderer(renderer)) {
             return "the client rendered with " + renderer + ", a software rasterizer";
         }
         String expected = expectedRenderer == null ? "" : expectedRenderer.strip();
@@ -103,7 +102,9 @@ final class ClientGpuCapture {
         if (requested.equalsIgnoreCase(ClientLaunchEnvironment.OFFSCREEN)) {
             return ClientLaunchEnvironment.OFFSCREEN;
         }
-        return requested.startsWith(":") ? requested : ":" + requested;
+        String display = requested.startsWith(":") ? requested : ":" + requested;
+        // X(7): ":1" is ":1.0". One spelling, so that two recordings on it share a lock.
+        return display.endsWith(".0") ? display.substring(0, display.length() - 2) : display;
     }
 
     static String rendererIn(String log) {

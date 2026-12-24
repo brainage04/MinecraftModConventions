@@ -9,12 +9,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -141,6 +144,80 @@ class HiddenChangesTest {
             HiddenChanges.commandEnded();
         });
         failsNaming("Set the time to 6000");
+    }
+
+    private static void show(UUID recipient, String line) {
+        HiddenChanges.chatLine(recipient, line);
+        HiddenChanges.chatShown(line);
+    }
+
+    private static void friendRuns(Runnable effect) throws ReflectiveOperationException {
+        asScriptTask(() -> {
+            HiddenChanges.secondPlayerCommandStarted(FRIEND, "friend", "pvp off");
+            effect.run();
+            HiddenChanges.commandEnded();
+        });
+    }
+
+    private static void write(String contents) {
+        try {
+            Files.writeString(CONFIG, contents);
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    @Test
+    void aSecondPlayersCommandIsVisibleWhenTheChatShowsItFirst() throws ReflectiveOperationException {
+        show(PLAYER, "<friend> /pvp off");
+        friendRuns(() -> {
+            HiddenChanges.gameRule("minecraft:pvp", true, false);
+            write("{\"on\": true}");
+        });
+        ticks(1);
+        assertDoesNotThrow(() -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void aSecondPlayersCommandFailsUntilThePictureShowsItsLine() throws ReflectiveOperationException {
+        HiddenChanges.chatLine(PLAYER, "<friend> /pvp off");
+        friendRuns(() -> { });
+        HiddenChanges.chatShown("<friend> /pvp off");
+        failsNaming("friend ran /pvp off before the picture showed");
+
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        show(PLAYER, "<someone> /pvp off");
+        friendRuns(() -> { });
+        failsNaming("friend ran /pvp off before the picture showed");
+
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        show(FRIEND, "<friend> /pvp off");
+        friendRuns(() -> { });
+        failsNaming("friend ran /pvp off before the picture showed");
+    }
+
+    @Test
+    void aChatMessageCountsOnlyWithAllItsLinesOnScreen() {
+        List<String> lines = List.of("new", "wrapped", "wrapped", "old", "old");
+        assertEquals(List.of("new", "wrapped"), HiddenChanges.wholeMessages(lines, 0, 4));
+        assertEquals(List.of("new"), HiddenChanges.wholeMessages(lines, 0, 2));
+        assertEquals(List.of("old"), HiddenChanges.wholeMessages(lines, 2, 5));
+        assertEquals(List.of(), HiddenChanges.wholeMessages(lines, 0, 0));
+    }
+
+    @Test
+    void whatTheScriptChangesAfterASecondPlayersCommandStaysHidden() throws ReflectiveOperationException {
+        show(PLAYER, "<friend> /pvp off");
+        friendRuns(() -> { });
+        asScriptTask(() -> HiddenChanges.gameRule("minecraft:pvp", false, true));
+        failsNaming("minecraft:pvp went from false to true by the script itself");
+
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        show(PLAYER, "<friend> /pvp off");
+        friendRuns(() -> { });
+        write("{\"on\": true, \"later\": true}");
+        ticks(1);
+        failsNaming("config hidden-changes-test.json");
     }
 
     @Test
