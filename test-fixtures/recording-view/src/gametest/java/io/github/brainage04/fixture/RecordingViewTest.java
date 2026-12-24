@@ -7,6 +7,7 @@ import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestStages;
 import io.github.brainage04.minecraftmodconventions.FilmMeasurements;
+import io.github.brainage04.minecraftmodconventions.FilmSubtitles;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import io.github.brainage04.minecraftmodconventions.RecordingView;
 import java.awt.image.BufferedImage;
@@ -53,6 +54,10 @@ public final class RecordingViewTest implements FabricClientGameTest {
     /** The least by which a subtitle's backdrop darkens white, and the least area of three rows. */
     private static final int SUBTITLE_SHADE = 40;
     private static final int SUBTITLE_PIXELS = 10_000;
+    private static final int SUBTITLE_HALF_WIDTH = 60;
+    private static final int SUBTITLES_FROM_BOTTOM = 35;
+    private static final int CAPTION_FROM_TOP = 20;
+    private static final int MOUSE_FROM_BOTTOM = 80;
     private static final int CLICK_RATE = 5;
     private static final int CLICK_COUNT = 15;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
@@ -241,6 +246,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestStages.hold(() -> checkKeyboardOnAnyBackground(context, server));
             ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
             checkHiddenChange(context, server);
+            checkSubtitlesThatReachAPanel(context);
         }
         check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
         checkClickCounter(context);
@@ -384,6 +390,31 @@ public final class RecordingViewTest implements FabricClientGameTest {
         System.out.println("VIEW hidden change: " + failure);
         check(failure.contains("R20") && failure.contains("keep_inventory") && failure.contains("by the script itself"),
                 "a gamerule that the script sets fails R20 right after a key");
+    }
+
+    /** Puts a row over the caption, then one over the mouse. The scene after each has no fault left. */
+    private static void checkSubtitlesThatReachAPanel(ClientGameTestContext context) {
+        for (String panel : new String[] {"caption", "mouse"}) {
+            ClientGameTestRecorder.showStep(context, "subtitles-over-" + panel, "Subtitles over a panel", "");
+            context.runOnClient(client -> {
+                float x = client.getWindow().getGuiScaledWidth() - SUBTITLE_HALF_WIDTH;
+                int guiHeight = client.getWindow().getGuiScaledHeight();
+                float lowest = guiHeight - SUBTITLES_FROM_BOTTOM;
+                float lift = lowest - FilmSubtitles.placeRow(x, lowest);
+                FilmSubtitles.placeRow(x, lift + (panel.equals("caption") ? CAPTION_FROM_TOP : guiHeight - MOUSE_FROM_BOTTOM));
+            });
+            context.waitTicks(CURSOR_TICKS);
+            String failure = "";
+            try {
+                ClientGameTestRecorder.showStep(context, "after-subtitles-over-" + panel, "The next scene", "");
+            } catch (AssertionError expected) {
+                failure = expected.getMessage();
+            }
+            System.out.println("VIEW subtitles over the " + panel + ": " + failure);
+            check(failure.contains("R7") && failure.contains("subtitles") && failure.contains(panel),
+                    "R7 names subtitles that reach the " + panel);
+            context.waitTicks(CURSOR_TICKS);
+        }
     }
 
     private static void checkCursorWithoutKeyCaps(ClientGameTestContext context, boolean recording) {

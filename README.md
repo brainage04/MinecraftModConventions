@@ -4,7 +4,7 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
-**3.12.1 shows subtitles in every film.** The [film profile](#film-profile) switches the game's subtitles on, and a film draws them above its keyboard. A film that shows no sound names on purpose opts out with `allowSettingForTake(context, "showSubtitles", reason)`.
+**3.12.1 shows subtitles in every film.** The [film profile](#film-profile) switches the game's subtitles on for Fabric and NeoForge, and a film draws them above its keyboard. A film that shows no sound names on purpose opts out with `allowSettingForTake(context, "showSubtitles", reason)`.
 
 **3.12.0 records films up to four times as fast and gives every scene a second of room.** On a graphics card a recording runs as fast as the game can draw it, and the video encoder of the card compresses it once ([Speed](#client-gametest-recording)). The server does not autosave while it films, and the encoder gets as long as the film lasts to finish. Each scene holds one second before its first input and after its last. The debug panel at the top left shows the mod, the loader and the Minecraft version in three rows, and the video file carries the same text. The stopwatch sits at the top centre and the caption at the top right. A whole keyboard and the mouse buttons show every key the game receives. Film rules R20 and R21 fail a change that the picture does not explain and an item that a scene lays down and picks up again. Film rule R19 allows the first frame of a movement, which still shows the old position. A recording runs on an NVIDIA card or fails with the reason: the recorder no longer has a virtual display or a CPU encoder, and film rule R23 fails a take without a card. Client GameTests can run at up to 100 ticks per second, and the GameTest servers no longer wait for the disk. The workflow check fails a call to a shared workflow with an input or secret that it does not have.
 
@@ -574,7 +574,6 @@ A setting has one of two kinds of value. A fixed value is in `FilmProfile`. A la
 | `hideGui` | false | The hud is shown (`Hud.java:205-211`). |
 | `smartCull` | false | The occlusion graph does not cull by the camera's position (`Camera.java:121-123`, `SectionOcclusionGraph.java:170`). |
 | `autoSuggestions` | false | A typed command shows no suggestion list over the chat line. |
-| `showSubtitles` | true | Every film names the sounds that it plays. The rows start above the keyboard and the mouse (`FilmSubtitles`), and R7 fails a take in which they reach the caption or a table. |
 | `gamma` | 0.5 | The game's default (`Options.java:893-910`), so every film has the same brightness. |
 | `guiScale` | 3 (launch) | The recording standard's GUI scale (`ClientGameTestOptions.SHOWCASE_GUI_SCALE`). |
 | `renderDistance` | 12 (launch) | Every film shows the same distance. |
@@ -587,6 +586,7 @@ A setting has one of two kinds of value. A fixed value is in `FilmProfile`. A la
 | `ambientOcclusion` | true (launch) | Every film lights block corners the same way. |
 | `entityShadows` | true (launch) | Every film draws entity shadows the same way. |
 | `weatherRadius` | 5 (launch) | Every film draws rain and snow out to the same distance. |
+| `showSubtitles` | true (launch) | Every film names the sounds that it plays. The rows start above the keyboard and the mouse (`FilmSubtitles`), and R7 fails a take in which they reach the caption or a table. |
 | `attackIndicator` | `HOTBAR` (launch) | The attack cooldown shows on the hotbar, which draws it in every camera perspective (`Hud.java:609-625` in the 26.3 sources). The crosshair indicator draws in first person only (`Hud.java:439-448`), so a third-person film would show no cooldown. |
 
 #### Settings a film may change

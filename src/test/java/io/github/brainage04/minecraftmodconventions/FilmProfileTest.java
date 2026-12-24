@@ -47,7 +47,7 @@ class FilmProfileTest {
     void theSettingsTheOptionsFileAlreadyWritesAreHeldFromLaunchNotRestatedHere() {
         for (FilmProfile setting : List.of(FilmProfile.GUI_SCALE, FilmProfile.RENDER_DISTANCE, FilmProfile.PARTICLES,
                 FilmProfile.CHUNK_SECTION_FADE_IN_TIME, FilmProfile.ENTITY_DISTANCE_SCALING, FilmProfile.CLOUD_STATUS,
-                FilmProfile.ATTACK_INDICATOR)) {
+                FilmProfile.SHOW_SUBTITLES, FilmProfile.ATTACK_INDICATOR)) {
             assertTrue(setting.heldFromLaunch(), setting.id());
         }
     }

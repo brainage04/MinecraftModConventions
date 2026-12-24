@@ -17,7 +17,6 @@ enum FilmProfile {
     HIDE_GUI("hideGui", false, "the hud is shown"),
     SMART_CULL("smartCull", false, "chunk sections behind the view stay drawn, so a fast turn shows no pop-in"),
     AUTO_SUGGESTIONS("autoSuggestions", false, "a typed command shows no suggestion list over the chat line"),
-    SHOW_SUBTITLES("showSubtitles", true, "every film names the sounds that it plays"),
     GAMMA("gamma", 0.5, "every film sees the same brightness; 0.5 is the game's default"),
 
     GUI_SCALE("guiScale", Kind.INT, "the overlay standard's one GUI scale for every recording"),
@@ -31,6 +30,7 @@ enum FilmProfile {
     AMBIENT_OCCLUSION("ambientOcclusion", Kind.BOOLEAN, "every film lights block corners the same way"),
     ENTITY_SHADOWS("entityShadows", Kind.BOOLEAN, "every film draws entity shadows the same way"),
     WEATHER_RADIUS("weatherRadius", Kind.INT, "every film draws rain and snow out to the same distance"),
+    SHOW_SUBTITLES("showSubtitles", Kind.BOOLEAN, "every film names the sounds that it plays"),
     ATTACK_INDICATOR("attackIndicator", labels("OFF", "CROSSHAIR", "HOTBAR"),
             "the attack cooldown shows on the hotbar, which draws in every camera perspective, not at the crosshair, "
                     + "which draws in first person only");

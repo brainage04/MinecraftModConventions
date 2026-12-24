@@ -182,6 +182,7 @@ public final class ClientGameTestOptions {
         options.put("prioritizeChunkUpdates", "0");
         options.put("weatherRadius", "5");
         options.put("attackIndicator", showcase ? "2" : "1");
+        options.put("showSubtitles", Boolean.toString(showcase));
         options.put("soundDevice", "\"" + (showcase ? soundDevice : "") + "\"");
         for (String category : SOUND_CATEGORIES) {
             options.put("soundCategory_" + category, showcase ? showcaseVolume(category) : "0.0");

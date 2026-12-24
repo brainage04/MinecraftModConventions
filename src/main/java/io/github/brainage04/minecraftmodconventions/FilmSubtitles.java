@@ -16,7 +16,6 @@ public final class FilmSubtitles {
     private FilmSubtitles() {
     }
 
-    /** The height of the middle of a row that the game puts at these coordinates. */
     public static float placeRow(float x, float y) {
         if (!ClientGameTestRecordingSession.isEnabled()) {
             return y;
@@ -47,7 +46,6 @@ public final class FilmSubtitles {
         return new int[] {(int) x - halfWidth - 1, (int) y - HALF_ROW, 2 * (halfWidth + 1), 2 * HALF_ROW};
     }
 
-    /** The rows drawn since the last call, or null without any. */
     static int[] takeRect() {
         int[] rect = drawn;
         drawn = null;
