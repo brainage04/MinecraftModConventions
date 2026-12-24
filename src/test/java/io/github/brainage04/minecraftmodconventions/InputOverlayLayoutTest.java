@@ -145,14 +145,52 @@ class InputOverlayLayoutTest {
         assertEquals(0.0F, InputOverlay.advance(1.0F, false, 5_000_000_000L), 1.0E-6F);
     }
 
+    private static final double LEAST_TEXT_CONTRAST = 4.5;
+    private static final double LEAST_KEY_CONTRAST = 1.5;
+
+    private static double luminance(int colour) {
+        double[] weights = {0.2126, 0.7152, 0.0722};
+        double sum = 0.0;
+        for (int channel = 0; channel < 3; channel++) {
+            double value = (colour >> 16 - 8 * channel & 0xFF) / 255.0;
+            sum += weights[channel] * (value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4));
+        }
+        return sum;
+    }
+
+    /** WCAG's contrast ratio. */
+    private static double contrast(int first, int second) {
+        double a = luminance(first) + 0.05;
+        double b = luminance(second) + 0.05;
+        return Math.max(a, b) / Math.min(a, b);
+    }
+
+    private static int over(int colour, int background) {
+        double alpha = (colour >>> 24) / 255.0;
+        int mixed = 0;
+        for (int shift = 0; shift <= 16; shift += 8) {
+            mixed |= (int) Math.round((colour >> shift & 0xFF) * alpha + (background >> shift & 0xFF) * (1.0 - alpha)) << shift;
+        }
+        return mixed;
+    }
+
     @Test
-    void aLitCapsTextHasNoShadowFromHalfwayThroughTheFade() {
-        // Black text over a lit cap: its shadow is black too and doubles every stroke, so a held key's
-        // text draws without one. An unlit cap's white text keeps the vanilla shadow.
-        assertTrue(InputOverlay.textShadow(0.0F));
-        assertTrue(InputOverlay.textShadow(Math.nextDown(InputOverlay.HELD_SHADOW_OFF_PROGRESS)));
-        assertFalse(InputOverlay.textShadow(InputOverlay.HELD_SHADOW_OFF_PROGRESS));
-        assertFalse(InputOverlay.textShadow(1.0F));
+    void everyKeyStandsOutFromTheBodyOnBlackWhiteAndGrass() {
+        for (int background : new int[] {0x000000, 0xFFFFFF, 0x5B8731}) {
+            int body = over(InputOverlay.BODY_COLOUR, background);
+            double contrast = contrast(over(InputOverlay.keyColour(0.0F), body), body);
+            assertTrue(contrast >= LEAST_KEY_CONTRAST, Integer.toHexString(background) + ": " + contrast);
+        }
+    }
+
+    @Test
+    void aLegendCanBeReadThroughoutTheFade() {
+        for (int step = 0; step <= 255; step++) {
+            float progress = step / 255.0F;
+            double contrast = contrast(InputOverlay.textColour(progress), InputOverlay.keyColour(progress));
+            assertTrue(contrast >= LEAST_TEXT_CONTRAST, progress + ": " + contrast);
+        }
+        assertEquals(InputOverlay.HELD_TEXT_COLOUR, InputOverlay.textColour(1.0F));
     }
 
     @Test

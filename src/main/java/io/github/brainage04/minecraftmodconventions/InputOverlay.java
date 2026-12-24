@@ -20,27 +20,19 @@ public final class InputOverlay {
 
     static final int SCREEN_MARGIN = ShowcaseStandard.SCREEN_MARGIN;
 
-    static final int BACKDROP_OPACITY = 115;
+    /** Opaque, so that every key shows its edge over any background. */
+    static final int BODY_COLOUR = 0xFF141414;
 
-    static final int HELD_OPACITY = 230;
+    static final int KEY_COLOUR = 0xFF444444;
 
-    private static final int BODY_COLOUR = ARGB.color(89, 0, 0, 0);
+    static final int HELD_KEY_COLOUR = 0xFFFFFFFF;
 
     static final int TEXT_COLOUR = 0xFFFFFFFF;
 
     static final int HELD_TEXT_COLOUR = 0xFF000000;
 
-    static final float HELD_SHADOW_OFF_PROGRESS = 0.5F;
-
-    static final long TRANSITION_NANOS = 100_000_000L;
-    /** How long a key other than a move or a hit stays lit, so that a viewer can find it. */
-    static final long READABLE_MILLIS = 700L;
-    /** How long a key lights for a letter typed into a text field. */
-    static final long TYPED_MILLIS = 100L;
-
-    static final InputOverlayState STATE = new InputOverlayState();
-    private static volatile boolean enabled = true;
-    private static volatile boolean onLeft;
+    /** The grey from which black text is easier to read than white. Both have 4.5 to 1 or more against their side of it. */
+    private static final int BLACK_TEXT_FROM = 118;
 
     /** The keys of the player's moves and hits, which light only while they are down so that their timing shows. */
     private static final List<String> TIMED_MAPPINGS =
@@ -242,8 +234,8 @@ public final class InputOverlay {
             }
             int x = left + key.x();
             int y = top + key.y();
-            graphics.fill(x, y, x + key.width(), y + key.height(), backdropColour(lit));
-            KeyArt.draw(graphics, client.font, label, x, y, key.width(), key.height(), textColour(lit), textShadow(lit));
+            graphics.fill(x, y, x + key.width(), y + key.height(), keyColour(lit));
+            KeyArt.draw(graphics, client.font, label, x, y, key.width(), key.height(), textColour(lit), textColour(lit) == TEXT_COLOUR);
         }
     }
 
@@ -277,19 +269,12 @@ public final class InputOverlay {
         return advance(progress, frame.lit() || !frame.queued() && mappingDown, elapsedNanos);
     }
 
-    static int backdropColour(float progress) {
-        return ARGB.srgbLerp(
-                progress,
-                ARGB.color(BACKDROP_OPACITY, 0, 0, 0),
-                ARGB.color(HELD_OPACITY, 255, 255, 255));
+    static int keyColour(float progress) {
+        return ARGB.srgbLerp(progress, KEY_COLOUR, HELD_KEY_COLOUR);
     }
 
     static int textColour(float progress) {
-        return ARGB.srgbLerp(progress, TEXT_COLOUR, HELD_TEXT_COLOUR);
-    }
-
-    static boolean textShadow(float progress) {
-        return progress < HELD_SHADOW_OFF_PROGRESS;
+        return ARGB.red(keyColour(progress)) < BLACK_TEXT_FROM ? TEXT_COLOUR : HELD_TEXT_COLOUR;
     }
 
     public static void onScreenChanging(Minecraft client) {
