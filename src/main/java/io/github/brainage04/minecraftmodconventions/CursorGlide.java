@@ -24,6 +24,7 @@ public final class CursorGlide {
         }
         path = next;
         tick = 0;
+        InputOverlay.onGlideStarting();
     }
 
     /** Puts the mouse on the path's end. A test step runs before its tick, after the frames of the tick before. */

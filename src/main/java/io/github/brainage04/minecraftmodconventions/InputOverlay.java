@@ -318,10 +318,19 @@ public final class InputOverlay {
     }
 
     public static void onScreenChanged(Minecraft client) {
-        if (ClientGameTestRecordingSession.isEnabled() && noScreenBefore && hasFreeCursor(client)) {
+        boolean opened = ClientGameTestRecordingSession.isEnabled() && noScreenBefore && hasFreeCursor(client);
+        if (opened) {
             centreCursor(client);
         }
         STATE.cursorScreenChanged(client.gui.screen(), client.mouseHandler.xpos(), client.mouseHandler.ypos());
+        // The chat is for typing, and gets its cursor when a glide starts.
+        if (opened && !(client.gui.screen() instanceof ChatScreen)) {
+            STATE.showCursor();
+        }
+    }
+
+    static void onGlideStarting() {
+        STATE.showCursor();
     }
 
     /**

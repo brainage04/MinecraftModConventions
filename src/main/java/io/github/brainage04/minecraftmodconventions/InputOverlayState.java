@@ -163,6 +163,11 @@ public final class InputOverlayState {
         cursorMoved = false;
     }
 
+    /** Shows the cursor on the open screen before it moves, so that a film also has it at rest. */
+    public void showCursor() {
+        cursorMoved = true;
+    }
+
     public boolean cursorPointing(Object screen, double x, double y) {
         if (screen == null) {
             cursorScreen = null;
