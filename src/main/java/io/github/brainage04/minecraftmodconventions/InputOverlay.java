@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.Window;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -34,6 +35,7 @@ public final class InputOverlay {
     static final int HELD_TEXT_COLOUR = 0xFF000000;
 
     /** The grey from which black text is easier to read than white. Both have 4.5 to 1 or more against their side of it. */
+    private static boolean noScreenBefore;
     private static final int BLACK_TEXT_FROM = 118;
 
     static final long TRANSITION_NANOS = 100_000_000L;
@@ -311,11 +313,25 @@ public final class InputOverlay {
     }
 
     public static void onScreenChanging(Minecraft client) {
+        noScreenBefore = client.gui.screen() == null;
         STATE.cursorScreenChanging(client.mouseHandler.xpos(), client.mouseHandler.ypos());
     }
 
     public static void onScreenChanged(Minecraft client) {
+        if (noScreenBefore && hasFreeCursor(client)) {
+            centreCursor(client);
+        }
         STATE.cursorScreenChanged(client.gui.screen(), client.mouseHandler.xpos(), client.mouseHandler.ypos());
+    }
+
+    /**
+     * The game centres the cursor when a screen opens, but only when its window had grabbed the mouse
+     * (MouseHandler.releaseMouse in 26.3), and the window of a recording is never active.
+     */
+    private static void centreCursor(Minecraft client) {
+        Window window = client.getWindow();
+        client.mouseHandler.onMove(
+                window.handle(), window.getScreenWidth() / 2.0D, window.getScreenHeight() / 2.0D, 0.0D, 0.0D);
     }
 
     private static boolean cursorPointing(Minecraft client) {

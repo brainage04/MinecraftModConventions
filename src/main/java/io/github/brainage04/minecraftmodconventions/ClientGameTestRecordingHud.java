@@ -8,6 +8,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 
 import io.github.brainage04.minecraftmodconventions.RecordingPerformanceStats.OverlayLine;
 import io.github.brainage04.minecraftmodconventions.mixin.ChatScreenAccessor;
@@ -25,6 +26,8 @@ public final class ClientGameTestRecordingHud {
     static final Identifier HUD_ID = Identifier.fromNamespaceAndPath(MinecraftModConventions.MOD_ID, "gametest_recording_feedback");
     private static final boolean SHOWCASE_PROFILE =
             "showcase".equals(System.getenv(GameTestRecorderEnvironment.RECORDING_PROFILE_ENV));
+    /** As chat and the game's own backdrop have it (GuiGraphicsExtractor.textWithBackdrop in 26.3). */
+    private static final int ACTION_BAR_PADDING = 2;
     private static final int SCREEN_MARGIN = ShowcaseStandard.SCREEN_MARGIN;
     private static final int PANEL_PADDING = ShowcaseStandard.PANEL_PADDING;
     private static final int LINE_GAP = ShowcaseStandard.LINE_GAP;
@@ -393,6 +396,20 @@ public final class ClientGameTestRecordingHud {
     }
 
     /** The text above the hotbar, or null while there is none. */
+    /** The dark backdrop that chat has. The game's option for it would also darken titles and item names. */
+    public static void drawActionBarBackdrop(
+            GuiGraphicsExtractor graphics, int textX, int textY, int textWidth, int textColour) {
+        if (ClientGameTestRecordingSession.isEnabled()) {
+            float opacity = Minecraft.getInstance().options.textBackgroundOpacity().get().floatValue();
+            graphics.fill(
+                    textX - ACTION_BAR_PADDING,
+                    textY - ACTION_BAR_PADDING,
+                    textX + textWidth + ACTION_BAR_PADDING,
+                    textY + FONT_LINE_HEIGHT + ACTION_BAR_PADDING,
+                    ARGB.multiply(ARGB.colorFromFloat(opacity, 0.0F, 0.0F, 0.0F), textColour));
+        }
+    }
+
     private static int[] actionBarRect(Minecraft client, Font font) {
         HudAccessor hud = (HudAccessor) client.gui.hud;
         if (client.gui.hud.isHidden() || hud.minecraftmodconventions$actionBar() == null
@@ -418,7 +435,11 @@ public final class ClientGameTestRecordingHud {
 
     // Hud.extractOverlayMessage, Hud.java:345-350 in 26.3.
     static int[] actionBarRect(int guiWidth, int guiHeight, int textWidth) {
-        return new int[] {guiWidth / 2 - textWidth / 2, guiHeight - 72, textWidth, FONT_LINE_HEIGHT};
+        return new int[] {
+                guiWidth / 2 - textWidth / 2 - ACTION_BAR_PADDING,
+                guiHeight - 72 - ACTION_BAR_PADDING,
+                textWidth + 2 * ACTION_BAR_PADDING,
+                FONT_LINE_HEIGHT + 2 * ACTION_BAR_PADDING};
     }
 
     private static int[] renderTable(GuiGraphicsExtractor graphics, Font font, int guiWidth, int[] overlayAbove) {
