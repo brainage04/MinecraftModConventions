@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 abstract class SubtitleOverlayMixin {
     @ModifyArg(method = "extractRenderState", index = 1, at = @At(value = "INVOKE",
             target = "Lorg/joml/Matrix3x2fStack;translate(FF)Lorg/joml/Matrix3x2f;"))
-    private float keepClearOfTheKeys(float x, float y) {
+    private float extractRenderState$keepClearOfTheKeys(float x, float y) {
         return FilmSubtitles.placeRow(x, y);
     }
 }

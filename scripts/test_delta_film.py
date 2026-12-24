@@ -15,7 +15,7 @@ from unittest import mock
 
 import delta_film
 import trim_stages
-from device_under_test import frame_count
+from device_under_test import frame_count, spoil_last_packet
 
 LOCK_WAIT_TIMEOUT_S = 5.0
 
@@ -914,6 +914,9 @@ class DeltaFilmTest(unittest.TestCase):
         self.assertEqual(frame_count(Path(clip["clipPath"])), 34)
         with self.assertRaisesRegex(delta_film.DeltaFilmError, "R5 FAIL stage a: .*no caption"):
             split([1] * 48 + [0] * (count - 48))
+        spoil_last_packet(video)
+        with self.assertRaisesRegex(delta_film.DeltaFilmError, f"has {count - 1} frames but ffprobe lists {count} packets"):
+            split([1] * count)
 
     def test_corrupt_video_malformed_stages_and_missing_ffmpeg_return_input_error(self) -> None:
         corrupt_mp4 = self.root / "corrupt.mp4"

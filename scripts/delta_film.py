@@ -664,6 +664,7 @@ def raw_stage_plan(
     pts = call_media(trim_stages.frame_times, video_path, context=f"probe frame times of {video_path}")
     if not pts:
         raise DeltaFilmError(f"Video {video_path} contains no frames")
+    call_media(trim_stages.check_every_frame, video_path, pts, context=f"count the frames of {video_path}")
     record_path = call_media(trim_stages.record_path_for, meta, meta_path, context=f"locate caption record for {meta_path}")
     record = call_media(trim_stages.read_caption_record, record_path, len(pts), context=f"read caption record {record_path}")
     call_media(trim_stages.check_record_ids, record, pushes, context=f"check caption ids for {record_path}")

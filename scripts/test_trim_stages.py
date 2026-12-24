@@ -16,7 +16,7 @@ from unittest import mock
 import film_clock
 import flipbook
 import trim_stages
-from device_under_test import frame_count
+from device_under_test import frame_count, spoil_last_packet
 
 START_MS = 1_000_000
 WIDTH, HEIGHT = 640, 360
@@ -501,6 +501,13 @@ class FailsClosedTest(unittest.TestCase):
         fixture = Fixture(self, tick_from_s=9.0, tick_until_s=8.0)
 
         self.assertIn("R5 not evaluated", self.refused(fixture))
+
+    def test_a_packet_without_a_picture_outside_every_stage_refuses_the_trim(self):
+        fixture = Fixture(self)
+        spoil_last_packet(fixture.video)
+        self.assertEqual(fixture.count - 1, frame_count(fixture.video))
+
+        self.assertIn(f"has {fixture.count - 1} frames but ffprobe lists {fixture.count} packets", self.refused(fixture))
 
     def test_an_event_log_with_no_manifest_line_refuses_the_trim(self):
         fixture = Fixture(self)

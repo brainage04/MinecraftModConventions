@@ -379,6 +379,10 @@ def frame_times(video) -> list:
 
 # ffmpeg writes the source time of every picture of the film to this file.
 KEPT_TIMES = "kept.txt"
+READ_FRAMES = "read.txt"
+# An output that writes one line to READ_FRAMES for every picture decoded from the source, and no video.
+COUNT_READ = ("-map", "0:v", "-fps_mode", "passthrough", "-stats_enc_pre:v", READ_FRAMES, "-stats_enc_pre_fmt:v", "{ptsi}",
+              "-c:v", "wrapped_avframe", "-f", "null", "-")
 AUDIO_CODEC_ARGS = ("-c:a", "aac", "-b:a", "128k")
 # Seek this far outside each clip's video window when reading source audio so the AAC decoder has warm-up packets
 # before `atrim` starts and still covers the full final video frame.
@@ -515,7 +519,7 @@ def cut_film(source_video: Path, clips: list, pts: list, out_path: Path, review:
     if with_audio:
         filters.append(f"{''.join(sounds)}concat=n={len(sounds)}:v=0:a=1[a]")
         outputs += ["-map", "[a]", *AUDIO_CODEC_ARGS]
-    outputs.append(str(out_path.resolve()))
+    outputs += [str(out_path.resolve()), *COUNT_READ]
     graphs = ["-filter_complex", ";".join(filters)]
     if review:
         # A graph of its own, which ffmpeg runs beside the other one on the same decoded pictures.
@@ -539,7 +543,22 @@ def cut_film(source_video: Path, clips: list, pts: list, out_path: Path, review:
                 write_clocks(encoder.stdin)
             if encoder.returncode != 0:
                 raise SystemExit(f"ffmpeg could not cut {source_video}: exit {encoder.returncode}")
+        require_every_frame(source_video, Path(directory), pts)
         return kept_times(Path(directory) / KEPT_TIMES), results
+
+
+def require_every_frame(video: Path, directory: Path, pts: list) -> None:
+    """The caption record and the plan count packets, so a packet that decodes to no picture would shift both."""
+    read = len((directory / READ_FRAMES).read_text().splitlines())
+    if read != len(pts):
+        raise SystemExit(f"R5 not evaluated: {video} has {read} frames but ffprobe lists {len(pts)} packets")
+
+
+def check_every_frame(video: Path, pts: list) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *flipbook.CARD.decode, "-i", str(video.resolve()),
+                        *COUNT_READ], check=True, cwd=directory)
+        require_every_frame(video, Path(directory), pts)
 
 
 def kept_times(path: Path) -> list:
