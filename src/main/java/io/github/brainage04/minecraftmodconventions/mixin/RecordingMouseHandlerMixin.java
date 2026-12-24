@@ -23,4 +23,11 @@ abstract class RecordingMouseHandlerMixin {
             InputOverlay.onMouseButton(button.button(), action);
         }
     }
+
+    @Inject(method = "onScroll", at = @At("HEAD"))
+    private void recordingInputOnScroll(long handle, double sideways, double amount, CallbackInfo callback) {
+        if (handle != 0L && handle == Minecraft.getInstance().getWindow().handle()) {
+            InputOverlay.onScroll(amount);
+        }
+    }
 }

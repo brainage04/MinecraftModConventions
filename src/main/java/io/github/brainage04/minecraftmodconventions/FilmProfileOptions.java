@@ -4,8 +4,11 @@ import net.minecraft.client.AttackIndicatorStatus;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.CloudStatus;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.server.level.ParticleStatus;
+
+import java.util.stream.Stream;
 
 final class FilmProfileOptions {
     private FilmProfileOptions() {
@@ -40,6 +43,16 @@ final class FilmProfileOptions {
         out[FilmProfile.ENTITY_SHADOWS.ordinal()] = FilmProfile.encode(options.entityShadows().get());
         out[FilmProfile.WEATHER_RADIUS.ordinal()] = options.weatherRadius().get();
         out[FilmProfile.ATTACK_INDICATOR.ordinal()] = options.attackIndicator().get().ordinal();
+    }
+
+    static boolean holds(Options options, OptionInstance<?> option) {
+        return Stream.of(options.fov(), options.fovEffectScale(), options.bobView(), options.damageTiltStrength(),
+                options.screenEffectScale(), options.darknessEffectScale(), options.notificationDisplayTime(),
+                options.autoSuggestions(), options.gamma(), options.guiScale(), options.renderDistance(),
+                options.simulationDistance(), options.particles(), options.chunkSectionFadeInTime(),
+                options.entityDistanceScaling(), options.cloudStatus(), options.biomeBlendRadius(),
+                options.ambientOcclusion(), options.entityShadows(), options.weatherRadius(), options.attackIndicator())
+                .anyMatch(held -> held == option);
     }
 
     static void write(Minecraft client, FilmProfile setting, long value) {

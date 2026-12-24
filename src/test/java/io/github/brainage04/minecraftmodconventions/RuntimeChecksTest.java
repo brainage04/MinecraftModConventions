@@ -111,9 +111,9 @@ class RuntimeChecksTest {
 
     @Test
     void aStagesVerdictIsOneLineInTheRunsLogWhetherItPassedOrFailed() {
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass R6=pass R7=pass presses=3 R8=pass R9=pass R10=pass R13=pass R15=pass",
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=pass R2=pass R4=pass R6=pass R7=pass presses=3 R8=pass R9=pass R10=pass R13=pass R15=pass R20=pass R21=pass",
                 RuntimeChecks.verdictLine(STAGE, new StageChecks.Verdict(null, null, null, null, 3)));
-        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL R6=FAIL R7=pass presses=0 R8=pass R9=pass R10=pass R13=pass R15=pass",
+        assertEquals("[RUNTIME_CHECKS] stage=" + STAGE + " R1=FAIL R2=pass R4=FAIL R6=FAIL R7=pass presses=0 R8=pass R9=pass R10=pass R13=pass R15=pass R20=pass R21=pass",
                 RuntimeChecks.verdictLine(STAGE,
                         new StageChecks.Verdict("R1 FAIL", null, "R4 FAIL", "R6 FAIL", 0)));
     }
@@ -1410,7 +1410,7 @@ class RuntimeChecksTest {
     void aCutOffPanelLineFailsItsStageNamingR8() {
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
         String line = "GPU NVIDIA GeForce GTX 1070/PCIe/SS…";
-        ClientGameTestRecordingHud.noteCutOff(line, 1);
+        ClientGameTestRecordingHud.noteCutOff(line, 1, 100);
 
         AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
 
@@ -1420,10 +1420,10 @@ class RuntimeChecksTest {
     @Test
     void aPanelLineWiderThanItsBoxFailsAndOneThatFitsPasses() {
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", 1);
+        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", 100, 100);
         RuntimeChecks.close(STAGE);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", Integer.MAX_VALUE);
+        ClientGameTestRecordingHud.noteCutOff("GPU NVIDIA GeForce GTX 1070", 101, 100);
 
         assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
     }

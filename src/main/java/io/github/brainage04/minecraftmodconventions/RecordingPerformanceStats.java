@@ -15,8 +15,8 @@ final class RecordingPerformanceStats {
     private static final double MOST_TPS_SHOWN = 99.9;
     private static final double MOST_MSPT_SHOWN = 9999.9;
 
-    /** The space between a name and the widest value beside it. */
-    static final int NAME_GAP = 8;
+    /** The least space between a name and the widest value beside it: four spaces of the game's font. */
+    static final int NAME_GAP = 16;
     /** Keeps the panel's width while the server has no reading. */
     static final OverlayLine WIDEST_READING = reading("Maximum MSPT", MOST_MSPT_SHOWN, MOST_MSPT_SHOWN);
     private static final Pattern SOFTWARE_RENDERER =

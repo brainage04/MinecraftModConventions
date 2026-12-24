@@ -112,6 +112,11 @@ public final class ClientGameTestRecorder {
         context.runOnClient(_ -> ClientGameTestRecordingHud.log(message));
     }
 
+    /** The bottom edge of the performance overlay in GUI pixels as last drawn, or 0 while there is none. */
+    public static int performanceOverlayBottom(ClientGameTestContext context) {
+        return context.computeOnClient(_ -> ClientGameTestRecordingHud.performanceBottom());
+    }
+
     public static void placePerformanceOverlay(ClientGameTestContext context, PerformanceOverlayPlacement placement) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(placement, "placement");

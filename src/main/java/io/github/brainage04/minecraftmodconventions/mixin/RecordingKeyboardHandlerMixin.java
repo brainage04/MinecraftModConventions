@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -16,6 +17,13 @@ abstract class RecordingKeyboardHandlerMixin {
     private void recordingInputKeyPress(long handle, int action, KeyEvent event, CallbackInfo callback) {
         if (isThisWindow(handle)) {
             InputOverlay.onKey(InputConstants.getKey(event), action);
+        }
+    }
+
+    @Inject(method = "charTyped", at = @At("HEAD"))
+    private void recordingInputCharTyped(long handle, CharacterEvent event, CallbackInfo callback) {
+        if (isThisWindow(handle)) {
+            InputOverlay.onTyped(event.codepoint());
         }
     }
 

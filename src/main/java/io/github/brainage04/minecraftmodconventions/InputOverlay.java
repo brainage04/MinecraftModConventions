@@ -7,35 +7,24 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.function.ToIntFunction;
 
 public final class InputOverlay {
     public static final String ENABLED_PROPERTY = "minecraftmodconventions.clientGameTestRecorder.inputOverlay";
 
-    static final int KEY_SIZE = 21;
-
-    static final int KEY_PADDING = 3;
-
-    static final int SPARE_PIXEL = 1;
-
-    static final int TRAILING_ADVANCE = 1;
-
-    static final int SPARE_LINE_ROWS = 2;
-
-    static final int HOTBAR_HEIGHT = 22;
-    // Half the hotbar and the offhand slot beside it (Hud.java:584-590 in 26.3).
-    static final int HOTBAR_HALF_WIDTH = 91 + 29;
-
     static final int SCREEN_MARGIN = ShowcaseStandard.SCREEN_MARGIN;
 
-    static final int BACKDROP_OPACITY = 100;
+    static final int BACKDROP_OPACITY = 115;
+
+    static final int HELD_OPACITY = 230;
+
+    private static final int BODY_COLOUR = ARGB.color(89, 0, 0, 0);
 
     static final int TEXT_COLOUR = 0xFFFFFFFF;
 
@@ -43,35 +32,29 @@ public final class InputOverlay {
 
     static final float HELD_SHADOW_OFF_PROGRESS = 0.5F;
 
-    static final String SNEAK_LABEL = "SHIFT";
-
-    static final String SPRINT_LABEL = "CTRL";
-
     static final long TRANSITION_NANOS = 100_000_000L;
+    /** How long a key other than a move or a hit stays lit, so that a viewer can find it. */
+    static final long READABLE_MILLIS = 700L;
+    /** How long a key lights for a letter typed into a text field. */
+    static final long TYPED_MILLIS = 100L;
 
     static final InputOverlayState STATE = new InputOverlayState();
     private static volatile boolean enabled = true;
 
-    private static final int CAP_COUNT = 10;
+    /** The keys of the player's moves and hits, which light only while they are down so that their timing shows. */
+    private static final List<String> TIMED_MAPPINGS =
+            List.of("forward", "left", "back", "right", "jump", "attack", "use", "sneak", "sprint");
 
-    private static final float[] PROGRESS = new float[CAP_COUNT];
+    private static final float[] KEY_PROGRESS = new float[FilmKeyboard.KEYS.size()];
 
-    private static final int[] LIT_FRAMES = new int[CAP_COUNT];
+    private static final float[] MOUSE_PROGRESS = new float[FilmKeyboard.MOUSE_WITH_SIDES.size()];
 
-    private static final String[] KEY_NAMES = new String[CAP_COUNT];
+    /** Whether the film has used a side button or the wheel, which then stay in the picture. */
+    private static boolean sidesUsed;
 
-    private static final InputOverlayState.Frame[] FRAMES = newFrames();
+    private static final InputOverlayState.Frame FRAME = new InputOverlayState.Frame();
 
     private static long lastNanos;
-
-    private static final String WIDEST_CPS_LABEL = cpsLabel(99, 99);
-
-    private static final String[] LAYOUT_LABELS = {"LMB", "RMB", SNEAK_LABEL, SPRINT_LABEL, "Space", WIDEST_CPS_LABEL};
-
-    private static final int[] layoutWidths = new int[LAYOUT_LABELS.length];
-    private static List<Cap> layout;
-    private static int layoutWidth;
-    private static int layoutHeight;
 
     private InputOverlay() {
     }
@@ -90,7 +73,9 @@ public final class InputOverlay {
 
     public static void clear() {
         STATE.clear();
-        Arrays.fill(PROGRESS, 0.0F);
+        Arrays.fill(KEY_PROGRESS, 0.0F);
+        Arrays.fill(MOUSE_PROGRESS, 0.0F);
+        sidesUsed = false;
         lastNanos = 0L;
     }
 
@@ -118,10 +103,50 @@ public final class InputOverlay {
         RecordingEvents.key(key.getName(), action);
         RuntimeChecks.key(key.getName(), action);
         long now = clickTime();
+        sidesUsed |= FilmKeyboard.isSide(key.getName());
         if (action == InputConstants.RELEASE) {
             STATE.keyUp(key.getName());
         } else {
             STATE.keyDown(key.getName(), now);
+        }
+        Minecraft client = Minecraft.getInstance();
+        if (client != null && action != InputConstants.REPEAT && causesChanges(client, key)) {
+            HiddenChanges.visibleInput();
+        }
+    }
+
+    /** A move or a hit changes no setting, so R20 does not take one as a cause. A click on a screen or a sent chat line may. */
+    private static boolean causesChanges(Minecraft client, InputConstants.Key key) {
+        if (client.gui.screen() != null && (key.getType() == InputConstants.Type.MOUSE
+                || client.gui.screen() instanceof ChatScreen && key.getValue() == InputConstants.KEY_RETURN)) {
+            return true;
+        }
+        return enabled && !ClientGameTestRecordingHud.scenic() && FilmKeyboard.has(key.getName())
+                && timedMapping(client, key.getName()) == null;
+    }
+
+    private static KeyMapping timedMapping(Minecraft client, String keyName) {
+        for (String id : TIMED_MAPPINGS) {
+            KeyMapping mapping = mapping(client, id);
+            if (mapping.saveString().equals(keyName)) {
+                return mapping;
+            }
+        }
+        return null;
+    }
+
+    /** Text that a script types letter by letter lights its keys. Text entered at once lights none. */
+    public static void onTyped(int character) {
+        STATE.typed(FilmKeyboard.keysFor(character), clickTime());
+    }
+
+    public static void onScroll(double amount) {
+        if (amount != 0.0) {
+            sidesUsed = true;
+            STATE.scrolled(amount > 0.0 ? FilmKeyboard.WHEEL_UP : FilmKeyboard.WHEEL_DOWN, clickTime());
+            if (Minecraft.getInstance().gui.screen() != null) {
+                HiddenChanges.visibleInput();
+            }
         }
     }
 
@@ -156,79 +181,7 @@ public final class InputOverlay {
     private static void renderKeys(GuiGraphicsExtractor graphics, Minecraft client) {
         long now = shownTime();
         long nowNanos = GameCapture.nanos();
-        List<Cap> caps = layout(client.font);
-        int[] origin = origin(client);
-        renderCaps(graphics, client, caps, origin, now, nowNanos);
-    }
-
-    private static List<Cap> layout(Font font) {
-        boolean changed = layout == null;
-        for (int index = 0; index < LAYOUT_LABELS.length; index++) {
-            int width = font.width(LAYOUT_LABELS[index]);
-            if (width != layoutWidths[index]) {
-                layoutWidths[index] = width;
-                changed = true;
-            }
-        }
-        if (changed) {
-            layout = caps(font::width);
-            layoutWidth = panelWidth(layout);
-            layoutHeight = panelHeight(layout);
-        }
-        return layout;
-    }
-
-    record Cap(String id, String label, int x, int y, int width, int height) {
-    }
-
-    static final String CPS_ID = "cps";
-
-    static List<Cap> caps(ToIntFunction<String> textWidth) {
-        int size = KEY_SIZE;
-        int pad = KEY_PADDING;
-        int half = (int) (size * 1.5 + (double) pad / 2);
-        int widestButton = Math.max(
-                Math.max(textWidth.applyAsInt("LMB"), textWidth.applyAsInt("RMB")),
-                Math.max(textWidth.applyAsInt(SNEAK_LABEL), textWidth.applyAsInt(SPRINT_LABEL)));
-        int button = Math.max(half, widestButton + SPARE_PIXEL);
-        int span = Math.max(
-                Math.max(size * 3 + pad * 2, button * 2 + pad),
-                Math.max(
-                        textWidth.applyAsInt("Space") + SPARE_PIXEL,
-                        textWidth.applyAsInt(WIDEST_CPS_LABEL) + SPARE_PIXEL));
-        List<Cap> caps = new ArrayList<>(CAP_COUNT);
-        caps.add(new Cap("forward", "W", size + pad, 0, size, size));
-        int row = size + pad;
-        caps.add(new Cap("left", "A", 0, row, size, size));
-        caps.add(new Cap("back", "S", size + pad, row, size, size));
-        caps.add(new Cap("right", "D", (size + pad) * 2, row, size, size));
-        row += size + pad;
-        caps.add(new Cap("jump", "Space", 0, row, span, size));
-        row += size + pad;
-        caps.add(new Cap("attack", "LMB", 0, row, button, size));
-        caps.add(new Cap("use", "RMB", span - button, row, button, size));
-        row += size + pad;
-        caps.add(new Cap(CPS_ID, cpsLabel(0, 0), 0, row, span, size));
-        row += size + pad;
-        caps.add(new Cap("sneak", SNEAK_LABEL, 0, row, button, size));
-        caps.add(new Cap("sprint", SPRINT_LABEL, span - button, row, button, size));
-        return caps;
-    }
-
-    static int panelWidth(List<Cap> caps) {
-        int width = 0;
-        for (Cap cap : caps) {
-            width = Math.max(width, cap.x() + cap.width());
-        }
-        return width;
-    }
-
-    static int panelHeight(List<Cap> caps) {
-        int height = 0;
-        for (Cap cap : caps) {
-            height = Math.max(height, cap.y() + cap.height());
-        }
-        return height;
+        renderKeyboard(graphics, client, origin(client), now, nowNanos);
     }
 
     private static KeyMapping mapping(Minecraft client, String id) {
@@ -242,136 +195,71 @@ public final class InputOverlay {
             case "sprint" -> client.options.keySprint;
             case "attack" -> client.options.keyAttack;
             case "use" -> client.options.keyUse;
-            default -> throw new IllegalArgumentException("No key mapping for cap " + id);
+            default -> throw new IllegalArgumentException("No key mapping " + id);
         };
     }
 
-    static void framesFor(
-            InputOverlayState state,
-            String[] keyNames,
-            int count,
-            float[] progress,
-            InputOverlayState.Frame[] out) {
-        for (int index = 0; index < count; index++) {
-            String key = keyNames[index];
-            if (key == null) {
-                continue;
-            }
-            int shared = 0;
-            while (shared < index && !key.equals(keyNames[shared])) {
-                shared++;
-            }
-            if (shared < index) {
-                out[index].copyFrom(out[shared]);
-            } else {
-                state.frame(key, everyCapDark(key, keyNames, count, progress), out[index]);
-            }
-        }
-    }
-
-    private static boolean everyCapDark(String key, String[] keyNames, int count, float[] progress) {
-        for (int index = 0; index < count; index++) {
-            if (key.equals(keyNames[index]) && progress[index] != 0.0F) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static InputOverlayState.Frame[] newFrames() {
-        InputOverlayState.Frame[] frames = new InputOverlayState.Frame[CAP_COUNT];
-        for (int index = 0; index < frames.length; index++) {
-            frames[index] = new InputOverlayState.Frame();
-        }
-        return frames;
-    }
-
-    private static void renderCaps(
-            GuiGraphicsExtractor graphics,
-            Minecraft client,
-            List<Cap> caps,
-            int[] origin,
-            long now,
-            long nowNanos) {
-        Font font = client.font;
+    private static void renderKeyboard(
+            GuiGraphicsExtractor graphics, Minecraft client, int[] origin, long now, long nowNanos) {
         long elapsed = lastNanos == 0L ? 0L : nowNanos - lastNanos;
         lastNanos = nowNanos;
-        for (int index = 0; index < caps.size(); index++) {
-            Cap cap = caps.get(index);
-            KEY_NAMES[index] = cap.id().equals(CPS_ID) ? null : mapping(client, cap.id()).saveString();
-        }
-        framesFor(STATE, KEY_NAMES, caps.size(), PROGRESS, FRAMES);
-        OverlayStillness.Frame shown = new OverlayStillness.Frame(
-                "keystrokes overlay", origin[0] + "," + origin[1], origin[0], origin[1], layoutWidth, layoutHeight);
-        for (int index = 0; index < caps.size(); index++) {
-            Cap cap = caps.get(index);
-            boolean counter = cap.id().equals(CPS_ID);
-            if (counter) {
-                PROGRESS[index] = 0.0F;
-            } else {
-                PROGRESS[index] = progressAfter(
-                        PROGRESS[index], FRAMES[index], mapping(client, cap.id()).isDown(), elapsed);
-            }
-            float progress = PROGRESS[index];
-            String label = cap.label();
-            if (counter) {
+        int guiScale = client.getWindow().getGuiScale();
+        int mouseHeight = FilmKeyboard.mouseHeight(sidesUsed);
+        int bottom = (client.getWindow().getGuiScaledHeight() - FilmKeyboard.ABOVE_BOTTOM) * guiScale;
+        int keyboardTop = bottom - FilmKeyboard.HEIGHT;
+        int right = (origin[0] + width(guiScale)) * guiScale;
+        graphics.pose().pushMatrix();
+        graphics.pose().scale(1.0F / guiScale, 1.0F / guiScale);
+        renderPanel(graphics, client, FilmKeyboard.KEYS, KEY_PROGRESS, right - FilmKeyboard.WIDTH, keyboardTop,
+                FilmKeyboard.WIDTH, FilmKeyboard.HEIGHT, now, elapsed);
+        renderPanel(graphics, client, sidesUsed ? FilmKeyboard.MOUSE_WITH_SIDES : FilmKeyboard.MOUSE, MOUSE_PROGRESS,
+                right - FilmKeyboard.MOUSE_WIDTH, keyboardTop - FilmKeyboard.PANEL_GAP - mouseHeight,
+                FilmKeyboard.MOUSE_WIDTH, mouseHeight, now, elapsed);
+        graphics.pose().popMatrix();
+        OverlayStillness.drawn(new OverlayStillness.Frame("keyboard", List.of(origin[0], origin[1], sidesUsed),
+                origin[0], origin[1], width(guiScale), height(guiScale)));
+    }
+
+    private static void renderPanel(GuiGraphicsExtractor graphics, Minecraft client, List<FilmKeyboard.Key> keys,
+            float[] progress, int left, int top, int width, int height, long now, long elapsed) {
+        graphics.fill(left, top, left + width, top + height, BODY_COLOUR);
+        // Rows fill from the end, so that a key keeps its place in the array when the mouse gets another row.
+        int offset = progress.length - keys.size();
+        for (int index = 0; index < keys.size(); index++) {
+            FilmKeyboard.Key key = keys.get(index);
+            String label = key.label();
+            float lit = 0.0F;
+            if (key.name().equals(FilmKeyboard.CPS)) {
                 int attack = clicksPerSecond(client.options.keyAttack, now);
                 int use = clicksPerSecond(client.options.keyUse, now);
                 FilmMeasurements.counter(attack, use);
                 label = cpsLabel(attack, use);
+            } else {
+                KeyMapping timed = timedMapping(client, key.name());
+                boolean down = STATE.typedWithin(key.name(), now, TYPED_MILLIS)
+                        || (timed == null ? STATE.pressedWithin(key.name(), now, READABLE_MILLIS) : timed.isDown());
+                STATE.frame(key.name(), progress[offset + index] == 0.0F, FRAME);
+                lit = progressAfter(progress[offset + index], FRAME, down, elapsed);
+                progress[offset + index] = lit;
             }
-            int x = origin[0] + cap.x();
-            int y = origin[1] + cap.y();
-            graphics.fill(x, y, x + cap.width(), y + cap.height(), backdropColour(progress));
-            int labelLeft = x + labelX(cap.width(), font.width(label));
-            int labelTop = y + labelY(cap.height(), font.lineHeight);
-            graphics.text(font, label, labelLeft, labelTop, textColour(progress), textShadow(progress));
-            // The counter's line is centred anew for every number, so R15 watches only its box.
-            if (!counter) {
-                shown.line(FixedNumbers.parts(label, font::width), labelLeft, labelTop);
-            }
-        }
-        OverlayStillness.drawn(shown);
-        countLitFrames(LIT_FRAMES, PROGRESS, caps.size());
-    }
-
-    static void countLitFrames(int[] counts, float[] progress, int capCount) {
-        for (int index = 0; index < capCount; index++) {
-            if (progress[index] > 0.0F) {
-                counts[index]++;
-            }
+            int x = left + key.x();
+            int y = top + key.y();
+            graphics.fill(x, y, x + key.width(), y + key.height(), backdropColour(lit));
+            KeyArt.draw(graphics, client.font, label, x, y, key.width(), key.height(), textColour(lit), textShadow(lit));
         }
     }
 
-    public static int litFrames(String capId) {
-        List<Cap> caps = layout;
-        return caps == null ? 0 : litFramesOf(caps, LIT_FRAMES, capId);
+    /** In GUI pixels. The keyboard has the same size in the film at every GUI scale. */
+    static int width(int guiScale) {
+        return Math.ceilDiv(FilmKeyboard.WIDTH, guiScale);
     }
 
-    static int litFramesOf(List<Cap> caps, int[] counts, String capId) {
-        int index = capIndex(caps, capId);
-        return index < 0 ? 0 : counts[index];
-    }
-
-    static int capIndex(List<Cap> caps, String capId) {
-        for (int index = 0; index < caps.size(); index++) {
-            if (caps.get(index).id().equals(capId)) {
-                return index;
-            }
-        }
-        return -1;
-    }
-
-    static int labelX(int capWidth, int labelWidth) {
-        return Math.floorDiv(capWidth - (labelWidth - TRAILING_ADVANCE), 2);
-    }
-
-    static int labelY(int capHeight, int lineHeight) {
-        return Math.floorDiv(capHeight - (lineHeight - SPARE_LINE_ROWS), 2);
+    private static int height(int guiScale) {
+        return Math.ceilDiv(FilmKeyboard.height(sidesUsed), guiScale);
     }
 
     static String cpsLabel(int attackClicks, int useClicks) {
-        return "%d | %d CPS".formatted(attackClicks, useClicks);
+        return attackClicks + " | " + useClicks + " CPS";
     }
 
     private static int clicksPerSecond(KeyMapping mapping, long now) {
@@ -395,7 +283,7 @@ public final class InputOverlay {
         return ARGB.srgbLerp(
                 progress,
                 ARGB.color(BACKDROP_OPACITY, 0, 0, 0),
-                ARGB.color(BACKDROP_OPACITY, 255, 255, 255));
+                ARGB.color(HELD_OPACITY, 255, 255, 255));
     }
 
     static int textColour(float progress) {
@@ -423,13 +311,23 @@ public final class InputOverlay {
     }
 
     private static int[] origin(Minecraft client) {
-        layout(client.font);
+        int guiScale = client.getWindow().getGuiScale();
         return panelOrigin(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
-                layoutWidth, layoutHeight, chatColumnWidth(client));
+                width(guiScale), height(guiScale));
     }
 
     private static boolean isShown() {
         return isEnabled() && !ClientGameTestRecordingHud.scenic();
+    }
+
+    /** The keyboard's rectangle, or null while it is not in the picture. */
+    static int[] rect(Minecraft client) {
+        if (!isShown()) {
+            return null;
+        }
+        int guiScale = client.getWindow().getGuiScale();
+        int[] origin = origin(client);
+        return new int[] {origin[0], origin[1], width(guiScale), height(guiScale)};
     }
 
     /** The top edge of the keys, or the GUI's bottom edge while they are not in the picture. */
@@ -437,28 +335,10 @@ public final class InputOverlay {
         return isShown() ? origin(client)[1] : client.getWindow().getGuiScaledHeight();
     }
 
-    static int[] panelOrigin(
-            int guiWidth, int guiHeight, int panelWidth, int panelHeight, int chatColumn) {
-        int x = Math.max(SCREEN_MARGIN, guiWidth - panelWidth - SCREEN_MARGIN);
-        if (fitsBesideChat(guiWidth, panelWidth, chatColumn)) {
-            x = Math.max(x, chatColumn + SCREEN_MARGIN);
-        }
-        boolean besideHotbar = x >= guiWidth / 2 + HOTBAR_HALF_WIDTH;
-        int y = guiHeight - panelHeight - SCREEN_MARGIN - (besideHotbar ? 0 : HOTBAR_HEIGHT);
-        return new int[] {x, y};
-    }
-
-    /** Where an open chat's input bar ends, so that it stays left of the keys. */
-    public static int chatInputRight(int guiWidth) {
-        if (!isShown()) {
-            return guiWidth;
-        }
-        layout(Minecraft.getInstance().font);
-        return guiWidth - layoutWidth - 2 * SCREEN_MARGIN;
-    }
-
-    static boolean fitsBesideChat(int guiWidth, int panelWidth, int chatColumn) {
-        return chatColumn + SCREEN_MARGIN + panelWidth + SCREEN_MARGIN <= guiWidth;
+    static int[] panelOrigin(int guiWidth, int guiHeight, int panelWidth, int panelHeight) {
+        return new int[] {
+            Math.max(SCREEN_MARGIN, guiWidth - panelWidth - SCREEN_MARGIN), guiHeight - panelHeight - FilmKeyboard.ABOVE_BOTTOM
+        };
     }
 
     static int chatColumnWidth(double chatWidthPct, double chatScale) {
@@ -468,7 +348,7 @@ public final class InputOverlay {
         return Mth.ceil(scale * (maxWidth + 8) + scale * 4.0F);
     }
 
-    private static int chatColumnWidth(Minecraft client) {
+    static int chatColumnWidth(Minecraft client) {
         return chatColumnWidth(client.options.chatWidth().get(), client.options.chatScale().get());
     }
 }

@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions.mixin;
 
 import io.github.brainage04.minecraftmodconventions.CommandReplies;
+import io.github.brainage04.minecraftmodconventions.HiddenChanges;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,6 +20,7 @@ abstract class CommandReplyMixin {
         Object command = CommandsAccessor.minecraftmodconventions$currentCommand().get();
         if (!overlay && command != null) {
             minecraftmodconventions$replies.accept(command, message.getString());
+            HiddenChanges.commandReplied(((ServerPlayer) (Object) this).getUUID(), message.getString());
         }
     }
 }

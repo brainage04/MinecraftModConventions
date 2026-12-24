@@ -4,14 +4,15 @@ import io.github.brainage04.minecraftmodconventions.RecordingPerformanceStats.Ov
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.metadata.ModMetadata;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import java.util.function.ToIntFunction;
 
 /** What a film shows: the mod, the loader and the game that run, read from their own metadata. */
-record FilmVersion(String mod, String version, String loader, String minecraft, String recorder) {
+record FilmVersion(
+        String mod, String version, String loader, List<String> loaderParts, String minecraft, String recorder) {
     private static final String MOD_ID_PROPERTY = "minecraftmodconventions.clientGameTestRecorder.modId";
-    private static final String NAME = "Version";
 
     static FilmVersion ofRunningGame() {
         String modId = System.getProperty(MOD_ID_PROPERTY, "");
@@ -20,8 +21,14 @@ record FilmVersion(String mod, String version, String loader, String minecraft, 
         }
         ModMetadata mod = metadata(modId);
         return new FilmVersion(mod.getName(), mod.getVersion().getFriendlyString(), "Fabric",
+                List.of(nameAndVersion("fabricloader"), nameAndVersion("fabric-api")),
                 metadata("minecraft").getVersion().getFriendlyString(),
                 metadata(MinecraftModConventions.MOD_ID).getVersion().getFriendlyString());
+    }
+
+    private static String nameAndVersion(String id) {
+        ModMetadata metadata = metadata(id);
+        return metadata.getName() + " " + metadata.getVersion().getFriendlyString();
     }
 
     private static ModMetadata metadata(String id) {
@@ -30,13 +37,26 @@ record FilmVersion(String mod, String version, String loader, String minecraft, 
                 .getMetadata();
     }
 
+    /** Each value wraps inside its own column, so that no line is wider than {@code mostWidth}. */
     List<OverlayLine> lines(ToIntFunction<String> textWidth, int mostWidth) {
-        String modAndVersion = mod + " " + version;
-        String game = loader + " " + minecraft;
-        OverlayLine line = OverlayLine.fixed(NAME, modAndVersion + ", " + game);
-        return line.width(textWidth) <= mostWidth
-                ? List.of(line)
-                : List.of(OverlayLine.fixed(NAME, modAndVersion), OverlayLine.fixed("", game));
+        List<OverlayLine> lines = new ArrayList<>();
+        row(lines, "Mod", List.of(mod + " " + version), textWidth, mostWidth);
+        row(lines, "Modloader", loaderParts, textWidth, mostWidth);
+        row(lines, "Minecraft Version", List.of("Minecraft " + minecraft), textWidth, mostWidth);
+        return lines;
+    }
+
+    private static void row(List<OverlayLine> lines, String name, List<String> values,
+            ToIntFunction<String> textWidth, int mostWidth) {
+        int mostValueWidth = mostWidth - OverlayLine.fixed(name, "").width(textWidth);
+        String shownName = name;
+        for (String value : values) {
+            for (String part : ClientGameTestRecordingHud.wrap(
+                    value, mostValueWidth, ClientGameTestRecordingHud.MAX_BLOCK_LINES, textWidth)) {
+                lines.add(OverlayLine.fixed(shownName, part));
+                shownName = "";
+            }
+        }
     }
 
     Properties evidence() {

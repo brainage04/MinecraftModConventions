@@ -54,7 +54,7 @@ FULL_TPS = 0.975
 SCENE_PADDING_MILLIS = 1000
 MAX_IDLE_MILLIS = 1500
 TICK_MILLIS = 50
-# A 160 by 90 luma sample from the middle of the world, outside the clock and the recording panels.
+# A 160 by 90 luma sample from the middle of the world, below the clock and the panels' changing numbers.
 WORLD_SAMPLE = "crop=iw*0.6:ih*0.4:iw*0.2:ih*0.3,scale=160:90:flags=area"
 REPEAT_DIFF = 0.04
 # One pixel of a 1080p picture at the film's 70 degree field of view. A smaller turn need not change it.
@@ -141,7 +141,7 @@ def shown_clocks(video: Path, picture_height: int) -> list[int]:
     # Crops before the conversion to grey, so an odd margin rounds as it did when the clock was laid over the film.
     pixels = subprocess.run(
         ["ffmpeg", "-v", "error", "-i", str(video), "-an", "-vf",
-         f"crop={width * scale}:{height * scale}:{margin}:{margin},format=gray,scale={width}:{height}:flags=area",
+         f"crop={width * scale}:{height * scale}:(iw-ow)/2:{margin},format=gray,scale={width}:{height}:flags=area",
          "-fps_mode", "passthrough", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
     cells = width * height
     return [clock_mask(pixels[start:start + cells]) for start in range(0, len(pixels), cells)]

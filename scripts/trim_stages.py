@@ -517,7 +517,7 @@ def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Pa
     width, height, _ = clock_picture(clock_text(Fraction(0)), scale)
     margin = CLOCK_MARGIN * scale
     command += ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width}x{height}", "-r", str(rate), "-i", "-"]
-    clock = f"[joined][{next_input}:v]overlay={margin}:{margin}:eof_action=repeat[v]"
+    clock = f"[joined][{next_input}:v]overlay=(W-w)/2:{margin}:eof_action=repeat[v]"
     if with_audio:
         filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=1[joined][a]")
         command += ["-filter_complex", ";".join([*filters, clock]), "-map", "[v]", "-map", "[a]",

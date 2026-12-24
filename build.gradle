@@ -46,6 +46,10 @@ dependencies {
 }
 
 processResources {
+	from("scripts/film_clock.json") {
+		into "assets/minecraftmodconventions"
+	}
+
 	inputs.property "mod_id", project.properties.mod_id
 	inputs.property "mod_version", project.version
 	inputs.property "mod_name", project.properties.mod_name
@@ -150,6 +154,7 @@ test {
 	systemProperty "fabric.side", "client"
 	// InputOverlayFlipbookGeometryTest and ShowcaseKeystrokesParityTest read these files directly, so editing them must rerun the tests.
 	inputs.file("scripts/flipbook.py")
+	inputs.file("scripts/film_clock.py")
 	inputs.file("scripts/verify_recording.py")
 	inputs.file("scripts/delta_film.py")
 	inputs.file("gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/ClientGameTestOptions.java")

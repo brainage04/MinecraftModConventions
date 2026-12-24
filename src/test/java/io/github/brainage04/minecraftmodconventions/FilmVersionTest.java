@@ -1,6 +1,5 @@
 package io.github.brainage04.minecraftmodconventions;
 
-import io.github.brainage04.minecraftmodconventions.RecordingPerformanceStats.OverlayLine;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -8,15 +7,15 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 final class FilmVersionTest {
-    private static List<String> lines(String mod, int mostWidth) {
-        return new FilmVersion(mod, "1.2.0", "Fabric", "26.3", "3.12.0").lines(String::length, mostWidth)
-                .stream().map(OverlayLine::text).toList();
-    }
-
     @Test
-    void aNameTooLongForOneLinePutsTheLoaderOnTheNext() {
-        int width = "Version".length() + RecordingPerformanceStats.NAME_GAP + "SimpleTPA 1.2.0, Fabric 26.3".length();
-        assertEquals(List.of("Version SimpleTPA 1.2.0, Fabric 26.3"), lines("SimpleTPA", width));
-        assertEquals(List.of("Version SimpleTPA2 1.2.0", " Fabric 26.3"), lines("SimpleTPA2", width));
+    void aValueTooLongForItsRowWrapsInsideItsOwnColumn() {
+        int width = "Mod".length() + RecordingPerformanceStats.NAME_GAP + "AcceleratedDamage".length();
+        List<List<String>> shown = new FilmVersion("AcceleratedDamage", "1.0.0", "Fabric",
+                List.of("Fabric Loader 1", "Fabric API 2"), "26.3", "3.12.0").lines(String::length, width)
+                .stream().map(line -> List.of(line.name(), line.value())).toList();
+        assertEquals(List.of(List.of("Mod", "AcceleratedDamage"), List.of("", "1.0.0"),
+                List.of("Modloader", "Fabric"), List.of("", "Loader 1"), List.of("", "Fabric API"), List.of("", "2"),
+                List.of("Minecraft Version", "Min"), List.of("", "ecr"), List.of("", "aft"), List.of("", "26…")),
+                shown);
     }
 }

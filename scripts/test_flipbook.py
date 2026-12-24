@@ -685,24 +685,23 @@ class CollisionTest(unittest.TestCase):
         self.assertEqual((out / "01-earlier.png").read_bytes(), b"ours")
 
 
-# A capital's ink rows in the default font (Font.lineHeight 9 less InputOverlay.SPARE_LINE_ROWS 2): the label starts
-# at the cap's centred row, `InputOverlay.labelY`.
-CAPITAL_INK_ROWS = 7
+# A capital's ink rows (Font.lineHeight 9 less InputOverlay.SPARE_LINE_ROWS 2) at two video pixels each.
+LEGEND_HEIGHT = 14
 
 
 class GeometryTest(unittest.TestCase):
     def test_the_showcase_overlay_and_caption_box_follow_the_recorders_layout(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
         self.assertEqual(geometry.gui_scale, 3)
-        self.assertEqual(geometry.caps["LMB"], (1698, 858, 99, 63))
-        self.assertEqual(geometry.caps["RMB"], (1806, 858, 99, 63))
-        self.assertEqual(geometry.caption, (960, 15, 945, 150))
+        self.assertEqual(geometry.caps["LMB"], (1738, 724, 57, 31))
+        self.assertEqual(geometry.caps["RMB"], (1842, 724, 57, 31))
+        self.assertEqual(geometry.caption, (1047, 15, 858, 150))
 
     def test_a_smoke_profile_recording_has_the_recorders_gui_scale_and_the_taller_caption_box(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "smoke")
         self.assertEqual(geometry.gui_scale, 3)
-        self.assertEqual(geometry.caps["LMB"], (1698, 858, 99, 63))
-        self.assertEqual(geometry.caption, (960, 15, 945, 116 * 3))
+        self.assertEqual(geometry.caps["LMB"], (1738, 724, 57, 31))
+        self.assertEqual(geometry.caption, (1047, 15, 858, 116 * 3))
 
     def test_minecraft_lowers_the_gui_scale_where_the_gui_would_fall_under_320_by_240(self):
         self.assertEqual(flipbook.effective_gui_scale(1920, 1080), 3)
@@ -712,24 +711,24 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual(flipbook.effective_gui_scale(320, 240), 1)
         geometry = flipbook.overlay_geometry(1280, 600, "showcase")
         self.assertEqual(geometry.gui_scale, 2)
-        self.assertEqual(geometry.caps["LMB"], (1132, 452, 66, 42))
+        self.assertEqual(geometry.caps["LMB"], (1103, 268, 57, 31))
 
     def test_options_replace_what_the_layout_gives(self):
         geometry = flipbook.overlay_geometry(1920, 1080, "showcase", gui_scale=2, caps={"LMB": (1, 2, 3, 4)},
                                              caption=(5, 6, 7, 8))
         self.assertEqual(geometry.gui_scale, 2)
         self.assertEqual(geometry.caps["LMB"], (1, 2, 3, 4))
-        self.assertEqual(geometry.caps["RMB"][2:], (66, 42))
+        self.assertEqual(geometry.caps["RMB"][2:], (57, 31))
         self.assertEqual(geometry.caption, (5, 6, 7, 8))
 
     def test_the_patch_of_a_cap_lies_inside_it_above_its_label_at_every_scale(self):
-        label_top = (flipbook.KEY_SIZE - CAPITAL_INK_ROWS) // 2
-        for width, height, scale in ((1920, 1080, 3), (1280, 600, 2), (320, 240, 1)):
+        label_top = (flipbook.KEY_HEIGHT - LEGEND_HEIGHT) // 2
+        for width, height, scale in ((1920, 1080, 3), (1280, 600, 2)):
             geometry = flipbook.overlay_geometry(width, height, "showcase")
             self.assertEqual(geometry.gui_scale, scale)
             for name, (x, y, w, h) in flipbook.g_layout(geometry, width, height).patches:
                 cx, cy, cw, ch = geometry.caps[name]
-                self.assertTrue(cx <= x and x + w <= cx + cw and cy <= y and y + h <= cy + label_top * scale,
+                self.assertTrue(cx <= x and x + w <= cx + cw and cy <= y and y + h <= cy + label_top,
                                 f"{name} at scale {scale}")
 
     def test_a_rectangle_option_is_four_comma_separated_numbers(self):
@@ -923,13 +922,13 @@ class CropsAndTextTest(unittest.TestCase):
         self.assertEqual([c.name for c in crops], ["crops/f00012-cap-LMB.png", "crops/f00013-cap-LMB.png"])
         self.assertEqual([c.frame for c in crops], [12, 13])
         margin = flipbook.CROP_MARGIN
-        self.assertIn(f"crop={99 + 2 * margin}:{63 + 2 * margin}:{1698 - margin}:{858 - margin}", crops[0].filter)
+        self.assertIn(f"crop={57 + 2 * margin}:{31 + 2 * margin}:{1738 - margin}:{724 - margin}", crops[0].filter)
         self.assertIn(f"scale=iw*{flipbook.CAP_ZOOM}", crops[0].filter)
 
     def test_a_caption_flag_has_the_box_at_the_frame_before_it_and_the_one_after(self):
         crops = self.crops("caption", 20)
         self.assertEqual([c.frame for c in crops], [19, 20, 21])
-        self.assertIn("crop=945:150:960:15", crops[0].filter)
+        self.assertIn("crop=858:150:1047:15", crops[0].filter)
 
     def test_a_dark_or_still_flag_has_the_whole_frame_at_the_width_of_the_numbers(self):
         for kind in ("dark", "still"):

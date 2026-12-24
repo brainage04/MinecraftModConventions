@@ -1,0 +1,161 @@
+package io.github.brainage04.minecraftmodconventions;
+
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.OptionInstance;
+import net.minecraft.server.level.ServerPlayer;
+import org.jspecify.annotations.Nullable;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Queue;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.stream.Stream;
+
+/** R20: a setting changes, or a command replies, only right after an input that the picture shows. */
+public final class HiddenChanges {
+    static final String COMMAND_REPLY = "command reply";
+    /** How long after its input a change may come. */
+    static final int CAUSE_TICKS = 20;
+    private static final int NEVER = -CAUSE_TICKS - 1;
+
+    private static final Queue<String> FOUND = new ConcurrentLinkedQueue<>();
+    private static final Set<String> ALLOWED_IN_STAGE = ConcurrentHashMap.newKeySet();
+    private static final Set<String> ALLOWED_IN_TAKE = ConcurrentHashMap.newKeySet();
+    private static volatile int lastInput = NEVER;
+    private static Map<Path, SavedFile> files = Map.of();
+    private static @Nullable UUID commandSender;
+
+    private HiddenChanges() {
+    }
+
+    private record SavedFile(FileTime modified, long size, int contents) {
+        boolean sameStamp(BasicFileAttributes now) {
+            return modified.equals(now.lastModifiedTime()) && size == now.size();
+        }
+    }
+
+    static void beginFilm() {
+        ALLOWED_IN_TAKE.clear();
+        lastInput = NEVER;
+        beginStage(Map.of());
+    }
+
+    static void beginStage() {
+        beginStage(readFiles(FabricLoader.getInstance().getConfigDir(), Map.of()));
+    }
+
+    private static void beginStage(Map<Path, SavedFile> before) {
+        FOUND.clear();
+        ALLOWED_IN_STAGE.clear();
+        files = before;
+    }
+
+    static void allow(String name, boolean forTake) {
+        (forTake ? ALLOWED_IN_TAKE : ALLOWED_IN_STAGE).add(name);
+    }
+
+    /** The viewer saw a key, a click on a screen or a sent command. */
+    static void visibleInput() {
+        lastInput = RuntimeChecks.clientTicks();
+    }
+
+    static void changed(String name, String what) {
+        if (!RuntimeChecks.isStageOpen() || RuntimeChecks.clientTicks() - lastInput <= CAUSE_TICKS
+                || ALLOWED_IN_STAGE.contains(name) || ALLOWED_IN_TAKE.contains(name)) {
+            return;
+        }
+        FOUND.add(what + " without a visible input in the " + CAUSE_TICKS + " ticks before it. Do it with a key, a click or"
+                + " a typed command, or allow it with ClientGameTestStages.allowHiddenChange(context, \"" + name
+                + "\", \"<reason>\")");
+    }
+
+    public static void gameRule(String rule, Object before, Object after) {
+        if (!before.equals(after)) {
+            changed("gamerule " + rule, "the gamerule " + rule + " went from " + before + " to " + after);
+        }
+    }
+
+    public static void option(OptionInstance<?> option, String caption, Object before, Object after) {
+        // R6 holds the options of the film profile.
+        if (!RuntimeChecks.isStageOpen() || Objects.equals(before, after) || FilmProfileOptions.holds(Minecraft.getInstance().options, option)) {
+            return;
+        }
+        changed("option " + caption, "the client setting " + caption + " went from " + before + " to " + after);
+    }
+
+    /** Server thread. A command of the console has no sender. */
+    public static void commandStarted(@Nullable ServerPlayer sender) {
+        commandSender = sender == null ? null : sender.getUUID();
+    }
+
+    /** Server thread. Another player's command may send the filming player a message of its own accord. */
+    public static void commandReplied(UUID recipient, String text) {
+        if (RuntimeChecks.isFilmingPlayer(recipient) && (commandSender == null || commandSender.equals(recipient))) {
+            changed(COMMAND_REPLY, "the chat shows the command reply \"" + text + "\"");
+        }
+    }
+
+    /** Hands what the server and the client found to the open stage. */
+    static void collect() {
+        if (RuntimeChecks.isStageOpen()) {
+            Path directory = FabricLoader.getInstance().getConfigDir();
+            Map<Path, SavedFile> now = readFiles(directory, files);
+            for (Path file : changedFiles(files, now)) {
+                String name = "config " + directory.relativize(file).toString().replace('\\', '/');
+                changed(name, "a mod setting changed in " + name);
+            }
+            files = now;
+        }
+        for (String found = FOUND.poll(); found != null; found = FOUND.poll()) {
+            RecordingFaults.note(RecordingFaults.Rule.R20, found);
+        }
+    }
+
+    private static List<Path> changedFiles(Map<Path, SavedFile> before, Map<Path, SavedFile> now) {
+        return Stream.concat(before.keySet().stream(), now.keySet().stream()).distinct().filter(file -> {
+            SavedFile old = before.get(file);
+            SavedFile current = now.get(file);
+            return old == null || current == null || old.contents() != current.contents();
+        }).sorted().toList();
+    }
+
+    /** Reads only the files whose time or size differs from {@code before}. */
+    private static Map<Path, SavedFile> readFiles(Path directory, Map<Path, SavedFile> before) {
+        if (!Files.isDirectory(directory)) {
+            return Map.of();
+        }
+        Map<Path, SavedFile> found = new HashMap<>();
+        try (Stream<Path> paths = Files.walk(directory)) {
+            for (Path path : (Iterable<Path>) paths::iterator) {
+                try {
+                    BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
+                    if (attributes.isRegularFile()) {
+                        SavedFile old = before.get(path);
+                        found.put(path, old != null && old.sameStamp(attributes) ? old : new SavedFile(
+                                attributes.lastModifiedTime(), attributes.size(), Arrays.hashCode(Files.readAllBytes(path))));
+                    }
+                } catch (NoSuchFileException replaced) {
+                    // A mod saves by replacing its file, so a temporary file can be gone by now.
+                    continue;
+                }
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+        return found;
+    }
+}

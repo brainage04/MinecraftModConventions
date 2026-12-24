@@ -1,0 +1,88 @@
+package io.github.brainage04.minecraftmodconventions;
+
+import io.github.brainage04.minecraftmodconventions.ItemDetours.Held;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ItemDetoursTest {
+    private static final Object BAG = "bag";
+    private static final Object GRID = "grid";
+    private final ItemDetours detours = new ItemDetours();
+
+    private static Held slot(Object container, int index, String item, int count) {
+        return new Held(container, index, item, item, count);
+    }
+
+    private String pick(Object container, int index, String item, int count) {
+        return detours.click(slot(container, index, item, count), slot(container, index, null, 0), List.of(), false, true);
+    }
+
+    private String put(Object container, int index, String item, int count, boolean carrying) {
+        Held after = slot(container, index, item, count);
+        return detours.click(slot(container, index, null, 0), after, List.of(after), false, carrying);
+    }
+
+    private void takeResult(String item) {
+        assertNull(detours.click(slot("result", 0, item, 1), slot("result", 0, null, 0), List.of(), true, true));
+    }
+
+    @Test
+    void aCraftedItemLaidInTheInventoryAndTakenOutAgainFails() {
+        takeResult("skate");
+        assertNull(put(BAG, 3, "skate", 1, false));
+        String fault = pick(BAG, 3, "skate", 1);
+        assertTrue(fault.startsWith("skate is laid down and picked up again unchanged"), fault);
+    }
+
+    @Test
+    void closingTheScreenLaysTheItemDownToo() {
+        takeResult("skate");
+        detours.closedCarrying(BAG, "skate");
+        assertTrue(pick(BAG, 0, "skate", 1).startsWith("skate is laid down"));
+    }
+
+    @Test
+    void theRestOfAStackGoesBackAndMayBeUsedAgain() {
+        assertNull(pick(BAG, 0, "leather", 64));
+        assertNull(detours.click(null, null, List.of(slot(GRID, 1, "leather", 1), slot(GRID, 2, "leather", 1)), false, true));
+        assertNull(put(BAG, 0, "leather", 62, false));
+        assertNull(pick(BAG, 0, "leather", 62));
+    }
+
+    @Test
+    void aStackPickedUpForNothingFailsAndOneMovedToAnotherSlotPasses() {
+        pick(BAG, 0, "leather", 64);
+        assertTrue(put(BAG, 0, "leather", 64, false).startsWith("leather is picked up and put back"));
+        pick(BAG, 0, "iron", 64);
+        assertNull(put(BAG, 5, "iron", 64, false));
+    }
+
+    @Test
+    void anItemTakenBackOutOfTheGridFailsUnlessItChanged() {
+        pick(BAG, 0, "boots", 1);
+        assertNull(put(GRID, 1, "boots", 1, false));
+        assertNull(pick(GRID, 1, "enchanted boots", 1));
+        assertNull(put(BAG, 0, "enchanted boots", 1, false));
+        pick(BAG, 1, "stick", 1);
+        put(GRID, 1, "stick", 1, false);
+        assertTrue(pick(GRID, 1, "stick", 1).startsWith("stick is laid down"));
+    }
+
+    @Test
+    void aShiftClickOrANumberKeyInOneInventoryIsOneMove() {
+        assertNull(detours.click(slot(BAG, 9, "bow", 1), slot(BAG, 9, null, 0), List.of(slot(BAG, 0, "bow", 1)), false, false));
+    }
+
+    @Test
+    void anAllowedDetourPassesForItsItemOnly() {
+        detours.allow("skate");
+        put(BAG, 3, "skate", 1, false);
+        assertNull(pick(BAG, 3, "skate", 1));
+        put(BAG, 4, "stick", 1, false);
+        assertTrue(pick(BAG, 4, "stick", 1).startsWith("stick"));
+    }
+}

@@ -88,13 +88,21 @@ public final class ClientGameTestCommands {
             if (client == null) {
                 return new VisibleChat(0, StepPacing.NO_TEXT);
             }
-            ChatComponent chat = client.gui.hud.getChat();
-            int[] addedTimes = ((ChatComponentAccessor) chat).minecraftmodconventions$trimmedMessages().stream()
-                    .mapToInt(GuiMessage.Line::addedTime)
-                    .toArray();
-            return visibleChat(addedTimes, chat.getLinesPerPage(), client.gui.hud.getGuiTicks(),
-                    chat.isChatFocused(), ClientGameTestRecordingHud.captionShownGuiTick());
+            return visibleChat(client, ClientGameTestRecordingHud.captionShownGuiTick());
         });
+    }
+
+    static int shownChatLines(Minecraft client) {
+        return visibleChat(client, Integer.MIN_VALUE).lines();
+    }
+
+    private static VisibleChat visibleChat(Minecraft client, int sinceGuiTick) {
+        ChatComponent chat = client.gui.hud.getChat();
+        int[] addedTimes = ((ChatComponentAccessor) chat).minecraftmodconventions$trimmedMessages().stream()
+                .mapToInt(GuiMessage.Line::addedTime)
+                .toArray();
+        return visibleChat(addedTimes, chat.getLinesPerPage(), client.gui.hud.getGuiTicks(),
+                chat.isChatFocused(), sinceGuiTick);
     }
 
     record VisibleChat(int lines, int newestAgeTicks) {

@@ -65,6 +65,43 @@ public final class ClientGameTestStages {
     }
 
     /**
+     * Lets one change happen in the open stage without a visible input. R20 names it: {@code "gamerule <id>"},
+     * {@code "config <file>"}, {@code "option <caption>"} or {@code "command reply"}.
+     */
+    public static void allowHiddenChange(
+            final ClientGameTestContext context, final String name, final String reason) {
+        allowHiddenChange(context, name, reason, false);
+    }
+
+    /** {@link #allowHiddenChange} for the whole take. */
+    public static void allowHiddenChangeForTake(
+            final ClientGameTestContext context, final String name, final String reason) {
+        allowHiddenChange(context, name, reason, true);
+    }
+
+    private static void allowHiddenChange(
+            final ClientGameTestContext context,
+            final String name,
+            final String reason,
+            final boolean forTake) {
+        Objects.requireNonNull(context, "context");
+        if (name.isBlank() || reason.isBlank()) {
+            throw new IllegalArgumentException("Name the change and the reason why the film cannot show its cause");
+        }
+        context.runOnClient(_ -> RuntimeChecks.allowHiddenChange(name.strip(), reason.strip(), forTake));
+    }
+
+    /** Lets the open stage lay this item, such as {@code "minecraft:leather"}, down and pick it up again (R21). */
+    public static void allowItemDetour(
+            final ClientGameTestContext context, final String item, final String reason) {
+        Objects.requireNonNull(context, "context");
+        if (item.isBlank() || reason.isBlank()) {
+            throw new IllegalArgumentException("Name the item and the reason why it is laid down first");
+        }
+        context.runOnClient(_ -> RuntimeChecks.allowItemDetour(item.strip(), reason.strip()));
+    }
+
+    /**
      * Lets the named parts of ridden models, such as tassels, touch the ground for the whole take. R9 leaves out only
      * these parts and still measures the rest of the model and its riders.
      */

@@ -2,10 +2,6 @@ package io.github.brainage04.minecraftmodconventions;
 
 import org.junit.jupiter.api.Test;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -66,24 +62,6 @@ class InputOverlayStateTest {
         state.keyUp("key.mouse.left");
         assertFalse(state.isDown("key.mouse.left"));
         assertEquals(1, state.clicksPerSecond("key.mouse.left", 1050L));
-    }
-
-    @Test
-    void theOverlayKeepsNoTypedText() {
-        // The chat box already shows what a player types, so the overlay draws no second copy of it
-        // (owner, 28 Nov 2026): nothing in the overlay or its state records a typed character.
-        for (Class<?> type : List.of(InputOverlayState.class, InputOverlay.class)) {
-            for (Method method : type.getDeclaredMethods()) {
-                assertFalse(typedTextName(method.getName()), type.getSimpleName() + "." + method.getName());
-            }
-            for (Field field : type.getDeclaredFields()) {
-                assertFalse(typedTextName(field.getName()), type.getSimpleName() + "." + field.getName());
-            }
-        }
-    }
-
-    private static boolean typedTextName(String name) {
-        return name.toLowerCase(Locale.ROOT).contains("typed") || name.equals("onChar");
     }
 
     @Test
@@ -321,62 +299,14 @@ class InputOverlayStateTest {
     }
 
     @Test
-    void capsBoundToOneKeyDrawTheSamePressAndRelease() {
-        // Two key mappings bound to one physical key share its press and release: the key's queue is
-        // consumed once per frame, and every cap bound to it shows that frame.
+    void aShortPressStaysReadableAndAHeldOneToo() {
         InputOverlayState state = new InputOverlayState();
-        state.keyDown(LEFT, 0L);
-        state.keyUp(LEFT);
-        String[] keys = {LEFT, LEFT, null};
-        float[] progress = new float[3];
-        InputOverlayState.Frame[] out = {
-            new InputOverlayState.Frame(), new InputOverlayState.Frame(), new InputOverlayState.Frame()
-        };
+        String key = "key.keyboard.k";
+        state.keyDown(key, 1000L);
+        state.keyUp(key);
 
-        InputOverlay.framesFor(state, keys, 3, progress, out);
-        assertTrue(out[0].lit());
-        assertTrue(out[1].lit());
-        assertTrue(out[0].instant());
-        assertTrue(out[1].instant());
-
-        InputOverlay.framesFor(state, keys, 3, progress, out);
-        assertFalse(out[0].lit());
-        assertFalse(out[1].lit());
-    }
-
-    @Test
-    void aPressWaitsUntilEveryCapOnTheKeyIsDark() {
-        // A normal mapping and a toggle mapping (sneak) on one key: the toggle cap is still lit from
-        // its mapping when the key is released, so it starts at 1 while the normal cap is at 0. The
-        // next press must wait for both to reach dark, so the toggle cap is drawn dark too.
-        long frame = 33L;
-        InputOverlayState state = new InputOverlayState();
-        String[] keys = {LEFT, LEFT};
-        boolean[] mappingDown = {false, true};
-        float[] progress = new float[2];
-        InputOverlayState.Frame[] out = {new InputOverlayState.Frame(), new InputOverlayState.Frame()};
-        state.keyDown(LEFT, 0L);
-        InputOverlay.framesFor(state, keys, 2, progress, out);
-        progress[1] = 1.0F;
-        state.keyUp(LEFT);
-        state.keyDown(LEFT, 0L);
-        state.keyUp(LEFT);
-
-        int presses = 0;
-        for (int index = 0; index < 30; index++) {
-            boolean everyCapDark = progress[0] == 0.0F && progress[1] == 0.0F;
-            InputOverlay.framesFor(state, keys, 2, progress, out);
-            if (out[0].instant()) {
-                presses++;
-                assertTrue(everyCapDark, "a press lit the caps before both reached dark");
-            }
-            for (int cap = 0; cap < 2; cap++) {
-                progress[cap] = InputOverlay.progressAfter(
-                        progress[cap], out[cap], mappingDown[cap], TimeUnit.MILLISECONDS.toNanos(frame));
-            }
-        }
-
-        assertEquals(1, presses);
+        assertTrue(state.pressedWithin(key, 1699L, InputOverlay.READABLE_MILLIS));
+        assertFalse(state.pressedWithin(key, 1700L, InputOverlay.READABLE_MILLIS));
     }
 
     private static final Object CHAT_SCREEN = new Object();

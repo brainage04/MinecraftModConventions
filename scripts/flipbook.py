@@ -136,7 +136,7 @@ FRAMES_FILE = "frames.tsv"
 FLAGS_FILE = "flags.md"
 CROPS_DIR = "crops/"
 
-# The recorder's overlay layout in GUI pixels (InputOverlay.caps and panelOrigin, ClientGameTestRecordingHud.panelWidth
+# The recorder's overlay layout in GUI pixels (FilmKeyboard and InputOverlay.panelOrigin, ClientGameTestRecordingHud.panelWidth
 # and panelHeight, ClientGameTestOptions.options). The recording's metadata holds none of it, so a run derives it here.
 SHOWCASE_PROFILE = "showcase"
 RECORDING_GUI_SCALE = 3
@@ -144,34 +144,20 @@ MIN_GUI_WIDTH = 320
 MIN_GUI_HEIGHT = 240
 OVERLAY_TRANSITION_MS = 100
 INTERVAL_RATIO_DIGITS = 3
-KEY_SIZE = 21
-KEY_GAP = 3
-KEY_STEP = KEY_SIZE + KEY_GAP
-OVERLAY_SPAN = 3 * KEY_SIZE + 2 * KEY_GAP
-OVERLAY_BUTTON = (OVERLAY_SPAN - KEY_GAP) // 2
-OVERLAY_ROWS = 6
-OVERLAY_HEIGHT = OVERLAY_ROWS * KEY_STEP - KEY_GAP
+KEYBOARD_WIDTH = 657
+KEYBOARD_HEIGHT = 208
+KEYBOARD_ABOVE_BOTTOM = 24
+KEY_HEIGHT = 31
 SCREEN_MARGIN = 5
-HOTBAR_HEIGHT = 22
-HOTBAR_HALF_WIDTH = 91 + 29
-# The caps of the default font as (x, y, width) in GUI pixels from the overlay's top left corner, in the order of
-# `InputOverlay.caps` without the clicks row. `InputOverlayFlipbookGeometryTest` runs `overlay_cells` and fails when
-# the Java layout and these disagree, so the numbers above change together with `InputOverlay.KEY_SIZE` and
-# `KEY_PADDING`.
-CAP_CELLS = {"W": (KEY_STEP, 0, KEY_SIZE), "A": (0, KEY_STEP, KEY_SIZE), "S": (KEY_STEP, KEY_STEP, KEY_SIZE),
-             "D": (2 * KEY_STEP, KEY_STEP, KEY_SIZE), "Space": (0, 2 * KEY_STEP, OVERLAY_SPAN),
-             "LMB": (0, 3 * KEY_STEP, OVERLAY_BUTTON), "RMB": (OVERLAY_SPAN - OVERLAY_BUTTON, 3 * KEY_STEP, OVERLAY_BUTTON),
-             "SHIFT": (0, 5 * KEY_STEP, OVERLAY_BUTTON), "CTRL": (OVERLAY_SPAN - OVERLAY_BUTTON, 5 * KEY_STEP, OVERLAY_BUTTON)}
-# The part of each cap without its label, as (dx, dy, w, h) in video pixels from the cap's top left corner at GUI scale
-# PATCH_SCALE. They are the strips the frame-format comparison measured (lib.py PATCH) written as offsets from the caps
-# the layout gives, and its thresholds were chosen against them: the caps are translucent, so what a strip reads
-# depends on where it is.
-PATCH_SCALE = 3
-PATCH_OFFSETS = {"W": (3, 10, 40, 8), "A": (4, 10, 30, 8), "S": (4, 10, 30, 8), "D": (5, 10, 30, 8),
-                 "Space": (5, 9, 80, 8), "LMB": (5, 5, 80, 8), "RMB": (5, 5, 80, 8), "SHIFT": (5, 6, 80, 8),
-                 "CTRL": (5, 6, 80, 8)}
-CAPTION_TEXT_WIDTH = 360
-CAPTION_HALF_SCREEN = 2
+# The keys whose light the analysis reads, as (x, y, width) in video pixels from the keyboard's top left corner, which
+# is the same at every GUI scale. The mouse sits above the keyboard. `InputOverlayFlipbookGeometryTest` runs
+# `overlay_cells` and fails when `FilmKeyboard` disagrees.
+CAP_CELLS = {"W": (78, 72, 27), "A": (56, 105, 27), "S": (85, 105, 27), "D": (114, 105, 27), "Space": (117, 171, 171),
+             "LMB": (490, -76, 57), "RMB": (594, -76, 57), "SHIFT": (6, 138, 63), "CTRL": (6, 171, 45)}
+# The part of each key above its legend: the keys are translucent, so what a strip reads depends on where it is.
+PATCH_INSET = 2
+PATCH_HEIGHT = 5
+FILM_CLOCK_WIDTH = 48
 CAPTION_PADDING = 4
 CAPTION_LINE = 11
 CAPTION_LINE_GAP = 2
@@ -682,11 +668,11 @@ def effective_gui_scale(width, height, requested=RECORDING_GUI_SCALE) -> int:
 
 def overlay_cells() -> dict:
     """The overlay's caps as name to (x, y, width, height) in GUI pixels, for the test that compares them with
-    `InputOverlay.caps`, the overlay's (width, height) under the key "panel" and the (screen margin, hotbar height)
+    `FilmKeyboard`, the overlay's (width, height) under the key "panel" and the (screen margin, space below)
     that place it under "margins", and the caps of a 1920x1080 showcase video under "video"."""
-    cells = {name: (x, y, w, KEY_SIZE) for name, (x, y, w) in CAP_CELLS.items()}
-    cells["panel"] = (OVERLAY_SPAN, OVERLAY_HEIGHT)
-    cells["margins"] = (SCREEN_MARGIN, HOTBAR_HEIGHT)
+    cells = {name: (x, y, w, KEY_HEIGHT) for name, (x, y, w) in CAP_CELLS.items()}
+    cells["panel"] = (KEYBOARD_WIDTH, KEYBOARD_HEIGHT)
+    cells["margins"] = (SCREEN_MARGIN, KEYBOARD_ABOVE_BOTTOM)
     cells["video"] = {name: list(rect) for name, rect in overlay_geometry(1920, 1080, SHOWCASE_PROFILE).caps.items()}
     return cells
 
@@ -702,15 +688,12 @@ def overlay_geometry(width, height, profile, gui_scale=None, caps=None, caption=
     showcase = profile == SHOWCASE_PROFILE
     scale = gui_scale or effective_gui_scale(width, height)
     gui_width, gui_height = -(-width // scale), -(-height // scale)
-    origin_x = gui_width - OVERLAY_SPAN - SCREEN_MARGIN
-    beside_hotbar = origin_x >= gui_width // 2 + HOTBAR_HALF_WIDTH
-    origin_y = gui_height - OVERLAY_HEIGHT - SCREEN_MARGIN - (0 if beside_hotbar else HOTBAR_HEIGHT)
-    found = {name: ((origin_x + x) * scale, (origin_y + y) * scale, w * scale, KEY_SIZE * scale)
-             for name, (x, y, w) in CAP_CELLS.items()}
+    left = (gui_width - SCREEN_MARGIN) * scale - KEYBOARD_WIDTH
+    top = (gui_height - KEYBOARD_ABOVE_BOTTOM) * scale - KEYBOARD_HEIGHT
+    found = {name: (left + x, top + y, w, KEY_HEIGHT) for name, (x, y, w) in CAP_CELLS.items()}
     found.update(caps or {})
-    # The panel wraps its text so it stays in the right half of the screen (`ClientGameTestRecordingHud.maxTextWidth`).
-    panel_width = min(CAPTION_TEXT_WIDTH, gui_width // CAPTION_HALF_SCREEN - SCREEN_MARGIN - 2 * CAPTION_PADDING) \
-        + 2 * CAPTION_PADDING
+    # The panel ends one margin right of the stopwatch in the middle (`FilmClock.mostPanelWidth`).
+    panel_width = (gui_width - FILM_CLOCK_WIDTH) // 2 - 2 * SCREEN_MARGIN
     panel_height = (CAPTION_LINES_SHOWCASE if showcase else CAPTION_LINES_TEST) * CAPTION_LINE \
         + 2 * CAPTION_PADDING - CAPTION_LINE_GAP
     return Geometry(scale, found, caption or ((gui_width - panel_width - SCREEN_MARGIN) * scale, SCREEN_MARGIN * scale,
@@ -731,14 +714,13 @@ class GLayout(NamedTuple):
 
 def g_layout(geometry, width, height) -> GLayout:
     """The analysis picture: `G_WIDTH` wide, with one strip of each cap measured in the full-size frame. `patches`
-    holds (name, rectangle in video pixels) in `CAP_CELLS` order: each strip sits at `PATCH_OFFSETS` from its cap, the
-    offsets scaled from `PATCH_SCALE` to the GUI scale. `caption` is the caption box in picture pixels."""
-    scale = geometry.gui_scale
+    holds (name, rectangle in video pixels) in `CAP_CELLS` order: each strip sits
+    `PATCH_INSET` inside the top of its key. `caption` is the caption box in picture pixels."""
     patches = []
     for name in CAP_CELLS:
-        x, y = geometry.caps[name][:2]
-        dx, dy, w, h = (max(1, round(v * scale / PATCH_SCALE)) for v in PATCH_OFFSETS[name])
-        patches.append((name, clamp_rect((x + dx, y + dy, w, h), width, height)))
+        x, y, w, _ = geometry.caps[name]
+        patches.append((name, clamp_rect((x + PATCH_INSET, y + PATCH_INSET, w - 2 * PATCH_INSET, PATCH_HEIGHT),
+                                         width, height)))
     small_height = round(G_WIDTH * height / width)
     ratio = G_WIDTH / width
     x, y, w, h = clamp_rect(geometry.caption, width, height)
