@@ -237,6 +237,10 @@ class RecordClientGameTestTaskTest {
 
     @Test
     void aRecordingCapturesTheGameUnlessAskedForAScreenGrab() {
+        for (String unset : new String[] {null, "", "   "}) {
+            assertTrue(RecordClientGameTestTask.capturesGame(
+                    RecordClientGameTestTask.valueOr(unset, RecordClientGameTestTask.DEFAULT_CAPTURE_SOURCE)));
+        }
         assertTrue(RecordClientGameTestTask.capturesGame("game"));
         assertFalse(RecordClientGameTestTask.capturesGame("x11grab"));
         assertThrows(GradleException.class, () -> RecordClientGameTestTask.capturesGame("pipewire"));

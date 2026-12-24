@@ -1600,7 +1600,10 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
     }
 
     private static String env(String name, String fallback) {
-        String value = System.getenv(name);
+        return valueOr(System.getenv(name), fallback);
+    }
+
+    static String valueOr(String value, String fallback) {
         return value == null || value.isBlank() ? fallback : value;
     }
 

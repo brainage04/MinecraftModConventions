@@ -156,6 +156,7 @@ test {
 	inputs.file("scripts/flipbook.py")
 	inputs.file("scripts/film_clock.py")
 	inputs.file("scripts/verify_recording.py")
+	inputs.file("scripts/film_checks.py")
 	inputs.file("scripts/delta_film.py")
 	inputs.file("gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/ClientGameTestOptions.java")
 }
