@@ -608,7 +608,7 @@ The recording view's four mixins sit in their own config, `minecraftmodconventio
 
 ### Date
 
-In a client GameTest, a film or a gallery the game sees 15 June, so chests are no presents from 24 to 26 December. `FixedCalendar` answers for `SpecialDates.dayNow` and for the item models that ask for the date (`LocalTime`).
+In a client GameTest, a film or a gallery the game sees 15 June, so chests are no presents from 24 to 26 December. `FixedCalendar` answers for `SpecialDates.dayNow` and for the item models that ask for the date (`LocalTime`). A recording or gallery stops at its start when the game sees Christmas or Halloween all the same, as a recording on NeoForge does, where the date is not fixed.
 
 ### Vertical clip
 

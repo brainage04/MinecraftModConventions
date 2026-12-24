@@ -109,6 +109,7 @@ public final class NaturalGallery {
             Difficulty difficulty,
             Function<ServerLevel, GalleryView> prepare,
             Consumer<NaturalGallery> shots) {
+        FixedCalendar.requireOrdinaryDay();
         String seed = property("gallery.seed");
         GalleryRoster roster = GalleryRoster.load(Path.of(property("gallery.roster")));
         context.runOnClient(_ -> HudElementRegistry.removeElement(ClientGameTestRecordingHud.HUD_ID));
