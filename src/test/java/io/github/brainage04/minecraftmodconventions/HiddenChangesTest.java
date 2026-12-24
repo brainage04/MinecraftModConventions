@@ -1,16 +1,21 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.fabricmc.fabric.impl.client.gametest.threading.ThreadingImpl;
 import net.fabricmc.loader.api.FabricLoader;
+import org.apache.commons.lang3.function.FailableRunnable;
+import org.apache.commons.lang3.mutable.MutableObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -76,16 +81,72 @@ class HiddenChangesTest {
         failsNaming("the gamerule minecraft:pvp went from true to false");
 
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
-        HiddenChanges.commandStarted(null);
+        HiddenChanges.visibleInput();
+        HiddenChanges.commandStarted((UUID) null, "time set noon");
         HiddenChanges.commandReplied(PLAYER, "Set the time to 6000");
+        HiddenChanges.commandEnded();
         failsNaming("Set the time to 6000");
     }
 
     @Test
     void aReplyToSomeoneElseIsNotTheFilmingPlayersCommand() {
-        HiddenChanges.commandStarted(null);
+        HiddenChanges.commandStarted((UUID) null, "time set noon");
         HiddenChanges.commandReplied(FRIEND, "Set the time to 6000");
         assertDoesNotThrow(() -> RuntimeChecks.close(STAGE));
+    }
+
+    /** Runs this as Fabric runs what a script hands to {@code runOnClient} or {@code runOnServer}. */
+    private static void asScriptTask(Runnable task) throws ReflectiveOperationException {
+        Method run = ThreadingImpl.class.getDeclaredMethod("runTaskOnThisThread", FailableRunnable.class, MutableObject.class);
+        run.setAccessible(true);
+        MutableObject<Throwable> thrown = new MutableObject<>();
+        run.invoke(null, (FailableRunnable<Throwable>) task::run, thrown);
+        assertNull(thrown.getValue());
+    }
+
+    @Test
+    void anInputDoesNotExcuseWhatTheScriptChangesItself() throws ReflectiveOperationException {
+        HiddenChanges.visibleInput();
+        asScriptTask(() -> HiddenChanges.gameRule("minecraft:pvp", true, false));
+        failsNaming("minecraft:pvp went from true to false by the script itself");
+
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        HiddenChanges.visibleInput();
+        HiddenChanges.gameRule("minecraft:pvp", false, true);
+        assertDoesNotThrow(() -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void aCommandThatTheScriptSendsForThePlayerIsHiddenAndATypedOneIsNot() throws ReflectiveOperationException {
+        HiddenChanges.visibleInput();
+        HiddenChanges.commandSent("time set noon");
+        HiddenChanges.commandStarted(PLAYER, "time set noon");
+        HiddenChanges.commandReplied(PLAYER, "Set the time to 6000");
+        HiddenChanges.commandEnded();
+        assertDoesNotThrow(() -> RuntimeChecks.close(STAGE));
+
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        HiddenChanges.visibleInput();
+        asScriptTask(() -> HiddenChanges.commandSent("time set noon"));
+        HiddenChanges.commandStarted(PLAYER, "time set noon");
+        HiddenChanges.commandReplied(PLAYER, "Set the time to 6000");
+        HiddenChanges.commandEnded();
+        failsNaming("Set the time to 6000");
+    }
+
+    @Test
+    void anInputBeforeTheSceneIsNoCauseInsideIt() {
+        RuntimeChecks.close(STAGE);
+        HiddenChanges.visibleInput();
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        HiddenChanges.gameRule("minecraft:pvp", true, false);
+        failsNaming("minecraft:pvp");
+    }
+
+    @Test
+    void aKeyThatTheKeyboardCannotShowFails() {
+        HiddenChanges.unseenKey("key.keyboard.f13");
+        failsNaming("no key key.keyboard.f13");
     }
 
     @Test

@@ -229,8 +229,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestStages.hold(() -> {
                 checkCaptionInAMenu(context);
                 checkCaptionBelowEffectIcons(context, server);
-                checkKeyboardOnAnyBackground(context, server);
             });
+            ClientGameTestStages.hold(() -> checkKeyboardOnAnyBackground(context, server));
         }
         check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
         checkClickCounter(context);
@@ -293,11 +293,16 @@ public final class RecordingViewTest implements FabricClientGameTest {
         System.out.println("VIEW keyboard pixels body=" + body + " keys=" + keys);
         check(body > 0 && keys > KEYBOARD_PIXELS / 2, "the keyboard shows its body and its keys");
         server.runCommand("effect clear @a");
-        context.waitTicks(CURSOR_TICKS);
+        buildRoom(server, "air");
+        context.waitTicks(SETTLE_TICKS);
+    }
+
+    private static void buildRoom(TestDedicatedServerContext server, String block) {
+        server.runCommand("execute in minecraft:the_nether run fill -8 71 -8 8 81 8 minecraft:" + block + " hollow");
     }
 
     private static BufferedImage keyboardOn(ClientGameTestContext context, TestDedicatedServerContext server, String block) {
-        server.runCommand("execute in minecraft:the_nether run fill -8 71 -8 8 81 8 minecraft:" + block + " hollow");
+        buildRoom(server, block);
         context.waitTicks(SETTLE_TICKS);
         return picture(context, "keyboard-on-" + block);
     }

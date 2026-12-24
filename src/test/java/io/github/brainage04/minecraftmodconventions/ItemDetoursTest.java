@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import io.github.brainage04.minecraftmodconventions.ItemDetours.Change;
 import io.github.brainage04.minecraftmodconventions.ItemDetours.Held;
 import org.junit.jupiter.api.Test;
 
@@ -17,17 +18,28 @@ class ItemDetoursTest {
         return new Held(container, index, item, item, count);
     }
 
+    private static Change change(Object container, int index, String before, int had, String after, int has) {
+        return new Change(slot(container, index, before, had), slot(container, index, after, has));
+    }
+
+    private static Change taken(Object container, int index, String item, int count) {
+        return change(container, index, item, count, null, 0);
+    }
+
+    private static Change laid(Object container, int index, String item, int count) {
+        return change(container, index, null, 0, item, count);
+    }
+
     private String pick(Object container, int index, String item, int count) {
-        return detours.click(slot(container, index, item, count), slot(container, index, null, 0), List.of(), false, true);
+        return detours.click(List.of(taken(container, index, item, count)), List.of(), false, false, true);
     }
 
     private String put(Object container, int index, String item, int count, boolean carrying) {
-        Held after = slot(container, index, item, count);
-        return detours.click(slot(container, index, null, 0), after, List.of(after), false, carrying);
+        return detours.click(List.of(), List.of(laid(container, index, item, count)), false, false, carrying);
     }
 
     private void takeResult(String item) {
-        assertNull(detours.click(slot("result", 0, item, 1), slot("result", 0, null, 0), List.of(), true, true));
+        assertNull(detours.click(List.of(taken("result", 0, item, 1)), List.of(), true, false, true));
     }
 
     @Test
@@ -41,14 +53,15 @@ class ItemDetoursTest {
     @Test
     void closingTheScreenLaysTheItemDownToo() {
         takeResult("skate");
-        detours.closedCarrying(BAG, "skate");
+        detours.closedCarrying(List.of(laid(BAG, 0, "skate", 1)));
         assertTrue(pick(BAG, 0, "skate", 1).startsWith("skate is laid down"));
     }
 
     @Test
     void theRestOfAStackGoesBackAndMayBeUsedAgain() {
         assertNull(pick(BAG, 0, "leather", 64));
-        assertNull(detours.click(null, null, List.of(slot(GRID, 1, "leather", 1), slot(GRID, 2, "leather", 1)), false, true));
+        assertNull(detours.click(
+                List.of(), List.of(laid(GRID, 1, "leather", 1), laid(GRID, 2, "leather", 1)), false, false, true));
         assertNull(put(BAG, 0, "leather", 62, false));
         assertNull(pick(BAG, 0, "leather", 62));
     }
@@ -74,7 +87,8 @@ class ItemDetoursTest {
 
     @Test
     void aShiftClickOrANumberKeyInOneInventoryIsOneMove() {
-        assertNull(detours.click(slot(BAG, 9, "bow", 1), slot(BAG, 9, null, 0), List.of(slot(BAG, 0, "bow", 1)), false, false));
+        assertNull(detours.click(
+                List.of(taken(BAG, 9, "bow", 1)), List.of(laid(BAG, 0, "bow", 1)), false, false, false));
     }
 
     @Test
@@ -84,5 +98,30 @@ class ItemDetoursTest {
         assertNull(pick(BAG, 3, "skate", 1));
         put(BAG, 4, "stick", 1, false);
         assertTrue(pick(BAG, 4, "stick", 1).startsWith("stick"));
+    }
+
+    @Test
+    void anotherStackOfTheSameItemIsNotTheOneJustLaidDown() {
+        takeResult("stick");
+        assertNull(put(BAG, 3, "stick", 4, false));
+        assertNull(pick(BAG, 7, "stick", 4));
+    }
+
+    @Test
+    void onlyTheItemsLaidOnAStackCountWhenPartOfItIsTaken() {
+        takeResult("stick");
+        assertNull(detours.click(List.of(), List.of(change(BAG, 3, "stick", 10, "stick", 14)), false, false, false));
+        assertNull(detours.click(List.of(change(BAG, 3, "stick", 14, "stick", 4)), List.of(), false, false, true));
+        detours.click(List.of(), List.of(laid(GRID, 1, "stick", 10)), false, false, false);
+        assertTrue(pick(BAG, 3, "stick", 4).startsWith("stick is laid down"));
+    }
+
+    @Test
+    void aDoubleClickThatGathersALaidStackFails() {
+        takeResult("stick");
+        assertNull(put(BAG, 3, "stick", 4, false));
+        assertNull(pick(BAG, 7, "stick", 4));
+        String fault = detours.click(List.of(taken(BAG, 3, "stick", 4)), List.of(), false, true, true);
+        assertTrue(fault.startsWith("stick is laid down"), fault);
     }
 }

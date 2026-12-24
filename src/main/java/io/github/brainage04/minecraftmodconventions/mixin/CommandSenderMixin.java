@@ -13,6 +13,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class CommandSenderMixin {
     @Inject(method = "performCommand", at = @At("HEAD"))
     private void noteSender(ParseResults<CommandSourceStack> command, String text, CallbackInfo callback) {
-        HiddenChanges.commandStarted(command.getContext().getSource().getPlayer());
+        HiddenChanges.commandStarted(command.getContext().getSource().getPlayer(), text);
+    }
+
+    @Inject(method = "performCommand", at = @At("RETURN"))
+    private void forgetSender(ParseResults<CommandSourceStack> command, String text, CallbackInfo callback) {
+        HiddenChanges.commandEnded();
     }
 }

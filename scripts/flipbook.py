@@ -154,7 +154,7 @@ SCREEN_MARGIN = 5
 # `overlay_cells` and fails when `FilmKeyboard` disagrees.
 CAP_CELLS = {"W": (76, 61, 27), "A": (54, 90, 27), "S": (83, 90, 27), "D": (112, 90, 27), "Space": (126, 148, 158),
              "LMB": (482, -94, 56), "RMB": (598, -94, 56), "SHIFT": (3, 119, 63), "CTRL": (3, 148, 49)}
-# The part of each key above its legend: the keys are translucent, so what a strip reads depends on where it is.
+# The part of each key above its legend.
 PATCH_INSET = 2
 PATCH_HEIGHT = 3
 FILM_CLOCK_WIDTH = 48

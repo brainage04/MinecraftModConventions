@@ -28,6 +28,14 @@ final class OverlayStillness {
             this.box = new int[] {x, y, width, height};
         }
 
+        /** A label without numbers of its own, such as a key's legend. */
+        void label(String text, int x, int y) {
+            shown.append('\n').append(text);
+            labels.add(text);
+            places.add(x);
+            places.add(y);
+        }
+
         void line(List<FixedNumbers.Part> parts, int x, int y) {
             shown.append('\n');
             for (FixedNumbers.Part part : parts) {

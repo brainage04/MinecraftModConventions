@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.function.ToIntFunction;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -315,8 +316,8 @@ class ClientGameTestRecordingHudTest {
     /** The longest values of any film: DimensionStructureVariants, ProceduralDungeon's version style and a full heap. */
     private static List<RecordingPerformanceStats.OverlayLine> longestLines(int mostWidth) {
         List<RecordingPerformanceStats.OverlayLine> lines = new ArrayList<>(RecordingPerformanceStats.overlayLines(
-                new ServerTickWindow.Reading(20.0, 99_999.0, 99_999.0, 99_999.0), false, 1L << 36, 1L << 36));
-        lines.addAll(new FilmVersion("DimensionStructureVariants", "10.12.14-beta.1+26.4-snapshot-2", "Fabric",
+                OptionalInt.of(999), new ServerTickWindow.Reading(20.0, 99_999.0, 99_999.0, 99_999.0), false, 1L << 36, 1L << 36));
+        lines.addAll(new FilmVersion("DimensionStructureVariants", "10.12.14-beta.1+26.4-snapshot-2",
                 List.of("Fabric Loader 0.20.1", "Fabric API 0.170.0+26.4-snapshot-2"), "26.4-snapshot-2", "3.12.0")
                 .lines(GameFont.WIDTH, mostWidth));
         return lines;
@@ -328,6 +329,8 @@ class ClientGameTestRecordingHudTest {
         for (int guiWidth : new int[] {640, 427}) {
             int mostWidth = ClientGameTestRecordingHud.maxTextWidth(guiWidth);
             List<RecordingPerformanceStats.OverlayLine> lines = longestLines(mostWidth);
+            assertEquals(List.of("FPS", "TPS", "Minimum MSPT", "MSPT", "Maximum MSPT", "Heap", "Mod", "Modloader",
+                    "Minecraft Version"), lines.stream().map(line -> line.name()).filter(name -> !name.isEmpty()).toList());
             int width = lines.stream().mapToInt(line -> line.width(GameFont.WIDTH)).max().orElseThrow();
             assertTrue(width <= mostWidth, "a line is " + width + " wide of " + mostWidth);
             for (RecordingPerformanceStats.OverlayLine line : lines) {
@@ -363,11 +366,28 @@ class ClientGameTestRecordingHudTest {
         int[] chat = {0, SHOWCASE_GUI_HEIGHT - 40 - 9 * chatLines, InputOverlay.chatColumnWidth(1.0, 1.0), 9 * chatLines};
         int widest = FilmClock.mostPanelWidth(SHOWCASE_GUI_WIDTH);
         int[] debug = {5, 5, widest, ClientGameTestRecordingHud.panelHeight(longestLines(widest - 8).size())};
-        int width = InputOverlay.width(3);
+        int[][] keys = showcaseKeys();
+        assertNull(ClientGameTestRecordingHud.firstOverlap(new String[] {"chat", "debug", "keyboard", "mouse"},
+                chat, debug, keys[0], keys[1]));
+    }
+
+    private static int[][] showcaseKeys() {
         int height = Math.ceilDiv(FilmKeyboard.TOTAL_HEIGHT, 3);
-        int[] origin = InputOverlay.panelOrigin(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, width, height);
-        assertNull(ClientGameTestRecordingHud.firstOverlap(new String[] {"chat", "debug", "keyboard"},
-                chat, debug, new int[] {origin[0], origin[1], width, height}));
+        return InputOverlay.rects(
+                InputOverlay.panelOrigin(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, InputOverlay.width(3), height), 3);
+    }
+
+    @Test
+    void aTableMayUseTheFreeSpaceBesideTheMouse() {
+        int[][] keys = showcaseKeys();
+        int[] table = {5, 200, keys[1][0] - 5, keys[0][1] - 200};
+        String[] names = {"table", "keyboard", "mouse"};
+        assertNull(ClientGameTestRecordingHud.firstOverlap(names, table, keys[0], keys[1]));
+        table[2]++;
+        assertTrue(ClientGameTestRecordingHud.firstOverlap(names, table, keys[0], keys[1]).contains("mouse"));
+        table[2]--;
+        table[3]++;
+        assertTrue(ClientGameTestRecordingHud.firstOverlap(names, table, keys[0], keys[1]).contains("keyboard"));
     }
 
     @Test

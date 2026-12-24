@@ -1,7 +1,9 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.MouseHandler;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.server.level.ServerPlayer;
 import org.jspecify.annotations.Nullable;
@@ -25,19 +27,30 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.stream.Stream;
 
-/** R20: a setting changes, or a command replies, only right after an input that the picture shows. */
+/**
+ * R20: a setting changes, or a command replies, only right after an input that the picture shows. What a task of the
+ * film script does itself fails at any time.
+ */
 public final class HiddenChanges {
     static final String COMMAND_REPLY = "command reply";
     /** How long after its input a change may come. */
     static final int CAUSE_TICKS = 20;
     private static final int NEVER = -CAUSE_TICKS - 1;
 
+    // Every task that a script hands to the client or the server runs inside this method.
+    private static final String SCRIPT_TASK_CLASS = "net.fabricmc.fabric.impl.client.gametest.threading.ThreadingImpl";
+    private static final String SCRIPT_TASK_METHOD = "runTaskOnThisThread";
+    private static final StackWalker STACK = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
     private static final Queue<String> FOUND = new ConcurrentLinkedQueue<>();
     private static final Set<String> ALLOWED_IN_STAGE = ConcurrentHashMap.newKeySet();
     private static final Set<String> ALLOWED_IN_TAKE = ConcurrentHashMap.newKeySet();
     private static volatile int lastInput = NEVER;
     private static Map<Path, SavedFile> files = Map.of();
+    /** The commands that the script sent for the player without typing them. */
+    private static final Queue<String> UNTYPED_COMMANDS = new ConcurrentLinkedQueue<>();
     private static @Nullable UUID commandSender;
+    private static boolean commandHidden;
 
     private HiddenChanges() {
     }
@@ -50,7 +63,6 @@ public final class HiddenChanges {
 
     static void beginFilm() {
         ALLOWED_IN_TAKE.clear();
-        lastInput = NEVER;
         beginStage(Map.of());
     }
 
@@ -60,6 +72,8 @@ public final class HiddenChanges {
 
     private static void beginStage(Map<Path, SavedFile> before) {
         FOUND.clear();
+        UNTYPED_COMMANDS.clear();
+        lastInput = NEVER;
         ALLOWED_IN_STAGE.clear();
         files = before;
     }
@@ -73,19 +87,45 @@ public final class HiddenChanges {
         lastInput = RuntimeChecks.clientTicks();
     }
 
-    static void changed(String name, String what) {
-        if (!RuntimeChecks.isStageOpen() || RuntimeChecks.clientTicks() - lastInput <= CAUSE_TICKS
-                || ALLOWED_IN_STAGE.contains(name) || ALLOWED_IN_TAKE.contains(name)) {
-            return;
+    /** Whether a task of the script runs here, other than one that sends the game a key or a click. */
+    private static boolean isScripted() {
+        return STACK.walk(frames -> frames
+                .filter(frame -> isInput(frame.getDeclaringClass()) || isScriptTask(frame))
+                .findFirst().filter(HiddenChanges::isScriptTask).isPresent());
+    }
+
+    private static boolean isInput(Class<?> type) {
+        return type == KeyboardHandler.class || type == MouseHandler.class;
+    }
+
+    private static boolean isScriptTask(StackWalker.StackFrame frame) {
+        return frame.getClassName().equals(SCRIPT_TASK_CLASS) && frame.getMethodName().equals(SCRIPT_TASK_METHOD);
+    }
+
+    private static void changed(String name, String what, boolean byScript) {
+        if (byScript) {
+            found(name, what + " by the script itself");
+        } else if (RuntimeChecks.clientTicks() - lastInput > CAUSE_TICKS) {
+            found(name, what + " without a visible input in the " + CAUSE_TICKS + " ticks before it");
         }
-        FOUND.add(what + " without a visible input in the " + CAUSE_TICKS + " ticks before it. Do it with a key, a click or"
-                + " a typed command, or allow it with ClientGameTestStages.allowHiddenChange(context, \"" + name
-                + "\", \"<reason>\")");
+    }
+
+    private static void found(String name, String what) {
+        if (RuntimeChecks.isStageOpen() && !ALLOWED_IN_STAGE.contains(name) && !ALLOWED_IN_TAKE.contains(name)) {
+            FOUND.add(what + ". Do it with a key, a click or a typed command that the picture shows, or allow it with"
+                    + " ClientGameTestStages.allowHiddenChange(context, \"" + name + "\", \"<reason>\")");
+        }
+    }
+
+    /** The game got a key that has no place on the film's keyboard. */
+    static void unseenKey(String key) {
+        found(key, "the film's keyboard has no key " + key + ", so the viewer cannot see it");
     }
 
     public static void gameRule(String rule, Object before, Object after) {
-        if (!before.equals(after)) {
-            changed("gamerule " + rule, "the gamerule " + rule + " went from " + before + " to " + after);
+        if (RuntimeChecks.isStageOpen() && !before.equals(after)) {
+            changed("gamerule " + rule, "the gamerule " + rule + " went from " + before + " to " + after,
+                    commandHidden || isScripted());
         }
     }
 
@@ -94,18 +134,37 @@ public final class HiddenChanges {
         if (!RuntimeChecks.isStageOpen() || Objects.equals(before, after) || FilmProfileOptions.holds(Minecraft.getInstance().options, option)) {
             return;
         }
-        changed("option " + caption, "the client setting " + caption + " went from " + before + " to " + after);
+        changed("option " + caption, "the client setting " + caption + " went from " + before + " to " + after,
+                isScripted());
+    }
+
+    /** Client thread. */
+    public static void commandSent(String command) {
+        if (RuntimeChecks.isStageOpen() && isScripted()) {
+            UNTYPED_COMMANDS.add(command);
+        }
     }
 
     /** Server thread. A command of the console has no sender. */
-    public static void commandStarted(@Nullable ServerPlayer sender) {
-        commandSender = sender == null ? null : sender.getUUID();
+    public static void commandStarted(@Nullable ServerPlayer sender, String command) {
+        commandStarted(sender == null ? null : sender.getUUID(), command);
+    }
+
+    static void commandStarted(@Nullable UUID sender, String command) {
+        commandSender = sender;
+        commandHidden = sender == null || RuntimeChecks.isFilmingPlayer(sender) && UNTYPED_COMMANDS.remove(command);
+    }
+
+    /** Server thread. */
+    public static void commandEnded() {
+        commandSender = null;
+        commandHidden = false;
     }
 
     /** Server thread. Another player's command may send the filming player a message of its own accord. */
     public static void commandReplied(UUID recipient, String text) {
         if (RuntimeChecks.isFilmingPlayer(recipient) && (commandSender == null || commandSender.equals(recipient))) {
-            changed(COMMAND_REPLY, "the chat shows the command reply \"" + text + "\"");
+            changed(COMMAND_REPLY, "the chat shows the command reply \"" + text + "\"", commandHidden);
         }
     }
 
@@ -116,7 +175,7 @@ public final class HiddenChanges {
             Map<Path, SavedFile> now = readFiles(directory, files);
             for (Path file : changedFiles(files, now)) {
                 String name = "config " + directory.relativize(file).toString().replace('\\', '/');
-                changed(name, "a mod setting changed in " + name);
+                changed(name, "a mod setting changed in " + name, false);
             }
             files = now;
         }

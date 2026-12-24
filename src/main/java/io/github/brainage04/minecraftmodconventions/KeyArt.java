@@ -47,23 +47,39 @@ final class KeyArt {
         if (label.isEmpty()) {
             return;
         }
-        int x = left + Math.round((width - width(label, font::width)) / 2.0F);
+        int x = left + inset(label, width, font::width);
         if (label.startsWith("@")) {
             String[] rows = SYMBOLS.get(label);
             dots(graphics, String.join("", rows), rows[0].length(), x,
                     top + Math.round((height - rows.length * PIXEL) / 2.0F), colour, shadow);
             return;
         }
+        int pixel = pixel(label, width, font::width);
         graphics.pose().pushMatrix();
-        graphics.pose().translate(x, top + Math.round((height - CAPITAL_ROWS * PIXEL) / 2.0F));
-        graphics.pose().scale(PIXEL, PIXEL);
+        graphics.pose().translate(x, top + Math.round((height - CAPITAL_ROWS * pixel) / 2.0F));
+        graphics.pose().scale(pixel, pixel);
         graphics.text(font, label, 0, 0, colour, shadow);
         graphics.pose().popMatrix();
     }
 
-    /** The width of a legend's ink in video pixels. */
-    static int width(String label, ToIntFunction<String> fontWidth) {
-        return PIXEL * (label.startsWith("@") ? SYMBOLS.get(label)[0].length() : fontWidth.applyAsInt(label) - TRAILING_ADVANCE);
+    /** From the key's left edge to its legend. */
+    static int inset(String label, int keyWidth, ToIntFunction<String> fontWidth) {
+        return Math.round((keyWidth - pixel(label, keyWidth, fontWidth) * columns(label, fontWidth)) / 2.0F);
+    }
+
+    /** The size of a legend's pixel. A resource pack's wider font is drawn smaller where it would touch the key's edge. */
+    static int pixel(String label, int keyWidth, ToIntFunction<String> fontWidth) {
+        return PIXEL * (columns(label, fontWidth) + 2) <= keyWidth ? PIXEL : 1;
+    }
+
+    /** The size of a legend's ink in its own pixels. */
+    static int columns(String label, ToIntFunction<String> fontWidth) {
+        return label.startsWith("@") ? SYMBOLS.get(label)[0].length()
+                : label.isEmpty() ? 0 : fontWidth.applyAsInt(label) - TRAILING_ADVANCE;
+    }
+
+    static int rows(String label) {
+        return label.startsWith("@") ? SYMBOLS.get(label).length : CAPITAL_ROWS;
     }
 
     private static void dots(

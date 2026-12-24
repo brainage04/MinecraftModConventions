@@ -2,6 +2,7 @@ package io.github.brainage04.minecraftmodconventions.mixin;
 
 import io.github.brainage04.minecraftmodconventions.FilmChunks;
 import io.github.brainage04.minecraftmodconventions.GameTestRecorderEnvironment;
+import io.github.brainage04.minecraftmodconventions.HiddenChanges;
 import io.github.brainage04.minecraftmodconventions.RecordingEvents;
 import net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket;
 import net.minecraft.client.Minecraft;
@@ -51,6 +52,11 @@ abstract class ClientPacketListenerMixin {
     @Inject(method = "handleUpdateAdvancementsPacket", at = @At("RETURN"))
     private void handleUpdateAdvancementsPacket$record(ClientboundUpdateAdvancementsPacket packet, CallbackInfo callback) {
         RecordingEvents.advancements(packet);
+    }
+
+    @Inject(method = "sendCommand", at = @At("HEAD"))
+    private void sendCommand$record(String command, CallbackInfo callback) {
+        HiddenChanges.commandSent(command);
     }
 
     @Inject(method = "handleSystemChat", at = @At("HEAD"), cancellable = true)

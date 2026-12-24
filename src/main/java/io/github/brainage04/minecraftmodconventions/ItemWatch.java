@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import io.github.brainage04.minecraftmodconventions.ItemDetours.Change;
 import io.github.brainage04.minecraftmodconventions.ItemDetours.Held;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.player.Player;
@@ -37,12 +38,27 @@ public final class ItemWatch {
         if (!RuntimeChecks.isStageOpen()) {
             return;
         }
-        if (carried != null && menu != player.containerMenu) {
-            DETOURS.closedCarrying(player.getInventory(), carried);
-        }
         menu = player.containerMenu;
-        before = slots(menu);
+        List<Held> now = slots(menu);
+        if (carried != null && menu.getCarried().isEmpty()) {
+            DETOURS.closedCarrying(returned(player.getInventory(), now));
+        }
+        before = now;
         clicked = slotIndex >= 0 && slotIndex < before.size() ? menu.getSlot(slotIndex).getItem().copy() : ItemStack.EMPTY;
+    }
+
+    /** The inventory slots that got the carried item since the last click. */
+    private static List<Change> returned(Object inventory, List<Held> now) {
+        List<Change> returned = new ArrayList<>();
+        for (Held slot : now) {
+            for (Held old : before) {
+                Change change = new Change(old, slot);
+                if (slot.container() == inventory && old.sameSlot(slot) && carried.equals(slot.kind()) && change.laid() > 0) {
+                    returned.add(change);
+                }
+            }
+        }
+        return returned;
     }
 
     public static void afterClick(Player player, int slotIndex, ContainerInput input) {
@@ -50,22 +66,25 @@ public final class ItemWatch {
             return;
         }
         List<Held> after = slots(menu);
-        List<Held> grown = new ArrayList<>();
+        boolean named = slotIndex >= 0 && slotIndex < after.size();
+        boolean result = named && !clicked.isEmpty() && !menu.getSlot(slotIndex).mayPlace(clicked);
+        List<Change> taken = new ArrayList<>();
+        List<Change> grown = new ArrayList<>();
         for (int index = 0; index < after.size(); index++) {
-            Held old = before.get(index);
-            Held now = after.get(index);
+            Change change = new Change(before.get(index), after.get(index));
             Slot slot = menu.getSlot(index);
-            if (now.kind() != null && (!now.kind().equals(old.kind()) || now.count() > old.count())
-                    && slot.mayPlace(slot.getItem())) {
-                grown.add(now);
+            // Taking a result uses up the ingredients, which moves none of them.
+            if (change.taken() > 0 && (index == slotIndex || !result && slot.mayPlace(slot.getItem()))) {
+                taken.add(index == slotIndex ? 0 : taken.size(), change);
+            }
+            if (change.laid() > 0 && slot.mayPlace(slot.getItem())) {
+                grown.add(change);
             }
         }
-        // A double click gathers a stack from many slots, so it names none.
-        boolean named = slotIndex >= 0 && slotIndex < after.size() && input != ContainerInput.PICKUP_ALL;
+        before = after;
         carried = menu.getCarried().isEmpty() ? null : kind(menu.getCarried());
-        RecordingFaults.note(RecordingFaults.Rule.R21, DETOURS.click(
-                named ? before.get(slotIndex) : null, named ? after.get(slotIndex) : null, grown,
-                named && !menu.getSlot(slotIndex).mayPlace(clicked), carried != null));
+        RecordingFaults.note(RecordingFaults.Rule.R21,
+                DETOURS.click(taken, grown, result, input == ContainerInput.PICKUP_ALL, carried != null));
     }
 
     private static List<Held> slots(AbstractContainerMenu menu) {

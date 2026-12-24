@@ -3,6 +3,7 @@ package io.github.brainage04.minecraftmodconventions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.OptionalInt;
 import java.util.Properties;
 import java.util.function.ToIntFunction;
 import java.util.regex.Pattern;
@@ -167,8 +168,17 @@ final class RecordingPerformanceStats {
             final boolean serverPaused,
             final long usedBytes,
             final long maxBytes) {
+        return overlayLines(GameCapture.pictureFps(), server, serverPaused, usedBytes, maxBytes);
+    }
+
+    static List<OverlayLine> overlayLines(
+            final OptionalInt pictureFps,
+            final ServerTickWindow.Reading server,
+            final boolean serverPaused,
+            final long usedBytes,
+            final long maxBytes) {
         final List<OverlayLine> lines = new ArrayList<>();
-        GameCapture.pictureFps().ifPresent(fps -> lines.add(new OverlayLine("FPS", "" + fps, "999")));
+        pictureFps.ifPresent(fps -> lines.add(new OverlayLine("FPS", "" + fps, "999")));
         if (server != null) {
             lines.add(reading("TPS", server.tps(), MOST_TPS_SHOWN));
             lines.add(reading("Minimum MSPT", server.msptMin(), MOST_MSPT_SHOWN));

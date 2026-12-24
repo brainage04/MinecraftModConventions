@@ -11,7 +11,7 @@ import java.util.function.ToIntFunction;
 
 /** What a film shows: the mod, the loader and the game that run, read from their own metadata. */
 record FilmVersion(
-        String mod, String version, String loader, List<String> loaderParts, String minecraft, String recorder) {
+        String mod, String version, List<String> loaderParts, String minecraft, String recorder) {
     private static final String MOD_ID_PROPERTY = "minecraftmodconventions.clientGameTestRecorder.modId";
 
     static FilmVersion ofRunningGame() {
@@ -20,7 +20,7 @@ record FilmVersion(
             throw new IllegalStateException("A recording needs mod_id in gradle.properties, to show the mod's version");
         }
         ModMetadata mod = metadata(modId);
-        return new FilmVersion(mod.getName(), mod.getVersion().getFriendlyString(), "Fabric",
+        return new FilmVersion(mod.getName(), mod.getVersion().getFriendlyString(),
                 List.of(nameAndVersion("fabricloader"), nameAndVersion("fabric-api")),
                 metadata("minecraft").getVersion().getFriendlyString(),
                 metadata(MinecraftModConventions.MOD_ID).getVersion().getFriendlyString());
@@ -63,7 +63,7 @@ record FilmVersion(
         Properties evidence = new Properties();
         evidence.setProperty("filmMod", mod);
         evidence.setProperty("filmModVersion", version);
-        evidence.setProperty("filmLoader", loader);
+        evidence.setProperty("filmLoader", String.join(", ", loaderParts));
         evidence.setProperty("filmMinecraft", minecraft);
         evidence.setProperty("filmRecorder", recorder);
         return evidence;

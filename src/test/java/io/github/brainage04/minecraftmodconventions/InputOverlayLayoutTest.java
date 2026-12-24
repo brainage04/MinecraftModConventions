@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.ToIntFunction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -74,13 +75,22 @@ class InputOverlayLayoutTest {
     }
 
     @Test
-    void everyLegendKeepsOneOfItsPixelsToEachEdgeOfItsKey() {
-        for (List<FilmKeyboard.Key> keys : panels()) {
-            for (FilmKeyboard.Key key : keys) {
-                String label = key.name().equals(FilmKeyboard.CPS) ? InputOverlay.cpsLabel(99, 99) : key.label();
-                if (!label.isEmpty()) {
-                    int spare = key.width() - KeyArt.width(label, GameFont.WIDTH);
-                    assertTrue(spare / 2 >= KeyArt.PIXEL, label + " leaves " + spare + " of " + key.width() + " pixels");
+    void everyLegendAndItsShadowKeepAwayFromEachEdgeOfTheKeyEvenInAWideFont() {
+        ToIntFunction<String> wideFont = label -> 3 * GameFont.WIDTH.applyAsInt(label) / 2;
+        for (ToIntFunction<String> font : List.of(GameFont.WIDTH, wideFont)) {
+            for (List<FilmKeyboard.Key> keys : panels()) {
+                for (FilmKeyboard.Key key : keys) {
+                    String label = key.name().equals(FilmKeyboard.CPS) ? InputOverlay.cpsLabel(99, 99) : key.label();
+                    if (label.isEmpty()) {
+                        continue;
+                    }
+                    int pixel = KeyArt.pixel(label, key.width(), font);
+                    int right = key.width() - KeyArt.inset(label, key.width(), font) - pixel * KeyArt.columns(label, font);
+                    int above = (key.height() - pixel * KeyArt.rows(label)) / 2;
+                    assertTrue(KeyArt.inset(label, key.width(), font) >= pixel, label + " starts outside its key");
+                    assertTrue(right >= pixel, label + " leaves " + right + " pixels at the right");
+                    assertTrue(above >= pixel, label + " leaves " + above + " pixels above and below");
+                    assertTrue(font == wideFont || pixel == KeyArt.PIXEL, label + " is drawn small");
                 }
             }
         }
