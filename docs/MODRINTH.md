@@ -152,6 +152,5 @@ The release workflow fetches the remote tag object before reading notes so annot
 
 - The workflow uploads the Fabric release jar and the NeoForge jar (`<archives_base_name>-neoforge-*.jar`) from `build/libs` and ignores `*-dev.jar` and `*-sources.jar`.
 - If the Modrinth project already exists, it is reused instead of recreated. When a project is newly created, the separate icon sync step is skipped for that release because the create request already uploads the icon.
-- If an existing Modrinth project icon must change and Modrinth rejects the icon replacement, the workflow still publishes the Modrinth version, then fails the job at the end so the stale icon remains visible.
 - If the Modrinth version already exists for the current `mod_version`, publishing is skipped.
 - The Modrinth scripts can also be run locally for validation. When they run outside GitHub Actions, `GITHUB_ENV` is optional and no step output file is written.
