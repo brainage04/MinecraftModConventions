@@ -49,6 +49,7 @@ public final class UiChecksTest implements FabricClientGameTest {
     private static final String PLACES = "uneven places on the screen";
     private static final int LEFT = 20;
     private static final int PADDING = 4;
+    private static final int LETTER_ROWS = 7;
     private static final int SLIDE_MILLIS = 400;
     private static final BiConsumer<FixtureScreen, GuiGraphicsExtractor> NOTHING = (_, _) -> { };
 
@@ -271,7 +272,7 @@ public final class UiChecksTest implements FabricClientGameTest {
         expected.put("Height", null);
         checks.hud("Height", graphics -> {
             String shown = String.valueOf(number);
-            graphics.fill(LEFT, 178, 100, 190, 0x80000000);
+            graphics.fill(24, 176, 79, 191, 0x80000000);
             Font font = Minecraft.getInstance().font;
             graphics.text(font, shown, 40 - font.width(shown), 180, 0xFFFFFFFF);
             graphics.text(font, "blocks", 44, 180, 0xFFFFFFFF);
@@ -296,7 +297,7 @@ public final class UiChecksTest implements FabricClientGameTest {
     /** In a dark box, which is what makes white text readable on snow. */
     private static void hudText(GuiGraphicsExtractor graphics, String text, int x, int y) {
         Font font = Minecraft.getInstance().font;
-        graphics.fill(x - PADDING, y - PADDING, x + font.width(text) - 1 + PADDING, y + font.lineHeight + PADDING, 0x80000000);
+        graphics.fill(x - PADDING, y - PADDING, x + font.width(text) - 1 + PADDING, y + LETTER_ROWS + PADDING, 0x80000000);
         graphics.text(Minecraft.getInstance().font, text, x, y, 0xFFFFFFFF);
     }
 
@@ -326,6 +327,7 @@ public final class UiChecksTest implements FabricClientGameTest {
         wrong.addAll(differences(List.of(
                 "HUD: " + LINES + ": \"8, 64, 8\" is filled up with spaces, in Filled up",
                 "HUD: " + PLACES + ": Over the hotbar covers the game's own HUD",
+                "HUD: " + TEXT + ": \"Ready\" in Over the hotbar overlaps the game's HUD",
                 "HUD: " + PLACES + ": Jumps moved by 0,30, and nothing is in the way at the old place"), report.findings()));
     }
 

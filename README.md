@@ -1019,10 +1019,12 @@ The harness starts the server, connects the client, and always disconnects, fini
 - text that is cut off, overlaps something or leaves the screen. A screen without the blur behind it must also stay clear of the registered HUD elements
 - a HUD element that moves or resizes when only its numbers change
 - a screen that moves by itself in its first second and has no setting that turns motion off
-- HUD lines that do not line up: a line filled up with spaces, a name and value away from the edges the other lines use, some lines at both edges and others at one, a value less than three spaces from its name, and lines that do not follow their side of the screen
-- HUD text that leaves its box, is off its centre or is closer to the sides than to the top
+- HUD lines that do not line up: a line filled up with spaces, in a list of names and values a line that does not reach both edges, a value less than three spaces from its name, and lines that do not follow their side of the screen
+- a HUD box with more space on one side of what it shows than on another, measured from the letters and not from the line height. A line of text may end earlier than its box
+- text on a key or a tile that is off its centre or closer to the sides than to the top
 - HUD text that is hard to read on snow or at night, or drawn so small that the font loses pixels
-- HUD boxes that overlap, have different gaps or edges, or keep another distance from the game's own HUD than from the edge of the screen
+- HUD boxes that overlap, or have different gaps or edges
+- a HUD element or stack that covers the game's own HUD, the crosshair included, or keeps another space than the usual one to what is nearest on each axis: the edge of the screen or a part of the game's HUD
 - a HUD element that moves while nothing is in the way at its old place
 
 A mod registers its screens and HUD elements once, in a client GameTest that is already in a world:

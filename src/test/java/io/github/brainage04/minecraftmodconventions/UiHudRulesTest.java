@@ -19,13 +19,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
-/** Faults Thomas named in BrainageHUD on 23 and 24 December 2026, each beside the layout he approved. */
+/** Faults Thomas named in his HUDs from 23 to 25 December 2026, each beside a layout without it. */
 class UiHudRulesTest {
     private static final int WIDTH = 480;
     private static final int HEIGHT = 270;
     private static final int LINE = 10;
     private static final int MARGIN = 4;
     private static final int LETTER = 6;
+    private static final int LETTER_ROWS = 7;
     private static final int SPACE = 4;
     private static final int GUI_SCALE = 2;
     private static final int WHITE = 0xFFFFFFFF;
@@ -76,7 +77,11 @@ class UiHudRulesTest {
             return this;
         }
 
-        /** An element in a box that leaves the same space on every side. */
+        Drawing crosshair() {
+            return box(UiLayout.GAME, 232, 127, 15, 15, WHITE);
+        }
+
+        /** An element in a box that leaves the same space around its letters on every side. */
         Drawing element(String hud, int x, int y, String... lines) {
             return wideElement(hud, x, y, 0, lines);
         }
@@ -85,7 +90,7 @@ class UiHudRulesTest {
         Drawing wideElement(String hud, int x, int y, int width, String... lines) {
             int widest = Math.max(width, Stream.of(lines).mapToInt(Drawing::width).max().orElseThrow());
             // A line ends with the empty column of its last letter.
-            box(hud, x, y, widest - 1 + 2 * MARGIN, lines.length * LINE - 1 + 2 * MARGIN, HALF_DARK);
+            box(hud, x, y, widest - 1 + 2 * MARGIN, (lines.length - 1) * LINE + LETTER_ROWS + 2 * MARGIN, HALF_DARK);
             for (int index = 0; index < lines.length; index++) {
                 int rest = widest - width(lines[index]);
                 String line = lines[index].replace(">", "{" + rest + "}").replace("^", "{" + rest / 2 + "}");
@@ -136,8 +141,12 @@ class UiHudRulesTest {
                         drawing().element("Entities", 4, 4, "Creatures:>1", "Water Creatures:{12}0", "Monsters:>0")),
                 arguments("half of the lines use both edges",
                         drawing().element("Position", 4, 4, "X:>128.5 [00]", "Y:>-60.0 [04]", "C: 10869/83064", "NW (-X)", "15 sky"),
-                        "\"NW (-X)\" and \"15 sky\" stay at the left, while 2 lines use both edges, in Position",
-                        drawing().element("Position", 4, 4, "X:>128.5 [00]", "Y:>-60.0 [04]", "C: 10869/83064", "NW>(-X)", ">Plains")),
+                        "\"NW (-X)\" starts 0 and ends 42 away from the edges of the other lines, in Position",
+                        drawing().element("Position", 4, 4, "X:>128.5 [00]", "Y:>-60.0 [04]", "C: 10869/83064", "NW>(-X)", "Biome:>Grove")),
+                arguments("a value whose name is left out",
+                        drawing().element("Position", 4, 4, "X:>128.5 [00]", "Y:>-60.0 [04]", "C: 10869/83064", ">Cherry Grove"),
+                        "\"Cherry Grove\" starts 12 and ends 0 away from the edges of the other lines, in Position",
+                        drawing().element("Position", 4, 4, "X:>128.5 [00]", "Y:>-60.0 [04]", "C: 10869/83064", "Biome:>Grove")),
                 arguments("lines on the left of a box in the middle",
                         drawing().wideElement("Fishing", 177, 60, 120, "Bobber in open water", "No fish"),
                         "Fishing is in the middle of the screen, and its lines are not centred",
@@ -146,42 +155,50 @@ class UiHudRulesTest {
                         drawing().element("Date", 385, 4, "Thu 24 Dec 2026", "18:07"),
                         "Date is on the right of the screen, and its lines are aligned left",
                         drawing().element("Date", 385, 4, "Thu 24 Dec 2026", ">18:07")),
-                arguments("text off the centre of its box",
-                        drawing().box("Bar", 4, 4, 100, 17, HALF_DARK).line("Bar", 10, 8, "60 FPS"),
+                arguments("text off the centre of its tile",
+                        drawing().box("Bar", 4, 4, 108, 23, HALF_DARK).box("Bar", 8, 8, 100, 15, HALF_DARK).line("Bar", 14, 12, "60 FPS"),
                         "\"60 FPS\" in Bar has 6 on the left and 61 on the right",
-                        drawing().box("Bar", 4, 4, 45, 17, HALF_DARK).line("Bar", 10, 8, "60 FPS")),
+                        drawing().box("Bar", 4, 4, 53, 23, HALF_DARK).box("Bar", 8, 8, 45, 15, HALF_DARK).line("Bar", 14, 12, "60 FPS")),
                 arguments("text that leaves its box",
-                        drawing().box("Key", 4, 4, 20, 17, HALF_DARK).line("Key", 6, 8, "Shift"),
+                        drawing().box("Key", 4, 4, 20, 15, HALF_DARK).line("Key", 6, 8, "Shift"),
                         "\"Shift\" in Key reaches 11 out of its box",
-                        drawing().box("Key", 4, 4, 37, 17, HALF_DARK).line("Key", 8, 8, "Shift")),
+                        drawing().box("Key", 4, 4, 37, 15, HALF_DARK).line("Key", 8, 8, "Shift")),
                 arguments("text closer to the sides than to the top",
-                        drawing().box("Key", 4, 4, 31, 17, HALF_DARK).line("Key", 5, 8, "Shift"),
+                        drawing().box("Key", 4, 4, 39, 23, HALF_DARK).box("Key", 8, 8, 31, 15, HALF_DARK).line("Key", 9, 12, "Shift"),
                         "\"Shift\" in Key has 1 at the side and needs at least 4",
-                        drawing().box("Key", 4, 4, 37, 17, HALF_DARK).line("Key", 8, 8, "Shift")),
+                        drawing().box("Key", 4, 4, 45, 23, HALF_DARK).box("Key", 8, 8, 37, 15, HALF_DARK).line("Key", 12, 12, "Shift")),
                 arguments("a number that touches its icon",
                         drawing().box("Armour", 4, 4, 60, 40, HALF_DARK).icon("Armour", 10, 10).line("Armour", 10, 26, "105"),
                         "\"105\" in Armour is 0 away from the shape beside it, and needs 2",
-                        drawing().box("Armour", 4, 4, 60, 40, HALF_DARK).icon("Armour", 10, 10).line("Armour", 10, 28, "105")),
+                        drawing().box("Armour", 4, 4, 60, 37, HALF_DARK).icon("Armour", 10, 10).line("Armour", 10, 28, "105")),
+                arguments("an empty row below the letters",
+                        drawing().box("Walk", 4, 4, 31, 17, HALF_DARK).line("Walk", 8, 8, "Walk"),
+                        "Walk has 4 on the left, 4 on the right, 4 above and 6 below what it shows",
+                        drawing().box("Walk", 4, 4, 31, 15, HALF_DARK).line("Walk", 8, 8, "Walk")),
+                arguments("keys in a box that is stretched to the width of its neighbours",
+                        drawing().box("Keys", 4, 4, 80, 25, HALF_DARK).box("Keys", 34, 8, 20, 17, HALF_DARK).line("Keys", 41, 13, "W"),
+                        "Keys has 30 on the left, 30 on the right, 4 above and 4 below what it shows",
+                        drawing().box("Keys", 4, 4, 28, 25, HALF_DARK).box("Keys", 8, 8, 20, 17, HALF_DARK).line("Keys", 15, 13, "W")),
                 arguments("white text on snow",
                         drawing().line("Date", 4, 4, "18:07"),
                         "Date has no outline, and white text on snow has a contrast of 1.0 there: it needs 3.0, which takes a darker backdrop",
                         drawing().element("Date", 4, 4, "18:07")),
                 arguments("a dark name on a dark box",
-                        drawing().box("Chat", 4, 4, 31, 17, DARK).line("Chat", 8, 8, "Name", 0xFFAA00AA, 1),
+                        drawing().box("Chat", 4, 4, 31, 15, DARK).line("Chat", 8, 8, "Name", 0xFFAA00AA, 1),
                         "\"Name\" in Chat has a contrast of 3.3 at night, and needs 4.5",
-                        drawing().box("Chat", 4, 4, 31, 17, DARK).line("Chat", 8, 8, "Name", 0xFFFF55FF, 1)),
+                        drawing().box("Chat", 4, 4, 31, 15, DARK).line("Chat", 8, 8, "Name", 0xFFFF55FF, 1)),
                 arguments("letters too small to draw whole",
                         drawing().box("Armour", 4, 4, 14, 12, HALF_DARK).line("Armour", 8, 8, "105", WHITE, 0.4F),
                         "\"105\" in Armour is drawn at 40 percent, which leaves less than one pixel for each pixel of the font",
                         drawing().box("Armour", 4, 4, 16, 12, HALF_DARK).line("Armour", 8, 8, "105", WHITE, 0.5F)),
                 arguments("boxes with different gaps",
-                        drawing().element("One", 4, 4, "One 1").element("Two", 4, 21, "Two 2").element("Three", 4, 41, "Six 3"),
+                        drawing().element("One", 4, 4, "One 1").element("Two", 4, 19, "Two 2").element("Three", 4, 37, "Six 3"),
                         "Two and Three are 3 apart, the other elements 0",
-                        drawing().element("One", 4, 4, "One 1").element("Two", 4, 21, "Two 2").element("Three", 4, 38, "Six 3")),
+                        drawing().element("One", 4, 4, "One 1").element("Two", 4, 19, "Two 2").element("Three", 4, 34, "Six 3")),
                 arguments("boxes that overlap",
-                        drawing().element("One", 4, 4, "One 1").element("Two", 4, 19, "Two 2"),
+                        drawing().element("One", 4, 4, "One 1").element("Two", 4, 17, "Two 2"),
                         "the boxes of One and Two overlap by 35 by 2",
-                        drawing().element("One", 4, 4, "One 1").element("Two", 4, 21, "Two 2")),
+                        drawing().element("One", 4, 4, "One 1").element("Two", 4, 19, "Two 2")),
                 arguments("an element that stands lower than its neighbour",
                         drawing().element("Date", 300, 4, "18:07").element("Keys", 337, 10, "W S"),
                         "Date and Keys are beside each other, and their top edges are 6 apart",
@@ -193,7 +210,19 @@ class UiHudRulesTest {
                 arguments("text over what the game draws",
                         drawing().element("Date", 4, 4, "18:07").box(UiLayout.GAME, 30, 3, 182, 5, WHITE),
                         "Date covers the game's own HUD by 11 by 4",
-                        drawing().element("Date", 4, 4, "18:07").box(UiLayout.GAME, 45, 3, 182, 5, WHITE)));
+                        drawing().element("Date", 4, 4, "18:07").box(UiLayout.GAME, 45, 3, 182, 5, WHITE)),
+                arguments("a box over the last row of the crosshair",
+                        drawing().crosshair().element("Reach", 221, 138, "Block").element("Date", 4, 4, "18:07"),
+                        "Reach covers the game's own HUD by 9 by 1",
+                        drawing().crosshair().element("Reach", 221, 143, "Block").element("Date", 4, 4, "18:07")),
+                arguments("a box far below the crosshair",
+                        drawing().crosshair().element("Reach", 221, 165, "Block").element("Date", 4, 4, "18:07"),
+                        "Reach is 26 away from the game's own HUD, and the usual space is 4",
+                        drawing().crosshair().element("Reach", 221, 143, "Block").element("Date", 4, 4, "18:07")),
+                arguments("a corner with two margins",
+                        drawing().element("Keys", 442, 231, "W S D"),
+                        "Keys is 24 away from the edge of the screen, and the usual space is 5",
+                        drawing().element("Keys", 442, 250, "W S D")));
     }
 
     @Test
@@ -208,9 +237,9 @@ class UiHudRulesTest {
 
     @Test
     void namesWhatLeftItsNeighbour() {
-        Drawing before = drawing().element("Date", 300, 4, "18:07").element("Keys", 337, 4, "W S").element("Food", 337, 21, "F D");
+        Drawing before = drawing().element("Date", 300, 4, "18:07").element("Keys", 337, 4, "W S").element("Food", 337, 19, "F D");
         Drawing bar = drawing().box(UiLayout.GAME, 337, 3, 30, 20, WHITE);
-        Drawing lower = drawing().element("Date", 200, 4, "18:07").element("Keys", 237, 30, "W S").element("Food", 237, 47, "F D");
+        Drawing lower = drawing().element("Date", 200, 4, "18:07").element("Keys", 237, 30, "W S").element("Food", 237, 45, "F D");
         Drawing aside = drawing().element("Date", 200, 4, "18:07").element("Keys", 237, 4, "W S").element("Food", 337, 24, "F D");
         bar.layout.shapes().forEach(shape -> List.of(lower, aside).forEach(drawing -> drawing.layout.shapes().add(shape)));
         assertEquals(List.of("Keys is 26 lower than Date, and the two stood level before"),
