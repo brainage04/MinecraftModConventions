@@ -62,8 +62,16 @@ public final class ClientGameTestCommands {
         if (visibleTicks < 0) {
             throw new IllegalArgumentException("visibleTicks must not be negative: " + visibleTicks);
         }
-        String line = "/" + commandWithoutSlash(command);
-        context.setScreen(() -> new ChatScreen("", false));
+        String line = commandWithoutSlash(command);
+        context.runOnClient(client -> {
+            if (client.gui.screen() != null) {
+                throw new AssertionError("Close the " + client.gui.screen().getClass().getSimpleName()
+                        + " before typing /" + line + ", because its chat key opens no chat there");
+            }
+        });
+        // The key opens the chat with the slash already typed.
+        context.getInput().pressKey(options -> options.keyCommand);
+        context.waitForScreen(ChatScreen.class);
         context.getInput().typeChars(line);
         context.waitTicks(visibleTicks);
         context.getInput().pressKey(InputConstants.KEY_RETURN);

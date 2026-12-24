@@ -674,7 +674,7 @@ For a tour without a player at work, `ClientGameTestRecorder.setScenicView(conte
 | --- | --- |
 | `ClientGameTestCommands.assertCommandTree(context, commands…)` | Fails unless the connected client's command tree has each of these root commands. |
 | `ClientGameTestCommands.runCommand(context, command)` | Sends a command as the client player. |
-| `ClientGameTestCommands.typeCommand(context, command, visibleTicks)` | Opens the chat screen, types the command whole, and submits it, so no parse error is filmed over a partial command. |
+| `ClientGameTestCommands.typeCommand(context, command, visibleTicks)` | Presses the command key, types the command whole, and submits it, so no parse error is filmed over a partial command. |
 | `ClientGameTestCommands.clearChat(context)` | Clears the chat panel before a stage. |
 | `ClientGameTestCommands.awaitChat(context[, timeoutTicks], texts…)` | Waits until each text appears in some chat message, then fails naming what the panel holds instead. |
 | `ClientGameTestCommands.chatLines(context)` | The text of every message the panel holds. |
