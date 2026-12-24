@@ -82,6 +82,8 @@ final class ItemDetours {
         if (!taken.isEmpty() && !gathered) {
             origin = result ? null : taken.getFirst().before();
             used = false;
+        } else if (!taken.isEmpty()) {
+            used = true;
         }
         if (!carrying) {
             origin = null;

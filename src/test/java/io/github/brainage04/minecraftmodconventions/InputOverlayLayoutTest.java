@@ -75,7 +75,7 @@ class InputOverlayLayoutTest {
     }
 
     @Test
-    void everyLegendAndItsShadowKeepAwayFromEachEdgeOfTheKeyEvenInAWideFont() {
+    void everyLegendKeepsAwayFromEachEdgeOfItsKeyEvenInAWideFont() {
         for (int widening : new int[] {2, 3, 6}) {
             ToIntFunction<String> font = label -> widening * GameFont.WIDTH.applyAsInt(label) / 2;
             for (List<FilmKeyboard.Key> keys : panels()) {

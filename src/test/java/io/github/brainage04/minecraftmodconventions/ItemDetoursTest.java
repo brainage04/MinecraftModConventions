@@ -126,6 +126,16 @@ class ItemDetoursTest {
     }
 
     @Test
+    void aDoubleClickThatJoinsTwoStacksUsesTheFirstOneAndAnEmptyOneDoesNot() {
+        assertNull(pick(BAG, 0, "stick", 4));
+        assertNull(detours.click(List.of(taken(BAG, 1, "stick", 4)), List.of(), false, true, true));
+        assertNull(put(BAG, 0, "stick", 8, false));
+        pick(BAG, 5, "iron", 4);
+        assertNull(detours.click(List.of(), List.of(), false, true, true));
+        assertTrue(put(BAG, 5, "iron", 4, false).startsWith("iron is picked up and put back"));
+    }
+
+    @Test
     void aDoubleClickThatGathersALaidStackFails() {
         takeResult("stick");
         assertNull(put(BAG, 3, "stick", 4, false));
