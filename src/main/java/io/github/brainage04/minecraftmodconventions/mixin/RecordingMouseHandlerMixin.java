@@ -10,7 +10,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(MouseHandler.class)
+/** Applied first, because a mod that handles a key cancels the methods injected after it. */
+@Mixin(value = MouseHandler.class, priority = 1)
 abstract class RecordingMouseHandlerMixin {
     @Inject(method = "handleAccumulatedMovement", at = @At("HEAD"))
     private void recordingGlideOnFrame(CallbackInfo callback) {

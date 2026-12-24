@@ -11,7 +11,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-@Mixin(KeyboardHandler.class)
+/** Applied first, because a mod that handles a key cancels the methods injected after it. */
+@Mixin(value = KeyboardHandler.class, priority = 1)
 abstract class RecordingKeyboardHandlerMixin {
     @Inject(method = "keyPress", at = @At("HEAD"))
     private void recordingInputKeyPress(long handle, int action, KeyEvent event, CallbackInfo callback) {
