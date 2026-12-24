@@ -54,7 +54,7 @@ class ShowcaseKeystrokesParityTest {
                 matchGroup(verifySource, "(?m)^SHOWCASE_HEIGHT = (\\d+)$"));
         assertEquals(
                 Integer.toString(ShowcaseStandard.SHOWCASE_FPS),
-                matchGroup(verifySource, "(?m)^SHOWCASE_FPS = (\\d+)$"));
+                matchGroup(Files.readString(Path.of("scripts/film_checks.py")), "(?m)^FILM_FPS = (\\d+)$"));
         assertEquals(
                 Integer.toString(ShowcaseStandard.SHOWCASE_GUI_SCALE),
                 matchGroup(verifySource, "(?m)^SHOWCASE_GUI_SCALE = (\\d+)$"));
