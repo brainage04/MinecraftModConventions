@@ -15,11 +15,11 @@ public final class FixedCalendar {
 
     private FixedCalendar() {}
 
-    public static MonthDay day(MonthDay today) {
+    public static MonthDay day(final MonthDay today) {
         return CLIENT_GAMETEST ? MonthDay.from(DAY) : today;
     }
 
-    public static Date date(Date now) {
+    public static Date date(final Date now) {
         return CLIENT_GAMETEST ? Date.from(DAY.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant()) : now;
     }
 
@@ -28,7 +28,7 @@ public final class FixedCalendar {
         requireOrdinaryDay(SpecialDates.dayNow());
     }
 
-    static void requireOrdinaryDay(MonthDay seen) {
+    static void requireOrdinaryDay(final MonthDay seen) {
         if (SpecialDates.CHRISTMAS_RANGE.contains(seen) || SpecialDates.HALLOWEEN.equals(seen)) {
             throw new IllegalStateException("The game sees " + seen
                     + ": chests are presents at Christmas and mobs wear pumpkins on Halloween. Record with the"

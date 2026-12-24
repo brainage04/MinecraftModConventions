@@ -198,7 +198,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     task.getModId().set(requiredProperty(project, "mod_id"));
                     task.getEntrypoint().set(entrypoint.toString().strip());
                     task.getMixinConfigs().set(project.getProviders().gradleProperty(GALLERY_MIXINS_PROPERTY)
-                            .map(configs -> List.of(configs.strip().split("\\s+")))
+                            .map(configs -> configs.isBlank() ? List.<String>of() : List.of(configs.strip().split("\\s+")))
                             .orElse(List.of()));
                     task.getModJson().set(build.map(directory -> directory.file("gallery-mod/fabric.mod.json")));
                     task.getRunDir().set(build.map(directory -> directory.dir("run/gallery")));
