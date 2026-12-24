@@ -318,15 +318,15 @@ public final class InputOverlay {
     }
 
     public static void onScreenChanged(Minecraft client) {
-        if (noScreenBefore && hasFreeCursor(client)) {
+        if (ClientGameTestRecordingSession.isEnabled() && noScreenBefore && hasFreeCursor(client)) {
             centreCursor(client);
         }
         STATE.cursorScreenChanged(client.gui.screen(), client.mouseHandler.xpos(), client.mouseHandler.ypos());
     }
 
     /**
-     * The game centres the cursor when a screen opens, but only when its window had grabbed the mouse
-     * (MouseHandler.releaseMouse in 26.3), and the window of a recording is never active.
+     * The game centres the cursor when a screen opens only if it had grabbed the mouse (MouseHandler.releaseMouse
+     * in 26.3). In a film the cursor would otherwise start where it was last left.
      */
     private static void centreCursor(Minecraft client) {
         Window window = client.getWindow();
