@@ -329,8 +329,8 @@ public final class InputOverlay {
         }
     }
 
-    static void onGlideStarting() {
-        STATE.showCursor();
+    static boolean showCursor() {
+        return STATE.showCursor();
     }
 
     /**

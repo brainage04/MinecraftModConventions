@@ -16,7 +16,6 @@ public final class CursorCount {
         }
     }
 
-    /** Whether the cursor was drawn since the count was reset, and in the middle of the window the first time. */
     static boolean startedInTheMiddle() {
         return DRAWN.get() > 0 && firstInTheMiddle;
     }
