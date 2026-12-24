@@ -179,6 +179,7 @@ class ClientGameTestOptionsTest {
                 "entityDistanceScaling", "1.0",
                 "mipmapLevels", "4",
                 "chatWidth", "1.0",
+                "showSubtitles", "false",
                 "preferredGraphicsBackend", "\"opengl\""));
 
         assertEquals(expected, new TreeMap<>(ClientGameTestOptions.galleryOptions(

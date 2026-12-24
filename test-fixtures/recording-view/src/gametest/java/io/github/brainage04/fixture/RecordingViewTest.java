@@ -392,7 +392,6 @@ public final class RecordingViewTest implements FabricClientGameTest {
                 "a gamerule that the script sets fails R20 right after a key");
     }
 
-    /** Puts a row over the caption, then one over the mouse. The scene after each has no fault left. */
     private static void checkSubtitlesThatReachAPanel(ClientGameTestContext context) {
         for (String panel : new String[] {"caption", "mouse"}) {
             ClientGameTestRecorder.showStep(context, "subtitles-over-" + panel, "Subtitles over a panel", "");
