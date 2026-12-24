@@ -455,12 +455,26 @@ public final class UiChecksTest implements FabricClientGameTest {
     private static void failsWhenAsked(ClientGameTestContext context, List<String> wrong) {
         UiChecks strict = UiChecks.forMod("ui_checks_fixture_strict").failOnFindings()
                 .screen("Strict", () -> new FixtureScreen(_ -> { }, (screen, graphics) -> screen.text(graphics, "Off", -5, 40)));
-        try {
-            strict.run(context);
-        } catch (AssertionError expected) {
-            return;
+        if (passes(strict, context)) {
+            wrong.add("failOnFindings should fail the run");
         }
-        wrong.add("failOnFindings should fail the run");
+        strict.list("Strict: " + TEXT + ": \"Off\" leaves the screen", "the case for a listed finding");
+        if (!passes(strict, context)) {
+            wrong.add("a listed finding should not fail the run");
+        }
+        strict.list("Strict: " + GAPS, "the case for a finding that is gone");
+        if (passes(strict, context)) {
+            wrong.add("a listed finding that is gone should fail the run");
+        }
+    }
+
+    private static boolean passes(UiChecks checks, ClientGameTestContext context) {
+        try {
+            checks.run(context);
+            return true;
+        } catch (AssertionError failed) {
+            return false;
+        }
     }
 
     private void fails(String name, String message, Consumer<FixtureScreen> layout, BiConsumer<FixtureScreen, GuiGraphicsExtractor> drawing) {

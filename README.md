@@ -1048,10 +1048,12 @@ UiChecks.forMod("example")
         .hudState("two boss bars", context -> addBossBars(server), context -> removeBossBars(server))
         // the mod's own option, where false turns motion off
         .motionSetting(() -> config.animations, on -> config.animations = on)
+        // a finding that stays, by how it starts in the log, and why
+        .list("HUD: text cut off, overlapping or off the screen: \"0\" in Slot numbers", "they belong on the slots")
         .run(context);
 ```
 
-Findings are warnings: the log names each one with its size in GUI units, and `ui-checks/<mod id>/report.md` in the client's run directory lists them with a marked screenshot each. The report ends with what the check saw on each screen, so a HUD element that drew nothing stands out. `.failOnFindings()` turns the findings into a failed test.
+Findings are warnings: the log names each one with its size in GUI units, and `ui-checks/<mod id>/report.md` in the client's run directory lists them with a marked screenshot each. The report ends with what the check saw on each screen, so a HUD element that drew nothing stands out. `.failOnFindings()` turns the findings into a failed test, except the listed ones. A listed finding that is gone fails it too, so the list stays true.
 
 The game's own look is never a finding. Its screens, its option lists and screens built by Cloth Config or YACL are skipped, and centred buttons of the game's standard widths (120, 150 and 200) or square icon buttons may be narrower than the rows above them. A gap of 12 or more counts as the space between two sections and may differ.
 

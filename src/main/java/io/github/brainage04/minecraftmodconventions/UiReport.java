@@ -7,6 +7,7 @@ import io.github.brainage04.minecraftmodconventions.UiRules.Rule;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.util.Util;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -30,8 +31,11 @@ public final class UiReport {
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     private final Map<String, String> skipped = new LinkedHashMap<>();
     private final Map<String, Seen> seen = new LinkedHashMap<>();
+    private final Map<String, String> listed;
+    private final long started = Util.getMillis();
 
-    UiReport(String modId) {
+    UiReport(String modId, Map<String, String> listed) {
+        this.listed = listed;
         if (!MOD_ID.matcher(modId).matches()) {
             throw new IllegalArgumentException("\"" + modId + "\" is not a mod id");
         }
@@ -70,6 +74,14 @@ public final class UiReport {
     /** One line per fault, with its numbers and the window sizes that show it. */
     public List<String> findings() {
         return entries.values().stream().map(Entry::toString).toList();
+    }
+
+    /** What fails a mod: a finding without a reason, and a listed finding that is gone. */
+    List<String> failures() {
+        List<String> failures = new ArrayList<>(findings().stream().filter(finding -> listed.keySet().stream().noneMatch(finding::startsWith)).toList());
+        listed.keySet().stream().filter(start -> findings().stream().noneMatch(finding -> finding.startsWith(start)))
+                .forEach(start -> failures.add("no finding starts with \"" + start + "\" any more, so take it off the list"));
+        return failures;
     }
 
     void skip(String place, String reason) {
@@ -114,6 +126,8 @@ public final class UiReport {
         for (Entry entry : entries.values()) {
             text.append("\n## ").append(entry.place).append(": ").append(entry.rule.title).append("\n\n")
                     .append(entry.message).append("\n\nSeen in: ").append(String.join(", ", entry.views))
+                    .append(listed.entrySet().stream().filter(known -> entry.toString().startsWith(known.getKey()))
+                            .map(known -> "\n\nListed: " + known.getValue()).findFirst().orElse(""))
                     .append("\n\n![](").append(entry.picture).append(")\n");
             MinecraftModConventions.LOGGER.warn("UI check of {}: {}", modId, entry);
         }
@@ -127,11 +141,12 @@ public final class UiReport {
         } catch (IOException exception) {
             throw new UncheckedIOException("Could not write " + file, exception);
         }
-        MinecraftModConventions.LOGGER.info("UI check of {}: {} findings, report in {}", modId, entries.size(), file);
+        MinecraftModConventions.LOGGER.info("UI check of {}: {} findings in {} s, report in {}", modId, entries.size(),
+                (Util.getMillis() - started) / 1000, file);
     }
 
     String summary() {
-        return entries.size() + " UI findings, report in " + directory + ":\n" + String.join("\n", findings());
+        return failures().size() + " UI findings without a reason, report in " + directory + ":\n" + String.join("\n", failures());
     }
 
     private static void mark(Path screenshot, Path target, List<Box> boxes, int scale) {

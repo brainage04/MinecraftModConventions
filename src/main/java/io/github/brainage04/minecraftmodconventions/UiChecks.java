@@ -47,6 +47,7 @@ public final class UiChecks {
     private final List<ScreenCase> screens = new ArrayList<>();
     private final Map<String, Consumer<GuiGraphicsExtractor>> huds = new LinkedHashMap<>();
     private final List<Consumer<ClientGameTestContext>> numberChanges = new ArrayList<>();
+    private final Map<String, String> listed = new LinkedHashMap<>();
     private final List<HudState> hudStates = new ArrayList<>();
     private BooleanSupplier motionIsOn;
     private Consumer<Boolean> setMotion;
@@ -127,8 +128,20 @@ public final class UiChecks {
     }
 
     /** Runs in the world the test is in, or on the title screen, and puts the window back afterwards. */
+    /**
+     * Lists a finding that stays, by how it starts in the log ({@code HUD: text cut off, overlapping or off the screen: "0" in Slots}).
+     * It no longer fails the test. When nothing starts like that any more, the entry itself does.
+     */
+    public UiChecks list(String finding, String reason) {
+        if (reason.isBlank()) {
+            throw new IllegalArgumentException("Say why this finding stays: " + finding);
+        }
+        listed.put(finding, reason);
+        return this;
+    }
+
     public UiReport run(ClientGameTestContext context) {
-        UiReport report = new UiReport(modId);
+        UiReport report = new UiReport(modId, listed);
         View before = context.computeOnClient(client -> new View(
                 client.getWindow().getWidth(), client.getWindow().getHeight(), client.options.guiScale().get()));
         int blur = context.computeOnClient(client -> client.options.menuBackgroundBlurriness().get());
@@ -151,7 +164,7 @@ public final class UiChecks {
             show(context, before);
         }
         report.write();
-        if (failOnFindings && !report.findings().isEmpty()) {
+        if (failOnFindings && !report.failures().isEmpty()) {
             throw new AssertionError(report.summary());
         }
         return report;
