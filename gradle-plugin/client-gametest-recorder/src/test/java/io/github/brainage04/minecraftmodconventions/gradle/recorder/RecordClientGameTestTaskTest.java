@@ -286,7 +286,6 @@ class RecordClientGameTestTaskTest {
 
     @Test
     void theFilmHoldsTheCapturesOwnPicturesFromAnyOpeningPictureOn(@TempDir Path dir) throws Exception {
-        assumeTrue(TornFramesTest.ffmpegAvailable(), "ffmpeg is not installed");
         long startFrames = 107_881_318_647L;
         int first = 97;
         int frames = 100;
