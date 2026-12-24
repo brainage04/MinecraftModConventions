@@ -7,7 +7,7 @@ recorder logged for every frame (`view` lines) and fails where the turning speed
 film shows without a cut. R14 reads the cursor drawn on every frame (`cursor` lines) the same way.
 R16 reads the performance overlay's ticks per second for every frame (`server` lines).
 R17 checks advancement awards, R18 the idle time at scene edges and R19 the cut pictures during motion.
-R23 reads from the take's metadata that a graphics card drew and compressed it.
+R23 reads from the take's metadata that a graphics card drew and compressed it, at 60 frames a second.
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from film_clock import CLOCK_COLOUR, CLOCK_MARGIN, clock_picture, clock_scale, c
 
 # RecordClientGameTestTask.VIDEO_ENCODER.
 CARD_ENCODER = "h264_nvenc"
+FILM_FPS = 60
 # Degrees per frame gained or lost from one frame to the next. At 60 fps Magic Carpet's eased turns reach 1.2, and
 # take 5's pitch turns, which moved once a tick, 3.3.
 JUMP_DEGREES = 2.0
@@ -83,6 +84,9 @@ def card_failures(meta: dict) -> list[str]:
     if meta.get("videoEncoder") != CARD_ENCODER:
         failures.append(f"R23 FAIL the take was compressed with {meta.get('videoEncoder') or 'an unknown encoder'}, "
                         f"not with {CARD_ENCODER}: record it again on a card")
+    if meta.get("fps") != str(FILM_FPS):
+        failures.append(f"R23 FAIL the take has {meta.get('fps') or 'an unknown number of'} frames a second, not {FILM_FPS}: "
+                        "a slower take is a rehearsal")
     return failures
 
 

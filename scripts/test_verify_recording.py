@@ -40,6 +40,7 @@ class VerifyRecordingTest(unittest.TestCase):
             "glRenderer": "NVIDIA GeForce RTX 3080",
             "gpu": {"active": True},
             "videoEncoder": "h264_nvenc",
+            "fps": "60",
             "guiScale": 3,
             "overlayStandardVersion": verify_recording.OVERLAY_STANDARD_VERSION,
             "boundaries": {

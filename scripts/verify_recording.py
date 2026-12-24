@@ -12,8 +12,8 @@ Checks:
   2. Effective unique-FPS gate (ffmpeg -vf mpdecimate): rejects software-crawl recordings
      whose duplicated frames yield low real unique FPS (e.g. 4.8 fps) while passing true
      60 fps showcase takes, using unrounded duration and frame-rate math.
-  3. Graphics card check (rule R23): fails unless the metadata says gpu.active true and
-     videoEncoder h264_nvenc, and when the renderer is missing or a software rasterizer.
+  3. Graphics card check (rule R23): fails unless the metadata says gpu.active true,
+     videoEncoder h264_nvenc and fps 60, and when the renderer is missing or a software rasterizer.
   4. Settings consistency (from metadata, boundaries, and optional options.txt): enforces
      showcase profile, consistent guiScale (3), window dimensions (1920x1080), default
      FOV (70), fovEffectScale (0.0), recording-wide perfSettingsConsistent == true, and
@@ -34,7 +34,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from film_checks import card_failures
+from film_checks import FILM_FPS, card_failures
 
 EXIT_PASS = 0
 EXIT_FAIL = 1
@@ -42,7 +42,6 @@ EXIT_INPUT_ERROR = 2
 
 SHOWCASE_WIDTH = 1920
 SHOWCASE_HEIGHT = 1080
-SHOWCASE_FPS = 60
 SHOWCASE_FPS_TOLERANCE = 1.0
 SHOWCASE_GUI_SCALE = 3
 SHOWCASE_FOV = 70
@@ -221,7 +220,7 @@ def verify_recording(
     *,
     expected_width: int = SHOWCASE_WIDTH,
     expected_height: int = SHOWCASE_HEIGHT,
-    expected_fps: int = SHOWCASE_FPS,
+    expected_fps: int = FILM_FPS,
     min_unique_fps: float = DEFAULT_MIN_UNIQUE_FPS,
     expected_gui_scale: int = SHOWCASE_GUI_SCALE,
     expected_fov: int = SHOWCASE_FOV,
@@ -426,7 +425,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--height", type=int, default=SHOWCASE_HEIGHT, help=f"Expected height (default {SHOWCASE_HEIGHT})."
     )
-    parser.add_argument("--fps", type=int, default=SHOWCASE_FPS, help=f"Expected nominal FPS (default {SHOWCASE_FPS}).")
+    parser.add_argument("--fps", type=int, default=FILM_FPS, help=f"Expected nominal FPS (default {FILM_FPS}).")
     parser.add_argument(
         "--gui-scale", type=int, default=SHOWCASE_GUI_SCALE, help=f"Expected guiScale (default {SHOWCASE_GUI_SCALE})."
     )

@@ -349,7 +349,6 @@ class RecordClientGameTestTaskTest {
         for (List<String> command : List.of(capture, cut)) {
             assertEquals("h264_nvenc", command.get(command.indexOf("-c:v") + 1));
             assertFalse(command.contains("libx264"), command.toString());
-            // NVENC converts the frames itself, so the CPU does no pixel format conversion.
             assertFalse(command.contains("-pix_fmt"), command.toString());
         }
     }

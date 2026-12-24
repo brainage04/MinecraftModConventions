@@ -355,7 +355,7 @@ class ServerTest(unittest.TestCase):
             video = Path(folder) / "film.mp4"
             video.with_suffix(".stages.json").write_text(json.dumps(self.STAGES))
             metadata = video.with_suffix(".json")
-            metadata.write_text(json.dumps({"gpu": {"active": True}, "videoEncoder": "h264_nvenc"}))
+            metadata.write_text(json.dumps({"gpu": {"active": True}, "videoEncoder": "h264_nvenc", "fps": "60"}))
             for tick_rate, summary in ((20.0, "R11, R12, R14, R16, R17, R18, R19 and R23 pass."),
                                        (None, "R11, R12, R14, R17, R18, R19 and R23 pass.")):
                 log = Path(folder) / "film.events.jsonl"
