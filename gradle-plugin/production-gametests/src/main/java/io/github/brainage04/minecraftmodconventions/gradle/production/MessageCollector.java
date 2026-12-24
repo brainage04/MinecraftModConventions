@@ -54,8 +54,8 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     private static final String PROPERTY = "minecraftmodconventions.messageCollector";
     /** The game's own form of a translation's arguments (TranslatableContents.java). */
     private static final Pattern PLACEHOLDER = Pattern.compile("%(?:(\\d+)\\$)?s|%%");
-    /** One tick. */
-    private static final long BURST_NANOS = 50_000_000L;
+    /** Ten ticks. The lines of one key press follow at once, but a busy server can pause between two of them. */
+    private static final long BURST_NANOS = 500_000_000L;
     private static final String GAME_LANGUAGE = "/assets/minecraft/lang/en_us.json";
 
     private static final ClassDesc COMPONENT = ClassDesc.of("net.minecraft.network.chat.Component");
