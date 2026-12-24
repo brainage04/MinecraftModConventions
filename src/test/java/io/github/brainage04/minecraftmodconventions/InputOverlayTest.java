@@ -67,4 +67,13 @@ class InputOverlayTest {
         InputOverlay.STATE.frame(W.getName(), true, drawn);
         return drawn;
     }
+
+    @Test
+    void aKeyOfTheGameCausesAChangeOnlyOnAScreen() {
+        assertFalse(InputOverlay.causesChanges(W, false, false, true, true));
+        assertTrue(InputOverlay.causesChanges(W, false, false, true, false));
+        assertTrue(InputOverlay.causesChanges(W, true, false, true, true));
+        assertTrue(InputOverlay.causesChanges(W, true, true, true, true));
+        assertFalse(InputOverlay.causesChanges(W, true, true, false, true));
+    }
 }

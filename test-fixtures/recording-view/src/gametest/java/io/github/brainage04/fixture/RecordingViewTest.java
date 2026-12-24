@@ -332,7 +332,6 @@ public final class RecordingViewTest implements FabricClientGameTest {
         return new int[] {first, count};
     }
 
-    /** A key right before it does not excuse a change that the script makes through Fabric's own task queue. */
     private static void checkHiddenChange(ClientGameTestContext context, TestDedicatedServerContext server) {
         ClientGameTestRecorder.showStep(context, "hidden-change", "A hidden change", "");
         context.getInput().pressKey(InputConstants.KEY_F9);

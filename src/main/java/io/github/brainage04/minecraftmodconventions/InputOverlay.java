@@ -124,16 +124,20 @@ public final class InputOverlay {
         }
     }
 
-    /** A key of the game itself changes no setting outside a screen, so R20 does not take one as a cause. */
     private static boolean causesChanges(Minecraft client, InputConstants.Key key) {
-        if (client.gui.screen() != null && key.getType() == InputConstants.Type.MOUSE) {
+        return causesChanges(key, client.gui.screen() != null, client.gui.screen() instanceof ChatScreen,
+                enabled && !ClientGameTestRecordingHud.scenic(),
+                gameMappings(client.options).anyMatch(mapping -> mapping.saveString().equals(key.getName())));
+    }
+
+    /** A key of the game itself changes no setting outside a screen, so R20 does not take one as a cause. */
+    static boolean causesChanges(
+            InputConstants.Key key, boolean onScreen, boolean onChat, boolean keyboardShown, boolean gameKey) {
+        // A click shows by the cursor and a sent line in the chat, also without the keyboard.
+        if (onScreen && key.getType() == InputConstants.Type.MOUSE || onChat && key.getValue() == InputConstants.KEY_RETURN) {
             return true;
         }
-        if (client.gui.screen() instanceof ChatScreen) {
-            return key.getValue() == InputConstants.KEY_RETURN;
-        }
-        return enabled && !ClientGameTestRecordingHud.scenic() && FilmKeyboard.has(key.getName())
-                && (client.gui.screen() != null || gameMappings(client.options).noneMatch(mapping -> mapping.saveString().equals(key.getName())));
+        return keyboardShown && FilmKeyboard.has(key.getName()) && (onScreen || !gameKey);
     }
 
     private static Stream<KeyMapping> gameMappings(Options options) {
