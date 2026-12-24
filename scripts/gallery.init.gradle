@@ -11,7 +11,9 @@ def CHUNKS_PER_LOD_SECTION = 32
 // PC gamescope 3.16.23 needs --vulkan-loader with its own libvulkan.so.1 ahead of NVIDIA EGL.
 gradle.projectsEvaluated {
     if (gradle.parent != null) return
-    def fabric = rootProject.project(':fabric')
+    // ActionAssist has one module per game version and no ':fabric'.
+    def fabric = rootProject.allprojects.find { it.tasks.names.contains('captureGallery') }
+    if (!fabric) throw new GradleException("No module of ${rootProject.name} has captureGallery: set gallery_entrypoint in gradle.properties")
     fabric.ext.galleryTerrain = true
     def scripts = rootProject.file('../MinecraftModConventions/scripts')
     def gallery = fabric.tasks.getByName('captureGallery')

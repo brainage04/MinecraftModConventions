@@ -41,6 +41,7 @@ class ClientGameTestOptionsTest {
                 Map.entry("particles", "0"),
                 // The hotbar draws the attack cooldown in every perspective, the crosshair only in first person.
                 Map.entry("attackIndicator", "2"),
+                Map.entry("showSubtitles", "true"),
                 Map.entry("soundDevice", "\"sink\""),
                 Map.entry("soundCategory_master", "0.7"),
                 Map.entry("soundCategory_record", "1.0"),
@@ -178,6 +179,7 @@ class ClientGameTestOptionsTest {
                 "entityDistanceScaling", "1.0",
                 "mipmapLevels", "4",
                 "chatWidth", "1.0",
+                "showSubtitles", "false",
                 "preferredGraphicsBackend", "\"opengl\""));
 
         assertEquals(expected, new TreeMap<>(ClientGameTestOptions.galleryOptions(

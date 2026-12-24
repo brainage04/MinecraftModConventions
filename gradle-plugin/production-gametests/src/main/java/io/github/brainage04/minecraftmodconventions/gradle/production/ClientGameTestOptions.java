@@ -139,6 +139,7 @@ public final class ClientGameTestOptions {
         options.put("entityDistanceScaling", GALLERY_ENTITY_DISTANCE_SCALING);
         options.put("mipmapLevels", GALLERY_MIPMAP_LEVELS);
         options.put("chatWidth", GALLERY_CHAT_WIDTH);
+        options.put("showSubtitles", "false");
         // Voxy requires OpenGL and Distant Horizons draws with it on 26.3, and a Vulkan run would not be comparable.
         options.put("preferredGraphicsBackend", "\"opengl\"");
         return options;
@@ -182,6 +183,7 @@ public final class ClientGameTestOptions {
         options.put("prioritizeChunkUpdates", "0");
         options.put("weatherRadius", "5");
         options.put("attackIndicator", showcase ? "2" : "1");
+        options.put("showSubtitles", Boolean.toString(showcase));
         options.put("soundDevice", "\"" + (showcase ? soundDevice : "") + "\"");
         for (String category : SOUND_CATEGORIES) {
             options.put("soundCategory_" + category, showcase ? showcaseVolume(category) : "0.0");

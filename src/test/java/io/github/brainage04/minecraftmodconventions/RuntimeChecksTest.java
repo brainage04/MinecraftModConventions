@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -1398,12 +1399,22 @@ class RuntimeChecksTest {
     @Test
     void aChunkThatNeverArrivesIsAHoleInTheScene() {
         ChunkPos player = new ChunkPos(3, -4);
-        assertNull(FilmChunks.hole((x, z) -> true, player, 32));
+        assertNull(FilmChunks.hole((x, z) -> true, player, 32, false));
         for (ChunkPos missing : List.of(player, new ChunkPos(3, -20), new ChunkPos(3, 13),
                 new ChunkPos(3, -36), new ChunkPos(35, -4))) {
-            assertEquals(missing, FilmChunks.hole((x, z) -> x != missing.x() || z != missing.z(), player, 32));
+            assertEquals(missing, FilmChunks.hole((x, z) -> x != missing.x() || z != missing.z(), player, 32, false));
         }
-        assertNull(FilmChunks.hole((x, z) -> x != 35 || z != 28, player, 32), "outside the tracking circle");
+        assertNull(FilmChunks.hole((x, z) -> x != 35 || z != 28, player, 32, false), "outside the tracking circle");
+    }
+
+    @Test
+    void theWholeViewIncludesTheRingThatItsOutermostChunksNeed() {
+        ChunkPos player = new ChunkPos(0, 0);
+        FilmChunks.Loaded withoutTheRing = (x, z) -> ChunkTrackingView.isInViewDistance(0, 0, 12, x, z);
+        assertNull(FilmChunks.hole(withoutTheRing, player, 12, false));
+        assertNotNull(FilmChunks.hole(withoutTheRing, player, 12, true));
+        FilmChunks.Loaded sentByTheServer = (x, z) -> ChunkTrackingView.isWithinDistance(0, 0, 12, x, z, true);
+        assertNull(FilmChunks.hole(sentByTheServer, player, 12, true));
     }
 
     @Test

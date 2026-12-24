@@ -369,6 +369,7 @@ class ServerTest(unittest.TestCase):
                 log = Path(folder) / "film.events.jsonl"
                 log.write_text("\n".join(map(json.dumps, self.readings([tick_rate] * 180, tick_rate=tick_rate))))
                 with mock.patch.object(film_checks, "video_height_and_rate", return_value=(1080, FPS)), \
+                        mock.patch.object(film_checks, "read_pictures"), \
                         mock.patch.object(film_checks, "film_failures", return_value=[]), \
                         contextlib.redirect_stdout(io.StringIO()) as printed:
                     self.assertEqual(film_checks.main([str(video), "--events", str(log), "--metadata", str(metadata)]), 0)

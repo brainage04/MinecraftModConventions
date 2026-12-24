@@ -71,29 +71,36 @@ public final class FilmChunks {
             return;
         }
         ChunkPos player = client.player.chunkPosition();
-        ChunkPos hole = missingChunk(client, player);
+        ChunkPos hole = missingChunk(client, player, false);
         if (hole != null) {
             note(hole.x(), hole.z(), player, "is missing");
         }
     }
 
+    /**
+     * The outermost chunks in view are drawn only once their neighbours have arrived (SectionUpdateTracker.java:42),
+     * so the server sends one ring more than the view.
+     */
     static boolean isWholeViewLoaded(Minecraft client) {
-        return missingChunk(client, client.player.chunkPosition()) == null;
+        return missingChunk(client, client.player.chunkPosition(), true) == null;
     }
 
-    private static ChunkPos missingChunk(Minecraft client, ChunkPos player) {
+    private static ChunkPos missingChunk(Minecraft client, ChunkPos player, boolean withNeighbours) {
         var source = client.level.getChunkSource();
-        return hole((x, z) -> source.getChunk(x, z, false) != null, player, client.options.getEffectiveRenderDistance());
+        return hole((x, z) -> source.getChunk(x, z, false) != null, player, client.options.getEffectiveRenderDistance(),
+                withNeighbours);
     }
 
     interface Loaded {
         boolean test(int chunkX, int chunkZ);
     }
 
-    static ChunkPos hole(Loaded loaded, ChunkPos player, int viewDistance) {
-        for (int x = player.x() - viewDistance; x <= player.x() + viewDistance; x++) {
-            for (int z = player.z() - viewDistance; z <= player.z() + viewDistance; z++) {
-                if (ChunkTrackingView.isInViewDistance(player.x(), player.z(), viewDistance, x, z) && !loaded.test(x, z)) {
+    static ChunkPos hole(Loaded loaded, ChunkPos player, int viewDistance, boolean withNeighbours) {
+        int reach = viewDistance + 1;
+        for (int x = player.x() - reach; x <= player.x() + reach; x++) {
+            for (int z = player.z() - reach; z <= player.z() + reach; z++) {
+                if (ChunkTrackingView.isWithinDistance(player.x(), player.z(), viewDistance, x, z, withNeighbours)
+                        && !loaded.test(x, z)) {
                     return new ChunkPos(x, z);
                 }
             }

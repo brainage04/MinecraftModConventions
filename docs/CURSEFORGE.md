@@ -71,6 +71,12 @@ The licence and distribution setting are written only when the project is create
 
 An optional `.curseforge/project.json` holds what Modrinth has no field for: `project_id`, `primary_category_id`, `sub_category_ids`, `license_id`, `license_body`, `allow_distribution`, `links`, `wiki_url`, `gallery` (objects with `path`, `title` and `description`) and `icon`. The two category keys go together. Any other key is an error.
 
+### Descriptions of all mods
+
+`MODRINTH_TOKEN=<token> python3 scripts/store_descriptions.py` copies the README on every public mod's default branch to its Modrinth and CurseForge page. A mod is a repo with a `project_slug`, and its page is the one with that slug whose source link is the repo. For a page that is in review or public the command prints the difference and writes nothing, unless `--published REPO,...` names the repo. `--dry-run` writes nothing at all.
+
+A timer on Thomas's PC runs it every six hours, because a release updates only the Modrinth page.
+
 ### Session
 
 The command reads the CurseForge session from the `Default` profile of Google Chrome on Linux with KDE. It decrypts the cookies in memory, sends them only to `authors.curseforge.com`, and never prints or stores them. It opens no browser tab and cannot run in CI. When Chrome is signed out it stops with `Not signed in to CurseForge`.

@@ -362,6 +362,11 @@ public final class ClientGameTestRecordingHud {
                 new String[] {"stopwatch", "caption", "performance overlay", "table", "chat", "keyboard", "mouse"},
                 FilmClock.rect(guiWidth), captionRect, performanceRect, tableRect, chatRect(client),
                 keys[0], keys[1]));
+        int[] subtitles = FilmSubtitles.takeRect();
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "caption", captionRect));
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "table", tableRect));
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "keyboard", keys[0]));
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "mouse", keys[1]));
         int[] actionBar = actionBarRect(client, font);
         noteOverlap(SHOWCASE_PROFILE, overlapOf("action bar", actionBar, "keyboard", keys[0]));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("action bar", actionBar, "mouse", keys[1]));

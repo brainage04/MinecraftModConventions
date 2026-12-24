@@ -20,7 +20,7 @@ public final class FilmSettingScanner {
 
     private static final Set<String> PROFILE_IDS = Set.of("fov", "fovEffectScale", "bobView", "damageTiltStrength",
             "screenEffectScale", "darknessEffectScale", "cameraType", "notificationDisplayTime", "hideGui", "smartCull",
-            "autoSuggestions", "gamma", "guiScale", "renderDistance", "simulationDistance", "particles",
+            "autoSuggestions", "showSubtitles", "gamma", "guiScale", "renderDistance", "simulationDistance", "particles",
             "chunkSectionFadeInTime", "entityDistanceScaling", "cloudStatus", "biomeBlendRadius", "ambientOcclusion",
             "entityShadows", "weatherRadius", "attackIndicator");
     private static final Pattern OPT_OUT = Pattern.compile("^//\\s*film-setting:(.*)$");
