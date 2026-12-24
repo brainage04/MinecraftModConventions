@@ -42,7 +42,7 @@ class InputOverlayFlipbookGeometryTest {
                 "D", "key.keyboard.d", "Space", "key.keyboard.space", "LMB", "key.mouse.left", "RMB", "key.mouse.right",
                 "SHIFT", "key.keyboard.left.shift", "CTRL", "key.keyboard.left.control");
         int left = VIDEO_WIDTH - InputOverlay.SCREEN_MARGIN * GUI_SCALE - FilmKeyboard.WIDTH;
-        int top = VIDEO_HEIGHT - FilmKeyboard.ABOVE_BOTTOM * GUI_SCALE - FilmKeyboard.HEIGHT;
+        int top = VIDEO_HEIGHT - InputOverlay.SCREEN_MARGIN * GUI_SCALE - FilmKeyboard.HEIGHT;
         int mouseLeft = FilmKeyboard.WIDTH - FilmKeyboard.MOUSE_WIDTH;
         int mouseTop = -FilmKeyboard.PANEL_GAP - FilmKeyboard.MOUSE_HEIGHT;
         JsonObject video = cells.getAsJsonObject("video");
@@ -57,8 +57,8 @@ class InputOverlayFlipbookGeometryTest {
                     ints(video.get(name.getKey())), name.getKey() + " in a 1920x1080 video");
         }
         assertEquals(List.of(FilmKeyboard.WIDTH, FilmKeyboard.HEIGHT), ints(cells.get("panel")), "panel");
-        assertEquals(List.of(InputOverlay.SCREEN_MARGIN, FilmKeyboard.ABOVE_BOTTOM), ints(cells.get("margins")), "margins");
-        assertEquals(names.size() + 3, cells.size(), "the keys, the panel, the margins and the video keys");
+        assertEquals(InputOverlay.SCREEN_MARGIN, cells.get("margin").getAsInt(), "margin");
+        assertEquals(names.size() + 3, cells.size(), "the keys, the panel, the margin and the video keys");
     }
 
     private static List<Integer> ints(JsonElement array) {

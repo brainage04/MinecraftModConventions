@@ -108,14 +108,14 @@ class ClientGameTestOptionsTest {
     }
 
     @Test
-    void aGameCaptureMustPresentAtLeastOncePerNormalClientTick() {
-        assertEquals(20, ClientGameTestOptions.gameCaptureFrameRate("20"));
-        assertEquals(30, ClientGameTestOptions.gameCaptureFrameRate("30"));
-        for (String rate : new String[] {"1", "10", "19"}) {
+    void aRecordingRunsAt60FramesASecondOrFaster() {
+        assertEquals(60, ClientGameTestOptions.recordingFrameRate(null));
+        assertEquals(60, ClientGameTestOptions.recordingFrameRate(""));
+        assertEquals(120, ClientGameTestOptions.recordingFrameRate("120"));
+        for (String rate : new String[] {"1", "20", "30", "59"}) {
             GradleException failure = assertThrows(GradleException.class,
-                    () -> ClientGameTestOptions.gameCaptureFrameRate(rate));
-            assertTrue(failure.getMessage().contains("one tick per rendered frame"), failure.getMessage());
-            assertTrue(failure.getMessage().contains("20 TPS"), failure.getMessage());
+                    () -> ClientGameTestOptions.recordingFrameRate(rate));
+            assertTrue(failure.getMessage().contains("The client was not started"), failure.getMessage());
         }
     }
 

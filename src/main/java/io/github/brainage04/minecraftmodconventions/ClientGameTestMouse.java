@@ -49,6 +49,10 @@ public final class ClientGameTestMouse {
 
     private static void follow(ClientGameTestContext context, List<Vec2> stops) {
         CursorPath path = CursorPath.through(stops);
+        // A glide moves from its first frame, so a cursor that it brings up rests for a tick before.
+        if (context.computeOnClient(_ -> InputOverlay.showCursor())) {
+            context.waitTick();
+        }
         context.runOnClient(_ -> CursorGlide.start(path));
         context.waitTicks(path.ticks());
         context.runOnClient(CursorGlide::finish);

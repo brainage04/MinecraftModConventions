@@ -539,6 +539,8 @@ def main(argv) -> int:
     out_path = Path(argv[3])
     meta_path = Path(argv[4])
     meta = json.loads(meta_path.read_text())
+    if software := film_checks.card_failures(meta):
+        raise SystemExit("\n".join(software))
     video_start_ms = float(meta["boundaries"]["selectedStartEpochSeconds"]) * MILLIS_PER_SECOND
     spans = stage_spans(log_path.read_text(errors="replace"))
     events = read_event_log(events_path_for(meta, meta_path))

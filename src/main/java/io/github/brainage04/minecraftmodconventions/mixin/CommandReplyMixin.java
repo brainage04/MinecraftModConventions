@@ -10,6 +10,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.UUID;
+
 @Mixin(ServerPlayer.class)
 abstract class CommandReplyMixin {
     @Unique
@@ -18,9 +20,15 @@ abstract class CommandReplyMixin {
     @Inject(method = "sendSystemMessage(Lnet/minecraft/network/chat/Component;Z)V", at = @At("HEAD"))
     private void sendSystemMessage$checkPrefix(Component message, boolean overlay, CallbackInfo callback) {
         Object command = CommandsAccessor.minecraftmodconventions$currentCommand().get();
-        if (!overlay && command != null) {
-            minecraftmodconventions$replies.accept(command, message.getString());
-            HiddenChanges.commandReplied(((ServerPlayer) (Object) this).getUUID(), message.getString());
+        if (overlay) {
+            return;
         }
+        UUID recipient = ((ServerPlayer) (Object) this).getUUID();
+        if (command == null) {
+            HiddenChanges.chatLine(recipient, message.getString());
+            return;
+        }
+        minecraftmodconventions$replies.accept(command, message.getString());
+        HiddenChanges.commandReplied(recipient, message.getString());
     }
 }

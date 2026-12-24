@@ -134,7 +134,7 @@ class Fixture:
         self.record = self.dir / "film.captions.bin"
         self.write_record(record_of(self.count, shown if shown is not None else [(frame_at_or_after(PUSH_S, fps), 1)]))
         self.meta = self.dir / "film.json"
-        meta = {"events": str(self.events), "boundaries": {"selectedStartEpochSeconds": START_MS / 1000}}
+        meta = {"events": str(self.events), "gpu": {"active": True}, "videoEncoder": "h264_nvenc", "fps": "60", "boundaries": {"selectedStartEpochSeconds": START_MS / 1000}}
         if key_record:
             meta["frameCaptions"] = str(self.record)
         self.meta.write_text(json.dumps(meta))
@@ -542,6 +542,14 @@ class FailsClosedTest(unittest.TestCase):
         fixture.write_record([0] * (fixture.count - 1))
 
         self.assertIn("R5 not evaluated", self.refused(fixture))
+
+    def test_a_take_without_a_card_or_below_60_fps_is_refused_before_the_cut(self):
+        for change in ({"gpu": {"active": False}}, {"videoEncoder": "libx264"}, {"fps": "30"}):
+            fixture = Fixture(self)
+            fixture.meta.write_text(json.dumps(json.loads(fixture.meta.read_text()) | change))
+            with self.assertRaisesRegex(SystemExit, "R23 FAIL"):
+                fixture.trim()
+            self.assertFalse(fixture.cut.exists())
 
     def test_the_record_beside_the_metadata_is_used_when_the_metadata_names_none(self):
         fixture = Fixture(self, key_record=False, shown=[(frame_at_or_after(PUSH_S, 30) + 1, 1)])

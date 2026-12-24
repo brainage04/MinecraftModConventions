@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.Window;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -9,6 +10,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
@@ -119,11 +121,24 @@ public final class InputOverlay {
             HiddenChanges.unseenKey(key.getName());
         }
         Minecraft client = Minecraft.getInstance();
+        if (client != null) {
+            noteForClosingTurn(key.getName(), action, client.options.keyShift.saveString());
+        }
         if (client != null && action != InputConstants.REPEAT && causesChanges(client, key)) {
             HiddenChanges.visibleInput();
         }
     }
 
+    /** Standing up after a sneaking scene does nothing that the turn was for. */
+    static void noteForClosingTurn(String key, int action, String sneakKey) {
+        if (action == InputConstants.PRESS || action == InputConstants.RELEASE && !key.equals(sneakKey)) {
+            ClosingTurn.input();
+        }
+    }
+
+    private static Screen screenBefore;
+    private static double cursorBeforeX;
+    private static double cursorBeforeY;
     private static boolean causesChanges(Minecraft client, InputConstants.Key key) {
         return causesChanges(key, client.gui.screen() != null, client.gui.screen() instanceof ChatScreen,
                 enabled && !ClientGameTestRecordingHud.scenic(),
@@ -165,8 +180,10 @@ public final class InputOverlay {
 
     public static void onScroll(double amount) {
         if (amount != 0.0) {
+            ClosingTurn.input();
             STATE.scrolled(amount > 0.0 ? FilmKeyboard.WHEEL_UP : FilmKeyboard.WHEEL_DOWN, clickTime());
-            if (Minecraft.getInstance().gui.screen() != null) {
+            Minecraft client = Minecraft.getInstance();
+            if (client != null && client.gui.screen() != null) {
                 HiddenChanges.visibleInput();
             }
         }
@@ -203,7 +220,7 @@ public final class InputOverlay {
     private static void renderKeys(GuiGraphicsExtractor graphics, Minecraft client) {
         long now = shownTime();
         long nowNanos = GameCapture.nanos();
-        renderKeyboard(graphics, client, origin(client), now, nowNanos);
+        renderKeyboard(graphics, client, now, nowNanos);
     }
 
     private static KeyMapping mapping(Minecraft client, String id) {
@@ -222,29 +239,28 @@ public final class InputOverlay {
     }
 
     private static void renderKeyboard(
-            GuiGraphicsExtractor graphics, Minecraft client, int[] origin, long now, long nowNanos) {
+            GuiGraphicsExtractor graphics, Minecraft client, long now, long nowNanos) {
         long elapsed = lastNanos == 0L ? 0L : nowNanos - lastNanos;
         lastNanos = nowNanos;
         int guiScale = client.getWindow().getGuiScale();
-        int bottom = (client.getWindow().getGuiScaledHeight() - FilmKeyboard.ABOVE_BOTTOM) * guiScale;
-        int keyboardTop = bottom - FilmKeyboard.HEIGHT;
-        int right = (origin[0] + width(guiScale)) * guiScale;
+        int[][] video = videoRects(client);
+        int[] keyboard = guiRect(video[0], guiScale);
+        int[] mouse = guiRect(video[1], guiScale);
         graphics.pose().pushMatrix();
         graphics.pose().scale(1.0F / guiScale, 1.0F / guiScale);
-        OverlayStillness.Frame shown = new OverlayStillness.Frame("keyboard", List.of(origin[0], origin[1]),
-                origin[0], origin[1], width(guiScale), height(guiScale));
-        renderPanel(graphics, client, shown, FilmKeyboard.KEYS, KEY_PROGRESS, right - FilmKeyboard.WIDTH, keyboardTop,
-                FilmKeyboard.WIDTH, FilmKeyboard.HEIGHT, now, elapsed);
-        renderPanel(graphics, client, shown, FilmKeyboard.MOUSE, MOUSE_PROGRESS,
-                right - FilmKeyboard.MOUSE_WIDTH, keyboardTop - FilmKeyboard.PANEL_GAP - FilmKeyboard.MOUSE_HEIGHT,
-                FilmKeyboard.MOUSE_WIDTH, FilmKeyboard.MOUSE_HEIGHT, now, elapsed);
+        OverlayStillness.Frame shown = new OverlayStillness.Frame("keyboard", List.of(keyboard[0], mouse[1]),
+                keyboard[0], mouse[1], keyboard[2], keyboard[1] + keyboard[3] - mouse[1]);
+        renderPanel(graphics, client, shown, FilmKeyboard.KEYS, KEY_PROGRESS, video[0], now, elapsed);
+        renderPanel(graphics, client, shown, FilmKeyboard.MOUSE, MOUSE_PROGRESS, video[1], now, elapsed);
         graphics.pose().popMatrix();
         OverlayStillness.drawn(shown);
     }
 
     private static void renderPanel(GuiGraphicsExtractor graphics, Minecraft client, OverlayStillness.Frame shown,
-            List<FilmKeyboard.Key> keys, float[] progress, int left, int top, int width, int height, long now, long elapsed) {
-        graphics.fill(left, top, left + width, top + height, BODY_COLOUR);
+            List<FilmKeyboard.Key> keys, float[] progress, int[] rect, long now, long elapsed) {
+        int left = rect[0];
+        int top = rect[1];
+        graphics.fill(left, top, left + rect[2], top + rect[3], BODY_COLOUR);
         for (int index = 0; index < keys.size(); index++) {
             FilmKeyboard.Key key = keys.get(index);
             String label = key.label();
@@ -268,15 +284,6 @@ public final class InputOverlay {
             graphics.fill(x, y, x + key.width(), y + key.height(), keyColour(lit));
             KeyArt.draw(graphics, client.font, label, x, y, key.width(), key.height(), textColour(lit), textColour(lit) == TEXT_COLOUR);
         }
-    }
-
-    /** In GUI pixels. The keyboard has the same size in the film at every GUI scale. */
-    static int width(int guiScale) {
-        return Math.ceilDiv(FilmKeyboard.WIDTH, guiScale);
-    }
-
-    private static int height(int guiScale) {
-        return Math.ceilDiv(FilmKeyboard.TOTAL_HEIGHT, guiScale);
     }
 
     static String cpsLabel(int attackClicks, int useClicks) {
@@ -309,11 +316,40 @@ public final class InputOverlay {
     }
 
     public static void onScreenChanging(Minecraft client) {
-        STATE.cursorScreenChanging(client.mouseHandler.xpos(), client.mouseHandler.ypos());
+        screenBefore = client.gui.screen();
+        cursorBeforeX = client.mouseHandler.xpos();
+        cursorBeforeY = client.mouseHandler.ypos();
+        STATE.cursorScreenChanging(cursorBeforeX, cursorBeforeY);
     }
 
     public static void onScreenChanged(Minecraft client) {
-        STATE.cursorScreenChanged(client.gui.screen(), client.mouseHandler.xpos(), client.mouseHandler.ypos());
+        boolean filmed = ClientGameTestRecordingSession.isEnabled() && hasFreeCursor(client);
+        Screen screen = client.gui.screen();
+        boolean chat = screen instanceof ChatScreen;
+        if (filmed && screenBefore == null) {
+            Window window = client.getWindow();
+            putCursor(client, window.getScreenWidth() / 2.0D, window.getScreenHeight() / 2.0D);
+        } else if (filmed && !(chat && screen == screenBefore)) {
+            putCursor(client, cursorBeforeX, cursorBeforeY);
+        }
+        screenBefore = null;
+        STATE.cursorScreenChanged(screen, client.mouseHandler.xpos(), client.mouseHandler.ypos());
+        // The chat is for typing, and gets its cursor when a glide starts.
+        if (filmed && !chat) {
+            STATE.showCursor();
+        }
+    }
+
+    static boolean showCursor() {
+        return ClientGameTestRecordingSession.isEnabled() && STATE.showCursor();
+    }
+
+    /**
+     * A screen that opens takes the cursor from the system's pointer (MouseHandler.resyncMousePosition in 26.3), and the
+     * game centres it before only if it had grabbed the mouse (MouseHandler.java:414-421). A film moves no such pointer.
+     */
+    private static void putCursor(Minecraft client, double x, double y) {
+        client.mouseHandler.onMove(client.getWindow().handle(), x, y, 0.0D, 0.0D);
     }
 
     private static boolean cursorPointing(Minecraft client) {
@@ -324,14 +360,32 @@ public final class InputOverlay {
         return client.gui.screen() != null && !client.mouseHandler.isMouseGrabbed();
     }
 
-    private static int[] origin(Minecraft client) {
-        int guiScale = client.getWindow().getGuiScale();
-        int[] origin = panelOrigin(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
-                width(guiScale), height(guiScale));
-        if (onLeft) {
-            origin[0] = SCREEN_MARGIN;
-        }
-        return origin;
+    private static int[][] videoRects(Minecraft client) {
+        return videoRects(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
+                client.getWindow().getGuiScale(), onLeft);
+    }
+
+    /** Where the keyboard and the mouse above it are drawn, in video pixels. They have the same size at every GUI scale. */
+    static int[][] videoRects(int guiWidth, int guiHeight, int guiScale, boolean onLeft) {
+        int left = onLeft ? SCREEN_MARGIN * guiScale : (guiWidth - SCREEN_MARGIN) * guiScale - FilmKeyboard.WIDTH;
+        int top = (guiHeight - SCREEN_MARGIN) * guiScale - FilmKeyboard.HEIGHT;
+        return new int[][] {
+            {left, top, FilmKeyboard.WIDTH, FilmKeyboard.HEIGHT},
+            {left + FilmKeyboard.WIDTH - FilmKeyboard.MOUSE_WIDTH, top - FilmKeyboard.PANEL_GAP - FilmKeyboard.MOUSE_HEIGHT,
+                FilmKeyboard.MOUSE_WIDTH, FilmKeyboard.MOUSE_HEIGHT},
+        };
+    }
+
+    /** The GUI pixels that a rectangle in video pixels touches. */
+    static int[] guiRect(int[] video, int guiScale) {
+        int left = Math.floorDiv(video[0], guiScale);
+        int top = Math.floorDiv(video[1], guiScale);
+        return new int[] {left, top, Math.ceilDiv(video[0] + video[2], guiScale) - left,
+            Math.ceilDiv(video[1] + video[3], guiScale) - top};
+    }
+
+    static boolean isShownOnRight() {
+        return isShown() && !onLeft;
     }
 
     private static boolean isShown() {
@@ -340,29 +394,17 @@ public final class InputOverlay {
 
     /** The rectangles of the keyboard and of the mouse above it, or nulls while they are not in the picture. */
     static int[][] rects(Minecraft client) {
-        return isShown() ? rects(origin(client), client.getWindow().getGuiScale()) : new int[2][];
-    }
-
-    static int[][] rects(int[] origin, int guiScale) {
-        int right = origin[0] + width(guiScale);
-        int bottom = origin[1] + height(guiScale);
-        int keyboardHeight = Math.ceilDiv(FilmKeyboard.HEIGHT, guiScale);
-        int mouseWidth = Math.ceilDiv(FilmKeyboard.MOUSE_WIDTH, guiScale);
-        return new int[][] {
-            {origin[0], bottom - keyboardHeight, width(guiScale), keyboardHeight},
-            {right - mouseWidth, origin[1], mouseWidth, Math.ceilDiv(FilmKeyboard.MOUSE_HEIGHT, guiScale)},
-        };
+        if (!isShown()) {
+            return new int[2][];
+        }
+        int[][] video = videoRects(client);
+        int guiScale = client.getWindow().getGuiScale();
+        return new int[][] {guiRect(video[0], guiScale), guiRect(video[1], guiScale)};
     }
 
     /** The top edge of the keys, or the GUI's bottom edge while they are not in the picture. */
     static int top(Minecraft client) {
-        return isShown() ? origin(client)[1] : client.getWindow().getGuiScaledHeight();
-    }
-
-    static int[] panelOrigin(int guiWidth, int guiHeight, int panelWidth, int panelHeight) {
-        return new int[] {
-            Math.max(SCREEN_MARGIN, guiWidth - panelWidth - SCREEN_MARGIN), guiHeight - panelHeight - FilmKeyboard.ABOVE_BOTTOM
-        };
+        return isShown() ? rects(client)[1][1] : client.getWindow().getGuiScaledHeight();
     }
 
     static int chatColumnWidth(double chatWidthPct, double chatScale) {

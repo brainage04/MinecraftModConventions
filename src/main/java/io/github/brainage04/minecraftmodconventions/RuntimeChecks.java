@@ -325,6 +325,17 @@ public final class RuntimeChecks {
         RecordingEvents.settingOptOut(forTake ? null : checks.stage(), "R20 " + name, reason);
     }
 
+    static void allowClosingTurn(String shown, String reason) {
+        if (!active) {
+            return;
+        }
+        if (!checks.isOpen()) {
+            throw new IllegalStateException("No stage is open to allow a closing turn in");
+        }
+        ClosingTurn.allow();
+        RecordingEvents.settingOptOut(checks.stage(), "R22 " + shown, reason);
+    }
+
     static void allowItemDetour(String item, String reason) {
         if (!active) {
             return;
@@ -378,6 +389,7 @@ public final class RuntimeChecks {
         RecordingEvents.ruleCheck(id, "R6", verdict.r6());
         RecordingEvents.ruleCheck(id, "R7", overlap);
         RecordingFaults.note(RecordingFaults.Rule.R9, RiddenModelCheck.stageFault());
+        RecordingFaults.note(RecordingFaults.Rule.R22, ClosingTurn.fault());
         System.out.println(verdictLine(id, verdict, overlap));
         StringJoiner failures = new StringJoiner("\n");
         if (!verdict.ok()) {
@@ -407,6 +419,7 @@ public final class RuntimeChecks {
         OverlayStillness.reset();
         HiddenChanges.beginStage();
         ItemWatch.beginStage();
+        ClosingTurn.beginStage();
     }
 
     public static void containerClicked(AbstractContainerMenu menu, int slotIndex, int button, ContainerInput input) {

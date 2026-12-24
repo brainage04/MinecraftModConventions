@@ -173,7 +173,7 @@ class ClientGameTestRecordingHudTest {
 
     @Test
     void aBottomRightOverlayStaysAboveTheKeysWithChatOpenOrClosed() {
-        int keysTop = SHOWCASE_GUI_HEIGHT - FilmKeyboard.ABOVE_BOTTOM - Math.ceilDiv(FilmKeyboard.TOTAL_HEIGHT, 3);
+        int keysTop = SHOWCASE_GUI_HEIGHT - InputOverlay.SCREEN_MARGIN - Math.ceilDiv(FilmKeyboard.TOTAL_HEIGHT, 3);
         for (boolean chatOpen : new boolean[] {false, true}) {
             int[] position = ClientGameTestRecordingHud.performancePanel(true, PerformanceOverlayPlacement.BOTTOM_RIGHT,
                     SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, SHOWCASE_CAPTION_BOTTOM,
@@ -372,9 +372,8 @@ class ClientGameTestRecordingHudTest {
     }
 
     private static int[][] showcaseKeys() {
-        int height = Math.ceilDiv(FilmKeyboard.TOTAL_HEIGHT, 3);
-        return InputOverlay.rects(
-                InputOverlay.panelOrigin(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, InputOverlay.width(3), height), 3);
+        int[][] video = InputOverlay.videoRects(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, 3, false);
+        return new int[][] {InputOverlay.guiRect(video[0], 3), InputOverlay.guiRect(video[1], 3)};
     }
 
     @Test
@@ -392,13 +391,24 @@ class ClientGameTestRecordingHudTest {
 
     @Test
     void anActionBarTextThatReachesTheKeyboardFails() {
-        int[] keyboard = {416, 239, 219, 97};
+        int[] keyboard = showcaseKeys()[0];
         String shortText = "Damage: 234";
         String longText = "Arrows in the last second: 10, damage: 234";
         assertNull(ClientGameTestRecordingHud.overlapOf("action bar", ClientGameTestRecordingHud.actionBarRect(
                 SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, GameFont.WIDTH.applyAsInt(shortText)), "keyboard", keyboard));
         String fault = ClientGameTestRecordingHud.overlapOf("action bar", ClientGameTestRecordingHud.actionBarRect(
                 SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, GameFont.WIDTH.applyAsInt(longText)), "keyboard", keyboard);
+        assertTrue(fault.startsWith("R7 FAIL"), fault);
+    }
+
+    @Test
+    void aTypedLineThatRunsUnderTheKeyboardFails() {
+        int[] keyboard = showcaseKeys()[0];
+        int fits = keyboard[0] - 4;
+        assertNull(ClientGameTestRecordingHud.overlapOf(
+                "typed line", ClientGameTestRecordingHud.typedLineRect(SHOWCASE_GUI_HEIGHT, fits), "keyboard", keyboard));
+        String fault = ClientGameTestRecordingHud.overlapOf(
+                "typed line", ClientGameTestRecordingHud.typedLineRect(SHOWCASE_GUI_HEIGHT, fits + 1), "keyboard", keyboard);
         assertTrue(fault.startsWith("R7 FAIL"), fault);
     }
 

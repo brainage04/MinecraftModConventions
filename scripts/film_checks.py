@@ -7,6 +7,7 @@ recorder logged for every frame (`view` lines) and fails where the turning speed
 film shows without a cut. R14 reads the cursor drawn on every frame (`cursor` lines) the same way.
 R16 reads the performance overlay's ticks per second for every frame (`server` lines).
 R17 checks advancement awards, R18 the idle time at scene edges and R19 the cut pictures during motion.
+R23 reads from the take's metadata that a graphics card drew and compressed it, at 60 frames a second or more.
 """
 from __future__ import annotations
 
@@ -22,6 +23,9 @@ from pathlib import Path
 
 from film_clock import CLOCK_COLOUR, CLOCK_MARGIN, clock_picture, clock_scale, clock_text, video_height_and_rate
 
+# RecordClientGameTestTask.VIDEO_ENCODER.
+CARD_ENCODER = "h264_nvenc"
+FILM_FPS = 60
 # Degrees per frame gained or lost from one frame to the next. At 60 fps Magic Carpet's eased turns reach 1.2, and
 # take 5's pitch turns, which moved once a tick, 3.3.
 JUMP_DEGREES = 2.0
@@ -57,6 +61,8 @@ TICK_MILLIS = 50
 # A 160 by 90 luma sample from the middle of the world, below the clock and the panels' changing numbers.
 WORLD_SAMPLE = "crop=iw*0.6:ih*0.4:iw*0.2:ih*0.3,scale=160:90:flags=area"
 REPEAT_DIFF = 0.04
+# Water and lava change every 2 ticks in a still shot ("frametime": 2 in water_still.png.mcmeta).
+TEXTURE_FRAMES_PER_SECOND = 10
 # One pixel of a 1080p picture at the film's 70 degree field of view. A smaller turn need not change it.
 PIXEL_DEGREES = 70 / 1080
 # Blocks a tick, as the recorder's VISIBLE_STEP for each of its three frames.
@@ -67,6 +73,23 @@ SAME_DIP_MILLIS = 1000.0
 LIT = 165
 MISREAD_CELLS = 2
 CLOCK_TOLERANCE_FRAMES = 1
+
+
+def card_failures(meta: dict) -> list[str]:
+    """R23 for a take's metadata."""
+    gpu = meta.get("gpu") or {}
+    failures = []
+    software = (meta.get("boundaries") or {}).get("perfSoftwareRenderer") == "true"
+    if gpu.get("active") is not True or software:
+        failures.append(f"R23 FAIL no graphics card drew the take (renderer {meta.get('glRenderer') or 'unknown'}): record it again on a card")
+    if meta.get("videoEncoder") != CARD_ENCODER:
+        failures.append(f"R23 FAIL the take was compressed with {meta.get('videoEncoder') or 'an unknown encoder'}, "
+                        f"not with {CARD_ENCODER}: record it again on a card")
+    fps = str(meta.get("fps") or "")
+    if not fps.isdecimal() or int(fps) < FILM_FPS:
+        failures.append(f"R23 FAIL the take has {fps or 'an unknown number of'} frames a second, "
+                        f"fewer than {FILM_FPS}: record it again")
+    return failures
 
 
 def kept_footage(stages: list[dict], fps: Fraction) -> list[tuple[float, float, float]]:
@@ -300,7 +323,7 @@ def stepped_motion(changes: list[float], fps: Fraction) -> list[str]:
     last = len(changes) - second
     for first in [*range(0, last, second), last] if last >= 0 else []:
         window = changes[first:first + second]
-        for stride in range(2, second // 10 + 1):
+        for stride in range(2, second // TEXTURE_FRAMES_PER_SECOND):
             for phase in range(stride):
                 low = min(window[phase::stride])
                 if low < REPEAT_DIFF:
@@ -370,14 +393,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video", type=Path, help="the cut film, with its .stages.json beside it")
     parser.add_argument("--events", required=True, type=Path, help="the take's .events.jsonl")
+    parser.add_argument("--metadata", required=True, type=Path, help="the take's .json from the recorder")
     args = parser.parse_args(argv)
     events = [json.loads(line) for line in args.events.read_text().splitlines()]
     stages = json.loads(args.video.with_suffix(".stages.json").read_text())
-    failures = film_failures(args.video, events, stages)
+    failures = card_failures(json.loads(args.metadata.read_text())) + film_failures(args.video, events, stages)
     note = server_note(events, stages, video_height_and_rate(args.video)[1])
     if note:
         print(note)
-    passed = "R11, R12, R14, R17, R18 and R19 pass." if note else "R11, R12, R14, R16, R17, R18 and R19 pass."
+    passed = "R11, R12, R14, R17, R18, R19 and R23 pass." if note else "R11, R12, R14, R16, R17, R18, R19 and R23 pass."
     print("\n".join(failures) if failures else passed)
     return 1 if failures else 0
 

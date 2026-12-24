@@ -15,7 +15,10 @@
     "ServerGamePacketListenerImplMixin"
   ],
   "client": [
+    "ActionBarMixin",
+    "AttackIndicatorMixin",
     "ChatComponentAccessor",
+    "ChatScreenAccessor",
     "ClientAdvancementsMixin",
     "ClientGameTestInputMixin",
     "ClientLevelAccessor",

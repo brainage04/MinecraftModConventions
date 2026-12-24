@@ -8,8 +8,10 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.ARGB;
 
 import io.github.brainage04.minecraftmodconventions.RecordingPerformanceStats.OverlayLine;
+import io.github.brainage04.minecraftmodconventions.mixin.ChatScreenAccessor;
 import io.github.brainage04.minecraftmodconventions.mixin.HudAccessor;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -24,6 +26,8 @@ public final class ClientGameTestRecordingHud {
     static final Identifier HUD_ID = Identifier.fromNamespaceAndPath(MinecraftModConventions.MOD_ID, "gametest_recording_feedback");
     private static final boolean SHOWCASE_PROFILE =
             "showcase".equals(System.getenv(GameTestRecorderEnvironment.RECORDING_PROFILE_ENV));
+    /** As the game's own backdrop has it (GuiGraphicsExtractor.java:296-297 in 26.3). */
+    private static final int ACTION_BAR_PADDING = 2;
     private static final int SCREEN_MARGIN = ShowcaseStandard.SCREEN_MARGIN;
     private static final int PANEL_PADDING = ShowcaseStandard.PANEL_PADDING;
     private static final int LINE_GAP = ShowcaseStandard.LINE_GAP;
@@ -32,6 +36,8 @@ public final class ClientGameTestRecordingHud {
     static final int MIN_COLUMN_GAP = 8;
     // ChatComponent.BOTTOM_MARGIN, private at ChatComponent.java:47 in 26.3.
     private static final int CHAT_BOTTOM_MARGIN = 40;
+    /** Blinks behind the text (TextCursorUtils.java:8 in 26.3). */
+    private static final String CHAT_CURSOR = "_";
     private static FilmVersion filmVersion;
     private static List<String> widestCaption = List.of();
     private static int performanceBottom;
@@ -359,6 +365,10 @@ public final class ClientGameTestRecordingHud {
         int[] actionBar = actionBarRect(client, font);
         noteOverlap(SHOWCASE_PROFILE, overlapOf("action bar", actionBar, "keyboard", keys[0]));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("action bar", actionBar, "mouse", keys[1]));
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("typed line", typedLineRect(client, font), "keyboard", keys[0]));
+        int[][] sides = HotbarSides.rects(client);
+        noteOverlap(SHOWCASE_PROFILE, firstOverlap(
+                new String[] {"attack indicator", "offhand slot", "keyboard"}, sides[0], sides[1], keys[0]));
     }
 
     static String firstOverlap(String[] names, int[]... rects) {
@@ -385,6 +395,20 @@ public final class ClientGameTestRecordingHud {
                 InputOverlay.chatColumnWidth(client), height};
     }
 
+    /** The dark backdrop that chat has. The game's option for it would also darken titles and item names. */
+    public static void drawActionBarBackdrop(
+            GuiGraphicsExtractor graphics, int textX, int textY, int textWidth, int textColour) {
+        if (ClientGameTestRecordingSession.isEnabled()) {
+            float opacity = Minecraft.getInstance().options.textBackgroundOpacity().get().floatValue();
+            graphics.fill(
+                    textX - ACTION_BAR_PADDING,
+                    textY - ACTION_BAR_PADDING,
+                    textX + textWidth + ACTION_BAR_PADDING,
+                    textY + FONT_LINE_HEIGHT + ACTION_BAR_PADDING,
+                    ARGB.multiply(ARGB.colorFromFloat(opacity, 0.0F, 0.0F, 0.0F), textColour));
+        }
+    }
+
     /** The text above the hotbar, or null while there is none. */
     private static int[] actionBarRect(Minecraft client, Font font) {
         HudAccessor hud = (HudAccessor) client.gui.hud;
@@ -396,9 +420,26 @@ public final class ClientGameTestRecordingHud {
                 font.width(hud.minecraftmodconventions$actionBar()));
     }
 
+    private static int[] typedLineRect(Minecraft client, Font font) {
+        if (!(client.gui.screen() instanceof ChatScreen chat)) {
+            return null;
+        }
+        String line = ((ChatScreenAccessor) chat).minecraftmodconventions$input().getValue();
+        return typedLineRect(client.getWindow().getGuiScaledHeight(), font.width(line + CHAT_CURSOR));
+    }
+
+    // ChatScreen.java:56 in 26.3.
+    static int[] typedLineRect(int guiHeight, int textWidth) {
+        return new int[] {4, guiHeight - 12, textWidth, 12};
+    }
+
     // Hud.extractOverlayMessage, Hud.java:345-350 in 26.3.
     static int[] actionBarRect(int guiWidth, int guiHeight, int textWidth) {
-        return new int[] {guiWidth / 2 - textWidth / 2, guiHeight - 72, textWidth, FONT_LINE_HEIGHT};
+        return new int[] {
+                guiWidth / 2 - textWidth / 2 - ACTION_BAR_PADDING,
+                guiHeight - 72 - ACTION_BAR_PADDING,
+                textWidth + 2 * ACTION_BAR_PADDING,
+                FONT_LINE_HEIGHT + 2 * ACTION_BAR_PADDING};
     }
 
     private static int[] renderTable(GuiGraphicsExtractor graphics, Font font, int guiWidth, int[] overlayAbove) {

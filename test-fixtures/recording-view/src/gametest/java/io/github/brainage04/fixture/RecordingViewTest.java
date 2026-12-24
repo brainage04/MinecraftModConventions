@@ -2,6 +2,7 @@ package io.github.brainage04.fixture;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.brainage04.fixture.mixin.AutosaveTimerAccessor;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestMouse;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestStages;
@@ -18,12 +19,14 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.world.phys.Vec2;
 
 /**
  * Runs with the mixins of the recording view applied (a recording) or not (a plain run) and checks
@@ -352,14 +355,38 @@ public final class RecordingViewTest implements FabricClientGameTest {
         InputOverlay.setEnabled(false);
         try {
             context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
-            context.waitTicks(CURSOR_TICKS);
-            CursorCount.DRAWN.set(0);
+            check(recording == drawsCursor(context), "a menu shows the resting cursor exactly in a recording");
+            if (recording) {
+                check(CursorCount.startedInTheMiddle(),
+                        "the cursor of a menu that opens from the game starts in the middle of the window");
+            }
             context.getInput().setCursorPos(CURSOR_PIXEL, CURSOR_PIXEL);
-            context.waitTicks(CURSOR_TICKS);
-            check(recording == (CursorCount.DRAWN.get() > 0), "a menu shows the cursor with the key caps off exactly in a recording");
+            check(recording == drawsCursor(context), "a menu shows the cursor with the key caps off exactly in a recording");
+            context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
+            check(recording == drawsCursor(context), "a menu that opens from a menu shows the resting cursor");
+            check(!recording || context.computeOnClient(client -> client.mouseHandler.xpos() == CURSOR_PIXEL
+                    && client.mouseHandler.ypos() == CURSOR_PIXEL), "a menu that opens from a menu leaves the cursor where it is");
+            context.runOnClient(client -> client.gui.setScreen(null));
+            context.waitTick();
+            context.runOnClient(client -> client.gui.setScreen(new ChatScreen("", false)));
+            check(!drawsCursor(context), "the chat shows no cursor before it moves");
+            if (recording) {
+                CursorCount.DRAWN.set(0);
+                ClientGameTestMouse.glideTo(context, new Vec2(CURSOR_PIXEL, CURSOR_PIXEL));
+                check(CursorCount.startedInTheMiddle(), "a glide in the chat shows the cursor at rest before it moves");
+                // As the game does after a clicked command (ClientPacketListener.java:2686-2691).
+                context.runOnClient(client -> client.gui.setScreen(client.gui.screen()));
+                check(!drawsCursor(context), "the chat hides the cursor again after a clicked command");
+            }
         } finally {
             InputOverlay.setEnabled(true);
             context.runOnClient(client -> client.gui.setScreen(null));
         }
+    }
+
+    private static boolean drawsCursor(ClientGameTestContext context) {
+        CursorCount.DRAWN.set(0);
+        context.waitTicks(CURSOR_TICKS);
+        return CursorCount.DRAWN.get() > 0;
     }
 }
