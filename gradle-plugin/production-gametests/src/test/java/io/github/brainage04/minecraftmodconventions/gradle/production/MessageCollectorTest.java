@@ -1,0 +1,128 @@
+package io.github.brainage04.minecraftmodconventions.gradle.production;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.gradle.testfixtures.ProjectBuilder;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+
+import javax.tools.ToolProvider;
+
+/** Runs the agent on stand-ins that have the names and signatures of the 26.3 classes. */
+class MessageCollectorTest {
+    @TempDir
+    Path directory;
+
+    @Test
+    void writesWhatTheModSendsAndNothingElse() throws Exception {
+        source("net/minecraft/network/chat/Component", """
+                package net.minecraft.network.chat;
+                public record Component(Object getContents, java.util.List<Component> getSiblings, String getString) {
+                    public static Component of(String text) { return new Component("literal{" + text + "}", java.util.List.of(), text); }
+                }
+                """);
+        source("net/minecraft/commands/CommandSource", """
+                package net.minecraft.commands;
+                public interface CommandSource { void sendSystemMessage(net.minecraft.network.chat.Component message); }
+                """);
+        source("net/minecraft/commands/CommandSourceStack", """
+                package net.minecraft.commands;
+                import net.minecraft.network.chat.Component;
+                public class CommandSourceStack {
+                    public void sendSuccess(java.util.function.Supplier<Component> message, boolean send) {
+                        CommandSource source = text -> {};
+                        Component text = message.get();
+                        if (send) { source.sendSystemMessage(text); }
+                    }
+                }
+                """);
+        source("net/minecraft/server/level/ServerPlayer", """
+                package net.minecraft.server.level;
+                import net.minecraft.network.chat.Component;
+                public class ServerPlayer {
+                    public void sendSystemMessage(Component message, boolean overlay) {
+                        if (overlay) { System.out.print(""); }
+                    }
+                }
+                """);
+        source("net/minecraft/network/protocol/game/ClientboundSetTitleTextPacket", """
+                package net.minecraft.network.protocol.game;
+                public record ClientboundSetTitleTextPacket(net.minecraft.network.chat.Component text) {}
+                """);
+        source("com/mojang/brigadier/ParseResults", """
+                package com.mojang.brigadier;
+                public record ParseResults(Runnable command) {}
+                """);
+        source("com/mojang/brigadier/CommandDispatcher", """
+                package com.mojang.brigadier;
+                public class CommandDispatcher {
+                    public int execute(ParseResults parsed) { parsed.command().run(); return 1; }
+                }
+                """);
+        source("mod/Mod", """
+                package mod;
+                import net.minecraft.network.chat.Component;
+                public class Mod {
+                    public static void run() {
+                        var player = new net.minecraft.server.level.ServerPlayer();
+                        player.sendSystemMessage(Component.of("One\\nline"), false);
+                        player.sendSystemMessage(Component.of("Bar"), true);
+                        new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(Component.of("Title"));
+                        Component game = new Component("translation{key='commands.time.set', args=[1]}", java.util.List.of(), "Time");
+                        new net.minecraft.commands.CommandSourceStack().sendSuccess(
+                                () -> new Component("empty", java.util.List.of(game), "Time"), true);
+                    }
+                }
+                """);
+        source("test/Test", """
+                package test;
+                public class Test {
+                    public static void main(String[] arguments) {
+                        var dispatcher = new com.mojang.brigadier.CommandDispatcher();
+                        dispatcher.execute(new com.mojang.brigadier.ParseResults(() -> {}));
+                        dispatcher.execute(new com.mojang.brigadier.ParseResults(mod.Mod::run));
+                        new net.minecraft.server.level.ServerPlayer().sendSystemMessage(
+                                net.minecraft.network.chat.Component.of("From the test"), false);
+                    }
+                }
+                """);
+        try (Stream<Path> files = Files.walk(directory)) {
+            List<String> sources = files.map(Path::toString).filter(file -> file.endsWith(".java")).toList();
+            assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, sources.toArray(String[]::new)));
+        }
+        Files.writeString(directory.resolve(MessageCollector.CLASSES_FILE), "mod.Mod\n");
+
+        Process game = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-javaagent:" + agentJar() + "=" + directory, "-cp", directory.toString(), "test.Test")
+                .inheritIO().start();
+        assertEquals(0, game.waitFor());
+
+        assertEquals(List.of(
+                "chat\t2\t\tOne\\nline",
+                "action bar\t2\t\tBar",
+                "title\t2\t\tTitle",
+                "chat\t2\tcommands.time.set\tTime"), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
+    }
+
+    private File agentJar() throws IOException {
+        WriteTestServerAgentTask task = ProjectBuilder.builder().build().getTasks()
+                .create("agent", WriteTestServerAgentTask.class);
+        File jar = directory.resolve("agent.jar").toFile();
+        task.getAgentJar().set(jar);
+        task.write();
+        return jar;
+    }
+
+    private void source(String name, String content) throws IOException {
+        Path file = directory.resolve(name + ".java");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, content);
+    }
+}

@@ -6,10 +6,11 @@ import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
+import java.nio.file.Path;
 import java.security.ProtectionDomain;
 
 /**
- * Runs inside the GameTest server's JVM, from a JAR that holds only this class, so it uses nothing but the JDK.
+ * Runs inside the GameTest run's JVM, from a JAR that holds only this class and {@link MessageCollector}, so it uses nothing but the JDK.
  *
  * <p>{@code MinecraftServer.forceSynchronousWrites} returns true (MinecraftServer.java:1956 in 26.3) and
  * {@code GameTestServer} keeps that, so the server opens its region files with DSYNC (RegionFile.java:67) and waits for
@@ -24,6 +25,7 @@ public final class TestServerAgent implements ClassFileTransformer {
 
     public static void premain(String arguments, Instrumentation instrumentation) {
         instrumentation.addTransformer(new TestServerAgent());
+        instrumentation.addTransformer(MessageCollector.install(Path.of(arguments)));
     }
 
     @Override

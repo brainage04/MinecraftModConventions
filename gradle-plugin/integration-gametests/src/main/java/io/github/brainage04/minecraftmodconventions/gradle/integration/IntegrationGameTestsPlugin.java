@@ -137,7 +137,8 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
         String filter = filter(suite);
         ServerGameTestProductionRunTask ordinary = project.getTasks()
                 .named(FABRIC_PRODUCTION_SERVER_TASK, ServerGameTestProductionRunTask.class).get();
-        project.getTasks().register(suite.getProductionRunTaskName(), ServerGameTestProductionRunTask.class, task -> {
+        TaskProvider<ServerGameTestProductionRunTask> run = project.getTasks().register(
+                suite.getProductionRunTaskName(), ServerGameTestProductionRunTask.class, task -> {
             task.setGroup("verification");
             task.setDescription("Runs the " + suite.getName() + " integration GameTests (" + filter
                     + ") with their extra mods in Loom's production server environment.");
@@ -150,12 +151,12 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
             task.getMods().from(suiteMods(project, suite));
             task.getRuntimeLibraries().from(ordinary.getRuntimeLibraries());
             task.includeRuntimeLibrariesInClasspath();
-            task.dependsOn(WriteTestServerAgentTask.NAME);
-            task.getJvmArgs().addAll(ordinary.getJvmArgs());
+            task.getJvmArgs().addAll(ordinary.getJvmArgs().map(WriteTestServerAgentTask::withoutAgent));
             task.getJvmArgs().add("-D" + FABRIC_FILTER_PROPERTY + "=" + filter);
             task.getProgramArgs().addAll(ordinary.getProgramArgs());
             task.getInstallerVersion().convention(ordinary.getInstallerVersion());
         });
+        WriteTestServerAgentTask.loadIntoProductionRun(project, run, ServerGameTestProductionRunTask::getJvmArgs);
     }
 
     private static void writeEula(Directory runDir) {

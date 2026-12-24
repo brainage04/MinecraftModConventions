@@ -49,8 +49,9 @@ class TestServerAgentTest {
                 directory.resolve("net/minecraft/server/dedicated/DedicatedServer.java").toString(),
                 directory.resolve("net/minecraft/gametest/framework/GameTestServer.java").toString()));
 
+        Files.writeString(directory.resolve(MessageCollector.CLASSES_FILE), "");
         assertEquals("true true", serverOutput(List.of()));
-        assertEquals("false true", serverOutput(List.of("-javaagent:" + agentJar())));
+        assertEquals("false true", serverOutput(List.of("-javaagent:" + agentJar() + "=" + directory)));
     }
 
     private File agentJar() throws IOException {
