@@ -394,7 +394,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     private static void checkSubtitlesThatReachAPanel(ClientGameTestContext context) {
         for (String panel : new String[] {"caption", "mouse"}) {
-            ClientGameTestRecorder.showStep(context, "subtitles-over-" + panel, "Subtitles over a panel", "");
+            ClientGameTestRecorder.showStep(context, "subtitles-over-" + panel, "Subtitles over the " + panel, "");
             context.runOnClient(client -> {
                 float x = client.getWindow().getGuiScaledWidth() - SUBTITLE_HALF_WIDTH;
                 int guiHeight = client.getWindow().getGuiScaledHeight();
