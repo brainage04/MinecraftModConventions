@@ -82,7 +82,7 @@ permissions:
 
 jobs:
   config:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(vars.CI_CONFIG_RUNNER || '"ubuntu-24.04"') }}
     timeout-minutes: 5
     outputs:
       runner: ${{ steps.props.outputs.runner }}
