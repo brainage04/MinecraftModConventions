@@ -26,7 +26,7 @@ public final class ClientGameTestRecordingHud {
     static final Identifier HUD_ID = Identifier.fromNamespaceAndPath(MinecraftModConventions.MOD_ID, "gametest_recording_feedback");
     private static final boolean SHOWCASE_PROFILE =
             "showcase".equals(System.getenv(GameTestRecorderEnvironment.RECORDING_PROFILE_ENV));
-    /** As chat and the game's own backdrop have it (GuiGraphicsExtractor.textWithBackdrop in 26.3). */
+    /** As the game's own backdrop has it (GuiGraphicsExtractor.java:296-297 in 26.3). */
     private static final int ACTION_BAR_PADDING = 2;
     private static final int SCREEN_MARGIN = ShowcaseStandard.SCREEN_MARGIN;
     private static final int PANEL_PADDING = ShowcaseStandard.PANEL_PADDING;
