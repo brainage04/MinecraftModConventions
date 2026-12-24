@@ -79,7 +79,8 @@ def card_failures(meta: dict) -> list[str]:
     """R23 for a take's metadata."""
     gpu = meta.get("gpu") or {}
     failures = []
-    if gpu.get("active") is not True:
+    software = (meta.get("boundaries") or {}).get("perfSoftwareRenderer") == "true"
+    if gpu.get("active") is not True or software:
         failures.append(f"R23 FAIL no graphics card drew the take (renderer {meta.get('glRenderer') or 'unknown'}): record it again on a card")
     if meta.get("videoEncoder") != CARD_ENCODER:
         failures.append(f"R23 FAIL the take was compressed with {meta.get('videoEncoder') or 'an unknown encoder'}, "

@@ -580,7 +580,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
                     + " with SDL's " + expectedVideoDriver + " driver"
                     + (offscreen ? "." : " on the recorder's own display."));
         }
-        String rendererProblem = ClientGpuCapture.rendererFailure(glRenderer, getExpectedRenderer().getOrElse(""));
+        String rendererProblem = ClientGpuCapture.rendererFailure(glRenderer,
+                "true".equals(boundaryEvidence.get("perfSoftwareRenderer")), getExpectedRenderer().getOrElse(""));
         if (rendererProblem != null) {
             recordingFailures.add("The graphics card did not draw the recording on display " + gpuDisplay + ": "
                     + rendererProblem + ".");

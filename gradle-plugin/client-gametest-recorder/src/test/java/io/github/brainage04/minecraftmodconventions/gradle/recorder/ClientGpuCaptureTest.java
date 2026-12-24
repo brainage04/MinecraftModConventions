@@ -208,15 +208,16 @@ class ClientGpuCaptureTest {
 
     @Test
     void aRecordingOnADisplayFailsUnlessTheCardRenderedIt() {
-        assertNull(ClientGpuCapture.rendererFailure("NVIDIA GeForce GTX 1070 (NVIDIA)", "NVIDIA"));
-        assertNull(ClientGpuCapture.rendererFailure("AMD Radeon RX 6700", ""));
+        assertNull(ClientGpuCapture.rendererFailure("NVIDIA GeForce GTX 1070 (NVIDIA)", false, "NVIDIA"));
+        assertNull(ClientGpuCapture.rendererFailure("AMD Radeon RX 6700", false, ""));
 
-        assertNotNull(ClientGpuCapture.rendererFailure("llvmpipe (LLVM 18.1.8, 256 bits)", "NVIDIA"),
+        assertNotNull(ClientGpuCapture.rendererFailure("A processor", true, ""));
+        assertNotNull(ClientGpuCapture.rendererFailure("llvmpipe (LLVM 18.1.8, 256 bits)", false, "NVIDIA"),
                 "a software rasterizer is not the card");
-        assertNotNull(ClientGpuCapture.rendererFailure("Mesa Offscreen", ""),
+        assertNotNull(ClientGpuCapture.rendererFailure("Mesa Offscreen", false, ""),
                 "Mesa Offscreen is a software rasterizer");
-        assertNotNull(ClientGpuCapture.rendererFailure("", "NVIDIA"), "a missing renderer proves nothing");
-        assertNotNull(ClientGpuCapture.rendererFailure("NVIDIA GeForce GTX 1070 (NVIDIA)", "Intel"),
+        assertNotNull(ClientGpuCapture.rendererFailure("", false, "NVIDIA"), "a missing renderer proves nothing");
+        assertNotNull(ClientGpuCapture.rendererFailure("NVIDIA GeForce GTX 1070 (NVIDIA)", false, "Intel"),
                 "another card than the host declares");
     }
 }

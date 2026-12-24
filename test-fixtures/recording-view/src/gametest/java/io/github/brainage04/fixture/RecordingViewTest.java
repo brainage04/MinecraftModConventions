@@ -374,6 +374,9 @@ public final class RecordingViewTest implements FabricClientGameTest {
                 CursorCount.DRAWN.set(0);
                 ClientGameTestMouse.glideTo(context, new Vec2(CURSOR_PIXEL, CURSOR_PIXEL));
                 check(CursorCount.startedInTheMiddle(), "a glide in the chat shows the cursor at rest before it moves");
+                // As the game does after a clicked command (ClientPacketListener.java:2686-2691).
+                context.runOnClient(client -> client.gui.setScreen(client.gui.screen()));
+                check(!drawsCursor(context), "the chat hides the cursor again after a clicked command");
             }
         } finally {
             InputOverlay.setEnabled(true);

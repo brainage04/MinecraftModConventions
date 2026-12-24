@@ -355,6 +355,8 @@ class ServerTest(unittest.TestCase):
         for fps, faults in (("60", 0), ("120", 0), ("59", 1), ("30", 1), ("", 1), (None, 1)):
             self.assertEqual(len(film_checks.card_failures({**take, "fps": fps})), faults, fps)
         self.assertEqual(len(film_checks.card_failures({"fps": "60"})), 2)
+        software = {**take, "fps": "60", "boundaries": {"perfSoftwareRenderer": "true"}}
+        self.assertEqual(len(film_checks.card_failures(software)), 1)
 
     def test_the_summary_leaves_out_a_rule_that_was_not_judged(self):
         with tempfile.TemporaryDirectory() as folder:

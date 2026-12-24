@@ -10,6 +10,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
@@ -135,7 +136,7 @@ public final class InputOverlay {
         }
     }
 
-    private static boolean noScreenBefore;
+    private static Screen screenBefore;
     private static double cursorBeforeX;
     private static double cursorBeforeY;
     private static boolean causesChanges(Minecraft client, InputConstants.Key key) {
@@ -315,7 +316,7 @@ public final class InputOverlay {
     }
 
     public static void onScreenChanging(Minecraft client) {
-        noScreenBefore = client.gui.screen() == null;
+        screenBefore = client.gui.screen();
         cursorBeforeX = client.mouseHandler.xpos();
         cursorBeforeY = client.mouseHandler.ypos();
         STATE.cursorScreenChanging(cursorBeforeX, cursorBeforeY);
@@ -323,15 +324,18 @@ public final class InputOverlay {
 
     public static void onScreenChanged(Minecraft client) {
         boolean filmed = ClientGameTestRecordingSession.isEnabled() && hasFreeCursor(client);
-        if (filmed && noScreenBefore) {
+        Screen screen = client.gui.screen();
+        boolean chat = screen instanceof ChatScreen;
+        if (filmed && screenBefore == null) {
             Window window = client.getWindow();
             putCursor(client, window.getScreenWidth() / 2.0D, window.getScreenHeight() / 2.0D);
-        } else if (filmed) {
+        } else if (filmed && !(chat && screen == screenBefore)) {
             putCursor(client, cursorBeforeX, cursorBeforeY);
         }
-        STATE.cursorScreenChanged(client.gui.screen(), client.mouseHandler.xpos(), client.mouseHandler.ypos());
+        screenBefore = null;
+        STATE.cursorScreenChanged(screen, client.mouseHandler.xpos(), client.mouseHandler.ypos());
         // The chat is for typing, and gets its cursor when a glide starts.
-        if (filmed && !(client.gui.screen() instanceof ChatScreen)) {
+        if (filmed && !chat) {
             STATE.showCursor();
         }
     }
