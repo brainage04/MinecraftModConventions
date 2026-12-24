@@ -395,7 +395,6 @@ public final class ClientGameTestRecordingHud {
                 InputOverlay.chatColumnWidth(client), height};
     }
 
-    /** The text above the hotbar, or null while there is none. */
     /** The dark backdrop that chat has. The game's option for it would also darken titles and item names. */
     public static void drawActionBarBackdrop(
             GuiGraphicsExtractor graphics, int textX, int textY, int textWidth, int textColour) {
@@ -410,6 +409,7 @@ public final class ClientGameTestRecordingHud {
         }
     }
 
+    /** The text above the hotbar, or null while there is none. */
     private static int[] actionBarRect(Minecraft client, Font font) {
         HudAccessor hud = (HudAccessor) client.gui.hud;
         if (client.gui.hud.isHidden() || hud.minecraftmodconventions$actionBar() == null

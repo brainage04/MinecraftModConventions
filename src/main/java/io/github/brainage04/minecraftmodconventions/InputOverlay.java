@@ -35,7 +35,6 @@ public final class InputOverlay {
     static final int HELD_TEXT_COLOUR = 0xFF000000;
 
     /** The grey from which black text is easier to read than white. Both have 4.5 to 1 or more against their side of it. */
-    private static boolean noScreenBefore;
     private static final int BLACK_TEXT_FROM = 118;
 
     static final long TRANSITION_NANOS = 100_000_000L;
@@ -136,6 +135,7 @@ public final class InputOverlay {
         }
     }
 
+    private static boolean noScreenBefore;
     private static boolean causesChanges(Minecraft client, InputConstants.Key key) {
         return causesChanges(key, client.gui.screen() != null, client.gui.screen() instanceof ChatScreen,
                 enabled && !ClientGameTestRecordingHud.scenic(),
