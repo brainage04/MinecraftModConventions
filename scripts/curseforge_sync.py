@@ -946,6 +946,11 @@ def details_from_recorded(project: Any, social: Any) -> dict[str, Any]:
     }
 
 
+def description_from_recorded(value: Any) -> tuple[str, int]:
+    description = _expect_object(value, "/_api/projects/description/<id>", ("Description", "DescriptionType"))
+    return str(description["Description"]), int(description["DescriptionType"])
+
+
 def live_from_recorded(responses: dict[str, Any]) -> LiveProject:
     """Build a LiveProject from recorded GET responses (no personal data in tests)."""
     if "projects" in responses:
@@ -954,11 +959,7 @@ def live_from_recorded(responses: dict[str, Any]) -> LiveProject:
             raise EndpointShapeError("Unexpected response shape from GET /_api/projects: entries lack id or slug")
     details = details_from_recorded(responses["project"], responses["social"])
     project = details["raw_project"]
-    description = _expect_object(
-        responses.get("description"),
-        "/_api/projects/description/<id>",
-        ("Description", "DescriptionType"),
-    )
+    description, description_type = description_from_recorded(responses.get("description"))
     license_data = _expect_object(
         responses.get("license"),
         "/_api/project-license/license/<id>",
@@ -977,8 +978,8 @@ def live_from_recorded(responses: dict[str, Any]) -> LiveProject:
             )
     return LiveProject(
         project_id=int(project["id"]),
-        description=str(description["Description"]),
-        description_type=int(description["DescriptionType"]),
+        description=description,
+        description_type=description_type,
         license_id=int(license_data["licenseId"]),
         license_body=str(license_data.get("licenseBody") or ""),
         allow_distribution=bool(license_data["allowDistribution"]),
@@ -1073,6 +1074,14 @@ class CurseForgeClient:
             }
         )
 
+    def load_description(self, project_id: int) -> tuple[str, int]:
+        return description_from_recorded(self._get(f"/_api/projects/description/{project_id}"))
+
+    def load_status(self, project_id: int) -> str:
+        path = f"/_api/projects/{project_id}"
+        status = _expect_object(self._get(path), path, ("status",))["status"]
+        return PROJECT_STATUS.get(status, f"status-{status}")
+
     def category_names(self) -> dict[int, str]:
         path = f"/_api/projects/{CLASS_ID}/categories"
         value = _expect_object(self._get(path), path, ("categories",))
@@ -1144,16 +1153,15 @@ def fetch_public_bytes(url: str) -> bytes:
         raise SyncError(f"Could not download {url}: {exc}") from exc
 
 
-def render_description(client: CurseForgeClient, desired: DesiredProject) -> None:
-    """A save escapes every < in Markdown, so `/home <name>` would show as `/home &lt;name&gt;`. A README with one is sent
-    as the HTML that CurseForge's own preview makes of it. CurseForge does not render <details>: its summary becomes a
-    heading."""
-    if "<" not in desired.description:
-        return
-    markdown = re.sub(r"<details>\s*<summary>(.*?)</summary>", r"### \1", desired.description, flags=re.DOTALL)
+def render_description(client: CurseForgeClient, markdown: str) -> tuple[str, int]:
+    """The text and type to save. A save escapes every < in Markdown, so `/home <name>` would show as
+    `/home &lt;name&gt;`. A README with one is sent as the HTML that CurseForge's own preview makes of it. CurseForge does
+    not render <details>: its summary becomes a heading."""
+    if "<" not in markdown:
+        return markdown, MARKDOWN_DESCRIPTION_TYPE
+    markdown = re.sub(r"<details>\s*<summary>(.*?)</summary>", r"### \1", markdown, flags=re.DOTALL)
     markdown = markdown.replace("</details>\n", "")
-    desired.description = client.preview_html(markdown)
-    desired.description_type = HTML_DESCRIPTION_TYPE
+    return client.preview_html(markdown), HTML_DESCRIPTION_TYPE
 
 
 def load_page(client: CurseForgeClient, project_id: int, desired: DesiredProject) -> tuple[LiveProject, list[DiffRow]]:
@@ -1413,7 +1421,7 @@ def run(args: argparse.Namespace, client: CurseForgeClient, out: Any) -> None:
         args.repo, project_id=args.project_id, curseforge_config_path=args.curseforge_config
     )
     project_id = find_project_id(client.list_projects(), desired)
-    render_description(client, desired)
+    desired.description, desired.description_type = render_description(client, desired.description)
     if args.create:
         if project_id is not None:
             raise SyncError(f"CurseForge project {project_id} already exists for {desired.name}")
