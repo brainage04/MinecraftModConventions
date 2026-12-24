@@ -240,9 +240,7 @@ jobs:
           path: release-artifacts
 
       - name: synchronize Modrinth project and icon
-        id: modrinth_sync
         if: steps.config.outputs.enabled == 'true' && inputs.sync_project
-        continue-on-error: true
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REPOSITORY_DESCRIPTION: ${{ github.event.repository.description }}
@@ -252,7 +250,7 @@ jobs:
         run: ./gradlew "${GRADLE_TASK}" -PpublishModrinth=true
 
       - name: export synchronized Modrinth project state
-        if: steps.config.outputs.enabled == 'true' && inputs.sync_project && steps.modrinth_sync.outcome == 'success'
+        if: steps.config.outputs.enabled == 'true' && inputs.sync_project
         run: |
           state_file='${{ inputs.sync_state_file }}'
           project_id="$(jq -er '.id | select(type == "string" and length > 0)' "$state_file")"
@@ -275,7 +273,7 @@ jobs:
 
       - name: expose Modrinth project id
         id: project
-        if: steps.config.outputs.enabled == 'true' && (inputs.sync_project == false || steps.modrinth_sync.outcome == 'success')
+        if: steps.config.outputs.enabled == 'true'
         run: |
           if [ -z "${MODRINTH_PROJECT_ID}" ]; then
             echo "Modrinth project id was not resolved."
@@ -293,12 +291,6 @@ jobs:
           RELEASE_PRERELEASE: ${{ contains(github.ref_name, '-') }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: ./gradlew "${GRADLE_TASK}" -PpublishModrinth=true
-
-      - name: fail if Modrinth synchronization failed
-        if: always() && steps.config.outputs.enabled == 'true' && inputs.sync_project && steps.modrinth_sync.outcome == 'failure'
-        run: |
-          echo "Modrinth project or icon synchronization failed before version publication."
-          exit 1
 
       - name: remove git SSH key
         if: always()
