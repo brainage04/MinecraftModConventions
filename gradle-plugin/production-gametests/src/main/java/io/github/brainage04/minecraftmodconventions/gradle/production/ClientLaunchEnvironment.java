@@ -62,6 +62,12 @@ public final class ClientLaunchEnvironment {
         launch.setEnvironment(environment);
     }
 
+    /** The OpenAL driver of a test client: the caller's {@code ALSOFT_DRIVERS}, else the silent one, which needs no device. */
+    public static String testAudioDriver() {
+        String requested = System.getenv("ALSOFT_DRIVERS");
+        return requested == null || requested.isBlank() ? "null" : requested;
+    }
+
     public static void requireRenderDevice() {
         requireRenderDevice(RENDER_DEVICES);
     }

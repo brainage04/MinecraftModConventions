@@ -573,6 +573,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                     task.dependsOn(prepare);
                     task.getUseXvfb().set(!ClientLaunchEnvironment.drawsOnCard());
                     ClientLaunchEnvironment.selectTestPicture(task);
+                    task.environment("ALSOFT_DRIVERS", ClientLaunchEnvironment.testAudioDriver());
                     task.doFirst("clearClientGameTestRun", _ -> {
                         neoForge.delete(world, log);
                     });
