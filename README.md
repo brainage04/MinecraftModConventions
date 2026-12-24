@@ -4,7 +4,7 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
-**3.12.2 lets mods move on GitHub.** 3.12.1 names a template whose workflows pin 3.12.0, so `check conventions` fails for a mod that pins 3.12.1. `scripts/release_guard.py` now stops a release whose template pins another version.
+**3.12.2 lets mods move on GitHub.** 3.12.1 names a template whose workflows pin 3.12.0, so `check conventions` fails for a mod that pins 3.12.1. `scripts/release_guard.py` now stops a release whose template pins another version. A film, a gallery and a client GameTest see [15 June](#date), so chests are no presents at Christmas. The gallery task finds a module that is not called `fabric`, `NaturalGallery.arrive` prepares a view in one call, and `gallery_mixins` names mixins for a gallery.
 
 **3.12.1 shows subtitles in every film.** The [film profile](#film-profile) switches the game's subtitles on, and a film draws them above its keyboard. A film that shows no sound names on purpose opts out with `allowSettingForTake(context, "showSubtitles", reason)`. 3.12.0 was never published, so 3.12.1 follows 3.11.0.
 

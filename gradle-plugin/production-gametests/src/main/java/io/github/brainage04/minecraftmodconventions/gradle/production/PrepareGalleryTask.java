@@ -37,7 +37,7 @@ public abstract class PrepareGalleryTask extends DefaultTask {
 
     @TaskAction
     public void prepare() throws IOException {
-        Files.writeString(getModJson().get().getAsFile().toPath(), 
+        Files.writeString(getModJson().get().getAsFile().toPath(),
                 modJson(getModId().get(), getEntrypoint().get(), getMixinConfigs().get()));
         Path run = getRunDir().get().getAsFile().toPath();
         Files.writeString(run.resolve("eula.txt"), "eula=true\n");
