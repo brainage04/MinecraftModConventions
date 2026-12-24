@@ -522,7 +522,7 @@ class PluginComponentIsolationTest {
                                 + file('build/minecraftmodconventions/client-ready/runClientGameTest'))
                         assert clientGameTestRecorder.clientStartupTimeoutSeconds.get() == 42
                         [tasks.runProductionClientGameTest, tasks.runClientGameTest].each {
-                            assert it.actions.size() == 1 : "${it.path} launches outside its deadline"
+                            assert it.actions.size() == 3 : "${it.path} launches outside its deadline or without a card check on each side"
                         }
                     }
                 }
