@@ -22,7 +22,7 @@ class MessageRulesTest {
             chat       | [MapTool] block.minecraft.iron_ore is allowed             | RAW_ID
             chat       | [MapTool] Failed (minecraft:iron_ore)                     | RAW_ID
             chat       | [MapTool] Gold Ore (minecraft:iron_ore)                   | RAW_ID
-            chat       | [MapTool] Use /maptool give unless minecraft:stone falls  | RAW_ID
+            chat       | [MapTool] Use /maptool give whenever minecraft:stone falls | RAW_ID
             chat       | [MapTool] config.maptool.gone                             | RAW_ID
             chat       | [MapTool] Use /maptool give when minecraft:stone appears  | RAW_ID
             chat       | [MapTool] Use /maptool give and minecraft:stone appears   | RAW_ID
@@ -43,6 +43,7 @@ class MessageRulesTest {
             chat       | [MapTool] Use /maptool to list 1 entries                  | PLURAL
             chat       | [MapTool] 1 bonus, 1 status, 1 axis, 1 series, 1 of 4 maps |
             chat       | [MapTool] 1 grass block                                   |
+            chat       | minecraft:stone                                           | RAW_ID LABEL_MISSING
             chat       | HUD hidden.                                               | LABEL_MISSING
             action bar | HUD hidden.                                               |
             title      | 1 slots                                                   | PLURAL
@@ -51,7 +52,7 @@ class MessageRulesTest {
             chat       | [MapTool] One\\n[MapTool] Two                            | LABEL_REPEATED
             """)
     void findsTextThatIsNotFitForPlayers(String kind, String text, String rule) {
-        assertEquals(rule == null ? List.of() : List.of(rule), rules(List.of(kind + "\t0\t" + text)));
+        assertEquals(rule == null ? List.of() : List.of(rule.split(" ")), rules(List.of(kind + "\t0\t" + text)));
     }
 
     @Test

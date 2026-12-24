@@ -32,11 +32,8 @@ final class MessageRules {
             "(?<![\\w.,:/#-])(?<!\\d )1 (?:(?!(?:of|in|at|on|to|for|and|or|is|was|has|does)\\b)[a-z]+ )?"
                     + "(?!(?:is|was|has|does|less|times|always|series|species)\\b)[a-z]*(?:[a-hj-rtv-z]s|menus)\\b",
             Pattern.CASE_INSENSITIVE);
-    /** A command that the message tells the player to type, up to the first word that joins it to the sentence. */
-    private static final Pattern COMMAND = Pattern.compile("(?<![\\w/])/[a-z][\\w:-]*"
-            + "(?: (?!(?:to|for|and|or|in|on|with|from|if|the|a|an|then|is|was|again|first|shows|lists|when|while|until|because"
-            + "|after|before|as|once|by|at|of|so|but|which|that|instead|unless|although|though|whether|since|till"
-            + "|than|into|onto|without|during|where|any|all|each|every|this|your|you|it|not|no|now|next)\\b)[A-Za-z0-9_<>|\\[\\]:.*-]+)*");
+    /** A command that the message tells the player to type. Its words may be keys, but an id still needs its name. */
+    private static final Pattern COMMAND = Pattern.compile("(?<![\\w/])/[a-z][\\w:-]*(?: [A-Za-z0-9_<>|\\[\\].*-]+)*");
 
     enum Rule {
         RAW_ID("a raw id"),
@@ -128,9 +125,10 @@ final class MessageRules {
         String text = message.text();
         boolean labelled = text.startsWith(label);
         String body = (labelled ? text.substring(label.length()) : text).strip();
-        String words = NAMED.matcher(COMMAND.matcher(body).replaceAll("/")).replaceAll(named ->
-                Matcher.quoteReplacement(names(named.group(1), named.group(2)) ? named.group(1) : named.group()));
-        if (RAW_ID.matcher(words).find()) {
+        String named = NAMED.matcher(body).replaceAll(match ->
+                Matcher.quoteReplacement(names(match.group(1), match.group(2)) ? match.group(1) : match.group()));
+        String words = COMMAND.matcher(named).replaceAll("/");
+        if (RAW_ID.matcher(named).find()) {
             broken.add(Rule.RAW_ID);
         }
         if (KEY_IN_TEXT.matcher(words).find() || KEY_AT_LINE_START.matcher(words).find()

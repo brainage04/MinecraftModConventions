@@ -198,10 +198,11 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
             return;
         }
         int answer = classes.stream().anyMatch(COMMAND_RUNNERS::contains) ? command.get() : 0;
-        if (isGameText(message)) {
+        String text = read(message);
+        if (!text.isBlank() && isGameText(message)) {
             return;
         }
-        String line = Stream.of(kind, Integer.toString(answer), read(message))
+        String line = Stream.of(kind, Integer.toString(answer), text)
                 .map(MessageCollector::escape)
                 .reduce((left, right) -> left + '\t' + right)
                 .orElseThrow() + '\n';

@@ -80,6 +80,9 @@ class MessageCollectorTest {
                         player.sendSystemMessage(own, false);
                         player.sendSystemMessage(
                                 new Component("literal{[Mod] }", java.util.List.of(own), "[Mod] mod.set"), false);
+                        player.sendSystemMessage(new Component(
+                                new Translation("mod.missing"), java.util.List.of(), "minecraft:stone"), false);
+                        player.sendSystemMessage(Component.of(" "), false);
                         player.sendSystemMessage(new Component(new Translation("commands.time.set"),
                                 java.util.List.of(Component.of(" minecraft:stone")), "Time minecraft:stone"), false);
                         new net.minecraft.commands.CommandSourceStack().sendSuccess(
@@ -126,6 +129,8 @@ class MessageCollectorTest {
                 "title\t2\tTitle",
                 "chat\t2\tGap is 100% of 1",
                 "chat\t2\t[Mod] Gap is 100% of 1",
+                "chat\t2\tminecraft:stone",
+                "chat\t2\t ",
                 "chat\t2\tTime minecraft:stone"), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
     }
 
