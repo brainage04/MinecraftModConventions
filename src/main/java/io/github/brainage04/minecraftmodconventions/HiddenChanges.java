@@ -29,10 +29,12 @@ import java.util.stream.Stream;
 
 /**
  * R20: a setting changes, or a command replies, only right after an input that the picture shows. What a task of the
- * film script does itself fails at any time.
+ * film script does itself fails at any time. One exception: a film has one client, so a second player's command is
+ * shown by a chat line {@code <name> /command} that the filming player gets before the command runs.
  */
 public final class HiddenChanges {
     static final String COMMAND_REPLY = "command reply";
+    static final String SECOND_PLAYER_COMMAND = "second player's command";
     /** How long after its input a change may come. */
     static final int CAUSE_TICKS = 20;
     private static final int NEVER = -CAUSE_TICKS - 1;
@@ -49,8 +51,11 @@ public final class HiddenChanges {
     private static Map<Path, SavedFile> files = Map.of();
     /** The commands that the script sent for the player without typing them. */
     private static final Queue<String> UNTYPED_COMMANDS = new ConcurrentLinkedQueue<>();
+    /** The chat lines that no command sent the filming player in this stage. */
+    private static final Queue<String> CHAT_LINES = new ConcurrentLinkedQueue<>();
     private static @Nullable UUID commandSender;
     private static boolean commandHidden;
+    private static boolean commandShownInChat;
 
     private HiddenChanges() {
     }
@@ -73,6 +78,7 @@ public final class HiddenChanges {
     private static void beginStage(Map<Path, SavedFile> before) {
         FOUND.clear();
         UNTYPED_COMMANDS.clear();
+        CHAT_LINES.clear();
         lastInput = NEVER;
         ALLOWED_IN_STAGE.clear();
         files = before;
@@ -125,7 +131,7 @@ public final class HiddenChanges {
     public static void gameRule(String rule, Object before, Object after) {
         if (RuntimeChecks.isStageOpen() && !before.equals(after)) {
             changed("gamerule " + rule, "the gamerule " + rule + " went from " + before + " to " + after,
-                    commandHidden || isScripted());
+                    !commandShownInChat && (commandHidden || isScripted()));
         }
     }
 
@@ -147,7 +153,30 @@ public final class HiddenChanges {
 
     /** Server thread. A command of the console has no sender. */
     public static void commandStarted(@Nullable ServerPlayer sender, String command) {
-        commandStarted(sender == null ? null : sender.getUUID(), command);
+        if (sender == null || RuntimeChecks.isFilmingPlayer(sender.getUUID())) {
+            commandStarted(sender == null ? null : sender.getUUID(), command);
+        } else {
+            secondPlayerCommandStarted(sender.getUUID(), sender.getScoreboardName(), command);
+        }
+    }
+
+    static void secondPlayerCommandStarted(UUID sender, String name, String command) {
+        commandSender = sender;
+        commandHidden = true;
+        String line = "<" + name + "> /" + command;
+        commandShownInChat = CHAT_LINES.remove(line);
+        if (commandShownInChat) {
+            visibleInput();
+        } else {
+            found(SECOND_PLAYER_COMMAND, name + " ran /" + command + " without the chat line \"" + line + "\" before it");
+        }
+    }
+
+    /** Server thread. A chat line that no command sent. */
+    public static void chatLine(UUID recipient, String text) {
+        if (RuntimeChecks.isStageOpen() && RuntimeChecks.isFilmingPlayer(recipient)) {
+            CHAT_LINES.add(text);
+        }
     }
 
     static void commandStarted(@Nullable UUID sender, String command) {
@@ -159,6 +188,7 @@ public final class HiddenChanges {
     public static void commandEnded() {
         commandSender = null;
         commandHidden = false;
+        commandShownInChat = false;
     }
 
     /** Server thread. Another player's command may send the filming player a message of its own accord. */

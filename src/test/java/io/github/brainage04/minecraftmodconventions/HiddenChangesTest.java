@@ -143,6 +143,46 @@ class HiddenChangesTest {
         failsNaming("Set the time to 6000");
     }
 
+    private static void friendRuns(String command) throws ReflectiveOperationException {
+        asScriptTask(() -> {
+            HiddenChanges.secondPlayerCommandStarted(FRIEND, "friend", command);
+            HiddenChanges.gameRule("minecraft:pvp", true, false);
+            HiddenChanges.commandEnded();
+        });
+    }
+
+    @Test
+    void aSecondPlayersCommandIsVisibleOnlyWhenTheChatShowsItFirst() throws ReflectiveOperationException, IOException {
+        HiddenChanges.chatLine(PLAYER, "<friend> /pvp off");
+        friendRuns("pvp off");
+        Files.writeString(CONFIG, "{\"on\": true}");
+        ticks(1);
+        assertDoesNotThrow(() -> RuntimeChecks.close(STAGE));
+
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        friendRuns("pvp off");
+        HiddenChanges.chatLine(PLAYER, "<friend> /pvp off");
+        failsNaming("friend ran /pvp off without the chat line");
+
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        HiddenChanges.chatLine(PLAYER, "<someone> /pvp off");
+        friendRuns("pvp off");
+        failsNaming("friend ran /pvp off without the chat line");
+
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        HiddenChanges.chatLine(FRIEND, "<friend> /pvp off");
+        friendRuns("pvp off");
+        failsNaming("friend ran /pvp off without the chat line");
+    }
+
+    @Test
+    void whatTheScriptChangesAfterASecondPlayersCommandStaysHidden() throws ReflectiveOperationException {
+        HiddenChanges.chatLine(PLAYER, "<friend> /pvp off");
+        friendRuns("pvp off");
+        asScriptTask(() -> HiddenChanges.gameRule("minecraft:pvp", false, true));
+        failsNaming("minecraft:pvp went from false to true by the script itself");
+    }
+
     @Test
     void anInputBeforeTheSceneIsNoCauseInsideIt() {
         RuntimeChecks.close(STAGE);
