@@ -25,6 +25,8 @@ final class UiHudRules {
     private static final int WIDE_GAP = 6;
     /** Three spaces, less the empty column after a name's last letter: closer than that, a name and its value read as one phrase. */
     private static final int VALUE_GAP = 11;
+    /** Hotbar slots are 20 wide and their items 16 (26.3 Hud.java:594), which leaves 2 on each side. */
+    private static final int ICON_GAP = 2;
     /** WCAG 2.2, 1.4.3: 4.5 for text, and 3 for large text (https://www.w3.org/TR/WCAG22/#contrast-minimum). */
     private static final double CONTRAST = 4.5;
     private static final double LARGE_CONTRAST = 3;
@@ -61,13 +63,28 @@ final class UiHudRules {
             return wide;
         }
 
+        /** What stands after a comma goes on with the list before it, so a gap there is only filled up. */
         boolean isNameAndValue() {
-            return texts.size() == 1 && wideGaps() == 1;
+            return texts.size() == 1 && wideGaps() == 1 && !hasGapAfterComma();
+        }
+
+        private boolean hasGapAfterComma() {
+            for (int next = 1; next < words.size(); next++) {
+                if (words.get(next - 1).text().endsWith(",") && words.get(next).x() - words.get(next - 1).right() >= WIDE_GAP) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
     /** {@code box} is the element's own box, or the area it draws on when it has none. */
     record Element(String name, Box box, boolean hasBox, List<Line> lines, List<Text> texts, Set<Text> outlined, List<Shape> shapes) {
+        /** Without a box, the empty columns around the letters count as part of the element. */
+        int tolerance() {
+            return hasBox ? 0 : ROUNDING;
+        }
+
         private boolean touchesLeft(Line line) {
             return line.left() - left() <= ROUNDING;
         }
@@ -99,6 +116,7 @@ final class UiHudRules {
         for (Element element : elements) {
             lines(element, layout.width(), findings);
             box(element, findings);
+            icons(element, findings);
             contrast(element, guiScale, findings);
         }
         places(elements, pieces(layout), layout, findings);
@@ -286,6 +304,20 @@ final class UiHudRules {
         }
     }
 
+    /** Letters and an icon that touch run into each other. */
+    private static void icons(Element element, List<Finding> findings) {
+        for (Text text : element.texts()) {
+            for (Shape shape : element.shapes()) {
+                int apart = distance(text.whole(), shape.box());
+                if (apart >= 0 && apart < ICON_GAP && shape.box().width() > 0) {
+                    findings.add(new Finding(Rule.BOX, element.name() + " icon", "\"%s\" in %s is %d away from the shape beside it, and needs %d"
+                            .formatted(text.text().strip(), element.name(), apart, ICON_GAP), List.of(text.whole(), shape.box())));
+                    return;
+                }
+            }
+        }
+    }
+
     /** The world behind a HUD can be snow or night. */
     private static void contrast(Element element, int guiScale, List<Finding> findings) {
         boolean faint = false;
@@ -353,11 +385,30 @@ final class UiHudRules {
         UiLayout game = layout.onlyHud(UiLayout.GAME);
         List<Box> pieces = new ArrayList<>();
         game.texts().forEach(text -> pieces.add(text.whole()));
-        game.shapes().stream().map(Shape::box).filter(box -> !covers(box, layout)).forEach(pieces::add);
+        Box middle = new Box(layout.width() / 2, layout.height() / 2, 1, 1);
+        // The crosshair is small and see-through, and elements belong around it.
+        game.shapes().stream().map(Shape::box).filter(box -> !covers(box, layout) && !box.holds(middle)).forEach(pieces::add);
         return pieces;
     }
 
     private record Neighbours(Element first, Element second, boolean above, int gap) {
+        int tolerance() {
+            return Math.max(first.tolerance(), second.tolerance());
+        }
+
+        /** Two stacks that grow towards each other may leave any gap where they meet. */
+        boolean isOneStack(UiLayout layout) {
+            Box one = first.box();
+            Box other = second.box();
+            return side(one, layout.width()) == side(other, layout.width()) && side(one, layout.width()) != 0
+                    && (!above || layout.height() - other.bottom() >= UiRules.SECTION_GAP);
+        }
+
+        /** -1 on the left of the screen, 1 on the right and 0 in the middle. */
+        private static int side(Box box, int width) {
+            int off = box.x() + box.right() - width;
+            return Math.abs(off) <= 2 * ROUNDING ? 0 : Integer.signum(off);
+        }
     }
 
     private static void places(List<Element> elements, List<Box> pieces, UiLayout layout, List<Finding> findings) {
@@ -384,7 +435,7 @@ final class UiHudRules {
         if (neighbours.size() >= 2) {
             int usual = UiRules.mostCommon(neighbours.stream().map(Neighbours::gap).toList(), Comparator.reverseOrder());
             for (Neighbours pair : neighbours) {
-                if (pair.gap() != usual) {
+                if (Math.abs(pair.gap() - usual) > pair.tolerance() && (pair.gap() < usual || pair.isOneStack(layout))) {
                     findings.add(new Finding(Rule.PLACES, "gap " + pair.first().name() + " and " + pair.second().name(),
                             "%s and %s are %d apart, the other elements %d".formatted(pair.first().name(), pair.second().name(), pair.gap(), usual),
                             List.of(pair.first().box(), pair.second().box())));
@@ -397,7 +448,7 @@ final class UiHudRules {
             boolean isRight = one.x() >= layout.width() / 2;
             boolean isLeft = one.right() <= layout.width() / 2;
             int off = pair.above() ? isRight ? other.right() - one.right() : isLeft ? other.x() - one.x() : 0 : other.y() - one.y();
-            if (off != 0 && Math.abs(off) < UiRules.SECTION_GAP) {
+            if (Math.abs(off) > pair.tolerance() && Math.abs(off) < UiRules.SECTION_GAP) {
                 findings.add(new Finding(Rule.PLACES, "edge " + pair.first().name() + " and " + pair.second().name(),
                         "%s and %s are %s each other, and their %s edges are %d apart".formatted(pair.first().name(), pair.second().name(),
                                 pair.above() ? "above" : "beside", pair.above() ? isRight ? "right" : "left" : "top", Math.abs(off)), List.of(one, other)));
@@ -408,7 +459,7 @@ final class UiHudRules {
 
     private static void margins(List<Element> elements, List<Box> pieces, UiLayout layout, List<Finding> findings) {
         Map<String, Integer> margins = new LinkedHashMap<>();
-        Map<String, Box> boxes = new LinkedHashMap<>();
+        Map<String, Element> owners = new LinkedHashMap<>();
         for (Element element : elements) {
             Box box = element.box();
             Map<String, Integer> sides = new LinkedHashMap<>();
@@ -416,10 +467,12 @@ final class UiHudRules {
             sides.put("top", box.y());
             sides.put("right", layout.width() - box.right());
             sides.put("bottom", layout.height() - box.bottom());
+            // An element beside the hotbar or the hearts lines up with them.
+            boolean isLevel = pieces.stream().anyMatch(piece -> piece.bottom() == box.bottom());
             sides.forEach((side, distance) -> {
-                if (distance >= 0 && distance < UiRules.SECTION_GAP) {
+                if (distance >= 0 && distance < UiRules.SECTION_GAP && !(side.equals("bottom") && isLevel)) {
                     margins.put(element.name() + " at the " + side, distance);
-                    boxes.put(element.name() + " at the " + side, box);
+                    owners.put(element.name() + " at the " + side, element);
                 }
             });
         }
@@ -428,9 +481,9 @@ final class UiHudRules {
         }
         int usual = UiRules.mostCommon(new ArrayList<>(margins.values()), Comparator.reverseOrder());
         margins.forEach((place, distance) -> {
-            if (distance != usual) {
+            if (Math.abs(distance - usual) > owners.get(place).tolerance()) {
                 findings.add(new Finding(Rule.PLACES, "margin " + place, "%s is %d away from the edge of the screen, the other elements %d"
-                        .formatted(place, distance, usual), List.of(boxes.get(place))));
+                        .formatted(place, distance, usual), List.of(owners.get(place).box())));
             }
         });
         for (Element element : elements) {
@@ -441,7 +494,7 @@ final class UiHudRules {
                             element.name(), element.box().sharedWidth(piece), element.box().sharedHeight(piece)), List.of(element.box(), piece)));
                     break;
                 }
-                if (apart > 0 && apart < usual) {
+                if (apart > 0 && apart < usual - element.tolerance()) {
                     findings.add(new Finding(Rule.PLACES, "close " + element.name(), "%s is %d away from the game's own HUD, and %d from the edge of the screen"
                             .formatted(element.name(), apart, usual), List.of(element.box(), piece)));
                     break;
@@ -461,6 +514,7 @@ final class UiHudRules {
         Map<String, Element> old = new LinkedHashMap<>();
         elements(before).forEach(element -> old.put(element.name(), element));
         List<Element> now = elements(after);
+        columns(old, now, after, findings);
         List<Box> pieces = pieces(after);
         Map<String, List<Element>> groups = new LinkedHashMap<>();
         for (Element element : now) {
@@ -485,6 +539,34 @@ final class UiHudRules {
             }
         }
         return findings;
+    }
+
+    /** Elements that stand above each other and share their outer edge stay together. */
+    private static void columns(Map<String, Element> old, List<Element> now, UiLayout layout, List<Finding> findings) {
+        for (Element moved : now) {
+            for (Element stayed : now) {
+                Element from = old.get(moved.name());
+                Element other = old.get(stayed.name());
+                if (from == null || other == null || from == other) {
+                    continue;
+                }
+                boolean isRight = from.box().x() >= layout.width() / 2;
+                int gap = -from.box().sharedHeight(other.box());
+                boolean stood = from.box().sharedWidth(other.box()) > 0 && gap >= 0 && gap < UiRules.SECTION_GAP
+                        && Math.abs(edge(from, isRight) - edge(other, isRight)) <= from.tolerance();
+                if (stood && Math.abs(edge(stayed, isRight) - edge(other, isRight)) <= ROUNDING
+                        && Math.abs(edge(moved, isRight) - edge(from, isRight)) > UiRules.SECTION_GAP) {
+                    findings.add(new Finding(Rule.PLACES, "column " + moved.name(), "%s moved aside by %d, and %s stayed where the two stood above each other"
+                            .formatted(moved.name(), Math.abs(edge(moved, isRight) - edge(from, isRight)), stayed.name()),
+                            List.of(moved.box(), stayed.box())));
+                    break;
+                }
+            }
+        }
+    }
+
+    private static int edge(Element element, boolean isRight) {
+        return isRight ? element.box().right() : element.box().x();
     }
 
     private static int margin(UiLayout layout) {

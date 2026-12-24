@@ -27,6 +27,8 @@ final class UiRules {
     private static final int SHADOW = 1;
     /** From an outline's copy on one side of a label to the copy on its other side. */
     private static final int OUTLINE = 2;
+    /** The most space between two lines of one text. */
+    private static final int LINE_GAP = 3;
     private static final Set<Integer> VANILLA_WIDTHS = Set.of(Button.SMALL_WIDTH, Button.DEFAULT_WIDTH, Button.BIG_WIDTH);
 
     private UiRules() {
@@ -76,6 +78,38 @@ final class UiRules {
 
         String name() {
             return "\"" + widgets.stream().map(Widget::label).collect(Collectors.joining(" | ")) + "\"";
+        }
+    }
+
+    /** Lines without a widget that stand in the middle of a screen, such as a tooltip there, are centred. */
+    static List<Finding> blocks(UiLayout layout) {
+        List<Finding> findings = new ArrayList<>();
+        List<Text> free = layout.texts().stream().filter(text -> text.fromMod() && text.owner() == null && !text.scrolls())
+                .sorted(Comparator.comparingInt((Text text) -> text.whole().y())).toList();
+        List<Text> block = new ArrayList<>();
+        for (Text text : free) {
+            if (!block.isEmpty() && (text.whole().x() != block.getLast().whole().x()
+                    || text.whole().y() - block.getLast().whole().bottom() > LINE_GAP)) {
+                block(block, layout, findings);
+                block.clear();
+            }
+            block.add(text);
+        }
+        block(block, layout, findings);
+        return findings;
+    }
+
+    private static void block(List<Text> lines, UiLayout layout, List<Finding> findings) {
+        if (lines.size() < 2) {
+            return;
+        }
+        Box box = lines.stream().map(Text::whole).reduce(Box::and).orElseThrow();
+        boolean ragged = lines.stream().anyMatch(line -> box.right() - line.whole().right() > OUTLINE);
+        boolean inTheMiddle = Math.abs(box.x() + box.right() - layout.width()) < SECTION_GAP;
+        if (ragged && inTheMiddle) {
+            findings.add(new Finding(Rule.LINES, quoted(lines.getFirst()) + " block",
+                    "the %d lines from %s are in the middle of the screen, and they are aligned left".formatted(lines.size(), quoted(lines.getFirst())),
+                    List.of(box)));
         }
     }
 
@@ -335,7 +369,7 @@ final class UiRules {
             boolean onPanel = screen.shapes().stream().anyMatch(shape -> (shape.opaque() || !isBackdrop(shape, screen)) && shape.box().holds(text.shown()));
             for (Text behind : hud.texts()) {
                 if (!onPanel && overlap(text.shown(), behind.shown(), SHADOW) && found.add(behind.hud())) {
-                    findings.add(overlap("over " + behind.hud(), quoted(text) + " overlaps " + quoted(behind) + ", which the screen does not blur",
+                    findings.add(overlap("over " + behind.hud(), quoted(text) + " overlaps " + quoted(behind) + ", which still shows behind the screen",
                             text.shown(), behind.shown()));
                 }
             }

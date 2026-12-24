@@ -110,6 +110,12 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
             return owner != null && owner.kind() == Kind.INPUT;
         }
 
+        /** The clock may go on between two readings of one frame. */
+        boolean isSameLine(Text other) {
+            return whole.y() == other.whole.y() && whole.sharedWidth(other.whole) > 0
+                    && FixedNumbers.labels(text).equals(FixedNumbers.labels(other.text));
+        }
+
         boolean isCutAcross() {
             return whole.x() < shown.x() || whole.right() > shown.right();
         }
@@ -163,13 +169,10 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
 
     /** What the game itself draws in the same frame, as one more HUD element with the name {@link #GAME}. */
     UiLayout withGameHud(Minecraft client) {
-        GuiRenderState state = new GuiRenderState();
-        client.gui.hud.extractRenderState(new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE), DeltaTracker.ONE);
-        UiLayout all = new UiLayout(width, height, false, List.of(), new ArrayList<>(), new ArrayList<>());
-        all.read(client.font, state, true, GAME, _ -> null);
+        UiLayout all = gameFrame(client);
         // The frame holds the registered elements too.
         List<Text> gameTexts = all.texts.stream()
-                .filter(text -> texts.stream().noneMatch(own -> own.text.equals(text.text) && own.whole.equals(text.whole)))
+                .filter(text -> texts.stream().noneMatch(own -> own.isSameLine(text)))
                 .map(text -> new Text(text.text, text.words, text.whole, text.shown, text.colour, text.scale, text.edged, null, false, false, GAME))
                 .toList();
         List<Shape> gameShapes = all.shapes.stream()
@@ -178,6 +181,21 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
         both.texts.addAll(gameTexts);
         both.shapes.addAll(gameShapes);
         return both;
+    }
+
+    /** Only the HUD elements that the game draws in this frame, which leaves none when the mod hides them behind a screen. */
+    UiLayout shownNow(Minecraft client) {
+        UiLayout frame = gameFrame(client);
+        return new UiLayout(width, height, blursHud, groups,
+                texts.stream().filter(own -> frame.texts.stream().anyMatch(own::isSameLine)).toList(), List.of());
+    }
+
+    private UiLayout gameFrame(Minecraft client) {
+        GuiRenderState state = new GuiRenderState();
+        client.gui.hud.extractRenderState(new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE), DeltaTracker.ONE);
+        UiLayout frame = new UiLayout(width, height, false, List.of(), new ArrayList<>(), new ArrayList<>());
+        frame.read(client.font, state, true, GAME, _ -> null);
+        return frame;
     }
 
     UiLayout onlyHud(String name) {

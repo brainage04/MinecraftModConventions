@@ -192,6 +192,10 @@ public final class UiChecks {
         screen.open.accept(context);
         String skipped = context.computeOnClient(client -> skipReason(client.gui.screen(), screen));
         if (skipped != null) {
+            if (screen.added == null) {
+                addHud(context, screen.name, view.toString(), context.computeOnClient(client ->
+                        UiRules.overHud(read(client, screen), UiLayout.ofHuds(client, huds).shownNow(client))), report);
+            }
             UiDump.write(modId, screen.name, view.toString(), "skipped", read(context, screen));
             UiDump.write(modId, screen.name, view.toString(), "game", context.computeOnClient(client -> UiLayout.ofHuds(client, huds).withGameHud(client)));
             report.skip(screen.name, skipped);
@@ -211,10 +215,23 @@ public final class UiChecks {
         UiDump.write(modId, screen.name, view.toString(), "game", context.computeOnClient(client -> UiLayout.ofHuds(client, huds).withGameHud(client)));
         report.saw(screen.name, layout.groups().stream().mapToLong(group -> group.widgets().size()).sum(), layout.texts().size());
         report.add(context, screen.name, view.toString(), UiRules.judge(layout));
+        report.add(context, screen.name, view.toString(), context.computeOnClient(client -> hovered(client, screen)));
         if (screen.added == null && !layout.blursHud()) {
             addHud(context, screen.name, view.toString(),
                     UiRules.overHud(layout, context.computeOnClient(client -> UiLayout.ofHuds(client, huds))), report);
         }
+    }
+
+    /** What the screen shows while the mouse is on one of its widgets, such as a tooltip. */
+    private static List<Finding> hovered(Minecraft client, ScreenCase screen) {
+        List<Finding> findings = new ArrayList<>(UiRules.blocks(read(client, screen)));
+        for (AbstractWidget widget : UiLayout.widgets(client.gui.screen())) {
+            if (widget.visible && (screen.added == null || screen.added.test(widget))) {
+                findings.addAll(UiRules.blocks(UiLayout.of(client, client.gui.screen(), screen.added,
+                        widget.getX() + widget.getWidth() / 2, widget.getY() + widget.getHeight() / 2)));
+            }
+        }
+        return findings;
     }
 
     private static String skipReason(Screen screen, ScreenCase expected) {
@@ -231,7 +248,11 @@ public final class UiChecks {
     }
 
     private static UiLayout read(ClientGameTestContext context, ScreenCase screen) {
-        return context.computeOnClient(client -> UiLayout.of(client, client.gui.screen(), screen.added));
+        return context.computeOnClient(client -> read(client, screen));
+    }
+
+    private static UiLayout read(Minecraft client, ScreenCase screen) {
+        return UiLayout.of(client, client.gui.screen(), screen.added);
     }
 
     private Finding motion(ClientGameTestContext context, ScreenCase screen) {
