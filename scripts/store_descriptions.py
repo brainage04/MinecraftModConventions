@@ -196,7 +196,7 @@ class Sync:
         deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
         while saved:
             faults = {
-                repo: save_faults(before, client.load_project(before.project_id), sent, {"description"}, set())
+                repo: self.reread(client, before, sent)
                 for repo, before, sent in saved
             }
             saved = [entry for entry in saved if faults[entry[0]]]
@@ -205,6 +205,14 @@ class Sync:
                 return
             if saved:
                 time.sleep(REREAD_INTERVAL_SECONDS)
+
+    @staticmethod
+    def reread(client: CurseForgeClient, before: LiveProject, sent: dict[str, Any]) -> list[str]:
+        """A page that can't be read doesn't keep the other saves from being checked."""
+        try:
+            return save_faults(before, client.load_project(before.project_id), sent, {"description"}, set())
+        except SyncError as error:
+            return [f"can't be read again: {error}"]
 
     def store(self, name: str, copy: Callable[[], set[str]]) -> set[str] | None:
         """One store that refuses a request doesn't keep the README from the other one."""

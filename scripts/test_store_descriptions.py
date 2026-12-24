@@ -232,6 +232,19 @@ class StoreDescriptionsTest(unittest.TestCase):
         (problem,) = self.run_sync(FakeModrinth(), site)[0]
         self.assertRegex(problem, "^Sample: CurseForge after the save: description: has ")
 
+    def test_a_page_that_can_not_be_read_again_does_not_hide_a_dropped_save(self) -> None:
+        site = FakeAuthorSite()
+        client = curseforge_sync.CurseForgeClient(site)
+        live = client.load_project(123456)
+        sent = {"description": {"description": "new", "descriptionType": live.description_type}}
+        answers = [SyncError("HTTP 503"), live]
+        sync = store_descriptions.Sync(dry_run=False, published=set())
+        with mock.patch.object(client, "load_project", side_effect=answers):
+            sync.await_saves(client, [("First", live, sent), ("Second", live, sent)])
+        first, second = sync.problems
+        self.assertEqual(first, "First: CurseForge after the save: can't be read again: HTTP 503")
+        self.assertRegex(second, "^Second: CurseForge after the save: description: has ")
+
 
 if __name__ == "__main__":
     unittest.main()

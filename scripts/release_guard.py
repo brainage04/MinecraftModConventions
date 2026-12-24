@@ -18,15 +18,17 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
-from conventions_check import WORKFLOW_CALL, WORKFLOWS
+from conventions_check import WORKFLOWS, workflow_call_problems
 from github_fleet import GitHubError, github, mod_versions
 from mod_fleet import DEFAULT_MANIFEST, load_json
 
 REPOSITORY = "brainage04/MinecraftModConventions"
 TEMPLATE = "brainage04/ModernMinecraftModTemplate"
-TEMPLATE_REF = Path(__file__).with_name("conventions-template-ref")
+TEMPLATE_REF = "scripts/conventions-template-ref"
+OWN_CHECKOUT = Path(__file__).resolve().parents[1]
 EXCEPTION = re.compile(r"^Fleet-exception:[ \t]*(\S.*)$", re.M)
 TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 
@@ -52,16 +54,24 @@ def tag_text(tag: str) -> str:
     return json.loads(github("api", f"repos/{REPOSITORY}/git/tags/{target['sha']}"))["message"]
 
 
-def template_problem(tag: str) -> str | None:
-    """conventions_check.py compares a mod's workflows byte for byte with this template commit, so it has to pin the tag."""
-    commit = TEMPLATE_REF.read_text(encoding="utf-8").strip()
-    pins = set()
-    for workflow in WORKFLOWS:
-        content = json.loads(github("api", f"repos/{TEMPLATE}/contents/{workflow}?ref={commit}"))["content"]
-        pins |= {call[2] for call in WORKFLOW_CALL.finditer(base64.b64decode(content).decode())}
-    if pins == {tag}:
-        return None
-    return f"{TEMPLATE_REF.name} names template commit {commit[:8]}, whose workflows pin {', '.join(sorted(map(str, pins)))}, not {tag}"
+def template_problems(tag: str, release: str | None) -> list[str]:
+    """conventions_check.py compares a mod's workflows byte for byte with this template commit, so it has to pin the tag.
+    Reads the commit's name from the release commit, or from the checkout of the tag in the workflow."""
+    if release:
+        shown = subprocess.run(["git", "show", f"{release}:{TEMPLATE_REF}"], capture_output=True, text=True)
+        if shown.returncode:
+            raise GitHubError(shown.stderr.strip())
+        commit = shown.stdout.strip()
+    else:
+        commit = (OWN_CHECKOUT / TEMPLATE_REF).read_text(encoding="utf-8").strip()
+    with tempfile.TemporaryDirectory() as folder:
+        for workflow in WORKFLOWS:
+            path = Path(folder, workflow)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            content = json.loads(github("api", f"repos/{TEMPLATE}/contents/{workflow}?ref={commit}"))["content"]
+            path.write_bytes(base64.b64decode(content))
+        problems = workflow_call_problems(Path(folder), tag.removeprefix("v"))
+    return [f"Template commit {commit[:8]} in {TEMPLATE_REF}: {problem}" for problem in problems]
 
 
 def allowed(tag: str, text: str, skipped: dict[str, str], public_only: bool) -> bool:
@@ -100,8 +110,8 @@ def main(arguments: list[str]) -> int:
     if bool(args.commit) != bool(args.notes):
         parser.error("--commit and --notes belong together")
     try:
-        if problem := template_problem(args.tag):
-            print(problem, file=sys.stderr)
+        if problems := template_problems(args.tag, args.commit):
+            print("\n".join(problems), file=sys.stderr)
             return 1
         if not args.commit:
             print("This checks the public mods. The private ones are checked before the tag is made.")
