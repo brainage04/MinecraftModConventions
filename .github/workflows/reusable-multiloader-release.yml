@@ -84,7 +84,7 @@ jobs:
   config:
     runs-on: ${{ fromJSON(vars.CI_CONFIG_RUNNER || '"ubuntu-24.04"') }}
     # On a self-hosted runner this also covers the wait for capacity in a job-started hook.
-    timeout-minutes: 360
+    timeout-minutes: ${{ vars.CI_CONFIG_RUNNER && 360 || 5 }}
     outputs:
       runner: ${{ steps.props.outputs.runner }}
       prepare_baritone: ${{ steps.props.outputs.prepare_baritone }}
