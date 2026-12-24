@@ -776,9 +776,10 @@ class FrameNumbersTest(unittest.TestCase):
 
     def test_luma_is_the_mean_and_the_first_frame_has_no_change(self):
         first, second = self.rows[:2]
-        self.assertAlmostEqual(first.luma, 100, delta=self.LEVELS)
+        # ffmpeg rounds down on the way through RGB, by up to two levels.
+        self.assertAlmostEqual(first.luma, 100, delta=2 * self.LEVELS)
         self.assertEqual(first.diff, 0.0)
-        self.assertAlmostEqual(second.luma, 110, delta=self.LEVELS)
+        self.assertAlmostEqual(second.luma, 110, delta=2 * self.LEVELS)
         self.assertAlmostEqual(second.diff, 10, delta=self.LEVELS)
 
     def test_identical_frames_have_no_change(self):
