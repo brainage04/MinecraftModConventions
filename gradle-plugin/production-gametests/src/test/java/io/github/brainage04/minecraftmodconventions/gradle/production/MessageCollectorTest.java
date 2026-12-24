@@ -70,10 +70,16 @@ class MessageCollectorTest {
                 package mod;
                 import net.minecraft.network.chat.Component;
                 public class Mod {
+                    public static void pressKey() {
+                        var player = new net.minecraft.server.level.ServerPlayer();
+                        player.sendSystemMessage(Component.of("Two"), false);
+                        player.sendSystemMessage(Component.of("lines"), false);
+                    }
                     public static void run() {
                         var player = new net.minecraft.server.level.ServerPlayer();
                         player.sendSystemMessage(Component.of("One\\nline"), false);
                         player.sendSystemMessage(Component.of("Bar"), true);
+                        new net.minecraft.server.level.ServerPlayer().sendSystemMessage(Component.of("Other"), false);
                         new net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket(Component.of("Title"));
                         Component game = new Component(new Translation("commands.time.set", 1), java.util.List.of(), "Time");
                         Component own = new Component(new Translation("mod.set", Component.of("Gap"), 1), java.util.List.of(), "mod.set");
@@ -106,6 +112,7 @@ class MessageCollectorTest {
                         var dispatcher = new com.mojang.brigadier.CommandDispatcher();
                         dispatcher.execute(new com.mojang.brigadier.ParseResults(() -> {}));
                         dispatcher.execute(new com.mojang.brigadier.ParseResults(mod.Mod::run));
+                        mod.Mod.pressKey();
                         new net.minecraft.server.level.ServerPlayer().sendSystemMessage(
                                 net.minecraft.network.chat.Component.of("From the test"), false);
                     }
@@ -124,14 +131,17 @@ class MessageCollectorTest {
         assertEquals(0, game.waitFor());
 
         assertEquals(List.of(
-                "chat\t2\tOne\\nline",
-                "action bar\t2\tBar",
-                "title\t2\tTitle",
-                "chat\t2\tGap is 100% of 1",
-                "chat\t2\t[Mod] Gap is 100% of 1",
-                "chat\t2\tminecraft:stone",
-                "chat\t2\t ",
-                "chat\t2\tTime minecraft:stone"), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
+                "chat\t1\tOne\\nline",
+                "action bar\t1\tBar",
+                "chat\t2\tOther",
+                "title\t3\tTitle",
+                "chat\t1\tGap is 100% of 1",
+                "chat\t1\t[Mod] Gap is 100% of 1",
+                "chat\t1\tminecraft:stone",
+                "chat\t1\t ",
+                "chat\t1\tTime minecraft:stone",
+                "chat\t-4\tTwo",
+                "chat\t-4\tlines"), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
     }
 
     private File agentJar() throws IOException {

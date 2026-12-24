@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -53,6 +54,8 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     private static final String PROPERTY = "minecraftmodconventions.messageCollector";
     /** The game's own form of a translation's arguments (TranslatableContents.java). */
     private static final Pattern PLACEHOLDER = Pattern.compile("%(?:(\\d+)\\$)?s|%%");
+    /** One tick. */
+    private static final long BURST_NANOS = 50_000_000L;
     private static final String GAME_LANGUAGE = "/assets/minecraft/lang/en_us.json";
 
     private static final ClassDesc COMPONENT = ClassDesc.of("net.minecraft.network.chat.Component");
@@ -91,9 +94,15 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     private final Properties translations = new Properties();
     private String gameTexts;
     private final AtomicInteger commands = new AtomicInteger();
+    private final AtomicInteger newAnswer = new AtomicInteger();
+    private final Map<String, Integer> answers = new ConcurrentHashMap<>();
+    private final Map<Integer, Burst> bursts = new ConcurrentHashMap<>();
     private final ThreadLocal<Integer> command = ThreadLocal.withInitial(() -> 0);
 
     private record Hook(String method, MethodTypeDesc type, String kind) {
+    }
+
+    private record Burst(int id, long nanos) {
     }
 
     private MessageCollector(Path directory) {
@@ -140,8 +149,10 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
                                 && call.owner().asInternalName().equals(COMMAND_SOURCE)
                                 && call.name().equalsString(SEND_SYSTEM_MESSAGE)) {
                             int message = code.allocateLocal(TypeKind.REFERENCE);
-                            code.dup().astore(message);
-                            report(code, builder -> builder.ldc(CHAT), message);
+                            int receiver = code.allocateLocal(TypeKind.REFERENCE);
+                            code.astore(message).dup().astore(receiver);
+                            report(code, builder -> builder.ldc(CHAT), builder -> builder.aload(receiver), message);
+                            code.aload(message);
                         }
                         code.with(element);
                     }));
@@ -154,7 +165,8 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
                     new CodeTransform() {
                         @Override
                         public void atStart(CodeBuilder code) {
-                            report(code, builder -> loadKind(builder, hook), code.parameterSlot(0));
+                            report(code, builder -> loadKind(builder, hook), builder -> loadReceiver(builder, hook),
+                                    code.parameterSlot(0));
                         }
 
                         @Override
@@ -175,19 +187,31 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         }
     }
 
-    private static void report(CodeBuilder code, Consumer<CodeBuilder> kind, int messageSlot) {
+    /** Only a chat message has a receiver that matters, and a constructor cannot pass its unfinished object on. */
+    private static void loadReceiver(CodeBuilder code, Hook hook) {
+        if (hook.kind().equals(CHAT)) {
+            code.aload(0);
+        } else {
+            code.aconst_null();
+        }
+    }
+
+    private static void report(
+            CodeBuilder code, Consumer<CodeBuilder> kind, Consumer<CodeBuilder> receiver, int messageSlot) {
         code.invokestatic(ClassDesc.of(System.class.getName()), "getProperties", MethodTypeDesc.of(PROPERTIES))
                 .ldc(PROPERTY)
                 .invokevirtual(PROPERTIES, "get", MethodTypeDesc.of(ConstantDescs.CD_Object, ConstantDescs.CD_Object))
                 .checkcast(CONSUMER);
         kind.accept(code);
-        code.aload(messageSlot)
+        code.iconst_2().anewarray(ConstantDescs.CD_Object).dup().iconst_0();
+        receiver.accept(code);
+        code.aastore().dup().iconst_1().aload(messageSlot).aastore()
                 .invokeinterface(CONSUMER, "accept",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_Object, ConstantDescs.CD_Object));
     }
 
     @Override
-    public void accept(String kind, Object message) {
+    public void accept(String kind, Object receiverAndMessage) {
         if (kind.equals(COMMAND)) {
             command.set(commands.incrementAndGet());
             return;
@@ -197,11 +221,15 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         if (classes.stream().noneMatch(name -> modClasses.contains(name))) {
             return;
         }
-        int answer = classes.stream().anyMatch(COMMAND_RUNNERS::contains) ? command.get() : 0;
+        Object receiver = ((Object[]) receiverAndMessage)[0];
+        Object message = ((Object[]) receiverAndMessage)[1];
         String text = read(message);
         if (!text.isBlank() && isGameText(message)) {
             return;
         }
+        int answer = classes.stream().anyMatch(COMMAND_RUNNERS::contains)
+                ? answers.computeIfAbsent(command.get() + "/" + System.identityHashCode(receiver), _ -> newAnswer.incrementAndGet())
+                : -burst(receiver);
         String line = Stream.of(kind, Integer.toString(answer), text)
                 .map(MessageCollector::escape)
                 .reduce((left, right) -> left + '\t' + right)
@@ -219,6 +247,15 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         Object contents = call(component, "getContents");
         return (isTranslation(contents) ? isGameKey(component, key(contents)) : ownText(component).isBlank())
                 && siblings(component).stream().allMatch(this::isGameText);
+    }
+
+    /** Lines that reach one player at once, such as those that a key press prints, read as one message. */
+    private int burst(Object receiver) {
+        Burst burst = bursts.compute(System.identityHashCode(receiver), (_, last) -> {
+            long now = System.nanoTime();
+            return new Burst(last != null && now - last.nanos() < BURST_NANOS ? last.id() : newAnswer.incrementAndGet(), now);
+        });
+        return burst.id();
     }
 
     /** The text that the player reads. A server does not load a mod's language file, but the player's client does. */

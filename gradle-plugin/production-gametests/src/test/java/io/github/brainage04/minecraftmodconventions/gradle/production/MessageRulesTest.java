@@ -38,6 +38,7 @@ class MessageRulesTest {
             chat       | [MapTool] Use /maptool config never_arrived 8 to change it |
             chat       | [MapTool] Use /maptool to change maximumHomes              | SETTING_KEY
             chat       | [MapTool] Use /maptool help. Then change maximumHomes     | SETTING_KEY
+            chat       | [MapTool] Created map 'base_1'.                           |
             chat       | [MapTool] The log says why: config/map_tool.json          |
             chat       | [MapTool] Saved vanilla_items_8x8.webp                    |
             chat       | [MapTool] 1 entries                                       | PLURAL
@@ -64,6 +65,7 @@ class MessageRulesTest {
         assertEquals(List.of(), rules(List.of("chat\t7\t[MapTool] One", "chat\t8\t[MapTool] Two")));
         assertEquals(List.of(), rules(List.of("chat\t7\t[MapTool] One", "chat\t7\tTwo")));
         assertEquals(List.of("LABEL_MISSING"), rules(List.of("chat\t0\t[MapTool] One", "chat\t0\tTwo")));
+        assertEquals(List.of(), rules(List.of("chat\t-7\t[MapTool] One", "chat\t-7\tTwo", "chat\t-7\t[MapTool] Three")));
         // The server sends a message and the client of the same test shows it.
         assertEquals(List.of(), rules(List.of("chat\t7\t[MapTool] One", "chat\t7\t[MapTool] One")));
     }

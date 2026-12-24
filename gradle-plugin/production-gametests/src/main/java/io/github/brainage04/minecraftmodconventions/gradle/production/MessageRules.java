@@ -23,8 +23,9 @@ final class MessageRules {
             "(?<![\\w./-])" + ID
                     + "|(?<![\\w./-])(?:block|item|entity|effect|enchantment|biome|config|gamerule|key|commands?|gui|chat)"
                     + "\\.[a-z0-9_-]+\\.[a-z0-9_.-]+");
+    /** Quoted text is a name that a player chose, such as {@code Created home 'base_1'}. */
     private static final Pattern KEY_IN_TEXT = Pattern.compile(
-            "(?<![\\w./:-])(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+|[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*)(?!\\w|[./:-]\\w)");
+            "(?<![\\w./:'\"-])(?:[a-z][a-z0-9]*(?:_[a-z0-9]+)+|[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*)(?!\\w|[./:-]\\w)");
     private static final Pattern KEY_AT_LINE_START = Pattern.compile("(?m)^" + WORD + "(?=: | = )");
     /** The translation of a setting's name, whose last part is the setting's key. */
     private static final Pattern SETTING_TRANSLATION = Pattern.compile("(?:.*\\.)?(?:config|settings?|options?)\\..*?([^.]+)");
@@ -53,7 +54,7 @@ final class MessageRules {
         }
     }
 
-    /** @param answer the command that the message answers, or 0 */
+    /** @param answer one player's answer to one command, or the negative number of lines that came at once without one */
     record Message(String kind, int answer, String text) {
         static Message parse(String line) {
             String[] fields = line.split("\t", -1);
@@ -146,7 +147,7 @@ final class MessageRules {
                 && (message.answer() == 0 || !labelledAnswers.containsKey(message.answer()))) {
             broken.add(Rule.LABEL_MISSING);
         }
-        boolean labelledBefore = labelled && message.answer() != 0
+        boolean labelledBefore = labelled && message.answer() > 0
                 && !text.equals(labelledAnswers.getOrDefault(message.answer(), text));
         if (labelled && (repeatedName.matcher(body).find() || body.contains(label)) || labelledBefore) {
             broken.add(Rule.LABEL_REPEATED);
