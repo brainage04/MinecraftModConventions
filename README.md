@@ -4,13 +4,13 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
-**3.12.1 shows subtitles in every film.** The [film profile](#film-profile) switches the game's subtitles on, and a film draws them above its keyboard. A film that shows no sound names on purpose opts out with `allowSettingForTake(context, "showSubtitles", reason)`.
+**3.12.1 shows subtitles in every film.** The [film profile](#film-profile) switches the game's subtitles on, and a film draws them above its keyboard. A film that shows no sound names on purpose opts out with `allowSettingForTake(context, "showSubtitles", reason)`. 3.12.0 was never published, so 3.12.1 follows 3.11.0.
 
-**3.12.0 records films up to four times as fast and gives every scene a second of room.** On a graphics card a recording runs as fast as the game can draw it, and the video encoder of the card compresses it once ([Speed](#client-gametest-recording)). The server does not autosave while it films, and the encoder gets as long as the film lasts to finish. Each scene holds one second before its first input and after its last. The debug panel at the top left shows the mod, the loader and the Minecraft version in three rows, and the video file carries the same text. The stopwatch sits at the top centre and the caption at the top right. A whole keyboard and the mouse buttons show every key the game receives. Film rules R20 and R21 fail a change that the picture does not explain and an item that a scene lays down and picks up again. Film rule R19 allows the first frame of a movement, which still shows the old position. A recording runs on an NVIDIA card or fails with the reason: the recorder no longer has a virtual display or a CPU encoder, and film rule R23 fails a take without a card. Client GameTests can run at up to 100 ticks per second, and the GameTest servers no longer wait for the disk. The workflow check fails a call to a shared workflow with an input or secret that it does not have.
+**3.12.1 records films up to four times as fast and gives every scene a second of room.** On a graphics card a recording runs as fast as the game can draw it, and the video encoder of the card compresses it once ([Speed](#client-gametest-recording)). The server does not autosave while it films, and the encoder gets as long as the film lasts to finish. Each scene holds one second before its first input and after its last. The debug panel at the top left shows the mod, the loader and the Minecraft version in three rows, and the video file carries the same text. The stopwatch sits at the top centre and the caption at the top right. A whole keyboard and the mouse buttons show every key the game receives. Film rules R20 and R21 fail a change that the picture does not explain and an item that a scene lays down and picks up again. Film rule R19 allows the first frame of a movement, which still shows the old position. A recording runs on an NVIDIA card or fails with the reason: the recorder no longer has a virtual display or a CPU encoder, and film rule R23 fails a take without a card. Client GameTests can run at up to 100 ticks per second, and the GameTest servers no longer wait for the disk. The workflow check fails a call to a shared workflow with an input or secret that it does not have.
 
 CI runs each GameTest suite once. `reusable-config.yml` reads a mod's settings for all jobs, and a commit that changes only documents runs no GameTests when the commit before it passed ([Workflows](#workflows)). `reusable-mod-build.yml`, `reusable-client-gametests.yml` and `reusable-production-gametests.yml` require its `settings` output, so a mod with its own `build.yml` adds the config job.
 
-To move a mod to 3.12.0, set `realPace` in the `clientGameTestRecorder` block if the mod or its film reads the real clock. `recordClientGameTest` names the calls. Record on a machine with an NVIDIA card, and remove a blank `GTR_RECORDING_DISPLAY`, `GTR_RECORDING_VIDEO_ENCODER` and `GTR_RECORDING_XVFB_DISPLAY`.
+To move a mod to 3.12.1, set `realPace` in the `clientGameTestRecorder` block if the mod or its film reads the real clock. `recordClientGameTest` names the calls. Record on a machine with an NVIDIA card, and remove a blank `GTR_RECORDING_DISPLAY`, `GTR_RECORDING_VIDEO_ENCODER` and `GTR_RECORDING_XVFB_DISPLAY`.
 
 **3.11.0 moves every mod in one sweep and checks more of a film.** [`scripts/mod_sweep.py`](#move-every-mod-to-a-new-version) brings every mod to a version. The release workflow stops while a mod is behind, and a film or gallery needs the newest version. `SETTING_NAME` fails a build when a config key or game rule has no English name. The film checks cover setting names, command replies, advancement messages and scenes that wait before or after the action. Gallery pictures hide the edge of the loaded chunks, and a player who shoots has to look along the arrow.
 
@@ -1131,11 +1131,11 @@ permissions:
 
 jobs:
   config:
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v3.12.0
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v3.12.1
 
   build:
     needs: config
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v3.12.0
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v3.12.1
     with:
       settings: ${{ needs.config.outputs.settings }}
 ```
