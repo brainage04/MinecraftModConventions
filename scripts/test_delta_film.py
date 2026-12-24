@@ -15,6 +15,7 @@ from unittest import mock
 
 import delta_film
 import trim_stages
+from device_under_test import frame_count
 
 LOCK_WAIT_TIMEOUT_S = 5.0
 
@@ -46,7 +47,7 @@ def make_multi_stage_video(
             command += ["-c:a", "aac", "-b:a", "128k"]
         command.append(str(part))
         subprocess.run(command, check=True)
-        count = trim_stages.frame_count(part)
+        count = frame_count(part)
         stages.append({
             "stage": stage_id,
             "startFrame": frame_cursor,
@@ -123,7 +124,7 @@ class DeltaFilmTest(unittest.TestCase):
         self.assertTrue((out1 / "clips" / "03_magic_carpet_legendary.mp4").is_file())
         changed_only = Path(report["changedOnlyVideo"])
         self.assertTrue(changed_only.is_file())
-        self.assertEqual(trim_stages.frame_count(changed_only), 90)
+        self.assertEqual(frame_count(changed_only), 90)
         self.assertIsNotNone(trim_stages.audio_stream_info(changed_only))
 
     def test_approve_then_identical_rerun_classifies_all_unchanged_and_skips_changed_only(self) -> None:
@@ -239,7 +240,7 @@ class DeltaFilmTest(unittest.TestCase):
         self.assertEqual(by_id["magic_carpet.basic"]["status"], delta_film.STATUS_CHANGED)
         self.assertLess(by_id["magic_carpet.basic"]["ssim"], delta_film.SSIM_CHANGED_THRESHOLD)
         self.assertEqual(by_id["magic_carpet.legendary"]["status"], delta_film.STATUS_UNCHANGED)
-        self.assertEqual(trim_stages.frame_count(Path(report2["changedOnlyVideo"])), 30)
+        self.assertEqual(frame_count(Path(report2["changedOnlyVideo"])), 30)
 
         summary = delta_film.format_summary_table(report2)
         self.assertIn("1 changed, 2 unchanged", summary)
@@ -835,7 +836,7 @@ class DeltaFilmTest(unittest.TestCase):
     def test_trim_stages_system_exit_and_non_object_raw_events_become_delta_errors(self) -> None:
         video = self.root / "raw_err.mp4"
         make_multi_stage_video(video, [("a", "color=c=red", 1.0)], with_audio=False)
-        count = trim_stages.frame_count(video)
+        count = frame_count(video)
         start_ms = 1_000_000
 
         empty_log = self.root / "empty.log"
@@ -948,7 +949,7 @@ class DeltaFilmTest(unittest.TestCase):
         meta = self.root / "raw.json"
         events = self.root / "raw.events.jsonl"
         captions = self.root / "raw.captions.bin"
-        count = trim_stages.frame_count(video)
+        count = frame_count(video)
         start_ms = 1_000_000
         # Stage ends at 0.98s, so end + TRAIL (0.12s) = 1.10s > 1.0s video length -> R2 failure!
         log.write_text(f"STAGE_START {start_ms + 100} a\nSTAGE_END {start_ms + 980} a\n", encoding="utf-8")

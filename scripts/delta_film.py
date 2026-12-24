@@ -47,6 +47,15 @@ SSIM_CHANGED_THRESHOLD = 0.98
 SSIM_UNCHANGED_THRESHOLD = 0.99
 MAX_FRAME_COUNT_DRIFT_RATIO = 0.05
 MIN_FRAME_COUNT_DRIFT_FRAMES = 3
+# A clip is asked to start this fraction of a frame interval before its first frame and to end this far after its last.
+# ffmpeg keeps a frame whose time is at or after `-ss` and less than `-to - -ss` after the first kept frame's time.
+# Half a frame leaves a tie: probing 30 fps parts cut at `pts - 0.5 / fps` and `pts + 0.5 / fps` gave one frame too
+# many for some first frames and not for others. A quarter frame left every probed part (30 and 60 fps, first frames
+# 0 to 140) at exactly the planned frames.
+CUT_MARGIN_FRAMES = 0.25
+VIDEO_CODEC_ARGS = ("-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p")
+# A part is read once more for its final clip, so it is lossless and the clip is compressed once.
+PART_CODEC_ARGS = ("-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv420p")
 
 STATUS_CHANGED = "CHANGED"
 STATUS_UNCHANGED = "UNCHANGED"
@@ -526,6 +535,18 @@ def compute_ssim(new_clip: Path, ref_clip: Path) -> float:
     return float(matches[-1])
 
 
+def frame_count(video: Path) -> int:
+    return int(subprocess.run([
+        "ffprobe", "-v", "error", "-threads", "0", "-count_frames", "-select_streams", "v:0",
+        "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(video),
+    ], check=True, capture_output=True, text=True).stdout.strip())
+
+
+def cut_part(video: Path, begin: float, finish: float, part: Path) -> None:
+    run_ffmpeg(["ffmpeg", "-v", "error", "-y", "-copyts", "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
+                "-an", *PART_CODEC_ARGS, str(part)], f"cut {part.name}")
+
+
 def cut_scenario_clip(
     source_video: Path,
     v_start_s: float,
@@ -539,7 +560,7 @@ def cut_scenario_clip(
     out_clip.parent.mkdir(parents=True, exist_ok=True)
     temp_video = out_clip.with_name(f".{out_clip.stem}-v.mp4")
     try:
-        call_media(trim_stages.cut_clip, source_video, v_start_s, v_end_s, temp_video, context=f"ffmpeg cut {out_clip.name}")
+        cut_part(source_video, v_start_s, v_end_s, temp_video)
         part_times = call_media(trim_stages.frame_times, temp_video, context=f"probe frame times of {out_clip.name}")
         part_end = call_media(trim_stages.video_end_seconds, temp_video, context=f"probe video duration of {out_clip.name}")
         if not part_times:
@@ -572,7 +593,7 @@ def cut_scenario_clip(
             command += [
                 "-filter_complex", ";".join(filters),
                 "-map", "[v0]", "-map", "[a0]",
-                *trim_stages.VIDEO_CODEC_ARGS, *trim_stages.AUDIO_CODEC_ARGS,
+                *VIDEO_CODEC_ARGS, *trim_stages.AUDIO_CODEC_ARGS,
                 "-movflags", "+faststart", str(out_clip),
             ]
             run_ffmpeg(command, f"mux clip {out_clip.name}")
@@ -581,7 +602,7 @@ def cut_scenario_clip(
                 [
                     "ffmpeg", "-v", "error", "-y", "-i", str(temp_video),
                     "-vf", "setpts=PTS-STARTPTS",
-                    "-an", *trim_stages.VIDEO_CODEC_ARGS,
+                    "-an", *VIDEO_CODEC_ARGS,
                     "-movflags", "+faststart", str(out_clip),
                 ],
                 f"normalize clip {out_clip.name}",
@@ -616,7 +637,7 @@ def scenario_windows_from_stages_json(video_path: Path, stages_json_path: Path) 
     if not pts:
         raise DeltaFilmError(f"Video {video_path} contains no frames")
     interval = trim_stages.frame_interval(pts) or (1.0 / 30.0)
-    margin = trim_stages.CUT_MARGIN_FRAMES * interval
+    margin = CUT_MARGIN_FRAMES * interval
     video_end = call_media(trim_stages.video_end_seconds, video_path, context=f"probe video duration of {video_path}")
 
     windows: list[tuple[str, float, float]] = []
@@ -666,7 +687,7 @@ def raw_stage_plan(
     pts = call_media(trim_stages.frame_times, video_path, context=f"probe frame times of {video_path}")
     if not pts:
         raise DeltaFilmError(f"Video {video_path} contains no frames")
-    frames = call_media(trim_stages.frame_count, video_path, context=f"probe frame count of {video_path}")
+    frames = call_media(frame_count, video_path, context=f"probe frame count of {video_path}")
     if len(pts) != frames:
         raise DeltaFilmError(f"{video_path} has {frames} frames but ffprobe lists {len(pts)} packets")
     record_path = call_media(trim_stages.record_path_for, meta, meta_path, context=f"locate caption record for {meta_path}")
@@ -674,7 +695,7 @@ def raw_stage_plan(
     call_media(trim_stages.check_record_ids, record, pushes, context=f"check caption ids for {record_path}")
     frame_ms = [video_start_ms + p * trim_stages.MILLIS_PER_SECOND for p in pts]
     interval = trim_stages.frame_interval(pts)
-    margin = trim_stages.CUT_MARGIN_FRAMES * interval
+    margin = CUT_MARGIN_FRAMES * interval
     lives = [trim_stages.live_caption(events, start_ms, stage) for start_ms, _, stage in spans]
     windows, failures = trim_stages.windows_from(spans, lives, pushes, record, frame_ms, video_start_ms)
     source_end = call_media(trim_stages.video_end_seconds, video_path, context=f"probe video duration of {video_path}")
@@ -907,7 +928,7 @@ def concatenate_clips(clip_paths: list[Path], out_path: Path) -> None:
         command += [
             "-filter_complex", ";".join(filters),
             "-map", "[v]", "-map", "[a]",
-            *trim_stages.VIDEO_CODEC_ARGS, *trim_stages.AUDIO_CODEC_ARGS,
+            *VIDEO_CODEC_ARGS, *trim_stages.AUDIO_CODEC_ARGS,
             "-movflags", "+faststart", str(out_path),
         ]
     else:
@@ -915,7 +936,7 @@ def concatenate_clips(clip_paths: list[Path], out_path: Path) -> None:
         command += [
             "-filter_complex", ";".join(filters),
             "-map", "[v]",
-            *trim_stages.VIDEO_CODEC_ARGS,
+            *VIDEO_CODEC_ARGS,
             "-movflags", "+faststart", str(out_path),
         ]
     run_ffmpeg(command, f"concatenate {len(clip_paths)} clips into {out_path.name}")

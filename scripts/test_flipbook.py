@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import flipbook
+import device_under_test  # noqa: F401
 
 KEY = "key.mouse.left"
 CELL = (0, 100)
@@ -35,6 +36,17 @@ def span(stage_id, start_ms, end_ms):
 def span_start(stage_id, start_ms):
     return {"tick": 0, "client_tick": 0, "time_millis": start_ms, "event": "span_start", "stage_id": stage_id,
             "start_millis": start_ms}
+
+
+def measured(directory, video):
+    """(decisions, frame numbers) of a video whose log marks no stage, through the real decode."""
+    (directory / "empty.jsonl").write_text(json.dumps(tick(0, 0)) + "\n")
+    (directory / "empty.json").write_text(json.dumps({"boundaries": {"selectedStartEpochSeconds": 0}}))
+    take = flipbook.read_take(video, directory / "empty.jsonl", directory / "empty.json", directory / "numbers")
+    graph, outputs = flipbook.measuring(take.layout, take.width, take.height)
+    with tempfile.TemporaryDirectory() as work:
+        return flipbook.measure(take, ["ffmpeg", "-v", "error", *flipbook.CARD.decode, "-i", str(video), "-filter_complex",
+                                       graph, *outputs], work)
 
 
 def boxes_of(strip, kind):
@@ -73,7 +85,8 @@ class RepeatDetectionTest(unittest.TestCase):
         data = bytearray(3 * 100)
         for pixels, value in changes.items():
             first, count = (int(part) for part in pixels[1:].split("_"))
-            data[3 * first:3 * (first + count)] = bytes([value]) * (3 * count)
+            for channel in range(3):
+                data[100 * channel + first:100 * channel + first + count] = bytes([value]) * count
         return bytes(data)
 
     def run_classify(self, frames, segment_of=None):
@@ -83,9 +96,9 @@ class RepeatDetectionTest(unittest.TestCase):
         base = bytearray(self.frame())
         other = bytearray(base)
         for pixel in range(5):
-            other[3 * pixel + 2] = 50
-        other[3] = 40
-        other[4] = 40
+            other[200 + pixel] = 50
+        other[1] = 40
+        other[101] = 40
         self.assertEqual(flipbook.changed_pixels(bytes(base), bytes(other), self.DELTA), 5)
         self.assertEqual([d.kept for d in self.run_classify([bytes(base), bytes(other)])], [True, True])
 
@@ -392,11 +405,9 @@ class ColourAndSizeTest(unittest.TestCase):
         return video
 
     def decisions(self, video):
-        width, height, pts = flipbook.probe(str(video))
-        analysis_height = round(flipbook.ANALYSIS_WIDTH * height / width)
-        frames = list(flipbook.analysis_frames(["-i", str(video)], flipbook.ANALYSIS_WIDTH, analysis_height))
-        self.assertEqual(len(frames), 3)
-        return [d.kept for d in flipbook.classify(frames, [0, 0, 0])]
+        decisions, _ = measured(self.dir, video)
+        self.assertEqual(len(decisions), 3)
+        return [d.kept for d in decisions]
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
     def test_a_one_frame_change_of_colour_with_the_same_brightness_is_drawn(self):
@@ -738,48 +749,52 @@ class GeometryTest(unittest.TestCase):
                 flipbook.parse_rect(bad)
 
 
-def g_frame(layout, luma=100, caps=None, caption=None, outside=None):
-    """A synthetic analysis frame: the small grey picture and, in the row under it, one pixel for each cap patch."""
-    data = bytearray([luma]) * (layout.width * layout.height)
-    if outside is not None:
-        data[:layout.width] = bytes([outside]) * layout.width
-    x0, y0, x1, y1 = layout.caption
-    if caption is not None:
-        for y in range(y0, y1):
-            data[y * layout.width + x0:y * layout.width + x1] = bytes([caption]) * (x1 - x0)
-    row = bytearray([luma]) * layout.width
-    for index, (name, _) in enumerate(layout.patches):
-        if caps and name in caps:
-            row[index] = caps[name]
-    return bytes(data + row)
-
-
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg and ffprobe")
 class FrameNumbersTest(unittest.TestCase):
-    def setUp(self):
-        self.layout = flipbook.g_layout(flipbook.overlay_geometry(1920, 1080, "showcase"), 1920, 1080)
+    """Five grey 1080p frames: a plain one, one ten levels brighter, the same again, one with a brighter caption box and
+    lit caps, and one that is brighter only outside the caption box."""
+    LEVELS = 1.0
 
-    def numbers(self, *frames):
-        return list(flipbook.frame_numbers(iter(frames), self.layout))
+    @classmethod
+    def setUpClass(cls):
+        directory = Path(tempfile.mkdtemp())
+        cls.addClassCleanup(shutil.rmtree, directory)
+        geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
+        x, y, w, h = geometry.caption
+
+        def fill(level, frames, x="0", y="0", w="iw", h="ih"):
+            return f"drawbox=x={x}:y={y}:w={w}:h={h}:color=0x{level:02x}{level:02x}{level:02x}:t=fill:enable='{frames}'"
+
+        graph = ",".join(["color=c=0x646464:s=1920x1080:r=30:d=0.17", fill(110, "gte(n,1)"),
+                          fill(120, "eq(n,3)", x, y, w, h), fill(210, "eq(n,3)", *geometry.caps["LMB"]),
+                          fill(250, "eq(n,3)", *geometry.caps["W"]), fill(200, "eq(n,4)", 0, 700, 400, 200),
+                          "format=yuv420p"])
+        video = directory / "levels.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", graph, "-frames:v", "5", "-c:v", "libx264",
+                        "-crf", "1", str(video)], check=True)
+        _, cls.rows = measured(directory, video)
 
     def test_luma_is_the_mean_and_the_first_frame_has_no_change(self):
-        first, second = self.numbers(g_frame(self.layout, 100), g_frame(self.layout, 110))
-        self.assertEqual((first.luma, first.diff), (100.0, 0.0))
-        self.assertEqual((second.luma, second.diff), (110.0, 10.0))
+        first, second = self.rows[:2]
+        self.assertAlmostEqual(first.luma, 100, delta=self.LEVELS)
+        self.assertEqual(first.diff, 0.0)
+        self.assertAlmostEqual(second.luma, 110, delta=self.LEVELS)
+        self.assertAlmostEqual(second.diff, 10, delta=self.LEVELS)
 
     def test_identical_frames_have_no_change(self):
-        _, same = self.numbers(g_frame(self.layout, 100), g_frame(self.layout, 100))
-        self.assertEqual((same.diff, same.cdiff), (0.0, 0.0))
+        self.assertLess(self.rows[2].diff, flipbook.REPEAT_DIFF)
+        self.assertLess(self.rows[2].cdiff, flipbook.REPEAT_DIFF)
 
     def test_a_lit_cap_is_how_much_brighter_it_is_than_the_unpressed_caps(self):
-        (row,) = self.numbers(g_frame(self.layout, 100, caps={"LMB": 200, "W": 250}))
-        self.assertEqual(row.exc, {"LMB": 100.0, "RMB": 0.0})
+        self.assertAlmostEqual(self.rows[3].exc["LMB"], 100, delta=2 * self.LEVELS)
+        self.assertAlmostEqual(self.rows[3].exc["RMB"], 0, delta=self.LEVELS)
 
     def test_the_caption_change_counts_only_inside_the_caption_box(self):
-        _, inside = self.numbers(g_frame(self.layout, 100), g_frame(self.layout, 100, caption=110))
-        _, outside = self.numbers(g_frame(self.layout, 100), g_frame(self.layout, 100, outside=130))
-        self.assertEqual(inside.cdiff, 10.0)
-        self.assertEqual(outside.cdiff, 0.0)
-        self.assertGreater(outside.diff, 0.0)
+        # The caption box is brighter in frame 3 alone, so it changes back in frame 4.
+        self.assertAlmostEqual(self.rows[3].cdiff, 10, delta=self.LEVELS)
+        self.assertAlmostEqual(self.rows[4].cdiff, 10, delta=self.LEVELS)
+        self.assertAlmostEqual(self.rows[1].cdiff, 10, delta=self.LEVELS)
+        self.assertGreater(self.rows[4].diff, 1.0)
 
 
 def series(count, changes):
