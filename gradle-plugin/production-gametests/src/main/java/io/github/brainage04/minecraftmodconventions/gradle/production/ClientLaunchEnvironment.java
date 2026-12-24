@@ -13,11 +13,6 @@ import java.util.Map;
 public final class ClientLaunchEnvironment {
     public static final String RECORDING_DISPLAY_ENV = "GTR_RECORDING_DISPLAY";
     public static final String OFFSCREEN = "offscreen";
-    /**
-     * Java's second compiler takes longer than a client GameTest gains from its faster code: 10 runs of SimpleTPA's took
-     * 300 seconds of processor time with it and 231 without, in the same time on the clock.
-     */
-    public static final String FIRST_COMPILER_ONLY = "-XX:TieredStopAtLevel=1";
     private static final String XVFB_RUN = "xvfb-run";
 
     private ClientLaunchEnvironment() {
