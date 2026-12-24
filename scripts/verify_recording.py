@@ -34,6 +34,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import flipbook
 from film_checks import FILM_FPS, card_failures
 
 EXIT_PASS = 0
@@ -117,8 +118,8 @@ def parse_mpdecimate_frames(progress_output: str) -> int:
 def measure_unique_fps(video_path: Path, video_info: dict[str, Any] | None = None) -> dict[str, Any]:
     info = video_info if video_info is not None else probe_video_stream(video_path)
     command = [
-        "ffmpeg", "-v", "error", "-i", str(video_path),
-        "-vf", "mpdecimate", "-fps_mode", "vfr",
+        "ffmpeg", "-v", "error", *flipbook.CARD.decode, "-i", str(video_path),
+        "-vf", f"{flipbook.CARD.fetch},format=yuv420p,mpdecimate", "-fps_mode", "vfr",
         "-progress", "pipe:1", "-f", "null", "-",
     ]
     result = subprocess.run(command, capture_output=True, text=True)

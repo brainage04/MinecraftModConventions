@@ -16,11 +16,13 @@ import json
 import math
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterable
-from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
+from typing import NamedTuple
 
+import flipbook
 from film_clock import CLOCK_COLOUR, CLOCK_MARGIN, clock_picture, clock_scale, clock_text, video_height_and_rate
 
 # RecordClientGameTestTask.VIDEO_ENCODER.
@@ -156,18 +158,33 @@ def clock_mask(cells: bytes) -> int:
     return int.from_bytes(bytes(cell > LIT for cell in cells))
 
 
-def shown_clocks(video: Path, picture_height: int) -> list[int]:
-    """For each frame, the lit cells of the stopwatch's box as a bit mask."""
-    scale = clock_scale(picture_height)
+class Pictures(NamedTuple):
+    """What the checks read off the film's pictures, one entry for every frame."""
+    # The lit cells of the stopwatch's box as a bit mask.
+    clocks: list[int]
+    # The mean change of the world sample's brightness since the frame before.
+    changes: list[float]
+
+
+def read_pictures(video: Path) -> Pictures:
+    """Reads the whole film once. The card decodes it, the processor measures the two small parts the checks look at."""
+    scale = clock_scale(video_height_and_rate(video)[0])
     width, height, _ = clock_picture(clock_text(Fraction(0)), 1)
     margin = CLOCK_MARGIN * scale
-    # Crops before the conversion to grey, so an odd margin rounds as it did when the clock was laid over the film.
-    pixels = subprocess.run(
-        ["ffmpeg", "-v", "error", "-i", str(video), "-an", "-vf",
-         f"crop={width * scale}:{height * scale}:(iw-ow)/2:{margin},format=gray,scale={width}:{height}:flags=area",
-         "-fps_mode", "passthrough", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    chains = [
+        f"[0:v]{flipbook.CARD.fetch},split=2[top][middle]",
+        # Crops before the conversion to grey, so an odd margin rounds as it did when the clock was laid over the film.
+        f"[top]crop={width * scale}:{height * scale}:(iw-ow)/2:{margin},format=gray,scale={width}:{height}:flags=area[clock]",
+        f"[middle]{WORLD_SAMPLE},signalstats,{flipbook.statistic('YDIF', flipbook.CHANGE_NUMBERS)},nullsink",
+    ]
+    with tempfile.TemporaryDirectory() as directory:
+        pixels = subprocess.run(
+            ["ffmpeg", "-v", "error", *flipbook.CARD.decode, "-i", str(video.resolve()), "-filter_complex", ";".join(chains),
+             "-map", "[clock]", "-fps_mode", "passthrough", "-f", "rawvideo", "-"],
+            stdout=subprocess.PIPE, check=True, cwd=directory).stdout
+        changes = flipbook.statistics_in((Path(directory) / flipbook.CHANGE_NUMBERS).read_text())
     cells = width * height
-    return [clock_mask(pixels[start:start + cells]) for start in range(0, len(pixels), cells)]
+    return Pictures([clock_mask(pixels[start:start + cells]) for start in range(0, len(pixels), cells)], changes)
 
 
 def drawn_clock(frame: int, fps: Fraction) -> int:
@@ -310,13 +327,6 @@ def pacing_failures(events: list[dict], stages: list[dict], fps: Fraction) -> li
     return failures
 
 
-def picture_changes(video: Path) -> list[float]:
-    filters = WORLD_SAMPLE + ",signalstats,metadata=print:key=lavfi.signalstats.YDIF:file=-"
-    result = subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-an", "-vf", filters,
-                             "-fps_mode", "passthrough", "-f", "null", "-"], check=True, capture_output=True, text=True)
-    return [float(line.split("=")[1]) for line in result.stdout.splitlines() if line.startswith("lavfi.signalstats.YDIF=")]
-
-
 def stepped_motion(changes: list[float], fps: Fraction) -> list[str]:
     """Detect a camera that moves only on game ticks, including shots with a stationary camera entity."""
     second = round(fps)
@@ -378,15 +388,11 @@ def motion_failures(changes: list[float], events: list[dict], stages: list[dict]
     return failures
 
 
-def film_failures(video: Path, events: list[dict], stages: list[dict]) -> list[str]:
-    height, fps = video_height_and_rate(video)
-    with ThreadPoolExecutor() as readers:
-        clocks = readers.submit(shown_clocks, video, height)
-        changes = readers.submit(picture_changes, video)
-    return (clock_failures(clocks.result(), fps) + turn_failures(events, stages, fps)
+def film_failures(pictures: Pictures, fps: Fraction, events: list[dict], stages: list[dict]) -> list[str]:
+    return (clock_failures(pictures.clocks, fps) + turn_failures(events, stages, fps)
             + cursor_failures(events, stages, fps) + server_failures(events, stages, fps)
             + advancement_failures(events, stages, fps) + pacing_failures(events, stages, fps)
-            + motion_failures(changes.result(), events, stages, fps))
+            + motion_failures(pictures.changes, events, stages, fps))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -397,8 +403,10 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     events = [json.loads(line) for line in args.events.read_text().splitlines()]
     stages = json.loads(args.video.with_suffix(".stages.json").read_text())
-    failures = card_failures(json.loads(args.metadata.read_text())) + film_failures(args.video, events, stages)
-    note = server_note(events, stages, video_height_and_rate(args.video)[1])
+    fps = video_height_and_rate(args.video)[1]
+    failures = card_failures(json.loads(args.metadata.read_text())) \
+        + film_failures(read_pictures(args.video), fps, events, stages)
+    note = server_note(events, stages, fps)
     if note:
         print(note)
     passed = "R11, R12, R14, R17, R18, R19 and R23 pass." if note else "R11, R12, R14, R16, R17, R18, R19 and R23 pass."

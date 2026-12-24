@@ -154,6 +154,7 @@ test {
 	systemProperty "fabric.side", "client"
 	// InputOverlayFlipbookGeometryTest and ShowcaseKeystrokesParityTest read these files directly, so editing them must rerun the tests.
 	inputs.file("scripts/flipbook.py")
+	inputs.file("scripts/film_checks.py")
 	inputs.file("scripts/film_clock.py")
 	inputs.file("scripts/verify_recording.py")
 	inputs.file("scripts/film_checks.py")
