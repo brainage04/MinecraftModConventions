@@ -1,11 +1,14 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
 import java.util.List;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -37,6 +40,30 @@ class ClosingTurnTest {
         ClosingTurn.turned(60.0D);
         AssertionError failure = assertThrows(AssertionError.class, () -> RuntimeChecks.close(STAGE));
         assertTrue(failure.getMessage().startsWith("R22 FAIL the camera turns by 60.0 degrees"), failure.getMessage());
+    }
+
+    @Test
+    void theDegreesReadTheSameInEveryLocale() {
+        Locale locale = Locale.getDefault(Locale.Category.FORMAT);
+        Locale.setDefault(Locale.Category.FORMAT, Locale.GERMANY);
+        try {
+            ClosingTurn.turned(60.0D);
+            assertTrue(ClosingTurn.fault().contains("60.0 degrees"), ClosingTurn.fault());
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, locale);
+        }
+    }
+
+    @Test
+    void anExceptionNeedsANameAndAReason() {
+        ClientGameTestContext game = (ClientGameTestContext) Proxy.newProxyInstance(
+                ClientGameTestContext.class.getClassLoader(),
+                new Class<?>[] {ClientGameTestContext.class},
+                (_, method, _) -> {
+                    throw new AssertionError("Reached the game: " + method.getName());
+                });
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestStages.allowClosingTurn(game, " ", "reason"));
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestStages.allowClosingTurn(game, "name", " "));
     }
 
     @Test

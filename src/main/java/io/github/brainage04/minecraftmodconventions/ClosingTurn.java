@@ -1,5 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import java.util.Locale;
+
 /**
  * R22: the camera does not turn after a scene's last input. The result is in the picture where the player acts, or the
  * scene stands somewhere else. Client thread only.
@@ -34,8 +36,8 @@ final class ClosingTurn {
 
     static String fault() {
         return degrees == 0.0D || allowed ? null
-                : "the camera turns by %.1f degrees after the scene's last input. Stand or aim so that the result is in the"
-                        .formatted(degrees) + " picture from the start, or name the reason with"
+                : String.format(Locale.ROOT, "the camera turns by %.1f degrees after the scene's last input.", degrees)
+                        + " Stand or aim so that the result is in the picture from the start, or name the reason with"
                         + " ClientGameTestStages.allowClosingTurn(context, \"<what it shows>\", \"<reason>\")";
     }
 }
