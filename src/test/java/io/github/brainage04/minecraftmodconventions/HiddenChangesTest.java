@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -284,5 +285,17 @@ class HiddenChangesTest {
             mod.join();
         }
         assertEquals(Set.of(saved), HiddenChanges.readFiles(directory, Map.of()).keySet());
+    }
+
+    @Test
+    void aLinkedConfigIsReadThroughItsLink(@TempDir Path directory) throws IOException {
+        Path target = Files.writeString(directory.resolve("shared.json"), "{}");
+        Path config = Files.createDirectory(directory.resolve("config"));
+        Path link = Files.createSymbolicLink(config.resolve("mod.json"), target);
+        Files.createSymbolicLink(config.resolve("folder"), directory);
+        var before = HiddenChanges.readFiles(config, Map.of());
+        assertEquals(Set.of(link), before.keySet());
+        Files.writeString(target, "{\"on\": true}");
+        assertNotEquals(before, HiddenChanges.readFiles(config, before));
     }
 }

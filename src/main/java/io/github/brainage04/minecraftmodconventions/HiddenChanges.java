@@ -279,15 +279,21 @@ public final class HiddenChanges {
 
     /** Reads only the files whose time or size differs from {@code before}. */
     static Map<Path, SavedFile> readFiles(Path directory, Map<Path, SavedFile> before) {
+        if (!Files.isDirectory(directory)) {
+            return Map.of();
+        }
         Map<Path, SavedFile> found = new HashMap<>();
         try {
             Files.walkFileTree(directory, new SimpleFileVisitor<>() {
                 @Override
-                public FileVisitResult visitFile(Path path, BasicFileAttributes attributes) throws IOException {
-                    SavedFile old = before.get(path);
+                public FileVisitResult visitFile(Path path, BasicFileAttributes ofLink) throws IOException {
                     try {
-                        found.put(path, old != null && old.sameStamp(attributes) ? old : new SavedFile(
-                                attributes.lastModifiedTime(), attributes.size(), Arrays.hashCode(Files.readAllBytes(path))));
+                        BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
+                        if (attributes.isRegularFile()) {
+                            SavedFile old = before.get(path);
+                            found.put(path, old != null && old.sameStamp(attributes) ? old : new SavedFile(
+                                    attributes.lastModifiedTime(), attributes.size(), Arrays.hashCode(Files.readAllBytes(path))));
+                        }
                         return FileVisitResult.CONTINUE;
                     } catch (IOException exception) {
                         return visitFileFailed(path, exception);
