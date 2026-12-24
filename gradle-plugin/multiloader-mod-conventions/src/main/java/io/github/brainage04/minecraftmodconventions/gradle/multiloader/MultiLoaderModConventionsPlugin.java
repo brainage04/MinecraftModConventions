@@ -13,6 +13,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.quality.CodeConventio
 import io.github.brainage04.minecraftmodconventions.gradle.quality.DeprecatedGameTestApiCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.FilmSettingsCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.SideImportsCheck;
+import io.github.brainage04.minecraftmodconventions.gradle.quality.UiRegistrationCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaIdentityCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.VanillaTagIdentitiesCheck;
 import io.github.brainage04.minecraftmodconventions.gradle.quality.WorldHeightCheck;
@@ -124,6 +125,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         SideImportsCheck.register(fabric, clientOnlyMod);
         FilmSettingsCheck.register(common);
         FilmSettingsCheck.register(fabric);
+        UiRegistrationCheck.register(fabric);
         if (neoForge != null) {
             configureNeoForge(root, common, fabric, neoForge, extension);
             VanillaIdentityCheck.register(neoForge);

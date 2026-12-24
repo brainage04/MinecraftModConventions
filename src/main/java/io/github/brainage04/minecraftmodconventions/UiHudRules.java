@@ -1,0 +1,500 @@
+package io.github.brainage04.minecraftmodconventions;
+
+import io.github.brainage04.minecraftmodconventions.UiLayout.Box;
+import io.github.brainage04.minecraftmodconventions.UiLayout.Shape;
+import io.github.brainage04.minecraftmodconventions.UiLayout.Text;
+import io.github.brainage04.minecraftmodconventions.UiLayout.Word;
+import io.github.brainage04.minecraftmodconventions.UiRules.Finding;
+import io.github.brainage04.minecraftmodconventions.UiRules.Rule;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
+
+/** The layout rules for HUD elements: their lines, their boxes, and their places beside each other and the game's own HUD. */
+final class UiHudRules {
+    /** Rounding a centre or a scaled text moves an edge by one. */
+    private static final int ROUNDING = 1;
+    /** A space is 4 wide, or 5 in bold, so a wider gap was put there on purpose. */
+    private static final int WIDE_GAP = 6;
+    /** Three spaces, less the empty column after a name's last letter: closer than that, a name and its value read as one phrase. */
+    private static final int VALUE_GAP = 11;
+    /** WCAG 2.2, 1.4.3: 4.5 for text, and 3 for large text (https://www.w3.org/TR/WCAG22/#contrast-minimum). */
+    private static final double CONTRAST = 4.5;
+    private static final double LARGE_CONTRAST = 3;
+    /** An outline takes a copy on each of the four sides. */
+    private static final int OUTLINE_COPIES = 4;
+    private static final int WHITE = 0xFFFFFF;
+    private static final int BLACK = 0;
+
+    private UiHudRules() {
+    }
+
+    /** One row of an element, from its first letter to its last. */
+    private record Line(List<Word> words, List<Text> texts, Box box) {
+        int left() {
+            return box.x();
+        }
+
+        int right() {
+            return box.right();
+        }
+
+        String name() {
+            return "\"" + String.join(" ", words.stream().map(Word::text).toList()) + "\"";
+        }
+
+        /** The gaps that are wider than a space. */
+        long wideGaps() {
+            long wide = 0;
+            for (int next = 1; next < words.size(); next++) {
+                if (words.get(next).x() - words.get(next - 1).right() >= WIDE_GAP) {
+                    wide++;
+                }
+            }
+            return wide;
+        }
+
+        boolean isNameAndValue() {
+            return texts.size() == 1 && wideGaps() == 1;
+        }
+    }
+
+    /** {@code box} is the element's own box, or the area it draws on when it has none. */
+    record Element(String name, Box box, boolean hasBox, List<Line> lines, List<Text> texts, Set<Text> outlined, List<Shape> shapes) {
+        private boolean touchesLeft(Line line) {
+            return line.left() - left() <= ROUNDING;
+        }
+
+        private boolean touchesRight(Line line) {
+            return right() - line.right() <= ROUNDING;
+        }
+
+        private boolean isCentred(Line line) {
+            return Math.abs(line.left() - left() - (right() - line.right())) <= 2 * ROUNDING;
+        }
+
+        private int left() {
+            return lines.stream().mapToInt(Line::left).min().orElseThrow();
+        }
+
+        private int right() {
+            return lines.stream().mapToInt(Line::right).max().orElseThrow();
+        }
+
+        private boolean all(Predicate<Line> placed) {
+            return lines.stream().allMatch(placed);
+        }
+    }
+
+    static List<Finding> judge(UiLayout layout, int guiScale) {
+        List<Finding> findings = new ArrayList<>();
+        List<Element> elements = elements(layout);
+        for (Element element : elements) {
+            lines(element, layout.width(), findings);
+            box(element, findings);
+            contrast(element, guiScale, findings);
+        }
+        places(elements, pieces(layout), layout, findings);
+        return findings;
+    }
+
+    static List<Element> elements(UiLayout layout) {
+        Set<String> names = new LinkedHashSet<>();
+        layout.texts().forEach(text -> names.add(text.hud()));
+        layout.shapes().forEach(shape -> names.add(shape.hud()));
+        names.remove(UiLayout.GAME);
+        List<Element> elements = new ArrayList<>();
+        for (String name : names) {
+            UiLayout own = layout.onlyHud(name);
+            List<Text> texts = withoutOutlines(own.texts());
+            Box drawn = own.drawn();
+            Box box = own.shapes().stream().map(Shape::box)
+                    .filter(shape -> !texts.isEmpty() && texts.stream().allMatch(text -> shape.holdsMiddleOf(text.whole())) && !covers(shape, layout))
+                    .max(Comparator.comparingInt(shape -> shape.width() * shape.height())).orElse(null);
+            elements.add(new Element(name, box == null ? drawn : box, box != null, lines(texts), texts, outlined(own.texts(), texts), own.shapes()));
+        }
+        return elements;
+    }
+
+    private static boolean covers(Box box, UiLayout layout) {
+        return box.width() >= layout.width() && box.height() >= layout.height();
+    }
+
+    /** An outline is the same words again around the text, which is drawn last. */
+    private static List<Text> withoutOutlines(List<Text> texts) {
+        List<Text> kept = new ArrayList<>();
+        for (int index = 0; index < texts.size(); index++) {
+            Text text = texts.get(index);
+            if (texts.subList(index + 1, texts.size()).stream().noneMatch(later -> UiRules.isSameLabel(text, later))) {
+                kept.add(text);
+            }
+        }
+        return kept;
+    }
+
+    private static Set<Text> outlined(List<Text> drawn, List<Text> kept) {
+        Set<Text> outlined = new HashSet<>();
+        for (Text text : kept) {
+            if (drawn.stream().filter(other -> UiRules.isSameLabel(text, other)).count() > OUTLINE_COPIES) {
+                outlined.add(text);
+            }
+        }
+        return outlined;
+    }
+
+    private static List<Line> lines(List<Text> texts) {
+        List<List<Text>> rows = new ArrayList<>();
+        for (Text text : texts.stream().sorted(Comparator.comparingInt((Text text) -> text.whole().y())).toList()) {
+            List<Text> last = rows.isEmpty() ? null : rows.getLast();
+            if (last == null || text.whole().middleY() >= last.getFirst().whole().bottom()) {
+                last = new ArrayList<>();
+                rows.add(last);
+            }
+            last.add(text);
+        }
+        return rows.stream().map(row -> {
+            List<Word> words = row.stream().flatMap(text -> text.words().stream()).sorted(Comparator.comparingInt(Word::x)).toList();
+            Box box = row.stream().map(Text::whole).reduce(Box::and).orElseThrow();
+            int left = words.getFirst().x();
+            int right = words.stream().mapToInt(Word::right).max().orElseThrow();
+            return new Line(words, row, new Box(left, box.y(), right - left, box.height()));
+        }).toList();
+    }
+
+    private static void lines(Element element, int screenWidth, List<Finding> findings) {
+        List<Line> lines = element.lines();
+        for (Line line : lines) {
+            boolean spansBox = line.isNameAndValue() && (lines.size() > 1 || element.hasBox());
+            if (line.texts().stream().anyMatch(text -> wideGaps(text) > 0) && !spansBox) {
+                findings.add(finding(Rule.LINES, element, "filled with spaces", line.name() + " is filled up with spaces", line));
+                break;
+            }
+        }
+        if (lines.size() < 2) {
+            return;
+        }
+        List<Line> pairs = lines.stream().filter(Line::isNameAndValue).toList();
+        for (Line line : pairs) {
+            if (!element.touchesLeft(line) || !element.touchesRight(line)) {
+                findings.add(finding(Rule.LINES, element, "pair off the edge", "%s starts %d and ends %d away from the edges of the other lines"
+                        .formatted(line.name(), line.left() - element.left(), element.right() - line.right()), line));
+                break;
+            }
+        }
+        if (pairs.size() >= 2) {
+            // The first line may be a heading.
+            List<Line> half = lines.subList(1, lines.size()).stream()
+                    .filter(line -> line.words().size() > 1 && line.wideGaps() == 0 && !element.touchesRight(line)).toList();
+            if (half.size() >= 2) {
+                findings.add(finding(Rule.LINES, element, "half", "%s and %s stay at the left, while %d lines use both edges"
+                        .formatted(half.getFirst().name(), half.getLast().name(), pairs.size()), half.getFirst(), half.getLast()));
+            }
+            for (Line line : lines) {
+                // A name of one letter stands out without the gap.
+                if (line.words().size() > 1) {
+                    int end = nameEnd(line);
+                    if (end > 0 && line.words().get(end - 1).text().length() + end > 3
+                            && line.words().get(end).x() - line.words().get(end - 1).right() < VALUE_GAP * line.texts().getFirst().scale()) {
+                        findings.add(finding(Rule.LINES, element, "value gap", "%s has %d between the name and the value, and needs at least %d"
+                                .formatted(line.name(), line.words().get(end).x() - line.words().get(end - 1).right(), VALUE_GAP), line));
+                        break;
+                    }
+                }
+            }
+        }
+        side(element, screenWidth, findings);
+    }
+
+    /** How many words the name before a colon has, or 0 when the line has no name and value. */
+    private static int nameEnd(Line line) {
+        for (int index = 0; index < line.words().size() - 1; index++) {
+            if (line.words().get(index).text().endsWith(":")) {
+                return index + 1;
+            }
+        }
+        return 0;
+    }
+
+    private static long wideGaps(Text text) {
+        long wide = 0;
+        for (int next = 1; next < text.words().size(); next++) {
+            if (text.words().get(next).x() - text.words().get(next - 1).right() >= WIDE_GAP * text.scale()) {
+                wide++;
+            }
+        }
+        return wide;
+    }
+
+    /** Text follows its side of the screen: left on the left, right on the right, centred in the middle. */
+    private static void side(Element element, int screenWidth, List<Finding> findings) {
+        boolean left = element.all(element::touchesLeft);
+        boolean right = element.all(element::touchesRight);
+        boolean centred = element.all(element::isCentred);
+        if (left && right || centred) {
+            return;
+        }
+        Box box = element.box();
+        int before = box.x();
+        int after = screenWidth - box.right();
+        String wrong = null;
+        if (Math.abs(before - after) <= 2 * ROUNDING) {
+            wrong = "is in the middle of the screen, and its lines are not centred";
+        } else if (box.x() >= screenWidth / 2 && left) {
+            wrong = "is on the right of the screen, and its lines are aligned left";
+        } else if (box.right() <= screenWidth / 2 && right) {
+            wrong = "is on the left of the screen, and its lines are aligned right";
+        }
+        if (wrong != null) {
+            findings.add(new Finding(Rule.LINES, element.name() + " side", element.name() + " " + wrong, List.of(box)));
+        }
+    }
+
+    /** A text keeps inside the box it is drawn on, with the same space on both sides when it is alone there. */
+    private static void box(Element element, List<Finding> findings) {
+        for (Text text : element.texts()) {
+            Shape around = element.shapes().stream().filter(shape -> shape.plain() && shape.box().holdsMiddleOf(text.whole()))
+                    .min(Comparator.comparingInt(shape -> shape.box().width() * shape.box().height())).orElse(null);
+            if (around == null) {
+                continue;
+            }
+            Box box = around.box();
+            int before = text.words().getFirst().x() - box.x();
+            // The last letter ends with an empty column.
+            int after = box.right() - text.words().getLast().right() + 1;
+            int above = text.whole().y() - box.y();
+            int below = box.bottom() - text.whole().bottom();
+            String words = "\"" + text.text().strip() + "\" in " + element.name();
+            boolean alone = element.texts().stream().filter(other -> box.holdsMiddleOf(other.whole())).count() == 1;
+            boolean withIcon = element.shapes().stream().anyMatch(shape -> !shape.box().equals(box) && box.holdsMiddleOf(shape.box()));
+            if (Math.min(before, after) < 0 || above < 0 || below < -1) {
+                findings.add(new Finding(Rule.BOX, words + " over", "%s reaches %d out of its box".formatted(words,
+                        -Math.min(Math.min(before, after), Math.min(above, below))), List.of(text.whole(), box)));
+            } else if (alone && !withIcon && Math.abs(before - after) > ROUNDING + 1) {
+                findings.add(new Finding(Rule.BOX, element.name() + " off centre", "%s has %d on the left and %d on the right"
+                        .formatted(words, before, after), List.of(text.whole(), box)));
+            } else if (alone && !withIcon && Math.min(before, after) < Math.min(above, below) - ROUNDING) {
+                findings.add(new Finding(Rule.BOX, element.name() + " cramped", "%s has %d at the side and needs at least %d"
+                        .formatted(words, Math.min(before, after), Math.min(above, below)), List.of(text.whole(), box)));
+            }
+        }
+    }
+
+    /** The world behind a HUD can be snow or night. */
+    private static void contrast(Element element, int guiScale, List<Finding> findings) {
+        boolean faint = false;
+        boolean dark = false;
+        boolean small = false;
+        for (Text text : element.texts()) {
+            double snow = contrast(WHITE, behind(element, text, WHITE));
+            double night = contrast(text.colour(), behind(element, text, BLACK));
+            if (snow < LARGE_CONTRAST && !element.outlined().contains(text) && !faint) {
+                faint = true;
+                findings.add(new Finding(Rule.CONTRAST, element.name() + " snow",
+                        "%s has no outline, and white text on snow has a contrast of %.1f there: it needs %.1f, which takes a darker backdrop"
+                                .formatted(element.name(), snow, LARGE_CONTRAST), List.of(text.whole())));
+            }
+            if (night < CONTRAST && !dark) {
+                dark = true;
+                findings.add(new Finding(Rule.CONTRAST, element.name() + " night", "\"%s\" in %s has a contrast of %.1f at night, and needs %.1f"
+                        .formatted(text.text().strip(), element.name(), night, CONTRAST), List.of(text.whole())));
+            }
+            if (text.scale() * guiScale < 1 && !small) {
+                small = true;
+                findings.add(new Finding(Rule.CONTRAST, element.name() + " small",
+                        "\"%s\" in %s is drawn at %.0f percent, which leaves less than one pixel for each pixel of the font"
+                                .formatted(text.text().strip(), element.name(), text.scale() * 100), List.of(text.whole())));
+            }
+        }
+    }
+
+    private static int behind(Element element, Text text, int world) {
+        int colour = world;
+        for (Shape shape : element.shapes()) {
+            if (shape.plain() && shape.box().holdsMiddleOf(text.whole())) {
+                colour = blend(shape.colour(), colour);
+            }
+        }
+        return colour;
+    }
+
+    private static int blend(int over, int under) {
+        int alpha = over >>> 24;
+        int red = (((over >> 16) & 0xFF) * alpha + ((under >> 16) & 0xFF) * (255 - alpha)) / 255;
+        int green = (((over >> 8) & 0xFF) * alpha + ((under >> 8) & 0xFF) * (255 - alpha)) / 255;
+        int blue = ((over & 0xFF) * alpha + (under & 0xFF) * (255 - alpha)) / 255;
+        return red << 16 | green << 8 | blue;
+    }
+
+    private static double contrast(int one, int other) {
+        double light = Math.max(luminance(one), luminance(other));
+        double dark = Math.min(luminance(one), luminance(other));
+        return (light + 0.05) / (dark + 0.05);
+    }
+
+    /** https://www.w3.org/TR/WCAG22/#dfn-relative-luminance */
+    private static double luminance(int colour) {
+        return 0.2126 * linear(colour >> 16 & 0xFF) + 0.7152 * linear(colour >> 8 & 0xFF) + 0.0722 * linear(colour & 0xFF);
+    }
+
+    private static double linear(int channel) {
+        double value = channel / 255.0;
+        return value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+    }
+
+    /** What the game draws itself, without what covers the whole screen. */
+    static List<Box> pieces(UiLayout layout) {
+        UiLayout game = layout.onlyHud(UiLayout.GAME);
+        List<Box> pieces = new ArrayList<>();
+        game.texts().forEach(text -> pieces.add(text.whole()));
+        game.shapes().stream().map(Shape::box).filter(box -> !covers(box, layout)).forEach(pieces::add);
+        return pieces;
+    }
+
+    private record Neighbours(Element first, Element second, boolean above, int gap) {
+    }
+
+    private static void places(List<Element> elements, List<Box> pieces, UiLayout layout, List<Finding> findings) {
+        List<Neighbours> neighbours = new ArrayList<>();
+        for (Element first : elements) {
+            for (Element second : elements) {
+                if (first == second) {
+                    continue;
+                }
+                int sharedWidth = first.box().sharedWidth(second.box());
+                int sharedHeight = first.box().sharedHeight(second.box());
+                if (sharedWidth > 0 && sharedHeight > 0) {
+                    if (first.name().compareTo(second.name()) < 0 && first.hasBox() && second.hasBox()) {
+                        findings.add(new Finding(Rule.PLACES, first.name() + " and " + second.name(), "the boxes of %s and %s overlap by %d by %d"
+                                .formatted(first.name(), second.name(), sharedWidth, sharedHeight), List.of(first.box(), second.box())));
+                    }
+                } else if (sharedWidth > 0 && second.box().y() >= first.box().bottom() && -sharedHeight < UiRules.SECTION_GAP) {
+                    neighbours.add(new Neighbours(first, second, true, -sharedHeight));
+                } else if (sharedHeight > 0 && second.box().x() >= first.box().right() && -sharedWidth < UiRules.SECTION_GAP) {
+                    neighbours.add(new Neighbours(first, second, false, -sharedWidth));
+                }
+            }
+        }
+        if (neighbours.size() >= 2) {
+            int usual = UiRules.mostCommon(neighbours.stream().map(Neighbours::gap).toList(), Comparator.reverseOrder());
+            for (Neighbours pair : neighbours) {
+                if (pair.gap() != usual) {
+                    findings.add(new Finding(Rule.PLACES, "gap " + pair.first().name() + " and " + pair.second().name(),
+                            "%s and %s are %d apart, the other elements %d".formatted(pair.first().name(), pair.second().name(), pair.gap(), usual),
+                            List.of(pair.first().box(), pair.second().box())));
+                }
+            }
+        }
+        for (Neighbours pair : neighbours) {
+            Box one = pair.first().box();
+            Box other = pair.second().box();
+            boolean isRight = one.x() >= layout.width() / 2;
+            boolean isLeft = one.right() <= layout.width() / 2;
+            int off = pair.above() ? isRight ? other.right() - one.right() : isLeft ? other.x() - one.x() : 0 : other.y() - one.y();
+            if (off != 0 && Math.abs(off) < UiRules.SECTION_GAP) {
+                findings.add(new Finding(Rule.PLACES, "edge " + pair.first().name() + " and " + pair.second().name(),
+                        "%s and %s are %s each other, and their %s edges are %d apart".formatted(pair.first().name(), pair.second().name(),
+                                pair.above() ? "above" : "beside", pair.above() ? isRight ? "right" : "left" : "top", Math.abs(off)), List.of(one, other)));
+            }
+        }
+        margins(elements, pieces, layout, findings);
+    }
+
+    private static void margins(List<Element> elements, List<Box> pieces, UiLayout layout, List<Finding> findings) {
+        Map<String, Integer> margins = new LinkedHashMap<>();
+        Map<String, Box> boxes = new LinkedHashMap<>();
+        for (Element element : elements) {
+            Box box = element.box();
+            Map<String, Integer> sides = new LinkedHashMap<>();
+            sides.put("left", box.x());
+            sides.put("top", box.y());
+            sides.put("right", layout.width() - box.right());
+            sides.put("bottom", layout.height() - box.bottom());
+            sides.forEach((side, distance) -> {
+                if (distance >= 0 && distance < UiRules.SECTION_GAP) {
+                    margins.put(element.name() + " at the " + side, distance);
+                    boxes.put(element.name() + " at the " + side, box);
+                }
+            });
+        }
+        if (margins.size() < 2) {
+            return;
+        }
+        int usual = UiRules.mostCommon(new ArrayList<>(margins.values()), Comparator.reverseOrder());
+        margins.forEach((place, distance) -> {
+            if (distance != usual) {
+                findings.add(new Finding(Rule.PLACES, "margin " + place, "%s is %d away from the edge of the screen, the other elements %d"
+                        .formatted(place, distance, usual), List.of(boxes.get(place))));
+            }
+        });
+        for (Element element : elements) {
+            for (Box piece : pieces) {
+                int apart = distance(element.box(), piece);
+                if (apart > 0 && apart < usual) {
+                    findings.add(new Finding(Rule.PLACES, "close " + element.name(), "%s is %d away from the game's own HUD, and %d from the edge of the screen"
+                            .formatted(element.name(), apart, usual), List.of(element.box(), piece)));
+                    break;
+                }
+            }
+        }
+    }
+
+    /** How far two boxes are apart, or less than 1 when they touch or overlap. */
+    private static int distance(Box one, Box other) {
+        return Math.max(-one.sharedWidth(other), -one.sharedHeight(other));
+    }
+
+    /** What moved from {@code before} to {@code after} although its old place, or one on the way there, is free. */
+    static List<Finding> moves(UiLayout before, UiLayout after) {
+        List<Finding> findings = new ArrayList<>();
+        Map<String, Element> old = new LinkedHashMap<>();
+        elements(before).forEach(element -> old.put(element.name(), element));
+        List<Element> now = elements(after);
+        List<Box> pieces = pieces(after);
+        Map<String, List<Element>> groups = new LinkedHashMap<>();
+        for (Element element : now) {
+            Element from = old.get(element.name());
+            if (from != null && from.box().width() == element.box().width() && from.box().height() == element.box().height()
+                    && (from.box().x() != element.box().x() || from.box().y() != element.box().y())) {
+                groups.computeIfAbsent((element.box().x() - from.box().x()) + "," + (element.box().y() - from.box().y()), _ -> new ArrayList<>()).add(element);
+            }
+        }
+        for (List<Element> group : groups.values()) {
+            Box to = group.getFirst().box();
+            Box from = old.get(group.getFirst().name()).box();
+            int across = to.x() - from.x();
+            int down = to.y() - from.y();
+            int margin = margin(before);
+            boolean free = isFree(group, now, pieces, -across, -down, margin)
+                    || across != 0 && down != 0 && (isFree(group, now, pieces, -across, 0, margin) || isFree(group, now, pieces, 0, -down, margin));
+            if (free) {
+                String names = String.join(", ", group.stream().map(Element::name).toList());
+                findings.add(new Finding(Rule.PLACES, "moved " + names, "%s moved by %d,%d, and nothing is in the way at the old place"
+                        .formatted(names, across, down), List.of(from, to)));
+            }
+        }
+        return findings;
+    }
+
+    private static int margin(UiLayout layout) {
+        return elements(layout).stream().mapToInt(element -> Math.min(element.box().x(), element.box().y())).filter(distance -> distance >= 0).min().orElse(0);
+    }
+
+    private static boolean isFree(List<Element> group, List<Element> all, List<Box> pieces, int across, int down, int margin) {
+        return group.stream().allMatch(element -> {
+            Box box = new Box(element.box().x() + across, element.box().y() + down, element.box().width(), element.box().height());
+            return pieces.stream().allMatch(piece -> distance(box, piece) >= margin)
+                    && all.stream().filter(other -> !group.contains(other)).allMatch(other -> distance(box, other.box()) >= 0);
+        });
+    }
+
+    private static Finding finding(Rule rule, Element element, String kind, String message, Line... lines) {
+        return new Finding(rule, element.name() + " " + kind, message + ", in " + element.name(), List.of(lines).stream().map(Line::box).toList());
+    }
+}

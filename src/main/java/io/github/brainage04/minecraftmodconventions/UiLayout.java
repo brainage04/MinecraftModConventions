@@ -116,7 +116,7 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
     }
 
     /** {@code u} and {@code v} tell one sprite of the atlas from another, and only a plain fill counts as {@code opaque}. */
-    record Shape(Box box, int colour, float u, float v, boolean opaque, String hud) {
+    record Shape(Box box, int colour, float u, float v, boolean opaque, boolean plain, String hud) {
         boolean isSameSprite(Shape other) {
             return u == other.u && v == other.v;
         }
@@ -273,7 +273,7 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
         if (allFromMod) {
             state.forEachItem(item -> {
                 if (item.bounds() != null) {
-                    shapes.add(new Shape(Box.of(item.bounds()), 0, 0, 0, false, hud));
+                    shapes.add(new Shape(Box.of(item.bounds()), 0, 0, 0, false, false, hud));
                 }
             });
         }
@@ -319,11 +319,11 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
 
     private static Shape shapeOf(GuiElementRenderState element, Box box, String hud) {
         return switch (element) {
-            case BlitRenderState blit -> new Shape(box, blit.color(), blit.u0(), blit.v0(), false, hud);
-            case TiledBlitRenderState tiles -> new Shape(box, tiles.color(), tiles.u0(), tiles.v0(), false, hud);
+            case BlitRenderState blit -> new Shape(box, blit.color(), blit.u0(), blit.v0(), false, false, hud);
+            case TiledBlitRenderState tiles -> new Shape(box, tiles.color(), tiles.u0(), tiles.v0(), false, false, hud);
             case ColoredRectangleRenderState rectangle -> new Shape(box, rectangle.col1(), 0, 0,
-                    ARGB.alpha(rectangle.col1()) == OPAQUE && ARGB.alpha(rectangle.col2()) == OPAQUE, hud);
-            default -> new Shape(box, 0, 0, 0, false, hud);
+                    ARGB.alpha(rectangle.col1()) == OPAQUE && ARGB.alpha(rectangle.col2()) == OPAQUE, true, hud);
+            default -> new Shape(box, 0, 0, 0, false, false, hud);
         };
     }
 }

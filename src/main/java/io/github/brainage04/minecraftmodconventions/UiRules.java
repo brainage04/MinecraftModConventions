@@ -39,7 +39,11 @@ final class UiRules {
         BUTTON_PADDING("cramped button labels"),
         TEXT("text cut off, overlapping or off the screen"),
         NUMBERS("moves when only its numbers change"),
-        MOTION("moves with no setting to turn it off");
+        MOTION("moves with no setting to turn it off"),
+        LINES("lines that do not line up"),
+        BOX("text off its box"),
+        PLACES("uneven places on the screen"),
+        CONTRAST("hard to read");
 
         final String title;
 
@@ -348,7 +352,7 @@ final class UiRules {
     }
 
     /** One label's outline is the same words again beside it, and an input draws its caret as a text of its own. */
-    private static boolean isSameLabel(Text text, Text other) {
+    static boolean isSameLabel(Text text, Text other) {
         if (!text.hud().equals(other.hud()) || text.owner() != other.owner()) {
             return false;
         }
@@ -450,7 +454,7 @@ final class UiRules {
         return "%d,%d (%d by %d)".formatted(box.x(), box.y(), box.width(), box.height());
     }
 
-    private static <T extends Comparable<T>> T mostCommon(List<T> values, Comparator<T> tieBreak) {
+    static <T extends Comparable<T>> T mostCommon(List<T> values, Comparator<T> tieBreak) {
         Map<T, Long> counts = values.stream().collect(Collectors.groupingBy(value -> value, LinkedHashMap::new, Collectors.counting()));
         return counts.entrySet().stream()
                 .max(Map.Entry.<T, Long>comparingByValue().thenComparing(Map.Entry.comparingByKey(tieBreak)))
