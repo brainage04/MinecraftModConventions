@@ -6,6 +6,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 **3.12.3 ends a take that hangs.** A film that ended while its server still generated chunks never finished, because the server waited for ever for its last chunks. It now stops as it does outside a recording. `recordClientGameTest` also gives up when the game draws nothing for five minutes, and frees the graphics card. This covers the default capture, which takes the game's own pictures. A screen grab (`GTR_RECORDING_CAPTURE=x11grab`) keeps recording a frozen window.
 
+A release no longer stops films and galleries that wait in a queue. Run [`scripts/film_version.py`](#move-every-mod-to-a-new-version) when you send one.
+
 **3.12.2 lets mods move on GitHub.** 3.12.1 names a template whose workflows pin 3.12.0, so `check conventions` fails for a mod that pins 3.12.1. `scripts/release_guard.py` now stops a release whose template pins another version. A film, a gallery and a client GameTest see [15 June](#date), so chests are no presents at Christmas. The gallery task finds a module that is not called `fabric`, `NaturalGallery.arrive` prepares a view in one call, and `gallery_mixins` names mixins for a gallery.
 
 **3.12.1 shows subtitles in every film.** The [film profile](#film-profile) switches the game's subtitles on, and a film draws them above its keyboard. A film that shows no sound names on purpose opts out with `allowSettingForTake(context, "showSubtitles", reason)`. 3.12.0 was never published, so 3.12.1 follows 3.11.0.
@@ -1193,7 +1195,7 @@ It reads the committed files at `origin/HEAD` of the clones beside this one, so 
 
 `scripts/mod_sweep.py 3.11.0 --template ../ModernMinecraftModTemplate --work DIR` finds every repo that uses these conventions on GitHub, clones it, sets the versions, copies the template's shared files, and builds and tests it. `--plan` lists the branches to merge first, `--local-repository build/local-repo` rehearses a version that is not published yet, and `--land` pushes each mod that passed. Run it with `--help` for the rest.
 
-`recordClientGameTest` and `captureGallery` fail for a mod that is not on the newest published version, because the newest film checks would not run on it.
+Run `scripts/film_version.py CHECKOUT` when you send a film or gallery to a queue. It fails for a mod that is not on the newest published version, because the newest film checks would not run on it. The job keeps the version it was sent with. `recordClientGameTest` and `captureGallery` fail only for a version older than `scripts/oldest-film-version` on `main`. Raise that file when a recording fault makes the films of older versions useless.
 
 ## Fleet audit
 

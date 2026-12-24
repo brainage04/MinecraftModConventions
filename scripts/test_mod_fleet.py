@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import film_version
 import mod_fleet
 
 
@@ -30,6 +31,7 @@ class RecordingOutputLayoutTest(unittest.TestCase):
             output = downloads / "minecraft-mod-gametest-recordings-20260727-120000"
             workspace = root / "workspace"
             (workspace / "ExampleMod").mkdir(parents=True)
+            (workspace / "ExampleMod/gradle.properties").write_text("minecraftmodconventions_version=3.11.0\n")
 
             manifest = {
                 "repositories": [
@@ -62,7 +64,8 @@ class RecordingOutputLayoutTest(unittest.TestCase):
                     encoding="utf-8",
                 )
 
-            with patch.object(mod_fleet, "run_streaming", side_effect=create_recording):
+            with patch.object(mod_fleet, "run_streaming", side_effect=create_recording), \
+                    patch.object(film_version, "newest_release", return_value="3.11.0"):
                 results = mod_fleet.run_recordings(
                     manifest,
                     audit,

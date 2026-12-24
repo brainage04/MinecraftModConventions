@@ -21,6 +21,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Iterable
 
+from film_version import require_newest
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 # Shared with the Gradle checkVanillaIdentity task, so the fleet report and the build flag the same lines.
 VANILLA_IDENTITY_PATTERNS = (
@@ -876,6 +878,7 @@ def run_recordings(
                 results.append({"name": name, "status": "dry-run", "log": str(log_path)})
                 continue
 
+            require_newest(root)
             run_streaming(command, root, env, log_path)
             videos = sorted(work_dir.glob("*.mp4"))
             metadata_files = sorted(work_dir.glob("*.json"))
