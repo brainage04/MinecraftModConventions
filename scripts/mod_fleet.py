@@ -822,7 +822,7 @@ def run_recordings(
     audits = {repo["name"]: repo for repo in audit["repositories"]}
     results: list[dict[str, Any]] = []
     # Asked once, so that a release during the first films does not stop the later ones.
-    newest = "" if dry_run else film_version.newest_release()
+    newest: str | None = None
 
     for name, entry in entries.items():
         policy = entry.get("recording", {})
@@ -880,6 +880,7 @@ def run_recordings(
                 results.append({"name": name, "status": "dry-run", "log": str(log_path)})
                 continue
 
+            newest = newest or film_version.newest_release()
             film_version.require_version(root, newest)
             run_streaming(command, root, env, log_path)
             videos = sorted(work_dir.glob("*.mp4"))

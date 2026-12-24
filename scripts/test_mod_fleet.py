@@ -108,17 +108,22 @@ class RecordingOutputLayoutTest(unittest.TestCase):
                 recording.with_suffix(".json").write_text("{}")
                 central.write_text("<release>3.12.0</release>")
 
-            def record() -> list[str]:
+            def record(resume: bool = False) -> list[str]:
                 results = mod_fleet.run_recordings(
                     {"repositories": [{"name": name, "recording": {"enabled": True}} for name in names]},
                     {"repositories": [{"name": name, "recording": {"ready": True, "missing": []}} for name in names]},
-                    root, root / "output", includes=set(), dry_run=False, fail_fast=False, resume=False,
+                    root, root / "output", includes=set(), dry_run=False, fail_fast=False, resume=resume,
                 )
+                (root / "output/fleet-report.json").write_text(json.dumps({"recordingResults": results}))
                 return [result["status"] for result in results]
 
             with patch.object(mod_fleet, "run_streaming", side_effect=record_while_a_version_is_released), \
                     patch.object(film_version, "METADATA", central.as_uri()):
                 self.assertEqual(record(), ["passed", "passed"])
+                central.rename(root / "offline.xml")
+                self.assertEqual(record(resume=True), ["passed", "passed"], "finished films need no version")
+                self.assertEqual(record(), ["failed", "failed"], "an unknown version is reported for each film")
+                (root / "offline.xml").rename(central)
                 self.assertEqual(record(), ["failed", "failed"], "films sent after the release")
 
 
