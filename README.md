@@ -763,10 +763,11 @@ IceSkates, BrainageHUD, MagicCarpet and SimpleTPA use the catalog seed for the d
 
 ### Taking a mod's gallery
 
-`NaturalGallery` runs the session every gallery shares: the dedicated server on the catalog seed, the viewer and the roster players, the LOD terrain, settling, HUD clearing and the captures. `GalleryView` holds a place and a camera angle, and `GalleryKit` holds what a player wears and carries. A mod's gallery class holds only its places, kits and scenes. The gallery fails, and names each fault, when someone in a picture shoots or hits without looking within 5 degrees of the projectile's launch or of the target.
+`NaturalGallery` runs the session every gallery shares: the dedicated server on the catalog seed, the viewer and the roster players, the LOD terrain, settling, HUD clearing and the captures. `GalleryView` holds a place and a camera angle, and `GalleryKit` holds what a player wears and carries. `arrive` puts the viewer at a view, clears and levels the ground in front of it and builds a scene there. A mod's gallery class holds only its places, kits and scenes. The gallery fails, and names each fault, when someone in a picture shoots or hits without looking within 5 degrees of the projectile's launch or of the target.
 
 1. Put the class in the `recording` source set and have `runTest` call `NaturalGallery.run`.
 2. Set `gallery_entrypoint` in `gradle.properties` to its full class name. The production GameTest plugin then registers `:fabric:captureGallery` and writes the gallery's `fabric.mod.json`.
+3. If a scene needs a mixin of the `recording` source set, such as one that points the mod at a stand-in server, name its config in `gallery_mixins`.
 
 To take the pictures, check out MinecraftModConventions beside the mod and set:
 
