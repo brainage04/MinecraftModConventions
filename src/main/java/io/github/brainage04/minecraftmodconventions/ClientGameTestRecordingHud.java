@@ -365,6 +365,7 @@ public final class ClientGameTestRecordingHud {
         int[] subtitles = FilmSubtitles.takeRect();
         noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "caption", captionRect));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "table", tableRect));
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "keyboard", keys[0]));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "mouse", keys[1]));
         int[] actionBar = actionBarRect(client, font);
         noteOverlap(SHOWCASE_PROFILE, overlapOf("action bar", actionBar, "keyboard", keys[0]));

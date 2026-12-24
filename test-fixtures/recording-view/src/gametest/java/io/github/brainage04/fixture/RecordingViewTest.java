@@ -13,6 +13,7 @@ import io.github.brainage04.minecraftmodconventions.RecordingView;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.imageio.ImageIO;
@@ -58,6 +59,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int SUBTITLES_FROM_BOTTOM = 35;
     private static final int CAPTION_FROM_TOP = 20;
     private static final int MOUSE_FROM_BOTTOM = 80;
+    private static final int KEYBOARD_FROM_BOTTOM = 20;
+    private static final int ROW_IN_TABLE = 15;
     private static final int CLICK_RATE = 5;
     private static final int CLICK_COUNT = 15;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
@@ -393,14 +396,24 @@ public final class RecordingViewTest implements FabricClientGameTest {
     }
 
     private static void checkSubtitlesThatReachAPanel(ClientGameTestContext context) {
-        for (String panel : new String[] {"caption", "mouse"}) {
+        ClientGameTestRecorder.showTable("Table", List.of("Column"), List.of(List.of("Cell")), "", true);
+        int inTable = ClientGameTestRecorder.performanceOverlayBottom(context) + ROW_IN_TABLE;
+        for (String panel : new String[] {"caption", "table", "mouse", "keyboard"}) {
             ClientGameTestRecorder.showStep(context, "subtitles-over-" + panel, "Subtitles over the " + panel, "");
             context.runOnClient(client -> {
-                float x = client.getWindow().getGuiScaledWidth() - SUBTITLE_HALF_WIDTH;
+                int guiWidth = client.getWindow().getGuiScaledWidth();
+                // The table is at the left edge, so only a row as wide as the picture reaches it.
+                float x = panel.equals("table") ? guiWidth / 2.0F : guiWidth - SUBTITLE_HALF_WIDTH;
                 int guiHeight = client.getWindow().getGuiScaledHeight();
                 float lowest = guiHeight - SUBTITLES_FROM_BOTTOM;
                 float lift = lowest - FilmSubtitles.placeRow(x, lowest);
-                FilmSubtitles.placeRow(x, lift + (panel.equals("caption") ? CAPTION_FROM_TOP : guiHeight - MOUSE_FROM_BOTTOM));
+                float y = switch (panel) {
+                    case "caption" -> CAPTION_FROM_TOP;
+                    case "table" -> inTable;
+                    case "mouse" -> guiHeight - MOUSE_FROM_BOTTOM;
+                    default -> guiHeight - KEYBOARD_FROM_BOTTOM;
+                };
+                FilmSubtitles.placeRow(x, lift + y);
             });
             context.waitTicks(CURSOR_TICKS);
             String failure = "";
@@ -414,6 +427,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
                     "R7 names subtitles that reach the " + panel);
             context.waitTicks(CURSOR_TICKS);
         }
+        ClientGameTestRecorder.clearTable();
     }
 
     private static void checkCursorWithoutKeyCaps(ClientGameTestContext context, boolean recording) {

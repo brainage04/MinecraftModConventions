@@ -586,7 +586,7 @@ A setting has one of two kinds of value. A fixed value is in `FilmProfile`. A la
 | `ambientOcclusion` | true (launch) | Every film lights block corners the same way. |
 | `entityShadows` | true (launch) | Every film draws entity shadows the same way. |
 | `weatherRadius` | 5 (launch) | Every film draws rain and snow out to the same distance. |
-| `showSubtitles` | true (launch) | Every film names the sounds that it plays. The rows start above the keyboard and the mouse (`FilmSubtitles`), and R7 fails a take in which they reach the caption or a table. |
+| `showSubtitles` | true (launch) | Every film names the sounds that it plays. The rows start above the keyboard and the mouse (`FilmSubtitles`), and R7 fails a take in which they reach the caption, a table, the keyboard or the mouse. |
 | `attackIndicator` | `HOTBAR` (launch) | The attack cooldown shows on the hotbar, which draws it in every camera perspective (`Hud.java:609-625` in the 26.3 sources). The crosshair indicator draws in first person only (`Hud.java:439-448`), so a third-person film would show no cooldown. |
 
 #### Settings a film may change
