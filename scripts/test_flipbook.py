@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 import flipbook
-import device_under_test  # noqa: F401
+import device_under_test  # noqa: F401  sets the card the tests run on
 
 KEY = "key.mouse.left"
 CELL = (0, 100)
