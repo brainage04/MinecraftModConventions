@@ -31,6 +31,11 @@ jobs:
       - name: setup gradle
         uses: gradle/actions/setup-gradle@v5
 
+      - name: install ffmpeg for the film tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
       - name: make gradle wrapper executable
         run: chmod +x ./gradlew
 
