@@ -10,6 +10,7 @@ import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.resources.Identifier;
 
 import io.github.brainage04.minecraftmodconventions.RecordingPerformanceStats.OverlayLine;
+import io.github.brainage04.minecraftmodconventions.mixin.ChatScreenAccessor;
 import io.github.brainage04.minecraftmodconventions.mixin.HudAccessor;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -32,6 +33,8 @@ public final class ClientGameTestRecordingHud {
     static final int MIN_COLUMN_GAP = 8;
     // ChatComponent.BOTTOM_MARGIN, private at ChatComponent.java:47 in 26.3.
     private static final int CHAT_BOTTOM_MARGIN = 40;
+    /** Blinks behind the text (TextCursorUtils.java:8 in 26.3). */
+    private static final String CHAT_CURSOR = "_";
     private static FilmVersion filmVersion;
     private static List<String> widestCaption = List.of();
     private static int performanceBottom;
@@ -359,6 +362,10 @@ public final class ClientGameTestRecordingHud {
         int[] actionBar = actionBarRect(client, font);
         noteOverlap(SHOWCASE_PROFILE, overlapOf("action bar", actionBar, "keyboard", keys[0]));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("action bar", actionBar, "mouse", keys[1]));
+        noteOverlap(SHOWCASE_PROFILE, overlapOf("typed line", typedLineRect(client, font), "keyboard", keys[0]));
+        int[][] sides = HotbarSides.rects(client);
+        noteOverlap(SHOWCASE_PROFILE, firstOverlap(
+                new String[] {"attack indicator", "offhand slot", "keyboard"}, sides[0], sides[1], keys[0]));
     }
 
     static String firstOverlap(String[] names, int[]... rects) {
@@ -394,6 +401,19 @@ public final class ClientGameTestRecordingHud {
         }
         return actionBarRect(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
                 font.width(hud.minecraftmodconventions$actionBar()));
+    }
+
+    private static int[] typedLineRect(Minecraft client, Font font) {
+        if (!(client.gui.screen() instanceof ChatScreen chat)) {
+            return null;
+        }
+        String line = ((ChatScreenAccessor) chat).minecraftmodconventions$input().getValue();
+        return typedLineRect(client.getWindow().getGuiScaledHeight(), font.width(line + CHAT_CURSOR));
+    }
+
+    // ChatScreen.java:56 in 26.3.
+    static int[] typedLineRect(int guiHeight, int textWidth) {
+        return new int[] {4, guiHeight - 12, textWidth, 12};
     }
 
     // Hud.extractOverlayMessage, Hud.java:345-350 in 26.3.

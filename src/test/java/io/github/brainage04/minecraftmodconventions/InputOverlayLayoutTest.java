@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -97,14 +98,47 @@ class InputOverlayLayoutTest {
     }
 
     @Test
-    void theKeyboardLeavesTheHotbarItsIndicatorTheChatAndTheMarginFree() {
-        int width = InputOverlay.width(GUI_SCALE);
-        int height = Math.ceilDiv(FilmKeyboard.TOTAL_HEIGHT, GUI_SCALE);
-        int[] origin = InputOverlay.panelOrigin(GUI_WIDTH, GUI_HEIGHT, width, height);
-        assertEquals(GUI_WIDTH - 5, origin[0] + width);
-        assertTrue(origin[0] >= InputOverlay.chatColumnWidth(1.0, 1.0) + 5, "left edge " + origin[0]);
-        // The attack indicator starts 20 pixels above the bottom edge, and an open chat's input bar 14.
-        assertTrue(origin[1] + height <= GUI_HEIGHT - 20, "bottom edge " + (origin[1] + height));
+    void theKeyboardIsAsFarFromTheBottomAsFromTheSideAndCoversNothingBesideTheHotbar() {
+        // BrainageHUD's film runs at scale 2, every other one at 3.
+        for (int scale : new int[] {2, GUI_SCALE}) {
+            int guiWidth = 1920 / scale;
+            int guiHeight = 1080 / scale;
+            int[] hotbar = {guiWidth / 2 - 92, guiHeight - 23, 184, 23};
+            int vanilla = HotbarSides.vanillaIndicatorX(guiWidth, true);
+            for (boolean onLeft : new boolean[] {false, true}) {
+                int[][] video = InputOverlay.videoRects(guiWidth, guiHeight, scale, onLeft);
+                int[] keyboard = InputOverlay.guiRect(video[0], scale);
+                int[] mouse = InputOverlay.guiRect(video[1], scale);
+                String place = "scale " + scale + ", on the left " + onLeft;
+                assertEquals(5 * scale, onLeft ? video[0][0] : 1920 - video[0][0] - video[0][2], place);
+                assertEquals(5 * scale, 1080 - video[0][1] - video[0][3], place);
+                assertEquals(FilmKeyboard.PANEL_GAP, video[0][1] - video[1][1] - video[1][3], place);
+                for (boolean offhandShown : new boolean[] {false, true}) {
+                    int x = onLeft ? vanilla : HotbarSides.indicatorX(vanilla, guiWidth, true, offhandShown);
+                    String overlap = ClientGameTestRecordingHud.firstOverlap(
+                            new String[] {"keyboard", "mouse", "hotbar", "attack indicator", "offhand slot"},
+                            keyboard, mouse, hotbar, HotbarSides.indicatorRect(x, guiHeight),
+                            offhandShown ? HotbarSides.offhandRect(guiWidth, guiHeight, true) : null);
+                    // Only this one has no room. R7 fails a film that shows it.
+                    boolean covered = scale == GUI_SCALE && onLeft && offhandShown;
+                    assertEquals(covered, overlap != null, place + ", offhand slot " + offhandShown + ": " + overlap);
+                }
+            }
+        }
+        assertTrue(InputOverlay.videoRects(GUI_WIDTH, GUI_HEIGHT, GUI_SCALE, false)[0][0]
+                >= (InputOverlay.chatColumnWidth(1.0, 1.0) + 5) * GUI_SCALE);
+    }
+
+    @Test
+    void aRectangleCoversEveryGuiPixelItTouches() {
+        assertArrayEquals(new int[] {244, 3, 90, 2}, InputOverlay.guiRect(new int[] {489, 7, 178, 2}, 2));
+    }
+
+    @Test
+    void aFilmsIndicatorStandsWhereALeftHandedPlayerSeesIt() {
+        int leftHanded = HotbarSides.vanillaIndicatorX(GUI_WIDTH, false);
+        assertEquals(leftHanded, HotbarSides.indicatorX(HotbarSides.vanillaIndicatorX(GUI_WIDTH, true), GUI_WIDTH, true, false));
+        assertEquals(leftHanded, HotbarSides.indicatorX(leftHanded, GUI_WIDTH, false, true));
     }
 
     @Test

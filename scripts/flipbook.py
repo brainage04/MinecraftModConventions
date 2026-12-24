@@ -136,7 +136,7 @@ FRAMES_FILE = "frames.tsv"
 FLAGS_FILE = "flags.md"
 CROPS_DIR = "crops/"
 
-# The recorder's overlay layout in GUI pixels (FilmKeyboard and InputOverlay.panelOrigin, ClientGameTestRecordingHud.panelWidth
+# The recorder's overlay layout in GUI pixels (FilmKeyboard and InputOverlay.videoRects, ClientGameTestRecordingHud.panelWidth
 # and panelHeight, ClientGameTestOptions.options). The recording's metadata holds none of it, so a run derives it here.
 SHOWCASE_PROFILE = "showcase"
 RECORDING_GUI_SCALE = 3
@@ -146,7 +146,6 @@ OVERLAY_TRANSITION_MS = 100
 INTERVAL_RATIO_DIGITS = 3
 KEYBOARD_WIDTH = 657
 KEYBOARD_HEIGHT = 178
-KEYBOARD_ABOVE_BOTTOM = 24
 KEY_HEIGHT = 27
 SCREEN_MARGIN = 5
 # The keys whose light the analysis reads, as (x, y, width) in video pixels from the keyboard's top left corner, which
@@ -668,11 +667,11 @@ def effective_gui_scale(width, height, requested=RECORDING_GUI_SCALE) -> int:
 
 def overlay_cells() -> dict:
     """The overlay's caps as name to (x, y, width, height) in GUI pixels, for the test that compares them with
-    `FilmKeyboard`, the overlay's (width, height) under the key "panel" and the (screen margin, space below)
-    that place it under "margins", and the caps of a 1920x1080 showcase video under "video"."""
+    `FilmKeyboard`, the overlay's (width, height) under the key "panel", the space right of it and below it under
+    "margin", and the caps of a 1920x1080 showcase video under "video"."""
     cells = {name: (x, y, w, KEY_HEIGHT) for name, (x, y, w) in CAP_CELLS.items()}
     cells["panel"] = (KEYBOARD_WIDTH, KEYBOARD_HEIGHT)
-    cells["margins"] = (SCREEN_MARGIN, KEYBOARD_ABOVE_BOTTOM)
+    cells["margin"] = SCREEN_MARGIN
     cells["video"] = {name: list(rect) for name, rect in overlay_geometry(1920, 1080, SHOWCASE_PROFILE).caps.items()}
     return cells
 
@@ -680,7 +679,7 @@ def overlay_cells() -> dict:
 def overlay_geometry(width, height, profile, gui_scale=None, caps=None, caption=None) -> Geometry:
     """Where the input overlay's caps and the caption panel are in the video, in pixels. Every recording runs with the
     recorder's options, whatever its profile, so its GUI scale is `RECORDING_GUI_SCALE` as `effective_gui_scale`
-    lowers it for the window. Both are laid out from the GUI size (`InputOverlay.panelOrigin`,
+    lowers it for the window. Both are laid out from the GUI size (`InputOverlay.videoRects`,
     `ClientGameTestRecordingHud`), and the metadata holds neither, so this follows the same rules. The profile only
     sets the caption box, the panel at its widest and tallest for that profile. `gui_scale`, `caps` (name to
     rectangle) and `caption` replace what the layout gives, for a test that moves the overlay or runs a font whose
@@ -689,7 +688,7 @@ def overlay_geometry(width, height, profile, gui_scale=None, caps=None, caption=
     scale = gui_scale or effective_gui_scale(width, height)
     gui_width, gui_height = -(-width // scale), -(-height // scale)
     left = (gui_width - SCREEN_MARGIN) * scale - KEYBOARD_WIDTH
-    top = (gui_height - KEYBOARD_ABOVE_BOTTOM) * scale - KEYBOARD_HEIGHT
+    top = (gui_height - SCREEN_MARGIN) * scale - KEYBOARD_HEIGHT
     found = {name: (left + x, top + y, w, KEY_HEIGHT) for name, (x, y, w) in CAP_CELLS.items()}
     found.update(caps or {})
     # The panel ends one margin right of the stopwatch in the middle (`FilmClock.mostPanelWidth`).
