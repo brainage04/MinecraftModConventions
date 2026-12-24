@@ -407,6 +407,7 @@ class PluginComponentIsolationTest {
                 .replace("entityShadows:false", "entityShadows:true")
                 .replace("particles:2", "particles:0")
                 .replace("attackIndicator:1", "attackIndicator:2")
+                .replace("showSubtitles:false", "showSubtitles:true")
                 .replace("soundDevice:\"\"", "soundDevice:\"gametest_recorder_fixture\"")
                 .replace("soundCategory_master:0.0", "soundCategory_master:0.7")
                 .replaceAll("(soundCategory_(?!master|music)[a-z]+):0\\.0", "$1:1.0");
@@ -592,6 +593,7 @@ class PluginComponentIsolationTest {
                 "prioritizeChunkUpdates:0",
                 "weatherRadius:5",
                 "attackIndicator:1",
+                "showSubtitles:false",
                 "soundDevice:\"\"",
                 "soundCategory_master:0.0",
                 "soundCategory_music:0.0",

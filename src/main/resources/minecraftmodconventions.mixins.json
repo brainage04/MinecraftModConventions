@@ -16,6 +16,7 @@
     "SpecialDatesMixin"
   ],
   "client": [
+    "ActionBarMixin",
     "AttackIndicatorMixin",
     "ChatComponentAccessor",
     "ChatScreenAccessor",
@@ -49,6 +50,7 @@
     "RuntimeChecksContainerInputMixin",
     "RuntimeChecksMinecraftMixin",
     "RuntimeChecksPacketSendMixin",
+    "SubtitleOverlayMixin",
     "UiTraceStateMixin",
     "UiTraceWidgetMixin"
   ],

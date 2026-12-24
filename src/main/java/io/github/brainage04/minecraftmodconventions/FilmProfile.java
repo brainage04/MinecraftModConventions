@@ -30,6 +30,7 @@ enum FilmProfile {
     AMBIENT_OCCLUSION("ambientOcclusion", Kind.BOOLEAN, "every film lights block corners the same way"),
     ENTITY_SHADOWS("entityShadows", Kind.BOOLEAN, "every film draws entity shadows the same way"),
     WEATHER_RADIUS("weatherRadius", Kind.INT, "every film draws rain and snow out to the same distance"),
+    SHOW_SUBTITLES("showSubtitles", Kind.BOOLEAN, "every film names the sounds that it plays"),
     ATTACK_INDICATOR("attackIndicator", labels("OFF", "CROSSHAIR", "HOTBAR"),
             "the attack cooldown shows on the hotbar, which draws in every camera perspective, not at the crosshair, "
                     + "which draws in first person only");

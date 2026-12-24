@@ -447,4 +447,16 @@ class InputOverlayStateTest {
 
         assertFalse(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
     }
+
+    @Test
+    void aShownCursorIsDrawnAtRestUntilAnotherScreenOpens() {
+        InputOverlayState state = new InputOverlayState();
+        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
+
+        assertTrue(state.showCursor());
+        assertFalse(state.showCursor());
+
+        assertTrue(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
+        assertFalse(state.cursorPointing(INVENTORY_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
+    }
 }

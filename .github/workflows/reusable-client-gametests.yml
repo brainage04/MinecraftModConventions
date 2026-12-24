@@ -3,31 +3,20 @@ name: reusable client GameTests
 on:
   workflow_call:
     inputs:
+      settings:
+        description: The settings output of reusable-config.yml
+        required: true
+        type: string
       java_version:
         description: JDK version used by the Fabric build
         required: false
         default: '25'
         type: string
-      run_client_gametests:
-        description: Run the non-recorded client GameTest suite
-        required: false
-        default: true
-        type: boolean
-      record_client_gametests:
-        description: Record a client GameTest profile
-        required: false
-        default: false
-        type: boolean
-      recording_profile:
-        description: Optional profile exposed to the recorded client run
+      gradle_task:
+        description: Client GameTest task to run; without it the task follows from the plugins that the build scripts name
         required: false
         default: ''
         type: string
-      recording_trace:
-        description: Request trace metadata during the recorded run
-        required: false
-        default: false
-        type: boolean
       timeout_minutes:
         description: Time limit in minutes of each step that runs Gradle
         required: false
@@ -51,56 +40,8 @@ permissions:
   contents: read
 
 jobs:
-  config:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      runner: ${{ steps.props.outputs.runner }}
-      is_template: ${{ steps.props.outputs.is_template }}
-      build_task: ${{ steps.props.outputs.build_task }}
-      prepare_baritone: ${{ steps.props.outputs.prepare_baritone }}
-      prepare_siblings: ${{ steps.props.outputs.prepare_siblings }}
-      client_gametest_profile: ${{ steps.props.outputs.client_gametest_profile }}
-    steps:
-      - name: checkout repository
-        uses: actions/checkout@v5
-
-      - name: read CI settings from gradle.properties
-        id: props
-        shell: bash
-        run: |
-          # Every per-mod CI input lives in gradle.properties, so the caller workflows are identical in every mod.
-          get() { sed -n -E "s/^$1[[:space:]]*=[[:space:]]*//p" gradle.properties | tail -n 1 | tr -d '\r' | sed -E 's/[[:space:]]+$//'; }
-          flag() {
-            local value
-            value="$(get "$1")"
-            value="${value:-$2}"
-            if [ "${value}" != true ] && [ "${value}" != false ]; then
-              echo "gradle.properties: $1 must be true or false, not '${value}'" >&2
-              exit 1
-            fi
-            printf '%s' "${value}"
-          }
-          runner="$(get ci_runner)"
-          runner="${runner:-\"ubuntu-24.04\"}"
-          if ! printf '%s' "${runner}" | jq -e '(type == "string" and test("[^[:space:]]")) or (type == "array" and length > 0 and all(type == "string" and test("[^[:space:]]")))' > /dev/null; then
-            echo "gradle.properties: ci_runner must be a non-empty JSON string such as \"ubuntu-24.04\" or an array of strings such as [\"self-hosted\",\"minecraft\"], not '${runner}'" >&2
-            exit 1
-          fi
-          prepare_baritone="$(flag ci_prepare_baritone false)"
-          build_task="$(get ci_build_task)"
-          {
-            echo "runner=${runner}"
-            echo "is_template=$([ "${GITHUB_REPOSITORY}" = brainage04/ModernMinecraftModTemplate ] && echo true || echo false)"
-            echo "build_task=${build_task:-build}"
-            echo "prepare_baritone=${prepare_baritone}"
-            echo "prepare_siblings=$(get ci_prepare_siblings)"
-            echo "client_gametest_profile=$(get ci_client_gametest_profile)"
-          } >> "${GITHUB_OUTPUT}"
-
   client-gametests:
-    needs: config
-    runs-on: ${{ fromJSON(needs.config.outputs.runner) }}
+    runs-on: ${{ fromJSON(inputs.settings).runner }}
     # The job's own limit also covers the time a self-hosted runner holds the job before it runs anything, for example
     # waiting for capacity in a job-started hook; the steps that run Gradle have timeout_minutes each.
     timeout-minutes: 360
@@ -171,7 +112,13 @@ jobs:
       - name: detect client test support
         id: client-test-support
         shell: bash
+        env:
+          GRADLE_TASK: ${{ inputs.gradle_task }}
         run: |
+          if [ -n "${GRADLE_TASK}" ]; then
+            printf 'present=true\nrun_task=%s\n' "${GRADLE_TASK}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           MOD_SIDE="$(sed -n 's/^mod_side=//p' gradle.properties)"
           # A repository using the multi-loader conventions never names the recorder plug-in in
           # its own build files: MultiLoaderModConventionsPlugin applies it. Without this
@@ -194,23 +141,15 @@ jobs:
             --include='build.gradle.kts' \
             --quiet -e 'io.github.brainage04.multiloader-mod-conventions' .; then
             echo 'run_task=:fabric:runProductionClientGameTest' >> "$GITHUB_OUTPUT"
-            echo 'record_task=:fabric:recordClientGameTest' >> "$GITHUB_OUTPUT"
           else
             echo 'run_task=runClientGameTest' >> "$GITHUB_OUTPUT"
-            echo 'record_task=recordClientGameTest' >> "$GITHUB_OUTPUT"
           fi
 
       - name: install client test tools
         if: steps.client-test-support.outputs.present == 'true'
-        env:
-          RECORD_CLIENT_GAMETESTS: ${{ inputs.record_client_gametests }}
         run: |
-          packages=(xvfb x11-utils mesa-utils libflite1 libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1 libxss1 libxkbcommon0)
-          if [ "${RECORD_CLIENT_GAMETESTS}" = 'true' ]; then
-            packages+=(ffmpeg pipewire-bin)
-          fi
           sudo apt-get update
-          sudo apt-get install -y "${packages[@]}"
+          sudo apt-get install -y xvfb x11-utils mesa-utils libflite1 libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0 libxi6 libxrandr2 libxrender1 libxtst6 libxinerama1 libxcursor1 libxxf86vm1 libxss1 libxkbcommon0
 
       - name: validate gradle wrapper
         if: steps.client-test-support.outputs.present == 'true'
@@ -229,7 +168,7 @@ jobs:
 
       - name: prepare required local Baritone fork
         timeout-minutes: ${{ inputs.timeout_minutes }}
-        if: steps.client-test-support.outputs.present == 'true' && needs.config.outputs.prepare_baritone == 'true'
+        if: steps.client-test-support.outputs.present == 'true' && fromJSON(inputs.settings).prepare_baritone
         run: |
           MINECRAFT_VERSION="$(sed -n 's/^minecraft_version=//p' gradle.properties)"
           rm -rf ../baritone
@@ -242,9 +181,9 @@ jobs:
 
       - name: prepare sibling libraries
         timeout-minutes: ${{ inputs.timeout_minutes }}
-        if: steps.client-test-support.outputs.present == 'true' && needs.config.outputs.prepare_siblings != ''
+        if: steps.client-test-support.outputs.present == 'true' && fromJSON(inputs.settings).prepare_siblings != ''
         env:
-          PREPARE_SIBLINGS: ${{ needs.config.outputs.prepare_siblings }}
+          PREPARE_SIBLINGS: ${{ fromJSON(inputs.settings).prepare_siblings }}
         run: |
           # Each entry is Name (the default branch) or Name@ref, where ref is a branch, a tag or a
           # full commit sha, so a build can pin a sibling that is not released yet.
@@ -281,7 +220,7 @@ jobs:
 
       - name: run client GameTests
         timeout-minutes: ${{ inputs.timeout_minutes }}
-        if: steps.client-test-support.outputs.present == 'true' && inputs.run_client_gametests
+        if: steps.client-test-support.outputs.present == 'true'
         env:
           ALSOFT_DRIVERS: 'null'
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -290,35 +229,13 @@ jobs:
           # for every fbconfig), so SDL's GLX path fails with "Couldn't find matching GLX visual" and the client never
           # starts; SDL's EGL path finds an sRGB config there.
           SDL_VIDEO_FORCE_EGL: '1'
-          REQUESTED_CLIENT_GAMETEST_PROFILE: ${{ needs.config.outputs.client_gametest_profile }}
+          REQUESTED_CLIENT_GAMETEST_PROFILE: ${{ fromJSON(inputs.settings).client_gametest_profile }}
           GRADLE_TASK: ${{ steps.client-test-support.outputs.run_task }}
         run: |
           if [ -n "$REQUESTED_CLIENT_GAMETEST_PROFILE" ]; then
             export CLIENT_GAMETEST_PROFILE="$REQUESTED_CLIENT_GAMETEST_PROFILE"
           fi
           xvfb-run -a --server-args="-screen 0 1280x720x24" ./gradlew --no-daemon "${GRADLE_TASK}"
-
-      - name: record client GameTests
-        timeout-minutes: ${{ inputs.timeout_minutes }}
-        if: steps.client-test-support.outputs.present == 'true' && inputs.record_client_gametests
-        env:
-          ALSOFT_DRIVERS: 'null'
-          LIBGL_ALWAYS_SOFTWARE: '1'
-          # See "run client GameTests".
-          SDL_VIDEO_FORCE_EGL: '1'
-          GTR_RECORDING_NAME: ${{ inputs.recording_profile || 'client-gametest' }}
-          GTR_RECORDING_PROFILE: ${{ inputs.recording_profile }}
-          GTR_RECORDING_TRACE: ${{ inputs.recording_trace && 'true' || 'false' }}
-          GRADLE_TASK: ${{ steps.client-test-support.outputs.record_task }}
-        run: ./gradlew --no-daemon "${GRADLE_TASK}"
-
-      - name: store client GameTest recordings
-        if: always() && steps.client-test-support.outputs.present == 'true' && inputs.record_client_gametests
-        uses: actions/upload-artifact@v7
-        with:
-          retention-days: 3
-          name: client-gametest-recordings
-          path: build/recordings/
 
       - name: store client GameTest reports
         if: failure() && steps.client-test-support.outputs.present == 'true'

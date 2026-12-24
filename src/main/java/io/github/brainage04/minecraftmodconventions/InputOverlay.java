@@ -1,6 +1,7 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.platform.Window;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -9,6 +10,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
@@ -134,6 +136,9 @@ public final class InputOverlay {
         }
     }
 
+    private static Screen screenBefore;
+    private static double cursorBeforeX;
+    private static double cursorBeforeY;
     private static boolean causesChanges(Minecraft client, InputConstants.Key key) {
         return causesChanges(key, client.gui.screen() != null, client.gui.screen() instanceof ChatScreen,
                 enabled && !ClientGameTestRecordingHud.scenic(),
@@ -311,11 +316,40 @@ public final class InputOverlay {
     }
 
     public static void onScreenChanging(Minecraft client) {
-        STATE.cursorScreenChanging(client.mouseHandler.xpos(), client.mouseHandler.ypos());
+        screenBefore = client.gui.screen();
+        cursorBeforeX = client.mouseHandler.xpos();
+        cursorBeforeY = client.mouseHandler.ypos();
+        STATE.cursorScreenChanging(cursorBeforeX, cursorBeforeY);
     }
 
     public static void onScreenChanged(Minecraft client) {
-        STATE.cursorScreenChanged(client.gui.screen(), client.mouseHandler.xpos(), client.mouseHandler.ypos());
+        boolean filmed = ClientGameTestRecordingSession.isEnabled() && hasFreeCursor(client);
+        Screen screen = client.gui.screen();
+        boolean chat = screen instanceof ChatScreen;
+        if (filmed && screenBefore == null) {
+            Window window = client.getWindow();
+            putCursor(client, window.getScreenWidth() / 2.0D, window.getScreenHeight() / 2.0D);
+        } else if (filmed && !(chat && screen == screenBefore)) {
+            putCursor(client, cursorBeforeX, cursorBeforeY);
+        }
+        screenBefore = null;
+        STATE.cursorScreenChanged(screen, client.mouseHandler.xpos(), client.mouseHandler.ypos());
+        // The chat is for typing, and gets its cursor when a glide starts.
+        if (filmed && !chat) {
+            STATE.showCursor();
+        }
+    }
+
+    static boolean showCursor() {
+        return ClientGameTestRecordingSession.isEnabled() && STATE.showCursor();
+    }
+
+    /**
+     * A screen that opens takes the cursor from the system's pointer (MouseHandler.resyncMousePosition in 26.3), and the
+     * game centres it before only if it had grabbed the mouse (MouseHandler.java:414-421). A film moves no such pointer.
+     */
+    private static void putCursor(Minecraft client, double x, double y) {
+        client.mouseHandler.onMove(client.getWindow().handle(), x, y, 0.0D, 0.0D);
     }
 
     private static boolean cursorPointing(Minecraft client) {

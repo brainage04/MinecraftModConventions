@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cuts a client GameTest recording down to its filmed stages.
 
-usage: trim_stages.py LOG VIDEO.mp4 OUT.mp4 META.json
+usage: trim_stages.py LOG VIDEO.mp4 OUT.mp4 META.json [--flipbook DIR]
 
 The test logs `STAGE_START <epoch ms> <id>` and `STAGE_END <epoch ms> <id>` around everything that is meant to be on
 screen; the join, the dimension change, chunk loading and the off-camera rehearsal sit between the markers and are cut.
@@ -15,28 +15,34 @@ Which caption is in which frame comes from two files the recorder writes: the ev
 record (the metadata's `frameCaptions`, else `<metadata name>.captions.bin` beside it), which holds the id of the
 caption drawn into each frame of the video. A file that is missing or malformed, a record that does not match the
 video, or a log that does not cover a stage stops the trim before it cuts anything.
+
+The recording is decoded once and the film compressed once, both on the graphics card, and the film checks read the
+finished film once. `--flipbook DIR` also runs `flipbook.py --no-sheets` on the recording, from the same decode. A host
+without an NVIDIA card gets an error.
 """
+import argparse
 import bisect
+import contextlib
+import itertools
 import json
 import re
 import statistics
 import struct
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 
 import film_checks
+import flipbook
 from film_clock import CLOCK_MARGIN, clock_picture, clock_scale, clock_text, video_height_and_rate
 
 MILLIS_PER_SECOND = 1000.0
 TRAIL = 0.12
-# A clip is asked to start this fraction of a frame interval before its first frame and to end this far after its last.
-# ffmpeg keeps a frame whose time is at or after `-ss` and less than `-to - -ss` after the first kept frame's time.
-# Half a frame leaves a tie: probing 30 fps parts cut at `pts - 0.5 / fps` and `pts + 0.5 / fps` gave one frame too
-# many for some first frames and not for others. A quarter frame left every probed part (30 and 60 fps, first frames
-# 0 to 140) at exactly the planned frames.
+# A window begins this fraction of a frame interval before its first frame, so a stage that starts that close after the
+# end of the one before is one clip with it.
 CUT_MARGIN_FRAMES = 0.25
 # The cut may be shorter than its windows by this much (a frame at 30 fps, and the rounding of the encoder's last
 # packet) before the cut counts as having lost the end of a stage.
@@ -304,17 +310,15 @@ def nearest_frame(times: list, seconds: float) -> int:
     return above if times[above] - seconds < seconds - times[above - 1] else above - 1
 
 
-def endpoint_failures(clip: list, part_times: list, source_times: list, pushes: list, record: tuple,
-                      frame_ms: list) -> list:
-    """R5 on one part of the cut. `cut_clip` keeps the source's timestamps in the part (`-copyts`), so the part's first
-    and last time name the source frames it starts and ends on, whatever the pictures look like. A part that starts or
-    ends on another frame than planned fails even when it holds the right number of frames, and the frames it really
-    starts and ends on must show the captions the plan requires of them."""
+def endpoint_failures(clip: list, held: list, pushes: list, record: tuple, frame_ms: list) -> list:
+    """R5 on one clip of the cut, which holds the source frames `held`. ffmpeg names the source time of every picture it
+    compresses, whatever the pictures look like. A clip that starts or ends on another frame than planned fails even
+    when it holds the right number of frames, and the frames it really starts and ends on must show the captions the
+    plan requires of them."""
     _, _, name, first, last, (start_ms, expected), (end_stage, end_ms, live) = clip
-    if not part_times:
+    if not held:
         return [f"R5 FAIL stage {name}: the cut part holds no frames"]
-    opened = nearest_frame(source_times, part_times[0])
-    closed = nearest_frame(source_times, part_times[-1])
+    opened, closed = held[0], held[-1]
     failures = []
 
     def show(frame: int) -> str:
@@ -347,13 +351,6 @@ def cut_frame_failures(clips: list, stages: list) -> list:
     return failures
 
 
-def frame_count(video):
-    return int(subprocess.run([
-        "ffprobe", "-v", "error", "-threads", "0", "-count_frames", "-select_streams", "v:0",
-        "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(video),
-    ], check=True, capture_output=True, text=True).stdout.strip())
-
-
 def video_end_seconds(video) -> float:
     """The end of the video stream: the largest `pts_time + duration_time` over its packets, so audio that runs past
     the last picture does not count. A packet with no duration lasts one frame interval, the median gap between the
@@ -380,10 +377,12 @@ def frame_times(video) -> list:
     return sorted(float(p.strip(",")) for p in probe.stdout.split() if p.strip(",") not in ("", "N/A"))
 
 
-VIDEO_CODEC_ARGS = ("-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p")
-# A part is read once more for the join, so it is lossless and the film is compressed once.
-PART_CODEC_ARGS = ("-c:v", "libx264", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv420p")
-PARALLEL_CUTS = 4
+# ffmpeg writes the source time of every picture of the film to this file.
+KEPT_TIMES = "kept.txt"
+READ_FRAMES = "read.txt"
+# An output that writes one line to READ_FRAMES for every picture decoded from the source, and no video.
+COUNT_READ = ("-map", "0:v", "-fps_mode", "passthrough", "-stats_enc_pre:v", READ_FRAMES, "-stats_enc_pre_fmt:v", "{ptsi}",
+              "-c:v", "wrapped_avframe", "-f", "null", "-")
 AUDIO_CODEC_ARGS = ("-c:a", "aac", "-b:a", "128k")
 # Seek this far outside each clip's video window when reading source audio so the AAC decoder has warm-up packets
 # before `atrim` starts and still covers the full final video frame.
@@ -448,50 +447,55 @@ def audio_overlaps(spans: list, start_s: float, end_s: float, min_overlap_s: flo
     return False
 
 
-def cut_clip(video, begin, finish, part):
-    subprocess.run([
-        "ffmpeg", "-v", "error", "-y",
-        "-copyts", "-ss", f"{begin:.3f}", "-to", f"{finish:.3f}", "-i", str(video),
-        "-an", *PART_CODEC_ARGS, str(part),
-    ], check=True)
+def selection(clips: list) -> str:
+    """The `select` expression that keeps the source frames of the clips."""
+    return "+".join(f"between(n,{first},{last})" for _, _, _, first, last, *_ in clips)
 
 
-def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Path, frames: int) -> None:
-    """Joins cut video parts with the concat filter and source audio aligned to each part's video window.
+def cut_film(source_video: Path, clips: list, pts: list, out_path: Path, review: flipbook.Take | None) -> tuple:
+    """Writes the clips as one film, from one decode of the source. Returns the source time of every picture in it, and
+    with a `review` what `flipbook.measure` measured on the source.
 
-    Video parts keep source timestamps (`-copyts`) so `endpoint_failures` can match frames to the source; here
-    `setpts=PTS-STARTPTS` resets each part's video to start at 0. Audio is read from `source_video` across the full
-    `[v_start, v_end]` video window rather than the truncated part audio, shifted against `v_start` so late-starting
-    audio keeps its leading silence via `aresample=first_pts=0`, and padded at the tail with `apad` only where source
-    audio ends before `v_end`. Parts whose window does not overlap source audio use `anullsrc` so `atrim` never runs on
-    zero frames.
+    Audio is read from `source_video` from the first picture of each clip on, for exactly as long as the clip's pictures
+    last in the film, shifted against `v_start` so late-starting audio keeps its leading silence via
+    `aresample=first_pts=0`, and padded at the tail with `apad` only where source audio ends before `v_end`. Clips whose
+    window does not overlap source audio use `anullsrc` so `atrim` never runs on zero frames.
 
-    The stopwatch goes on here, because only the joined video knows its own time: one picture for each of its `frames`.
+    The stopwatch goes on here too: one picture for each picture of the film.
     """
     audio_info = audio_stream_info(source_video)
     with_audio = audio_info is not None
     if with_audio:
-        rate, layout = audio_info
-        audio_spans = audio_frame_spans(source_video, int(rate))
-        min_overlap_s = MIN_AUDIO_OVERLAP_SAMPLES / int(rate)
+        sample_rate, layout = audio_info
+        audio_spans = audio_frame_spans(source_video, int(sample_rate))
+        min_overlap_s = MIN_AUDIO_OVERLAP_SAMPLES / int(sample_rate)
     else:
         audio_spans = []
         min_overlap_s = 0.0
 
-    command = ["ffmpeg", "-v", "error", "-y"]
-    if with_audio:
-        command.append("-copyts")
-    for part in parts:
-        command += ["-i", str(part)]
+    card = flipbook.CARD
+    source = str(source_video.resolve())
+    video_height, rate = video_height_and_rate(source_video)
+    scale = clock_scale(video_height)
+    width, height, _ = clock_picture(clock_text(Fraction(0)), scale)
+    frames = sum(max(0, last - first + 1) for _, _, _, first, last, *_ in clips)
+    command = ["ffmpeg", "-v", "error", "-y", "-copyts", *card.decode, "-i", source,
+               "-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width}x{height}", "-framerate", str(rate), "-i", "-"]
 
-    filters = []
-    concat_inputs = []
-    next_input = len(parts)
-    for index, (v_start, v_end) in enumerate(part_windows):
-        v_start_s = float(f"{v_start:.6f}")
-        v_end_s = float(f"{v_end:.6f}")
-        v_dur = max(0.0, v_end_s - v_start_s)
-        filters.append(f"[{index}:v]setpts=PTS-STARTPTS[v{index}]")
+    # The card pads a picture of 1080 rows to 1088, and a filter that copies one for drawing on it hands on all 1088
+    # (ffmpeg 8.1). `format=yuv420p` makes a new picture of the right size on the processor, which `overlay_cuda` has no
+    # way to do on the card.
+    filters = [
+        f"[0:v]select='{selection(clips)}',settb={1 / rate},setpts=N,{card.fetch},format=yuv420p[kept]",
+        f"[1:v]settb={1 / rate},setpts=N[clock]",
+        f"[kept][clock]overlay=(W-w)/2:{CLOCK_MARGIN * scale}:eof_action=repeat[v]",
+    ]
+    sounds = []
+    next_input = 2
+    for index, (_, _, _, first, last, *_) in enumerate(clips):
+        v_dur = float(max(0, last - first + 1) / rate)
+        v_start_s = pts[first] if v_dur else 0.0
+        v_end_s = v_start_s + v_dur
         if with_audio:
             if audio_overlaps(audio_spans, v_start_s, v_end_s, min_overlap_s):
                 seek_start = max(0.0, v_start_s - AUDIO_SEEK_MARGIN_S)
@@ -499,7 +503,7 @@ def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Pa
                 command += ["-vn"]
                 if seek_start > 0.0:
                     command += ["-ss", f"{seek_start:.6f}"]
-                command += ["-to", f"{seek_end:.6f}", "-i", str(source_video)]
+                command += ["-to", f"{seek_end:.6f}", "-i", source]
                 filters.append(
                     f"[{next_input}:a]atrim=start={v_start_s:.6f}:end={v_end_s:.6f},"
                     f"asetpts=PTS-{v_start_s:.6f}/TB,aresample=first_pts=0,"
@@ -507,41 +511,90 @@ def join_clips(source_video: Path, parts: list, part_windows: list, out_path: Pa
                 )
                 next_input += 1
             else:
-                filters.append(f"anullsrc=r={rate}:cl={layout},atrim=duration={v_dur:.6f}[a{index}]")
-            concat_inputs.append(f"[v{index}][a{index}]")
-        else:
-            concat_inputs.append(f"[v{index}]")
+                filters.append(f"anullsrc=r={sample_rate}:cl={layout},atrim=duration={v_dur:.6f}[a{index}]")
+            sounds.append(f"[a{index}]")
 
-    video_height, rate = video_height_and_rate(source_video)
-    scale = clock_scale(video_height)
-    width, height, _ = clock_picture(clock_text(Fraction(0)), scale)
-    margin = CLOCK_MARGIN * scale
-    command += ["-f", "rawvideo", "-pix_fmt", "rgba", "-s", f"{width}x{height}", "-r", str(rate), "-i", "-"]
-    clock = f"[joined][{next_input}:v]overlay=(W-w)/2:{margin}:eof_action=repeat[v]"
+    outputs = ["-map", "[v]", "-fps_mode", "passthrough", "-enc_time_base:v", str(1 / rate), *card.encode,
+               "-stats_enc_pre:v", KEPT_TIMES, "-stats_enc_pre_fmt:v", "{ptsi} {tbi}"]
     if with_audio:
-        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=1[joined][a]")
-        command += ["-filter_complex", ";".join([*filters, clock]), "-map", "[v]", "-map", "[a]",
-                    *VIDEO_CODEC_ARGS, *AUDIO_CODEC_ARGS, str(out_path)]
-    else:
-        filters.append(f"{''.join(concat_inputs)}concat=n={len(parts)}:v=1:a=0[joined]")
-        command += ["-filter_complex", ";".join([*filters, clock]), "-map", "[v]", *VIDEO_CODEC_ARGS, str(out_path)]
-    with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
-        for frame in range(frames):
-            encoder.stdin.write(clock_picture(clock_text(frame / rate), scale)[2])
-        encoder.stdin.close()
-        if encoder.wait() != 0:
-            raise SystemExit(f"ffmpeg could not join the clips: exit {encoder.returncode}")
+        filters.append(f"{''.join(sounds)}concat=n={len(sounds)}:v=0:a=1[a]")
+        outputs += ["-map", "[a]", *AUDIO_CODEC_ARGS]
+    outputs += [str(out_path.resolve()), *COUNT_READ]
+    graphs = ["-filter_complex", ";".join(filters)]
+    if review:
+        # A graph of its own, which ffmpeg runs beside the other one on the same decoded pictures.
+        graph, measured = flipbook.measuring(review.layout, review.width, review.height)
+        graphs += ["-filter_complex", graph]
+        outputs += measured
+
+    def write_clocks(pipe) -> None:
+        # An ffmpeg that stops early, as on a host without a card, is reported by its exit status.
+        with contextlib.suppress(BrokenPipeError), pipe:
+            for frame in range(frames):
+                pipe.write(clock_picture(clock_text(frame / rate), scale)[2])
+
+    command += [*graphs, *outputs]
+    with tempfile.TemporaryDirectory() as directory:
+        if review:
+            results = flipbook.measure(review, command, directory, write_clocks)
+        else:
+            results = None
+            with subprocess.Popen(command, stdin=subprocess.PIPE, cwd=directory) as encoder:
+                write_clocks(encoder.stdin)
+            if encoder.returncode != 0:
+                raise SystemExit(f"ffmpeg could not cut {source_video}: exit {encoder.returncode}")
+        require_every_frame(source_video, Path(directory), pts)
+        return kept_times(Path(directory) / KEPT_TIMES), results
+
+
+def require_every_frame(video: Path, directory: Path, pts: list) -> None:
+    """The caption record and the plan count packets, so a packet that decodes to no picture would shift both."""
+    read = len((directory / READ_FRAMES).read_text().splitlines())
+    if read != len(pts):
+        raise SystemExit(f"R5 not evaluated: {video} has {read} frames but ffprobe lists {len(pts)} packets")
+
+
+def check_every_frame(video: Path, pts: list) -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        subprocess.run(["ffmpeg", "-v", "error", "-nostdin", *flipbook.CARD.decode, "-i", str(video.resolve()),
+                        *COUNT_READ], check=True, cwd=directory)
+        require_every_frame(video, Path(directory), pts)
+
+
+def kept_times(path: Path) -> list:
+    """The times in seconds in a file that ffmpeg wrote as `{ptsi} {tbi}`, one picture on each line."""
+    times = []
+    for line in path.read_text().splitlines():
+        ticks, base = line.split()
+        times.append(float(int(ticks) * Fraction(base)))
+    return times
+
+
+def clips_of(shown: list, clips: list) -> list:
+    """The source frames `shown` in the film, as one list for each clip. A frame outside the plan counts to the clip it is
+    nearest to."""
+    held = [[] for _ in clips]
+    borders = [(before[4] + after[3]) / 2 for before, after in zip(clips, clips[1:])]
+    for frame in shown:
+        held[bisect.bisect_left(borders, frame)].append(frame)
+    return held
 
 
 def main(argv) -> int:
-    log_path = Path(argv[1])
-    video_path = Path(argv[2])
-    out_path = Path(argv[3])
-    meta_path = Path(argv[4])
+    parser = argparse.ArgumentParser(description="Cuts a client GameTest recording down to its filmed stages.")
+    for name in ("log", "video", "out", "meta"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--flipbook", type=Path, metavar="DIR",
+                        help="also check the whole recording as flipbook.py --no-sheets does, and write its numbers to DIR")
+    args = parser.parse_args(argv[1:])
+    log_path, video_path, out_path, meta_path = args.log, args.video, args.out, args.meta
     meta = json.loads(meta_path.read_text())
+    if software := film_checks.card_failures(meta):
+        raise SystemExit("\n".join(software))
     video_start_ms = float(meta["boundaries"]["selectedStartEpochSeconds"]) * MILLIS_PER_SECOND
     spans = stage_spans(log_path.read_text(errors="replace"))
-    events = read_event_log(events_path_for(meta, meta_path))
+    events_path = events_path_for(meta, meta_path)
+    events = read_event_log(events_path)
     check_coverage(events, spans)
     pushes = caption_pushes(events)
     pts = frame_times(video_path)
@@ -549,61 +602,48 @@ def main(argv) -> int:
     check_record_ids(record, pushes)
     frame_ms = [video_start_ms + p * MILLIS_PER_SECOND for p in pts]
     interval = frame_interval(pts)
-    margin = CUT_MARGIN_FRAMES * interval
     lives = [live_caption(events, start_ms, stage) for start_ms, _, stage in spans]
     windows, failures = windows_from(spans, lives, pushes, record, frame_ms, video_start_ms)
     merged = merge(windows)
 
-    parts = [out_path.with_name(f"{out_path.stem}-part{index}.mp4") for index in range(len(merged))]
-    part_windows = []
-    with ThreadPoolExecutor(PARALLEL_CUTS) as cutters:
-        decoded = cutters.submit(frame_count, video_path)
-        cuts = []
-        for index, (clip, part) in enumerate(zip(merged, parts)):
-            begin, finish, stage, _, last = clip[:5]
-            end = pts[last] + margin if 0 <= last < len(pts) else finish
-            print(f"clip {index}: {begin:.2f}s - {end:.2f}s ({end - begin:.2f}s) {stage}")
-            cuts.append(cutters.submit(cut_clip, video_path, begin, end, part))
-        for cut in cuts:
-            cut.result()
-        counts = list(cutters.map(frame_count, parts))
-    if len(pts) != decoded.result():
-        raise SystemExit(f"R5 not evaluated: {video_path} has {decoded.result()} frames but ffprobe lists {len(pts)} "
-                         "packets")
-    for clip, part in zip(merged, parts):
-        part_times = frame_times(part)
-        part_end = video_end_seconds(part)
-        if part_times and part_end <= part_times[-1]:
-            part_end = part_times[-1] + interval
-        part_windows.append((part_times[0], part_end) if part_times else (0.0, 0.0))
-        failures += endpoint_failures(clip, part_times, pts, pushes, record, frame_ms)
+    for index, (begin, _, stage, first, last, *_) in enumerate(merged):
+        end = pts[last] + interval if first <= last else begin
+        print(f"clip {index}: {begin:.2f}s - {end:.2f}s ({end - begin:.2f}s) {stage}")
+    review = flipbook.read_take(video_path, events_path, meta_path, args.flipbook, sheet_stages=set()) if args.flipbook else None
 
-    # The join reads the source's audio, so it cannot write over the source itself (OUT.mp4 may be VIDEO.mp4).
+    # The cut reads the source, so it cannot write over the source itself (OUT.mp4 may be VIDEO.mp4).
     joining = out_path.with_name(f"{out_path.stem}-joining{out_path.suffix}")
-    join_clips(video_path, parts, part_windows, joining, sum(counts))
+    kept, measured = cut_film(video_path, merged, pts, joining, review)
+    held = clips_of([nearest_frame(pts, seconds) for seconds in kept], merged)
     stages = []
-    frame = 0
-    for held, (part_start, _), (_, _, stage, *_) in zip(counts, part_windows, merged):
+    ends = list(itertools.accumulate(map(len, held), initial=0))
+    for clip, frames, first, end in zip(merged, held, ends, ends[1:]):
+        failures += endpoint_failures(clip, frames, pushes, record, frame_ms)
         stages.append({
-            "stage": stage,
-            "startFrame": frame,
-            "endFrameExclusive": frame + held,
-            "sourceStartMillis": video_start_ms + part_start * MILLIS_PER_SECOND,
+            "stage": clip[2],
+            "startFrame": first,
+            "endFrameExclusive": end,
+            "sourceStartMillis": video_start_ms + (pts[frames[0]] if frames else 0.0) * MILLIS_PER_SECOND,
         })
-        frame += held
-    joined = frame_count(joining)
-    if joined != frame:
-        raise SystemExit(f"the joined video has {joined} frames but its clips add up to {frame}; stage frames would be wrong")
     source_end = video_end_seconds(video_path)
+    with ThreadPoolExecutor(1) as reviewer:
+        reviewed = reviewer.submit(flipbook.report, review, *measured) if review else None
+        pictures = film_checks.read_pictures(joining)
+        if len(pictures.clocks) != len(kept):
+            raise SystemExit(f"the film has {len(pictures.clocks)} frames but its clips add up to {len(kept)}; stage "
+                             "frames would be wrong")
+        if reviewed:
+            images, index, review_failures = reviewed.result()
+            print(f"flipbook: {len(images)} images, index {index}")
+            failures += review_failures
     joining.replace(out_path)
     out_path.with_suffix(".stages.json").write_text(json.dumps(stages, indent=2) + "\n")
-    for part in parts:
-        part.unlink()
     print("wrote", out_path)
+    rate = video_height_and_rate(out_path)[1]
     failures += cut_failures(windows, source_end, video_end_seconds(out_path))
     failures += cut_frame_failures(merged, stages)
-    failures += film_checks.film_failures(out_path, events, stages)
-    if note := film_checks.server_note(events, stages, film_checks.video_height_and_rate(out_path)[1]):
+    failures += film_checks.film_failures(pictures, rate, events, stages)
+    if note := film_checks.server_note(events, stages, rate):
         print(note)
     for failure in failures:
         print(failure)

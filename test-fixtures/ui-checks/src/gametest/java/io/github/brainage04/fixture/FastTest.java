@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.SharedConstants;
+import net.minecraft.util.Util;
 import net.minecraft.world.level.ChunkPos;
 
 /** At 100 ticks per second: the same ticks in less time, and normal speed while chunks load. At 20: real time. */
@@ -47,9 +48,10 @@ public final class FastTest implements FabricClientGameTest {
     }
 
     private static void holdsInRealTime(ClientGameTestContext context) {
-        long start = System.nanoTime();
+        // The clock that holdFor reads: another one can round to a millisecond less.
+        long start = Util.getMillis();
         ClientGameTestWaits.holdFor(context, HOLD_MILLIS);
-        long millis = (System.nanoTime() - start) / NANOS_PER_MILLI;
+        long millis = Util.getMillis() - start;
         System.out.println("FAST_TEST held " + HOLD_MILLIS + " ms in " + millis + " ms at normal speed");
         check(!ClientGameTestSpeed.isFast(), "the test ran fast at 20 ticks per second");
         check(millis >= HOLD_MILLIS, "a hold of " + HOLD_MILLIS + " ms took " + millis + " ms at 20 ticks per second");

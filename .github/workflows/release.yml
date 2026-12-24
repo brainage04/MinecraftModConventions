@@ -31,6 +31,7 @@ jobs:
     uses: ./.github/workflows/reusable-release-prepare.yml
     with:
       resolve_release_notes_with_gradle: false
+      install_ffmpeg: true
     secrets:
       release_token: ${{ secrets.GITHUB_TOKEN }}
 

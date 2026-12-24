@@ -80,7 +80,8 @@ class EffectiveFrameRateTest {
     @Test
     void mpdecimateDistinguishesTrue30FpsFromDuplicated5FpsCrawl(@TempDir Path dir)
             throws IOException, InterruptedException {
-        assumeTrue(toolAvailable("ffmpeg") && toolAvailable("ffprobe"), "ffmpeg/ffprobe not installed");
+        assumeTrue(succeeds("ffprobe", "-version") && succeeds("ffmpeg", "-v", "error", "-init_hw_device", "cuda",
+                "-f", "lavfi", "-i", "nullsrc", "-frames:v", "1", "-f", "null", "-"), "ffmpeg finds no NVIDIA card");
         Path smoothVideo = dir.resolve("smooth.mp4");
         Path crawlVideo = dir.resolve("crawl.mp4");
 
@@ -112,9 +113,9 @@ class EffectiveFrameRateTest {
                 crawl, EffectiveFrameRate.DEFAULT_SHOWCASE_MIN_UNIQUE_FPS, null));
     }
 
-    private static boolean toolAvailable(String tool) {
+    private static boolean succeeds(String... command) {
         try {
-            Process process = new ProcessBuilder(tool, "-version").redirectErrorStream(true).start();
+            Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
             process.getInputStream().readAllBytes();
             return process.waitFor() == 0;
         } catch (IOException | InterruptedException exception) {
