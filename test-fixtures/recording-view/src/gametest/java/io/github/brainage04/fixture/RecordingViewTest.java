@@ -231,6 +231,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
                 checkCaptionBelowEffectIcons(context, server);
             });
             ClientGameTestStages.hold(() -> checkKeyboardOnAnyBackground(context, server));
+            checkHiddenChange(context, server);
         }
         check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
         checkClickCounter(context);
@@ -329,6 +330,23 @@ public final class RecordingViewTest implements FabricClientGameTest {
             }
         }
         return new int[] {first, count};
+    }
+
+    /** A key right before it does not excuse a change that the script makes through Fabric's own task queue. */
+    private static void checkHiddenChange(ClientGameTestContext context, TestDedicatedServerContext server) {
+        ClientGameTestRecorder.showStep(context, "hidden-change", "A hidden change", "");
+        context.getInput().pressKey(InputConstants.KEY_F9);
+        server.runCommand("gamerule keep_inventory true");
+        context.waitTicks(CURSOR_TICKS);
+        String failure = "";
+        try {
+            ClientGameTestRecorder.showStep(context, "after-hidden-change", "The next scene", "");
+        } catch (AssertionError expected) {
+            failure = expected.getMessage();
+        }
+        System.out.println("VIEW hidden change: " + failure);
+        check(failure.contains("R20") && failure.contains("keep_inventory") && failure.contains("by the script itself"),
+                "a gamerule that the script sets fails R20 right after a key");
     }
 
     private static void checkCursorWithoutKeyCaps(ClientGameTestContext context, boolean recording) {

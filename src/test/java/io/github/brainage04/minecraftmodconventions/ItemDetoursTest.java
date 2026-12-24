@@ -67,6 +67,15 @@ class ItemDetoursTest {
     }
 
     @Test
+    void everyPlaceThatAStackIsSplitIntoCounts() {
+        pick(BAG, 0, "leather", 64);
+        assertNull(put(BAG, 1, "leather", 1, true));
+        assertNull(put(BAG, 2, "leather", 1, true));
+        assertNull(put(BAG, 0, "leather", 62, false));
+        assertTrue(pick(BAG, 2, "leather", 1).startsWith("leather is laid down"));
+    }
+
+    @Test
     void aStackPickedUpForNothingFailsAndOneMovedToAnotherSlotPasses() {
         pick(BAG, 0, "leather", 64);
         assertTrue(put(BAG, 0, "leather", 64, false).startsWith("leather is picked up and put back"));

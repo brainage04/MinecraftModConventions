@@ -76,21 +76,21 @@ class InputOverlayLayoutTest {
 
     @Test
     void everyLegendAndItsShadowKeepAwayFromEachEdgeOfTheKeyEvenInAWideFont() {
-        ToIntFunction<String> wideFont = label -> 3 * GameFont.WIDTH.applyAsInt(label) / 2;
-        for (ToIntFunction<String> font : List.of(GameFont.WIDTH, wideFont)) {
+        for (int widening : new int[] {2, 3, 6}) {
+            ToIntFunction<String> font = label -> widening * GameFont.WIDTH.applyAsInt(label) / 2;
             for (List<FilmKeyboard.Key> keys : panels()) {
                 for (FilmKeyboard.Key key : keys) {
                     String label = key.name().equals(FilmKeyboard.CPS) ? InputOverlay.cpsLabel(99, 99) : key.label();
                     if (label.isEmpty()) {
                         continue;
                     }
-                    int pixel = KeyArt.pixel(label, key.width(), font);
-                    int right = key.width() - KeyArt.inset(label, key.width(), font) - pixel * KeyArt.columns(label, font);
-                    int above = (key.height() - pixel * KeyArt.rows(label)) / 2;
-                    assertTrue(KeyArt.inset(label, key.width(), font) >= pixel, label + " starts outside its key");
-                    assertTrue(right >= pixel, label + " leaves " + right + " pixels at the right");
-                    assertTrue(above >= pixel, label + " leaves " + above + " pixels above and below");
-                    assertTrue(font == wideFont || pixel == KeyArt.PIXEL, label + " is drawn small");
+                    float pixel = KeyArt.pixel(label, key.width(), font);
+                    float right = key.width() - KeyArt.inset(label, key.width(), font) - pixel * KeyArt.columns(label, font);
+                    float above = (key.height() - pixel * KeyArt.rows(label)) / 2.0F;
+                    assertTrue(KeyArt.inset(label, key.width(), font) >= KeyArt.PIXEL, label + " starts outside its key");
+                    assertTrue(right >= KeyArt.PIXEL - 0.01F, label + " leaves " + right + " pixels at the right");
+                    assertTrue(above >= KeyArt.PIXEL, label + " leaves " + above + " pixels above and below");
+                    assertTrue(widening > 2 || pixel == KeyArt.PIXEL, label + " is drawn small");
                 }
             }
         }

@@ -54,7 +54,7 @@ final class KeyArt {
                     top + Math.round((height - rows.length * PIXEL) / 2.0F), colour, shadow);
             return;
         }
-        int pixel = pixel(label, width, font::width);
+        float pixel = pixel(label, width, font::width);
         graphics.pose().pushMatrix();
         graphics.pose().translate(x, top + Math.round((height - CAPITAL_ROWS * pixel) / 2.0F));
         graphics.pose().scale(pixel, pixel);
@@ -67,9 +67,9 @@ final class KeyArt {
         return Math.round((keyWidth - pixel(label, keyWidth, fontWidth) * columns(label, fontWidth)) / 2.0F);
     }
 
-    /** The size of a legend's pixel. A resource pack's wider font is drawn smaller where it would touch the key's edge. */
-    static int pixel(String label, int keyWidth, ToIntFunction<String> fontWidth) {
-        return PIXEL * (columns(label, fontWidth) + 2) <= keyWidth ? PIXEL : 1;
+    /** The size of a legend's pixel. A resource pack's wider font shrinks to stay {@link #PIXEL} from each edge of the key. */
+    static float pixel(String label, int keyWidth, ToIntFunction<String> fontWidth) {
+        return Math.min(PIXEL, (keyWidth - 2.0F * PIXEL) / Math.max(1, columns(label, fontWidth)));
     }
 
     /** The size of a legend's ink in its own pixels. */

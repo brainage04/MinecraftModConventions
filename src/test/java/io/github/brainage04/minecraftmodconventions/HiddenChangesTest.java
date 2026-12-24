@@ -132,6 +132,15 @@ class HiddenChangesTest {
         HiddenChanges.commandReplied(PLAYER, "Set the time to 6000");
         HiddenChanges.commandEnded();
         failsNaming("Set the time to 6000");
+
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        HiddenChanges.visibleInput();
+        asScriptTask(() -> {
+            HiddenChanges.commandStarted(PLAYER, "time set noon");
+            HiddenChanges.commandReplied(PLAYER, "Set the time to 6000");
+            HiddenChanges.commandEnded();
+        });
+        failsNaming("Set the time to 6000");
     }
 
     @Test

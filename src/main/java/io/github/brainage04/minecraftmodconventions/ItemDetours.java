@@ -74,7 +74,7 @@ final class ItemDetours {
             if (own && !used && origin.sameSlot(slot) && fault == null) {
                 fault = fault(slot, "is picked up and put back without being used");
             }
-            if (!own || !used && !origin.sameSlot(slot)) {
+            if (!own || !origin.sameSlot(slot)) {
                 lay(change);
             }
             used = true;

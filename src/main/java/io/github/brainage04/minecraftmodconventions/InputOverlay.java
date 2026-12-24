@@ -115,7 +115,7 @@ public final class InputOverlay {
         } else {
             STATE.keyDown(key.getName(), now);
         }
-        if (action == InputConstants.PRESS && isShown() && !FilmKeyboard.has(key.getName())) {
+        if (action == InputConstants.PRESS && enabled && !ClientGameTestRecordingHud.scenic() && !FilmKeyboard.has(key.getName())) {
             HiddenChanges.unseenKey(key.getName());
         }
         Minecraft client = Minecraft.getInstance();
@@ -126,12 +126,14 @@ public final class InputOverlay {
 
     /** A key of the game itself changes no setting outside a screen, so R20 does not take one as a cause. */
     private static boolean causesChanges(Minecraft client, InputConstants.Key key) {
-        if (client.gui.screen() != null && (key.getType() == InputConstants.Type.MOUSE
-                || client.gui.screen() instanceof ChatScreen && key.getValue() == InputConstants.KEY_RETURN)) {
+        if (client.gui.screen() != null && key.getType() == InputConstants.Type.MOUSE) {
             return true;
         }
+        if (client.gui.screen() instanceof ChatScreen) {
+            return key.getValue() == InputConstants.KEY_RETURN;
+        }
         return enabled && !ClientGameTestRecordingHud.scenic() && FilmKeyboard.has(key.getName())
-                && gameMappings(client.options).noneMatch(mapping -> mapping.saveString().equals(key.getName()));
+                && (client.gui.screen() != null || gameMappings(client.options).noneMatch(mapping -> mapping.saveString().equals(key.getName())));
     }
 
     private static Stream<KeyMapping> gameMappings(Options options) {

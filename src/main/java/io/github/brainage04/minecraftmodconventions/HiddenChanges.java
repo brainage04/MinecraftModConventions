@@ -37,7 +37,7 @@ public final class HiddenChanges {
     static final int CAUSE_TICKS = 20;
     private static final int NEVER = -CAUSE_TICKS - 1;
 
-    // Every task that a script hands to the client or the server runs inside this method.
+    // TestServerContext.runOnServer and ClientGameTestContext.runOnClient run their task in it (fabric-client-gametest-api-v1 5.1.0).
     private static final String SCRIPT_TASK_CLASS = "net.fabricmc.fabric.impl.client.gametest.threading.ThreadingImpl";
     private static final String SCRIPT_TASK_METHOD = "runTaskOnThisThread";
     private static final StackWalker STACK = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
@@ -152,7 +152,7 @@ public final class HiddenChanges {
 
     static void commandStarted(@Nullable UUID sender, String command) {
         commandSender = sender;
-        commandHidden = sender == null || RuntimeChecks.isFilmingPlayer(sender) && UNTYPED_COMMANDS.remove(command);
+        commandHidden = isScripted() || sender == null || RuntimeChecks.isFilmingPlayer(sender) && UNTYPED_COMMANDS.remove(command);
     }
 
     /** Server thread. */
