@@ -453,31 +453,34 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             Thread.currentThread().interrupt();
             throw new GradleException("Interrupted while recording client GameTest.", exception);
         } finally {
-            if (ffmpegProcess != null) {
-                if (!recordingStopObserved && !ffmpegProcess.isAlive()) {
-                    ffmpegExitedBeforeShutdown = true;
+            try {
+                if (ffmpegProcess != null) {
+                    if (!recordingStopObserved && !ffmpegProcess.isAlive()) {
+                        ffmpegExitedBeforeShutdown = true;
+                    }
+                    stopFfmpeg(ffmpegProcess, FAILED_TAKE_ENCODER_SECONDS);
+                    if (!ffmpegProcess.isAlive()) {
+                        ffmpegStatus = ffmpegProcess.exitValue();
+                    }
                 }
-                stopFfmpeg(ffmpegProcess, FAILED_TAKE_ENCODER_SECONDS);
-                if (!ffmpegProcess.isAlive()) {
-                    ffmpegStatus = ffmpegProcess.exitValue();
+                if (gradleProcess != null && gradleProcess.isAlive()) {
+                    List<ProcessHandle> children = gradleProcess.descendants().toList();
+                    children.forEach(ProcessHandle::destroy);
+                    gradleProcess.destroy();
+                    waitForProcess(gradleProcess, 5, TimeUnit.SECONDS);
+                    children.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
+                    if (gradleProcess.isAlive()) {
+                        gradleProcess.destroyForcibly();
+                        waitForProcess(gradleProcess, 2, TimeUnit.SECONDS);
+                    }
                 }
-            }
-            if (gradleProcess != null && gradleProcess.isAlive()) {
-                List<ProcessHandle> children = gradleProcess.descendants().toList();
-                children.forEach(ProcessHandle::destroy);
-                gradleProcess.destroy();
-                waitForProcess(gradleProcess, 5, TimeUnit.SECONDS);
-                children.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-                if (gradleProcess.isAlive()) {
-                    gradleProcess.destroyForcibly();
-                    waitForProcess(gradleProcess, 2, TimeUnit.SECONDS);
+                if (!audioSinkId.isBlank()) {
+                    runCommand(List.of("pactl", "unload-module", audioSinkId), Map.of(), true);
                 }
-            }
-            if (!audioSinkId.isBlank()) {
-                runCommand(List.of("pactl", "unload-module", audioSinkId), Map.of(), true);
-            }
-            if (display != null) {
-                display.lock().close();
+            } finally {
+                if (display != null) {
+                    display.lock().close();
+                }
             }
             deleteIfExists(startSignal.toPath());
             deleteIfExists(windowSignal.toPath());
@@ -1004,7 +1007,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         }
     }
 
-    /** Waits while another recording uses the display. */
     CardDisplay takeCardDisplay(String display) {
         ExclusiveDisplayLock lock = ExclusiveDisplayLock.tryAcquire(display);
         if (lock == null) {
