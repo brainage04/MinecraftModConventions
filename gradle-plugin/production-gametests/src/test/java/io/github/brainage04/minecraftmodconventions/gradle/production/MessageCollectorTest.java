@@ -44,8 +44,9 @@ class MessageCollectorTest {
                 package net.minecraft.commands;
                 import net.minecraft.network.chat.Component;
                 public class CommandSourceStack {
+                    private final CommandSource source;
+                    public CommandSourceStack(CommandSource source) { this.source = source; }
                     public void sendSuccess(java.util.function.Supplier<Component> message, boolean send) {
-                        CommandSource source = text -> {};
                         Component text = message.get();
                         if (send) { source.sendSystemMessage(text); }
                     }
@@ -58,6 +59,9 @@ class MessageCollectorTest {
                     public void sendSystemMessage(Component message, boolean overlay) {
                         if (overlay) { System.out.print(""); }
                     }
+                    public final net.minecraft.commands.CommandSource commandSource = new net.minecraft.commands.CommandSource() {
+                        public void sendSystemMessage(Component message) { ServerPlayer.this.sendSystemMessage(message, false); }
+                    };
                 }
                 """);
         source("net/minecraft/network/protocol/game/ClientboundSetTitleTextPacket", """
@@ -81,7 +85,8 @@ class MessageCollectorTest {
                     public static void pressKey() {
                         var player = new net.minecraft.server.level.ServerPlayer();
                         player.sendSystemMessage(Component.of("Two"), false);
-                        player.sendSystemMessage(Component.of("lines"), false);
+                        new net.minecraft.commands.CommandSourceStack(player.commandSource).sendSuccess(() -> Component.of("lines"), true);
+                        new net.minecraft.commands.CommandSourceStack(text -> {}).sendSuccess(() -> Component.of("Console"), true);
                     }
                     public static void run() {
                         var player = new net.minecraft.server.level.ServerPlayer();
@@ -120,7 +125,7 @@ class MessageCollectorTest {
                                 java.util.List.of(), "[Player: Saved]"), false);
                         player.sendSystemMessage(new Component(new Translation("commands.time.set"),
                                 java.util.List.of(Component.of(" minecraft:stone")), "Time minecraft:stone"), false);
-                        new net.minecraft.commands.CommandSourceStack().sendSuccess(
+                        new net.minecraft.commands.CommandSourceStack(player.commandSource).sendSuccess(
                                 () -> new Component("empty", java.util.List.of(game), "Time"), true);
                     }
                 }
@@ -178,7 +183,8 @@ class MessageCollectorTest {
                 "chat\t1\t[Mod] minecraft:stone\t.....................",
                 "chat\t1\tTime minecraft:stone\t....................",
                 "chat\t-4\tTwo\t...",
-                "chat\t-4\tlines\t....."), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
+                "chat\t-4\tlines\t.....",
+                "chat\t-5\tConsole\t......."), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
     }
 
     private File agentJar() throws IOException {

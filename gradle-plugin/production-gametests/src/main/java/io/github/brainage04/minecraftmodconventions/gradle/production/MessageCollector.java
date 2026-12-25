@@ -81,6 +81,8 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
             MethodTypeDesc.of(ConstantDescs.CD_void, COMPONENT, ConstantDescs.CD_boolean);
     private static final String COMMAND_SOURCE_STACK = "net/minecraft/commands/CommandSourceStack";
     private static final String COMMAND_SOURCE = "net/minecraft/commands/CommandSource";
+    /** It passes each message on to its player, where another hook reads it (ServerPlayer.java:350-370 in 26.3). */
+    private static final String PLAYER_COMMAND_SOURCE = "net.minecraft.server.level.ServerPlayer$";
     private static final String SEND_SYSTEM_MESSAGE = "sendSystemMessage";
     private static final String PACKETS = "net/minecraft/network/protocol/game/Clientbound";
     private static final Set<String> COMMAND_RUNNERS =
@@ -246,6 +248,9 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
             return;
         }
         Object receiver = ((Object[]) receiverAndMessage)[0];
+        if (receiver != null && receiver.getClass().getName().startsWith(PLAYER_COMMAND_SOURCE)) {
+            return;
+        }
         Object message = ((Object[]) receiverAndMessage)[1];
         Text read = new Text();
         read(message, NO_COLOUR, read);
