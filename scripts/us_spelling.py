@@ -4,7 +4,7 @@
 usage: us_spelling.py REPO [--fix]
 
 Shown text is each value of an en_us.json, README.md outside code and links, and the Java strings that hold more than
-one word or start with a capital. Names in code, translation keys and keys of saved files stay as they are.
+one word or start with a capital, except constant names. Names in code, translation keys and keys of saved files stay as they are.
 The words are in src/main/resources/us-spelling.txt, which the recorder's caption check reads too.
 With --fix the strings of the tests change as well, because they name the same texts.
 
@@ -49,7 +49,8 @@ def american_prose(text: str) -> str:
 def american_java(text: str) -> str:
     def replace(match: re.Match[str]) -> str:
         content = match.group(1)
-        return f'"{american(content)}"' if " " in content.strip() or content[:1].isupper() else match.group()
+        shown = " " in content.strip() or content[:1].isupper() and not content.isupper()
+        return f'"{american(content)}"' if shown else match.group()
 
     return JAVA_STRING.sub(replace, text)
 

@@ -23,9 +23,9 @@ class SpellingTest(unittest.TestCase):
         self.assertEqual(us_spelling.american_prose(text), text.replace("my colour", "my color"))
 
     def test_only_shown_strings_of_java_change(self):
-        text = 'load("colour"); show("Text colour", "Armour"); int armour = 1; // the armour'
+        text = 'load("colour", "TEXT_COLOUR"); show("Text colour", "Armour"); int armour = 1; // the armour'
         self.assertEqual(us_spelling.american_java(text),
-                         'load("colour"); show("Text color", "Armor"); int armour = 1; // the armour')
+                         'load("colour", "TEXT_COLOUR"); show("Text color", "Armor"); int armour = 1; // the armour')
 
     def test_a_translation_key_stays(self):
         self.assertEqual(us_spelling.rewritten("a/lang/en_us.json", '{"option.textColour": "Text Colour"}'),
