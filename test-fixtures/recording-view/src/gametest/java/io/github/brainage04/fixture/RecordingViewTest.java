@@ -666,6 +666,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     /** The panels are in the middle from the first frame of an editor, before any glide. */
     private static void checkPanelsInAnEditor(ClientGameTestContext context) {
+        ClientGameTestCommands.clearChat(context);
         ClientGameTestRecorder.showStep(context, "editor", "An editor", "The panels stand between its names and its buttons");
         int[] corner = headerRows(context, "editor-closed");
         context.runOnClient(client -> client.gui.setScreen(new EditorScreen()));
