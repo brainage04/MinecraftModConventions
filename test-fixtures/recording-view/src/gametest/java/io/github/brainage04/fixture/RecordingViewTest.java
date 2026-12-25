@@ -369,12 +369,11 @@ public final class RecordingViewTest implements FabricClientGameTest {
         int[] overlay = spaceAround(white, black, 0, third, scale);
         System.out.println("VIEW space left, top, right and bottom in the caption=" + Arrays.toString(caption)
                 + " in the overlay=" + Arrays.toString(overlay));
-        for (int side = 0; side < caption.length; side++) {
-            check(caption[side] == PANEL_SPACE, "the caption has the same space on every side");
+        for (int[] panel : new int[][] {caption, overlay}) {
+            for (int space : panel) {
+                check(space == PANEL_SPACE, "a panel has the same space on every side of its letters");
+            }
         }
-        // The overlay keeps room at its right for longer numbers.
-        check(overlay[0] == PANEL_SPACE && overlay[1] == PANEL_SPACE && overlay[3] == PANEL_SPACE,
-                "the overlay has the same space at the left, the top and the bottom");
         server.runCommand("effect clear @a");
         buildRoom(server, "air");
         context.waitTicks(SETTLE_TICKS);

@@ -10,6 +10,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 **A mod with advancements ends its film on them.** `ClientGameTestAdvancements.show(context, modId)` opens the advancements screen and rests the cursor on each of the mod's advancements for as long as its description takes to read. R17 fails a film that leaves one out.
 
+The panels of a film have the same space on every side of their text. A click that closes a menu no longer turns the view by the cursor's last movement, and a drag ends where the cursor stops, also at a low frame rate.
+
 To move a film to 3.12.3, take out each walk and turn that R24 names, or give its reason.
 
 A release no longer stops films and galleries that wait in a queue. Run [`scripts/film_version.py`](#move-every-mod-to-a-new-version) when you send one.
