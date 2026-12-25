@@ -40,8 +40,10 @@ MAIN = "refs/heads/main"
 TAG = f"refs/tags/{FIRST_TAG}"
 LATER_MESSAGE = "Changes since 1.0.0"
 BUILD = ".github/workflows/build.yml"
-# GitHub created the build of a push after 3 to 21 seconds (4 pushes on 25 December 2026). The build of main and the
-# release of the tag come from one push, so the release would show up around the same time. The waits are three times that.
+# GitHub created the build 3 seconds after a push (VeinMiner pushed at 20:58:41Z on 24 December 2026, see
+# https://github.com/brainage04/VeinMiner/actions/runs/51665901295) and 21 seconds after the first push to a new repo
+# (runs 51716200083 and 51717446438). The waits after the build are three times that. BUILD_APPEARS_SECONDS only limits
+# how long a missing build is waited for, and the release stays off when it ends.
 BUILD_APPEARS_SECONDS = 600
 AFTER_BUILD_SECONDS = 60
 WATCH_SECONDS = 60
