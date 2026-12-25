@@ -63,6 +63,10 @@ TICK_MILLIS = 50
 # A 160 by 90 luma sample from the middle of the world, below the clock and the panels' changing numbers.
 WORLD_SAMPLE = "crop=iw*0.6:ih*0.4:iw*0.2:ih*0.3,scale=160:90:flags=area"
 REPEAT_DIFF = 0.04
+# Between the sample's 10th and 90th percentile of brightness. Measured in two films: 3 to 6 in empty blue sky, at least
+# 15 on grass and leaves.
+PLAIN_CONTRAST = 6
+LOW_NUMBERS, HIGH_NUMBERS = "low.txt", "high.txt"
 # Water and lava change every 2 ticks in a still shot ("frametime": 2 in water_still.png.mcmeta).
 TEXTURE_FRAMES_PER_SECOND = 10
 # One pixel of a 1080p picture at the film's 70 degree field of view. A smaller turn need not change it.
@@ -164,6 +168,8 @@ class Pictures(NamedTuple):
     clocks: list[int]
     # The mean change of the world sample's brightness since the frame before.
     changes: list[float]
+    # Whether the world sample is one plain colour, such as empty sky, on which no movement shows.
+    plain: list[bool]
 
 
 def read_pictures(video: Path) -> Pictures:
@@ -175,16 +181,19 @@ def read_pictures(video: Path) -> Pictures:
         f"[0:v]{flipbook.CARD.fetch},split=2[top][middle]",
         # Crops before the conversion to grey, so an odd margin rounds as it did when the clock was laid over the film.
         f"[top]crop={width * scale}:{height * scale}:(iw-ow)/2:{margin},format=gray,scale={width}:{height}:flags=area[clock]",
-        f"[middle]{WORLD_SAMPLE},signalstats,{flipbook.statistic('YDIF', flipbook.CHANGE_NUMBERS)},nullsink",
+        f"[middle]{WORLD_SAMPLE},signalstats,{flipbook.statistic('YDIF', flipbook.CHANGE_NUMBERS)},"
+        f"{flipbook.statistic('YLOW', LOW_NUMBERS)},{flipbook.statistic('YHIGH', HIGH_NUMBERS)},nullsink",
     ]
     with tempfile.TemporaryDirectory() as directory:
         pixels = subprocess.run(
             ["ffmpeg", "-v", "error", *flipbook.CARD.decode, "-i", str(video.resolve()), "-filter_complex", ";".join(chains),
              "-map", "[clock]", "-fps_mode", "passthrough", "-f", "rawvideo", "-"],
             stdout=subprocess.PIPE, check=True, cwd=directory).stdout
-        changes = flipbook.statistics_in((Path(directory) / flipbook.CHANGE_NUMBERS).read_text())
+        changes, low, high = (flipbook.statistics_in((Path(directory) / name).read_text())
+                              for name in (flipbook.CHANGE_NUMBERS, LOW_NUMBERS, HIGH_NUMBERS))
     cells = width * height
-    return Pictures([clock_mask(pixels[start:start + cells]) for start in range(0, len(pixels), cells)], changes)
+    return Pictures([clock_mask(pixels[start:start + cells]) for start in range(0, len(pixels), cells)], changes,
+                    [bright - dark <= PLAIN_CONTRAST for dark, bright in zip(low, high, strict=True)])
 
 
 def drawn_clock(frame: int, fps: Fraction) -> int:
@@ -350,7 +359,7 @@ def moved_ticks(ticks: Iterable[dict]) -> set[int]:
             if e.get("client_tick") is not None and VISIBLE_BLOCKS <= (e["moved"] or 0) < TELEPORT_BLOCKS}
 
 
-def motion_failures(changes: list[float], events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
+def motion_failures(changes: list[float], plain: list[bool], events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
     if not stages or len(changes) != stages[-1]["endFrameExclusive"]:
         return [f"R19 FAIL measured {len(changes)} pictures, expected the full cut"]
     failures = stepped_motion(changes, fps)
@@ -379,6 +388,8 @@ def motion_failures(changes: list[float], events: list[dict], stages: list[dict]
             first = previous[1] + 1 if previous and b["client_tick"] - previous[0] <= 1 else frame
             previous = b["client_tick"], frame
             for index in range(first, frame + 1):
+                if index < len(changes) and plain[index] and plain[index - 1]:
+                    continue
                 if index not in starting_frames and (index >= len(changes) or changes[index] < REPEAT_DIFF):
                     failures.append(f"R19 FAIL repeated picture during motion at frame {index} ({float(index / fps):.3f} s)")
                     break
@@ -392,7 +403,7 @@ def film_failures(pictures: Pictures, fps: Fraction, events: list[dict], stages:
     return (clock_failures(pictures.clocks, fps) + turn_failures(events, stages, fps)
             + cursor_failures(events, stages, fps) + server_failures(events, stages, fps)
             + advancement_failures(events, stages, fps) + pacing_failures(events, stages, fps)
-            + motion_failures(pictures.changes, events, stages, fps))
+            + motion_failures(pictures.changes, pictures.plain, events, stages, fps))
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -35,6 +35,10 @@ def failures(events, *clips):
     return film_checks.turn_failures(events, list(clips), FPS)
 
 
+def motion_failures(changes, events, stages, fps, plain=()):
+    return film_checks.motion_failures(changes, [frame in plain for frame in range(len(changes))], events, stages, fps)
+
+
 class MotionTest(unittest.TestCase):
     def test_per_tick_free_camera_and_an_intentionally_static_picture(self):
         self.assertIn("every 3 frames", film_checks.stepped_motion([1.94, 0.04, 0.13, 1.90, 0.02, 0.25] * 10, FPS)[0])
@@ -47,36 +51,43 @@ class MotionTest(unittest.TestCase):
         changes = [0, 0.01, 0.02, 4, 0.01, 0.02, 4]
         still = views([0] * len(changes))
         shot = [clip(0, len(changes), 0)]
-        self.assertEqual([], film_checks.motion_failures(changes, still, shot, FPS))
+        self.assertEqual([], motion_failures(changes, still, shot, FPS))
         for events in (views([0, 0, 0, 1, 1, 1, 2]), [dict(v, travel=True) for v in still],
                        still + [dict(event="tick", time_millis=0, client_tick=99, moved=0.2)]):
-            self.assertIn("repeated picture", film_checks.motion_failures(changes, events, shot, FPS)[0])
-            self.assertEqual([], film_checks.motion_failures([0] + [4] * 6, events, shot, FPS))
+            self.assertIn("repeated picture", motion_failures(changes, events, shot, FPS)[0])
+            self.assertEqual([], motion_failures([0] + [4] * 6, events, shot, FPS))
         jump = dict(event="tick", time_millis=0, client_tick=still[0]["client_tick"], moved=15.0)
         for travelling, passes in (((3, 6), True), ((3, 5, 6), False)):
             seat = [dict(v, travel=i in travelling) for i, v in enumerate(still)] + [jump]
-            self.assertEqual(passes, not film_checks.motion_failures(changes, seat, shot, FPS))
-        self.assertEqual([], film_checks.motion_failures(changes, views([0, 0, 0, 0.01, 0.03, 0.06, 0.1]), shot, FPS))
+            self.assertEqual(passes, not motion_failures(changes, seat, shot, FPS))
+        self.assertEqual([], motion_failures(changes, views([0, 0, 0, 0.01, 0.03, 0.06, 0.1]), shot, FPS))
         bob = dict(event="tick", time_millis=0, client_tick=99, moved=0.0006)
-        self.assertEqual([], film_checks.motion_failures(changes, still + [bob], shot, FPS))
+        self.assertEqual([], motion_failures(changes, still + [bob], shot, FPS))
         start = [dict(event="tick", time_millis=0, client_tick=100, moved=0.04)]
         for starting, passes in (([0, 0, 0, 0.03, 4, 4, 4], True), ([0, 0, 0, 0.03, 0.03, 4, 4], False)):
             for events in (still, [dict(v, travel=i >= 3) for i, v in enumerate(still)]):
-                self.assertEqual(passes, not film_checks.motion_failures(starting, events + start, shot, FPS))
+                self.assertEqual(passes, not motion_failures(starting, events + start, shot, FPS))
         running = start + [dict(event="tick", time_millis=50, client_tick=101, moved=0.08)]
-        self.assertIn("frame 6", film_checks.motion_failures([0, 0, 0, 0.03, 4, 4, 0.03], still + running, shot, FPS)[0])
+        self.assertIn("frame 6", motion_failures([0, 0, 0, 0.03, 4, 4, 0.03], still + running, shot, FPS)[0])
         turned_before = views([0, 0, 1, 1, 1, 1, 1]) + start
-        self.assertEqual([], film_checks.motion_failures([0, 0, 4, 0.03, 4, 4, 4], turned_before, shot, FPS))
-        self.assertIn("frame 4", film_checks.motion_failures([0, 0, 4, 0.03, 0.03, 4, 4], turned_before, shot, FPS)[0])
+        self.assertEqual([], motion_failures([0, 0, 4, 0.03, 4, 4, 4], turned_before, shot, FPS))
+        self.assertIn("frame 4", motion_failures([0, 0, 4, 0.03, 0.03, 4, 4], turned_before, shot, FPS)[0])
         turned_at_start = views([0, 0, 0, 1, 1, 1, 1]) + start
-        self.assertIn("frame 3", film_checks.motion_failures([0, 0, 0, 0.03, 4, 4, 4], turned_at_start, shot, FPS)[0])
+        self.assertIn("frame 3", motion_failures([0, 0, 0, 0.03, 4, 4, 4], turned_at_start, shot, FPS)[0])
         midway = still + [dict(event="tick", time_millis=0, client_tick=99, moved=0.2),
                           dict(event="tick", time_millis=50, client_tick=100, moved=0.2)]
-        self.assertIn("frame 1", film_checks.motion_failures([0, 0.03, 4, 4, 4], midway, [clip(0, 5, 100 / 3)], FPS)[0])
+        self.assertIn("frame 1", motion_failures([0, 0.03, 4, 4, 4], midway, [clip(0, 5, 100 / 3)], FPS)[0])
         cut = [clip(0, 3, 0), clip(3, 7, 1000)]
-        self.assertEqual([], film_checks.motion_failures([0, 4, 4, 0, 4, 4, 4],
+        self.assertEqual([], motion_failures([0, 4, 4, 0, 4, 4, 4],
                                                          views(range(3)) + views(range(4), 1000), cut, FPS))
-        self.assertIn("full cut", film_checks.motion_failures([], still, shot, FPS)[0])
+        self.assertIn("full cut", motion_failures([], still, shot, FPS)[0])
+
+    def test_a_turn_across_empty_sky_shows_no_movement(self):
+        shot, turning = [clip(0, 7, 0)], views(range(7))
+        changes = [0, 4, 4, 0.01, 0.01, 4, 4]
+        self.assertEqual([], motion_failures(changes, turning, shot, FPS, plain=(2, 3, 4)))
+        for plain in ((), (3,), (2, 3)):
+            self.assertIn("repeated picture", motion_failures(changes, turning, shot, FPS, plain)[0])
 
 
 class CameraTest(unittest.TestCase):
