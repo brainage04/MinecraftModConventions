@@ -165,7 +165,7 @@ NeoForge publication jobs while retaining Fabric and GitHub publication.
 
   [docs/GRADLE_RUN_TASKS.md](docs/GRADLE_RUN_TASKS.md) lists every `run*` and `record*` task in one place.
 
-  Every server GameTest run loads a small Java agent (`writeTestServerAgent`). Minecraft's GameTest server waits for the disk on every write when it saves its world, and the agent turns that off. The world is still saved, and the next run starts with a new one.
+  Every GameTest run loads a small Java agent (`writeTestServerAgent`), which also collects the messages for the [message check](#message-check). Minecraft's GameTest server waits for the disk on every write when it saves its world, and the agent turns that off. The world is still saved, and the next run starts with a new one.
 - `:neoforge:runProductionServerGameTest` is the NeoForge counterpart of Loom's Fabric production server run (Loom's production run tasks only launch Fabric). `:neoforge:installProductionServer` runs the official installer for `neoforge_version` (resolved and cached by Gradle as `net.neoforged:neoforge:<version>:installer`) with `--install-server` into `neoforge/build/minecraftmodconventions/neoforge-server/<version>`, once per version. The run then starts that installation's own launcher arguments with FML's `GameTestServer` entrypoint, which runs every GameTest and exits with the number of failed required tests; any failure or crash fails the task.
   - The mod is the release JAR (`:neoforge:jar`, what `collectReleaseArtifacts` ships) plus `:neoforge:productionGameTestJar` (classifier `production-gametest`: the `gametest` source set, including `common/src/gametest` and `minecraftmodconventions:empty`), loaded as one mod through FML's `fml.modFolders`, so `@EventBusSubscriber(modid = <mod_id>)` classes in the GameTest source set register as they do in development. Both sit in `mod-under-test/`, not `mods/`.
   - Other mods the server needs (BrainageLib, Cloth Config, ...) are not taken from the development classpath: declare them in `:neoforge`'s `productionRuntimeMods`, as on Fabric. They go into `mods/`.
@@ -1087,6 +1087,33 @@ Findings are warnings: the log names each one with its size in GUI units, and `u
 The game's own look is never a finding. Its screens, its option lists and screens built by Cloth Config or YACL are skipped, and centered buttons of the game's standard widths (120, 150 and 200) or square icon buttons may be narrower than the rows above them. A gap of 12 or more counts as the space between two sections and may differ.
 
 `./gradlew uiChecksFixture` runs the checks on one bad and one good case each (it needs `xvfb-run`).
+
+### Message check
+
+Every GameTest run, on both loaders, on servers and in clients, collects the chat, title and action bar messages that the mod's own code sends or shows, and fails after the tests when one is not fit for players:
+
+| Rule | Fails on |
+| --- | --- |
+| `RAW_ID` | `minecraft:iron_ore`, `#c:ores/iron`, `block.minecraft.iron_ore`. `Iron Ore (minecraft:iron_ore)` passes, for an id that the player types |
+| `SETTING_KEY` | an unquoted word such as `never_arrived` or `showDate`, a line that is only a setting's key, or a line that starts with a lower-case word and a colon, such as `gap: 4` |
+| `PLURAL` | `1 entries`, `all 1 map chunks` |
+| `LABEL_MISSING` | a chat message that does not start with `[<mod_name>]`, unless an earlier line of the same answer, or of lines that reach the player at once, does. Titles and the action bar need no label |
+| `LABEL_REPEATED` | a second label in one message or in one command's answer, or the mod's name right after the label |
+| `INDENTED` | a chat line that starts with spaces. The check reads the text before the game wraps it, so the space that the game puts in front of a wrapped line does not count |
+| `YELLOW` | a chat line that is mostly yellow or gold |
+| `COLOURS` | a chat message without the colours of BrainageLib's [`AnswerRows`](https://github.com/brainage04/BrainageLib/blob/main/docs/API.md#command-feedback) |
+
+`COLOURS` wants the label, headings and names grey (a heading may name its subject like a value), values white, `On` green, `Off` red (`enabled` and `disabled` fail), and what a player can click or type aqua. What a value was before stands in grey with an arrow behind it (`Price: 9 → 7`), and a value that ends in `(unchanged)` or `(gone)` is all grey. It looks at names with their values (`Gap: 4`, `The panel is now Off.`), headings that end in a colon, lists with `- `, lines of a help page (`/maptool next - opens the next map`) and lines of `[clickable words]`. A sentence can be green, red, white or grey, but the lines of one answer can't all be green or all be red. A red error may end in a colon, before the entries it is about. The game's own colours for items pass as values, but the grey of its enchantment names does not.
+
+A message counts as the mod's own when a class of its `main` or `client` source set is on the call stack. The game's own translated messages are skipped with their arguments, unless the translation is only a frame such as `[%s] %s`. The echo of a reply to the other operators is skipped too, and `SETTING_KEY` skips the words of a command that the text tells the player to type.
+
+An exception is a line in the mod's `gradle/message-exceptions.txt`, with a reason:
+
+```text
+LABEL_MISSING | ^\[riverside_live\] | a Twitch viewer's message carries the viewer's name instead
+```
+
+The collected messages are in `build/minecraftmodconventions/messages/<task>/messages.txt` of the loader's project, each with the colour code of every character (`7` grey, `f` white, `.` without a colour, `*` any other colour that the game gave a name).
 
 ### Vanilla-server checks
 

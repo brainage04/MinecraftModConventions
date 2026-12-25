@@ -25,6 +25,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
     public static final String GAMETEST_SOURCE_SET = "gametest";
     public static final String RECORDING_SOURCE_SET = "recording";
     private static final String DEVELOPMENT_GAMETEST_TASK = "runGameTest";
+    public static final String DEVELOPMENT_CLIENT_GAMETEST_TASK = "runClientGameTest";
     private static final String RUNTIME_LIBRARIES_CONFIGURATION = "productionGameTestRuntimeLibraries";
     private static final String GALLERY_TERRAIN_PROPERTY = "galleryTerrain";
     private static final String CLIENT_GAMETEST_ENABLED_PROPERTY = "minecraftmodconventions.clientGameTest";
@@ -66,6 +67,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
             settings.getEula().set(modSide != ModSide.SERVER && developmentClientRun);
         });
         WriteTestServerAgentTask.loadIntoDevelopmentRun(project, DEVELOPMENT_GAMETEST_TASK);
+        WriteTestServerAgentTask.loadIntoDevelopmentRun(project, DEVELOPMENT_CLIENT_GAMETEST_TASK);
     }
 
     private static void configureProductionGameTests(Project project, ProductionGameTestExtension extension) {
@@ -123,7 +125,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
             TaskProvider<PrepareProductionGameTestRunsTask> prepareRuns,
             Configuration runtimeLibraries
     ) {
-        return project.getTasks().register(
+        TaskProvider<ClientGameTestProductionRunTask> run = project.getTasks().register(
                 "runProductionClientGameTest",
                 ClientGameTestProductionRunTask.class,
                 task -> {
@@ -132,6 +134,8 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     configureClientRun(task, productionExtension, gameTestJar, prepareRuns, runtimeLibraries);
                 }
         );
+        WriteTestServerAgentTask.loadIntoProductionRun(project, run, ClientGameTestProductionRunTask::getJvmArgs);
+        return run;
     }
 
     private static void configureClientRun(
@@ -168,7 +172,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
             Configuration runtimeLibraries,
             TaskProvider<? extends Task> clientRun
     ) {
-        project.getTasks().register(
+        TaskProvider<VanillaServerClientGameTestRunTask> run = project.getTasks().register(
                 VANILLA_SERVER_CLIENT_GAMETEST_TASK,
                 VanillaServerClientGameTestRunTask.class,
                 task -> {
@@ -185,6 +189,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     task.getServerDir().convention(project.getLayout().getBuildDirectory().dir("run/vanillaServer"));
                 }
         );
+        WriteTestServerAgentTask.loadIntoProductionRun(project, run, VanillaServerClientGameTestRunTask::getJvmArgs);
     }
 
     private static void registerGallery(Project project, Configuration runtimeLibraries) {
