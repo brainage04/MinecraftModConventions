@@ -50,6 +50,9 @@ final class MessageRules {
     private static final String AQUA = "b";
     /** A value can be a link. */
     private static final String VALUE = WHITE + AQUA + MessageCollector.GAME_COLOUR;
+    /** Words in brackets: a link, or an item in the game's colour. */
+    private static final String LINK = AQUA + MessageCollector.GAME_COLOUR;
+    private static final Set<String> STATE_WORDS = Set.of("on", "off", "enabled", "disabled");
     private static final String GREEN = "a";
     private static final String RED = "c";
     /** Yellow and gold. */
@@ -61,8 +64,8 @@ final class MessageRules {
     private static final Pattern CELL = Pattern.compile(
             "(?<name>[^:]+: )(?<value>\\S.*?)(?<note> \\([^()]*\\))?(?<link> /\\S.*)?");
     /** The same in a sentence, such as {@code Vein Mining is On.} */
-    private static final Pattern STATE = Pattern.compile(".* is (?:now )?(?<value>on|off|On|Off|[0-9.]+)\\.?");
-    private static final Pattern OLD_STATE = Pattern.compile(".*\\b(?:enabled|disabled)\\.?");
+    private static final Pattern STATE = Pattern.compile(".* is (?:now )?(?<value>(?i:on|off)|[0-9.]+)\\.?");
+    private static final Pattern OLD_STATE = Pattern.compile(".*\\b(?:enabled|disabled)\\.?", Pattern.CASE_INSENSITIVE);
     private static final Pattern ENTRY = Pattern.compile("(?<dash>-) (?<text>.*?)(?<links>(?: \\[[^]]+])*)");
     private static final Pattern LINKS = Pattern.compile("\\[[^]]+](?: \\[[^]]+])*");
     private static final Pattern HELP = Pattern.compile("(?<command>/.*?)(?<text> - .*)");
@@ -238,6 +241,19 @@ final class MessageRules {
     private boolean hasSharedColours(Line line) {
         String text = line.text();
         boolean setting = settingNames.stream().anyMatch(name -> text.startsWith(name + ": "));
+        Matcher entry = ENTRY.matcher(text);
+        if (entry.matches()) {
+            return !OLD_STATE.matcher(text).matches() && line.is(entry, "dash", GREY)
+                    && !line.is(entry.start("text"), entry.start("text") + 1, GREY)
+                    && line.is(entry, "links", LINK);
+        }
+        if (LINKS.matcher(text).matches()) {
+            return line.is(0, text.length(), LINK);
+        }
+        Matcher help = HELP.matcher(text);
+        if (help.matches()) {
+            return line.is(help, "command", AQUA) && line.is(help, "text", WHITE);
+        }
         if (!text.isEmpty() && line.is(0, 1, RED) && !setting) {
             return true;
         }
@@ -247,19 +263,8 @@ final class MessageRules {
         if (!text.isEmpty() && line.is(0, 1, GREEN) && !setting) {
             return true;
         }
-        Matcher entry = ENTRY.matcher(text);
-        if (entry.matches()) {
-            return line.is(entry, "dash", GREY) && line.is(entry, "links", AQUA);
-        }
         if (text.endsWith(":")) {
             return line.is(0, text.length(), GREY);
-        }
-        if (LINKS.matcher(text).matches()) {
-            return line.is(0, text.length(), AQUA);
-        }
-        Matcher help = HELP.matcher(text);
-        if (help.matches()) {
-            return line.is(help, "command", AQUA) && line.is(help, "text", WHITE);
         }
         if (setting || ROW.matcher(text).matches()) {
             int start = 0;
@@ -284,10 +289,10 @@ final class MessageRules {
     private static boolean hasValueColour(Line line, Matcher match) {
         String value = match.group("value");
         return switch (value) {
-            case "enabled", "disabled", "on", "off" -> false;
             case "On" -> line.is(match, "value", GREEN);
             case "Off" -> line.is(match, "value", RED);
-            default -> line.is(match, "value", value.startsWith("/") ? AQUA : VALUE);
+            default -> !STATE_WORDS.contains(value.toLowerCase(Locale.ROOT))
+                    && line.is(match, "value", value.startsWith("/") ? AQUA : VALUE);
         };
     }
 

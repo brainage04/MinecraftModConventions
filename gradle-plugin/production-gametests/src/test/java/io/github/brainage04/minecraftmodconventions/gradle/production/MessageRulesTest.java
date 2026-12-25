@@ -80,6 +80,13 @@ class MessageRulesTest {
             §7[MapTool] §6No map is open.                                       | YELLOW
             §7[MapTool] §f64 §e[Enchanted Book]                                 | YELLOW
             §7[MapTool] §f64 §*[Enchanted Book]                                 |
+            §7[MapTool] Items:\\n- §f64 §*[Enchanted Book]\\n[Clock]            |
+            §7[MapTool] Items:\\n- Clock                                        | COLOURS
+            §7[MapTool] Items:\\n- §fClock enabled                              | COLOURS
+            §7[MapTool] Items:\\n§a- Clock\\n§c[Remove]                         | COLOURS
+            §7[MapTool] Panel: §fON                                             | COLOURS
+            §7[MapTool] §fThe panel is OFF                                      | COLOURS
+            §7[MapTool] §fPanel Disabled                                        | COLOURS
             §7[MapTool] §aSaved 3 maps.                                         |
             §7[MapTool] §cUnknown map: One                                      |
             [MapTool] §aSaved 3 maps.                                           | COLOURS

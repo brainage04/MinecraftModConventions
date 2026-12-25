@@ -69,6 +69,7 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
             Map.entry(0xAA0000, '4'), Map.entry(0xAA00AA, '5'), Map.entry(0xFFAA00, '6'), Map.entry(0xAAAAAA, '7'),
             Map.entry(0x555555, '8'), Map.entry(0x5555FF, '9'), Map.entry(0x55FF55, 'a'), Map.entry(0x55FFFF, 'b'),
             Map.entry(0xFF5555, 'c'), Map.entry(0xFF55FF, 'd'), Map.entry(0xFFFF55, 'e'), Map.entry(0xFFFFFF, 'f'));
+    private static final String ITEM_FRAME = "chat.square_brackets";
     private static final String GAME_LANGUAGE = "/assets/minecraft/lang/en_us.json";
 
     private static final ClassDesc COMPONENT = ClassDesc.of("net.minecraft.network.chat.Component");
@@ -286,9 +287,8 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     /** The text that the player reads. A server does not load a mod's language file, but the player's client does. */
     private void read(Object component, char inherited, Text text) {
         Object contents = call(component, "getContents");
-        boolean translation = isTranslation(contents);
-        char colour = colour(component, translation && gameText(component, key(contents)) != null, inherited);
-        String template = translation ? translations.getProperty(key(contents)) : null;
+        char colour = colour(component, inherited);
+        String template = isTranslation(contents) ? template(component, key(contents)) : null;
         if (template == null) {
             text.add(ownText(component), colour);
         } else {
@@ -297,13 +297,30 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         siblings(component).forEach(sibling -> read(sibling, colour, text));
     }
 
+    /** What the mod says, or a frame of the game around it. The game's own text needs none. */
+    private String template(Object component, String key) {
+        String own = translations.getProperty(key);
+        return own != null || isGameKey(component, key) ? own : gameText(component, key);
+    }
+
     /** A style without a colour takes the one around it (Style.applyTo). */
-    private static char colour(Object component, boolean ofTheGame, char inherited) {
+    private char colour(Object component, char inherited) {
         Object colour = call(call(component, "getStyle"), "getColor");
         if (colour == null) {
             return inherited;
         }
-        return ofTheGame ? GAME_COLOUR : COLOUR_CODES.getOrDefault((Integer) call(colour, "getValue"), OTHER_COLOUR);
+        return isNameOfTheGame(component) ? GAME_COLOUR : COLOUR_CODES.getOrDefault((Integer) call(colour, "getValue"), OTHER_COLOUR);
+    }
+
+    /** A translation of the game, or what ItemStack.java puts around an item's name with the colour of its rarity. */
+    private boolean isNameOfTheGame(Object component) {
+        Object contents = call(component, "getContents");
+        if (isTranslation(contents)) {
+            return key(contents).equals(ITEM_FRAME) || isGameKey(component, key(contents));
+        }
+        return ownText(component).isEmpty() && siblings(component).size() == 1
+                && isTranslation(call(siblings(component).getFirst(), "getContents"))
+                && isNameOfTheGame(siblings(component).getFirst());
     }
 
     private void fill(String template, Object translation, char colour, Text text) {

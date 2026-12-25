@@ -95,14 +95,22 @@ class MessageCollectorTest {
                         player.sendSystemMessage(new Component(
                                 new Translation("mod.set", Component.of("Gap").coloured(0xFFFFFF), 1),
                                 java.util.List.of(Component.of("!"), Component.of("?").coloured(0x123456),
-                                        new Component(new Translation("chat.type.announcement"), java.util.List.of(), "[A] B").coloured(0xFFFF55)),
+                                        new Component(new Translation("commands.time.set"), java.util.List.of(), "[A] B").coloured(0xFFFF55)),
                                 "mod.set!?[A] B").coloured(0xAAAAAA), false);
                         player.sendSystemMessage(
                                 new Component("literal{[Mod] }", java.util.List.of(own), "[Mod] mod.set"), false);
                         player.sendSystemMessage(new Component(
                                 new Translation("mod.missing"), java.util.List.of(), "minecraft:stone"), false);
+                        Component gold = new Component(new Translation("item.minecraft.clock"), java.util.List.of(), "Clock").coloured(0xFFAA00);
+                        player.sendSystemMessage(new Component(new Translation("chat.type.announcement",
+                                Component.of("Mod").coloured(0xFFFF55), new Component("empty", java.util.List.of(
+                                        new Component(new Translation("chat.square_brackets", gold), java.util.List.of(), "[Clock]").coloured(0xFFFF55),
+                                        new Component("empty", java.util.List.of(new Component(new Translation("item.minecraft.clock"),
+                                                java.util.List.of(), "Clock")), "Clock").coloured(0xFFFF55)), "[Clock]Clock")),
+                                java.util.List.of(), "[Mod] [Clock]Clock").coloured(0xAAAAAA), false);
                         player.sendSystemMessage(Component.of(" "), false);
-                        player.sendSystemMessage(new Component(new Translation("chat.type.announcement"),
+                        player.sendSystemMessage(new Component(new Translation("chat.type.announcement",
+                                Component.of("Mod"), Component.of("minecraft:stone")),
                                 java.util.List.of(), "[Mod] minecraft:stone"), false);
                         player.sendSystemMessage(new Component(new Translation("chat.type.admin"),
                                 java.util.List.of(), "[Player: Saved]"), false);
@@ -122,7 +130,8 @@ class MessageCollectorTest {
         Path language = directory.resolve("assets/minecraft/lang/en_us.json");
         Files.createDirectories(language.getParent());
         Files.writeString(language, """
-                {"commands.time.set": "Time", "chat.type.announcement": "[%s] %s", "chat.type.admin": "[%s: %s]"}
+                {"commands.time.set": "Time", "chat.type.announcement": "[%s] %s", "chat.type.admin": "[%s: %s]",
+                 "chat.square_brackets": "[%s]", "item.minecraft.clock": "Clock"}
                 """);
         source("test/Test", """
                 package test;
@@ -158,6 +167,7 @@ class MessageCollectorTest {
                 "chat\t1\tGap is 100% of 1!?[A] B\tfff77777777777777#*****",
                 "chat\t1\t[Mod] Gap is 100% of 1\t......................",
                 "chat\t1\tminecraft:stone\t...............",
+                "chat\t1\t[Mod] [Clock]Clock\t7eee77************",
                 "chat\t1\t \t.",
                 "chat\t1\t[Mod] minecraft:stone\t.....................",
                 "chat\t1\tTime minecraft:stone\t....................",
