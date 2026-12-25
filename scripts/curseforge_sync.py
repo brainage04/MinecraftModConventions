@@ -34,6 +34,8 @@ from curseforge_session import AUTHOR_ORIGIN, USER_AGENT, ChromeSession, SyncErr
 
 GAME_ID = 432
 CLASS_ID = 6
+# The classes the account has pages in, with their part of a page's address.
+CLASS_PATHS = {CLASS_ID: "mc-mods", 5: "bukkit-plugins"}
 MARKDOWN_DESCRIPTION_TYPE = 5
 HTML_DESCRIPTION_TYPE = 1
 AVATAR_MAX_BYTES = 102400
@@ -999,7 +1001,7 @@ def find_project_id(
                 return desired.project_id
         raise SyncError(
             f"CurseForge project id {desired.project_id} from .curseforge/project.json is not a "
-            "Minecraft mod in the signed-in account"
+            "Minecraft mod or plugin in the signed-in account"
         )
     def key(value: Any) -> str:
         return re.sub(r"[^a-z0-9]", "", str(value).lower())
@@ -1059,7 +1061,7 @@ class CurseForgeClient:
             )
         if len(value) == PROJECT_LIST_LIMIT:
             raise SyncError(f"The account has {PROJECT_LIST_LIMIT} or more projects; raise PROJECT_LIST_LIMIT")
-        return [item for item in value if (item["gameId"], item["classId"]) == (GAME_ID, CLASS_ID)]
+        return [item for item in value if item["gameId"] == GAME_ID and item["classId"] in CLASS_PATHS]
 
     def load_project(self, project_id: int) -> LiveProject:
         return live_from_recorded(
@@ -1079,9 +1081,12 @@ class CurseForgeClient:
         return bool(_expect_list(self._get(f"/_api/project-files?{query}"), "/_api/project-files"))
 
     def category_names(self) -> dict[int, str]:
-        path = f"/_api/projects/{CLASS_ID}/categories"
-        value = _expect_object(self._get(path), path, ("categories",))
-        return {int(item["value"]): str(item["name"]) for item in value["categories"]}
+        names = {}
+        for class_id in CLASS_PATHS:
+            path = f"/_api/projects/{class_id}/categories"
+            value = _expect_object(self._get(path), path, ("categories",))
+            names |= {int(item["value"]): str(item["name"]) for item in value["categories"]}
+        return names
 
     def license_names(self) -> dict[int, str]:
         path = "/_api/project-license/license-types"
@@ -1351,6 +1356,10 @@ def create_project(client: CurseForgeClient, desired: DesiredProject) -> int:
     return project_id
 
 
+def page_url(live: LiveProject) -> str:
+    return f"https://www.curseforge.com/minecraft/{CLASS_PATHS[live.raw_project['classId']]}/{live.slug}"
+
+
 def export_projects(client: CurseForgeClient) -> dict[str, Any]:
     """Every project's live page. ModCheckSite reads this; its repo field is the project name, which is the repo name."""
     categories = client.category_names()
@@ -1370,7 +1379,7 @@ def export_projects(client: CurseForgeClient) -> dict[str, Any]:
                 "id": live.project_id,
                 "name": live.name,
                 "slug": live.slug,
-                "url": f"https://www.curseforge.com/minecraft/mc-mods/{live.slug}",
+                "url": page_url(live),
                 "status": PROJECT_STATUS.get(status, f"status-{status}"),
                 "summary": live.summary,
                 "description": live.description,
