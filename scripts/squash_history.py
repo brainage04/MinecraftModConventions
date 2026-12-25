@@ -6,7 +6,8 @@ usage: squash_history.py --save DIR [--check] REPO...
 For each repo of brainage04:
 1. Saves every ref in one bundle, and the issues, pull requests, releases and their files beside it. Restores the
    bundle once and compares it with GitHub.
-2. Makes a commit with exactly the files of main. If main went on after v1.0.0, that is a second commit.
+2. Makes a commit with exactly the files of main. If main went on after v1.0.0, that is a second commit. Tries the
+   push without sending it, so that a pre-push hook which refuses it does so before anything is switched off.
 3. Switches every workflow but build.yml off, so that no moved tag starts a release, and reads that back. Lifts the
    rules that forbid moving main.
 4. Moves main and v1.0.0 in one push, which GitHub refuses if either changed since step 1. Puts the rules back.
@@ -269,12 +270,14 @@ def squash(repo: str, saves: Path, check: bool) -> None:
             return
         refuse_open_work(repo, work, before, releases, after[MAIN])
         print(f"{repo}: main {before[MAIN][:8]} becomes {after[MAIN]}" + (f", {FIRST_TAG} moves with it" if TAG in after else ""))
+        leases = [f"--force-with-lease={name}:{before[name]}" for name in moved]
+        push = ["--quiet", "--atomic", *leases, address(repo), *(f"{sha}:{name}" for name, sha in moved.items())]
+        git(work, "push", "--dry-run", *push)
         if check:
             return
         try:
             lift(repo, settings)
-            leases = [f"--force-with-lease={name}:{before[name]}" for name in moved]
-            git(work, "push", "--quiet", "--atomic", *leases, address(repo), *(f"{sha}:{name}" for name, sha in moved.items()))
+            git(work, "push", *push)
         except BaseException:
             put_back(repo, settings)
             raise

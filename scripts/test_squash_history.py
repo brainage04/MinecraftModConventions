@@ -51,7 +51,7 @@ class SquashHistoryTest(unittest.TestCase):
         real_run = subprocess.run
 
         def watched_git(folder: Path, *arguments: str, **options: object) -> str:
-            if arguments[0] == "push":
+            if arguments[0] == "push" and "--dry-run" not in arguments:
                 self.at_push.append((dict(self.workflows), self.rule["enforcement"]))
             return real_git(folder, *arguments, **options)
 
@@ -217,6 +217,19 @@ class SquashHistoryTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(self.on_hub("rev-list", "--count", "main"), "2")
         self.assert_settings_are_back()
+
+    def test_a_pre_push_hook_refuses_before_anything_is_switched_off(self) -> None:
+        hooks = self.root / "hooks"
+        hooks.mkdir()
+        (hooks / "pre-push").write_text("#!/bin/sh\necho no such history >&2\nexit 1\n")
+        (hooks / "pre-push").chmod(0o755)
+        hooked = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": str(hooks)}
+        for options in ((), ("--check",)):
+            with self.subTest(options), patch.dict(squash_history.os.environ, hooked):
+                code, output = self.squash(*options)
+                self.assertEqual(code, 1)
+                self.assertIn("no such history", output)
+                self.assertFalse([call for call in self.calls if "PUT" in call])
 
     def test_a_run_that_was_cut_off_puts_the_settings_back(self) -> None:
         self.saves.mkdir()
