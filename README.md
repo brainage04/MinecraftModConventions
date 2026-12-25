@@ -1086,6 +1086,7 @@ Every GameTest run, on both loaders, on servers and in clients, collects the cha
 | `PLURAL` | `1 entries`, `all 1 map chunks` |
 | `LABEL_MISSING` | a chat message that does not start with `[<mod_name>]`, unless an earlier line of the same answer, or of lines that reach the player at once, does. Titles and the action bar need no label |
 | `LABEL_REPEATED` | a second label in one message or in one command's answer, or the mod's name right after the label |
+| `INDENTED` | a chat line that starts with spaces. The check reads the text before the game wraps it, so the space that the game puts in front of a wrapped line does not count |
 | `YELLOW` | a chat line that is mostly yellow or gold |
 | `COLOURS` | a chat message without the colours of BrainageLib's [`AnswerRows`](https://github.com/brainage04/BrainageLib/blob/main/docs/API.md#command-feedback) |
 

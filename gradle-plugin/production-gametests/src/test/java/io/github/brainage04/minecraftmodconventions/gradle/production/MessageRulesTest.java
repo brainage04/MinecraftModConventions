@@ -65,6 +65,8 @@ class MessageRulesTest {
             chat       | [MapTool] MapTool: exploring                              | LABEL_REPEATED
             chat       | [MapTool] MapTools found                                  |
             chat       | [MapTool] One\\n[MapTool] Two                            | LABEL_REPEATED
+            chat       | [MapTool] One\\n  Two                                     | INDENTED
+            action bar | One\\n  Two                                               |
             """)
     void findsTextThatIsNotFitForPlayers(String kind, String text, String rule) {
         assertEquals(rule == null ? List.of() : List.of(rule.split(" ")), rules(List.of(kind + "\t0\t" + text)));

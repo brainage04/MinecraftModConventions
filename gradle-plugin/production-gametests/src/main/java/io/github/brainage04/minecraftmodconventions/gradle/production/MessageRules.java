@@ -63,6 +63,7 @@ final class MessageRules {
     private static final String CELL_GAP = "   ";
     /** A name and its value, such as {@code Ore Limit: 128}. */
     private static final Pattern ROW = Pattern.compile("[^:.]+: \\S.*");
+    private static final Pattern INDENT = Pattern.compile("(?m)^\\h+\\S");
     private static final Pattern CELL = Pattern.compile(
             "(?<name>[^:]+: )(?<value>\\S.*?)(?<note> \\([^()]*\\))?(?<link> /\\S.*)?");
     /** The same in a sentence, such as {@code Vein Mining is On.} */
@@ -79,6 +80,7 @@ final class MessageRules {
         PLURAL("a plural after 1"),
         LABEL_MISSING("no mod label"),
         LABEL_REPEATED("the mod label or name more than once"),
+        INDENTED("a line that starts with spaces"),
         YELLOW("a line that is mostly yellow or gold"),
         COLOURS("not the colours of BrainageLib's AnswerRows");
 
@@ -238,6 +240,9 @@ final class MessageRules {
         }
         if (chat && labelled) {
             labelledAnswers.add(message.answer());
+        }
+        if (chat && INDENT.matcher(text).find()) {
+            broken.add(Rule.INDENTED);
         }
         if (chat && lines(message).anyMatch(line -> line.mostly(YELLOW))) {
             broken.add(Rule.YELLOW);
