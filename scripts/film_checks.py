@@ -390,7 +390,8 @@ def move_failures(events: list[dict]) -> list[str]:
                      if VISIBLE_BLOCKS <= (tick["moved"] or 0.0) < TELEPORT_BLOCKS
                      and WALK_KEYS & {*tick["down"], *tick.get("press", ())})
         turned = sum(degrees for before, after in zip(scene.ticks, scene.ticks[1:])
-                     if (after["moved"] or 0.0) < TELEPORT_BLOCKS and (degrees := turned_degrees(before, after)) >= PIXEL_DEGREES)
+                     if after["moved"] is not None and after["moved"] < TELEPORT_BLOCKS
+                     and (degrees := turned_degrees(before, after)) >= PIXEL_DEGREES)
         if walked and WALK not in scene.allowed:
             failures.append(f"R24 FAIL stage {scene.name}: the player walks {walked:.1f} blocks. Place the player so that the scene "
                             "works from one spot, or say why it can't with ClientGameTestStages.allowWalk(context, \"<reason>\")")
@@ -408,7 +409,7 @@ def start_failures(events: list[dict]) -> list[str]:
         away = math.dist(*((tick["x"], tick["y"], tick["z"]) for tick in (first, second)))
         turned = turned_degrees(first, second)
         if (away >= VISIBLE_BLOCKS or turned >= PIXEL_DEGREES) and NEW_START not in after.allowed:
-            failures.append(f"R25 FAIL stage {after.name}: it starts {away:.1f} blocks and {turned:.0f} degrees away from the start of "
+            failures.append(f"R25 FAIL stage {after.name}: it starts {away:.1f} blocks and {turned:.1f} degrees away from the start of "
                             f"{before.name}. Start both at one place with one view, or say why the scene needs another with "
                             "ClientGameTestStages.allowNewStart(context, \"<reason>\")")
     return failures
@@ -466,7 +467,7 @@ def motion_failures(changes: list[float], plain: list[bool], events: list[dict],
             first = previous[1] + 1 if previous and b["client_tick"] - previous[0] <= 1 else frame
             previous = b["client_tick"], frame
             for index in range(first, frame + 1):
-                if index < len(changes) and plain[index] and plain[index - 1]:
+                if 0 < index < len(changes) and plain[index] and plain[index - 1]:
                     continue
                 if index not in starting_frames and (index >= len(changes) or changes[index] < REPEAT_DIFF):
                     failures.append(f"R19 FAIL repeated picture during motion at frame {index} ({float(index / fps):.3f} s)")

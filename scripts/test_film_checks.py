@@ -378,7 +378,7 @@ class MoveTest(unittest.TestCase):
             "a teleport": [{}, {"moved": 5.0, "yaw": 90.0, "down": ["key.keyboard.w"]}],
             "a push": [{}, {"moved": 0.4}],
             "a step against a wall": [{}, {"down": ["key.keyboard.w"]}],
-            "a loading screen": [{}, dict.fromkeys(("x", "y", "z", "yaw", "pitch", "moved")), {"moved": None}],
+            "a loading screen": [{}, dict.fromkeys(("x", "y", "z", "yaw", "pitch", "moved")), {"moved": None, "yaw": 90.0}],
         }.items():
             with self.subTest(name):
                 events = self.stage("scene", *ticks)
@@ -391,7 +391,7 @@ class MoveTest(unittest.TestCase):
     def test_a_scene_starts_where_the_one_before_it_started(self):
         lava = self.stage("lava", {}, {"x": 9.0, "yaw": 40.0})
         self.assertEqual(film_checks.start_failures(lava + self.stage("anyway", {})), [])
-        for start, message in (({"x": 3.0, "z": 4.0}, "5.0 blocks and 0 degrees"), ({"yaw": -30.0}, "0.0 blocks and 30 degrees")):
+        for start, message in (({"x": 3.0, "z": 4.0}, "5.0 blocks and 0.0 degrees"), ({"yaw": -30.0}, "0.0 blocks and 30.0 degrees")):
             with self.subTest(message):
                 self.assertIn(message, film_checks.start_failures(lava + self.stage("anyway", start))[0])
                 self.assertEqual(film_checks.start_failures(lava + self.stage("anyway", start, allowed=["R25 start"])), [])
