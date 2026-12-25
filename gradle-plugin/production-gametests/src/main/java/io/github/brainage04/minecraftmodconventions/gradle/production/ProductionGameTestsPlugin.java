@@ -24,6 +24,8 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
     public static final String VANILLA_SERVER_CLIENT_GAMETEST_TASK = "runVanillaServerClientGameTest";
     public static final String GAMETEST_SOURCE_SET = "gametest";
     public static final String RECORDING_SOURCE_SET = "recording";
+    /** Without a name the clock picks one, and with it another skin in each film (Main.java:99 and :206 in 26.3). */
+    private static final String PLAYER_NAME = "Player";
     private static final String DEVELOPMENT_GAMETEST_TASK = "runGameTest";
     public static final String DEVELOPMENT_CLIENT_GAMETEST_TASK = "runClientGameTest";
     private static final String RUNTIME_LIBRARIES_CONFIGURATION = "productionGameTestRuntimeLibraries";
@@ -161,6 +163,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                 "-D" + CLIENT_GAMETEST_ENABLED_PROPERTY + "=true"
         );
         task.getJvmArgs().addAll(productionExtension.getClientJvmArgs());
+        task.getProgramArgs().addAll("--username", PLAYER_NAME);
         task.getProgramArgs().addAll(productionExtension.getClientProgramArgs());
     }
 

@@ -4,7 +4,7 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
-**3.13.0 shows every finished command for the same time.** `ClientGameTestCommands.typeCommand(context, command)` leaves it on screen for 8 ticks. Films chose 4 to 18 ticks, so take the third argument out. The chat of a film stands above the armor icons and extra rows of hearts, which cover the end of a long line in the game.
+**3.13.0 shows every finished command for the same time.** `ClientGameTestCommands.typeCommand(context, command)` leaves it on screen for 8 ticks. Films chose 4 to 18 ticks, so take the third argument out. The chat of a film stands above the armor icons and extra rows of hearts, which cover the end of a long line in the game. The player is always called `Player` and so has the same skin in every film. A mod that passes its own `--username` in `clientProgramArgs` takes it out.
 
 **Every GameTest run fails on a chat line that isn't fit for players.** That is a line that is yellow, starts with spaces, shows a raw id or a setting's key, or has other colors than BrainageLib's `AnswerRows`. Name an exception with its reason in `gradle/message-exceptions.txt`.
 
