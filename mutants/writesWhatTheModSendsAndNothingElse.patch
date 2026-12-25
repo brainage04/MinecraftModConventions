@@ -1,0 +1,13 @@
+diff --git a/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/MessageCollector.java b/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/MessageCollector.java
+index f0e96f3d..d2a58e54 100644
+--- a/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/MessageCollector.java
++++ b/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/MessageCollector.java
+@@ -62,7 +62,7 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
+     static final char NO_COLOUR = '.';
+     /** A name that the game coloured itself, such as an item by its rarity. In grey it does not stand out as a value. */
+     static final char GAME_COLOUR = '*';
+-    static final char OTHER_COLOUR = '#';
++    static final char OTHER_COLOUR = '?';
+     private static final char GREY = '7';
+     private static final char WHITE = 'f';
+     /** The codes of the game's named colours, by their value (TextColor.java:14 in 26.3). */
