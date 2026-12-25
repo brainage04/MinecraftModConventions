@@ -456,6 +456,43 @@ class CurseForgeSyncTest(unittest.TestCase):
         self.assertIn("Deleted old pictures: old.png (77)", text)
         self.assertEqual([write[0] for write in site.writes], ["POST", "DELETE"])
 
+    def test_one_command_uploads_and_then_deletes(self) -> None:
+        site = FakeCurseForge()
+        self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "gallery", "--delete-old-pictures")
+        self.assertEqual([item["title"] for item in site.page["gallery"]], ["pic.png"])
+        self.assertEqual([write[0] for write in site.writes], ["POST", "DELETE"])
+
+    def test_a_dry_run_never_deletes(self) -> None:
+        site = FakeCurseForge()
+        self.run_command(site, str(make_repo(self.tmp / "mod")), "--dry-run", "--delete-old-pictures")
+        self.assertEqual(site.writes, [])
+
+    def test_nothing_is_deleted_while_the_page_lacks_a_picture_of_the_repo(self) -> None:
+        site = FakeCurseForge()
+        desired = curseforge_sync.desired_project_from_repo(make_repo(self.tmp / "mod"))
+        with mock.patch.object(curseforge_sync, "fetch_public_bytes", lambda url: site.images[url]):
+            with self.assertRaisesRegex(curseforge_sync.SyncError, "Nothing deleted, .*add pic.png"):
+                curseforge_sync.delete_old_pictures(curseforge_sync.CurseForgeClient(site), 123456, desired)
+        self.assertEqual(site.writes, [])
+
+    def test_a_refused_or_ineffective_delete_fails(self) -> None:
+        for success, message in ((False, "refused to delete gallery image old.png"), (True, "lists the pictures .77")):
+            with self.subTest(message):
+                site = FakeCurseForge()
+                original = site.request
+                site.request = lambda method, path: (
+                    site.answer({"success": success}) if method == "DELETE" else original(method, path)
+                )
+                with self.assertRaisesRegex(curseforge_sync.SyncError, message):
+                    self.run_command(
+                        site, str(make_repo(self.tmp / str(success))), "--only", "gallery", "--delete-old-pictures"
+                    )
+
+    def test_deleting_needs_the_gallery_among_the_fields(self) -> None:
+        with mock.patch("sys.stderr", io.StringIO()) as stderr, self.assertRaises(SystemExit):
+            curseforge_sync.parse_args(["mod", "--only", "summary", "--delete-old-pictures"])
+        self.assertIn("needs gallery in --only", stderr.getvalue())
+
     def test_a_repo_without_pictures_never_empties_the_page(self) -> None:
         site = FakeCurseForge()
         config = self.tmp / "config.json"

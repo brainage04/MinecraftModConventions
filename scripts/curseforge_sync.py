@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create or update a CurseForge project page from a mod repository's metadata.
 
-usage: scripts/curseforge_sync.py REPO [--dry-run] [--only FIELDS]
+usage: scripts/curseforge_sync.py REPO [--dry-run] [--only FIELDS] [--delete-old-pictures]
        scripts/curseforge_sync.py REPO --create
        scripts/curseforge_sync.py --export-json
 
@@ -10,7 +10,8 @@ comes from what the Modrinth sync reads: .modrinth/project.json, fabric.mod.json
 docs/icon/icon.png. CurseForge-only fields live in .curseforge/project.json.
 
 It calls the author site's internal API with the session of the signed-in Chrome profile (see
-curseforge_session.py). It never deletes anything, uploads a mod file or submits a project for review.
+curseforge_session.py). It deletes only gallery pictures, and only with
+--delete-old-pictures. It never uploads a mod file or submits a project for review.
 """
 
 from __future__ import annotations
@@ -973,9 +974,9 @@ def live_from_recorded(responses: dict[str, Any]) -> LiveProject:
     )
     gallery = _expect_list(responses.get("gallery"), "/_api/image-attachments/<id>")
     for item in gallery:
-        if not isinstance(item, dict) or "id" not in item or "title" not in item or "url" not in item:
+        if not isinstance(item, dict) or "id" not in item or "title" not in item or "url" not in item or "type" not in item:
             raise EndpointShapeError(
-                "Unexpected response shape from GET /_api/image-attachments/<id>: entries lack id, title or url"
+                "Unexpected response shape from GET /_api/image-attachments/<id>: entries lack id, title, url or type"
             )
     return LiveProject(
         project_id=int(project["id"]),
@@ -1346,10 +1347,17 @@ def delete_old_pictures(client: CurseForgeClient, project_id: int, desired: Desi
     """Deletes the pictures the repo does not have, once the page shows every picture the repo has."""
     if not desired.gallery:
         raise SyncError("The repo has no gallery pictures, so --delete-old-pictures would empty the page")
-    live = load_settled_project(client, project_id, {"gallery"})
-    plan = plan_gallery(desired, live, {int(item["id"]): fetch_public_bytes(item["url"]) for item in live.gallery})
-    if plan.missing or plan.ambiguous or plan.misplaced:
-        raise SyncError(f"Nothing deleted, the page does not show the repo's gallery yet: {plan.note}")
+    deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
+    while True:
+        live = client.load_project(project_id)
+        plan = plan_gallery(desired, live, {int(item["id"]): fetch_public_bytes(item["url"]) for item in live.gallery})
+        if not (plan.missing or plan.ambiguous or plan.misplaced):
+            break
+        if time.monotonic() >= deadline:
+            raise SyncError(f"Nothing deleted, the page does not show the repo's gallery: {plan.note}")
+        time.sleep(REREAD_INTERVAL_SECONDS)
+    if not plan.extra:
+        return []
     for attachment in plan.extra:
         client.delete_gallery_image(project_id, attachment)
     kept = [item["id"] for item in live.gallery if item not in plan.extra]
