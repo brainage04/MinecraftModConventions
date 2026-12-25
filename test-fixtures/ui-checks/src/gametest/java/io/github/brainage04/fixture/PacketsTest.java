@@ -53,7 +53,6 @@ public final class PacketsTest implements FabricClientGameTest {
         }
     }
 
-    /** A packet to one side, sent by a change of the selected slot on the other. */
     private record Direction(String receiver, Class<?> packet, Runnable change) {
     }
 

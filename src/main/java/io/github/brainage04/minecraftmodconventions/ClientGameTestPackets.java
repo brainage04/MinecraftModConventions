@@ -61,7 +61,7 @@ public final class ClientGameTestPackets {
         final Connection toServer = listener.getConnection();
         for (Connection toClient : server.getConnection().getConnections()) {
             if (toClient.getPacketListener() instanceof ServerGamePacketListenerImpl game
-                    // False once the connection leaves for the configuration phase, where no ping or pong may follow.
+                    // False once the server asked for the configuration phase: the client then reads nothing until its next tick.
                     && game.isAcceptingMessages()
                     && game.player.getUUID().equals(player.getUUID())) {
                 awaitArrival(toServer, toClient);
