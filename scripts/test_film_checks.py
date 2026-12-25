@@ -2,13 +2,16 @@ import contextlib
 import io
 import json
 import math
+import subprocess
 import tempfile
 import unittest
 from fractions import Fraction
 from pathlib import Path
 from unittest import mock
 
+import device_under_test  # noqa: F401 sets the card the tests run on
 import film_checks
+import flipbook
 
 FPS = Fraction(60)
 
@@ -88,6 +91,15 @@ class MotionTest(unittest.TestCase):
         self.assertEqual([], motion_failures(changes, turning, shot, FPS, plain=(2, 3, 4)))
         for plain in ((), (3,), (2, 3)):
             self.assertIn("repeated picture", motion_failures(changes, turning, shot, FPS, plain)[0])
+
+    def test_only_a_picture_of_nothing_but_sky_is_plain(self):
+        crosshair, panel = "drawbox=x=946:y=526:w=27:h=27:c=white:t=fill", "drawbox=x=0:y=0:w=566:h=360:c=0x202840:t=fill"
+        for landmark, plain in (("", True), (",drawbox=x=1200:y=700:w=24:h=24:c=0x305020:t=fill", False)):
+            with tempfile.TemporaryDirectory() as folder:
+                video = Path(folder, "sky.mp4")
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c=0x78a7ff:s=1920x1080:r=60,{crosshair},{panel}{landmark}",
+                                "-frames:v", "3", *flipbook.CARD.encode, str(video)], check=True)
+                self.assertEqual([plain] * 3, film_checks.read_pictures(video).plain)
 
 
 class CameraTest(unittest.TestCase):

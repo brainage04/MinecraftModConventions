@@ -63,10 +63,12 @@ TICK_MILLIS = 50
 # A 160 by 90 luma sample from the middle of the world, below the clock and the panels' changing numbers.
 WORLD_SAMPLE = "crop=iw*0.6:ih*0.4:iw*0.2:ih*0.3,scale=160:90:flags=area"
 REPEAT_DIFF = 0.04
-# Between the sample's 10th and 90th percentile of brightness. Measured in two films: 3 to 6 in empty blue sky, at least
-# 15 on grass and leaves.
-PLAIN_CONTRAST = 6
-LOW_NUMBERS, HIGH_NUMBERS = "low.txt", "high.txt"
+# The part of the world sample below the performance panel, without the crosshair in its middle.
+WORLD_ALONE = "crop=160:78:0:12,delogo=x=74:y=26:w=12:h=14"
+# From the darkest to the brightest spot of that part. Measured in four films: 6 to 8 in empty blue sky, at least 34
+# elsewhere.
+PLAIN_CONTRAST = 10
+DARKEST_NUMBERS, BRIGHTEST_NUMBERS = "darkest.txt", "brightest.txt"
 # Water and lava change every 2 ticks in a still shot ("frametime": 2 in water_still.png.mcmeta).
 TEXTURE_FRAMES_PER_SECOND = 10
 # One pixel of a 1080p picture at the film's 70 degree field of view. A smaller turn need not change it.
@@ -182,18 +184,19 @@ def read_pictures(video: Path) -> Pictures:
         # Crops before the conversion to grey, so an odd margin rounds as it did when the clock was laid over the film.
         f"[top]crop={width * scale}:{height * scale}:(iw-ow)/2:{margin},format=gray,scale={width}:{height}:flags=area[clock]",
         f"[middle]{WORLD_SAMPLE},signalstats,{flipbook.statistic('YDIF', flipbook.CHANGE_NUMBERS)},"
-        f"{flipbook.statistic('YLOW', LOW_NUMBERS)},{flipbook.statistic('YHIGH', HIGH_NUMBERS)},nullsink",
+        f"{WORLD_ALONE},signalstats,{flipbook.statistic('YMIN', DARKEST_NUMBERS)},"
+        f"{flipbook.statistic('YMAX', BRIGHTEST_NUMBERS)},nullsink",
     ]
     with tempfile.TemporaryDirectory() as directory:
         pixels = subprocess.run(
             ["ffmpeg", "-v", "error", *flipbook.CARD.decode, "-i", str(video.resolve()), "-filter_complex", ";".join(chains),
              "-map", "[clock]", "-fps_mode", "passthrough", "-f", "rawvideo", "-"],
             stdout=subprocess.PIPE, check=True, cwd=directory).stdout
-        changes, low, high = (flipbook.statistics_in((Path(directory) / name).read_text())
-                              for name in (flipbook.CHANGE_NUMBERS, LOW_NUMBERS, HIGH_NUMBERS))
+        changes, darkest, brightest = (flipbook.statistics_in((Path(directory) / name).read_text())
+                              for name in (flipbook.CHANGE_NUMBERS, DARKEST_NUMBERS, BRIGHTEST_NUMBERS))
     cells = width * height
     return Pictures([clock_mask(pixels[start:start + cells]) for start in range(0, len(pixels), cells)], changes,
-                    [bright - dark <= PLAIN_CONTRAST for dark, bright in zip(low, high, strict=True)])
+                    [bright - dark <= PLAIN_CONTRAST for dark, bright in zip(darkest, brightest, strict=True)])
 
 
 def drawn_clock(frame: int, fps: Fraction) -> int:
