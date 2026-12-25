@@ -44,11 +44,22 @@ def motion_failures(changes, events, stages, fps, plain=()):
 
 class MotionTest(unittest.TestCase):
     def test_per_tick_free_camera_and_an_intentionally_static_picture(self):
-        self.assertIn("every 3 frames", film_checks.stepped_motion([1.94, 0.04, 0.13, 1.90, 0.02, 0.25] * 10, FPS)[0])
-        self.assertEqual([], film_checks.stepped_motion([0.0] * 60, FPS))
+        def stepped(changes, moves=frozenset({30})):
+            return film_checks.stepped_motion(changes, FPS, moves)
+
+        per_tick = [1.94, 0.04, 0.13, 1.90, 0.02, 0.25] * 10
+        self.assertIn("every 3 frames", stepped(per_tick)[0])
+        self.assertEqual([], stepped(per_tick, moves=set()), "fire in front of a still camera")
+        self.assertEqual([], stepped([0.0] * 60))
         water = [0.9, 0.01, 0.0, 0.02, 0.0, 0.01]
-        self.assertEqual([], film_checks.stepped_motion(water * 10, FPS))
-        self.assertEqual([], film_checks.stepped_motion([1.9, 1.7, 1.8] * 20, FPS))
+        self.assertEqual([], stepped(water * 10))
+        self.assertEqual([], stepped([1.9, 1.7, 1.8] * 20))
+
+    def test_the_camera_moves_when_it_turns_or_travels(self):
+        shot = [clip(0, 4, 0)]
+        self.assertEqual(film_checks.camera_moves(views([0, 0, 0, 0]), shot, FPS), set())
+        self.assertEqual(film_checks.camera_moves(views([0, 0, 5, 5]), shot, FPS), {2})
+        self.assertEqual(len(film_checks.camera_moves([dict(v, travel=True) for v in views([0, 0, 0, 0])], shot, FPS)), 3)
 
     def test_a_stuttering_camera_and_a_walking_player_fail_but_a_still_shot_and_a_cut_do_not(self):
         changes = [0, 0.01, 0.02, 4, 0.01, 0.02, 4]

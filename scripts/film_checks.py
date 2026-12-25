@@ -415,11 +415,23 @@ def start_failures(events: list[dict]) -> list[str]:
     return failures
 
 
-def stepped_motion(changes: list[float], fps: Fraction) -> list[str]:
-    """Detect a camera that moves only on game ticks, including shots with a stationary camera entity."""
+def camera_moves(events: list[dict], stages: list[dict], fps: Fraction) -> set[int]:
+    """The frames in which the camera turns or travels, also a free camera that leaves the player behind."""
+    frames = set()
+    for start, end, offset in kept_footage(stages, fps):
+        views = in_footage(events, "view", start, end)
+        frames |= {round((offset + b["time_millis"] - start) * fps / 1000) for a, b in zip(views, views[1:])
+                   if b.get("travel") or math.dist((a["yaw"], a["pitch"]), (b["yaw"], b["pitch"])) >= PIXEL_DEGREES}
+    return frames
+
+
+def stepped_motion(changes: list[float], fps: Fraction, moves: set[int]) -> list[str]:
+    """Detect a camera that moves only on game ticks. Fire also changes only then, so a still camera is left out."""
     second = round(fps)
     last = len(changes) - second
     for first in [*range(0, last, second), last] if last >= 0 else []:
+        if moves.isdisjoint(range(first, first + second)):
+            continue
         window = changes[first:first + second]
         for stride in range(2, second // TEXTURE_FRAMES_PER_SECOND):
             for phase in range(stride):
@@ -441,7 +453,7 @@ def moved_ticks(ticks: Iterable[dict]) -> set[int]:
 def motion_failures(changes: list[float], plain: list[bool], events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
     if not stages or len(changes) != stages[-1]["endFrameExclusive"]:
         return [f"R19 FAIL measured {len(changes)} pictures, expected the full cut"]
-    failures = stepped_motion(changes, fps)
+    failures = stepped_motion(changes, fps, camera_moves(events, stages, fps))
     teleports = teleport_ticks(events)
     moving_in_take = moved_ticks(e for e in events if e["event"] == "tick")
     for start, end, offset in kept_footage(stages, fps):
