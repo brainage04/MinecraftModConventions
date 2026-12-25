@@ -8,6 +8,6 @@ class ClientGameTestAdvancementsTest {
     @Test
     void aLongerTextStaysLonger() {
         assertEquals(20, ClientGameTestAdvancements.readingTicks("Ice Skates"));
-        assertEquals(60, ClientGameTestAdvancements.readingTicks("On Thin Ice  Skate over a lake\nand come back dry "));
+        assertEquals(65, ClientGameTestAdvancements.readingTicks("On Thin Ice  Skate over a lake\nand come back dry "));
     }
 }

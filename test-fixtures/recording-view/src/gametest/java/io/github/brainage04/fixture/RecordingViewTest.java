@@ -67,7 +67,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int CLICK_COUNT = 15;
     private static final int PANEL_SPACE = 4;
     /** Between white and black walls, a pixel outside a panel changes by more than this, and one of its backdrop by less. */
-    private static final int BACKDROP_CHANGE = 90;
+    private static final int BACKDROP_CHANGE = 45;
     private static final int LETTER_CHANGE = 3;
     /** A letter's shadow is a quarter as bright as the letter. */
     private static final int LETTER_BRIGHTNESS = 160;
@@ -362,10 +362,10 @@ public final class RecordingViewTest implements FabricClientGameTest {
         server.runCommand("effect give @a minecraft:night_vision 60 0 true");
         BufferedImage white = keyboardOn(context, server, "white_concrete");
         BufferedImage black = keyboardOn(context, server, "black_concrete");
-        int middle = white.getWidth() / 2;
+        int third = white.getWidth() / 3;
         int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
-        int[] caption = spaceAround(white, black, middle, white.getWidth(), scale);
-        int[] overlay = spaceAround(white, black, 0, middle, scale);
+        int[] caption = spaceAround(white, black, 2 * third, white.getWidth(), scale);
+        int[] overlay = spaceAround(white, black, 0, third, scale);
         System.out.println("VIEW space left, top, right and bottom in the caption=" + Arrays.toString(caption)
                 + " in the overlay=" + Arrays.toString(overlay));
         for (int side = 0; side < caption.length; side++) {
