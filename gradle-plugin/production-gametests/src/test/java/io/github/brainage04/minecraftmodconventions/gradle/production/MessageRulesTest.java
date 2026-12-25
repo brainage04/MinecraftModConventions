@@ -13,7 +13,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 class MessageRulesTest {
-    private static final Set<String> COLOUR_RULES = Set.of("YELLOW", "COLOURS");
+    private static final Set<String> COLOUR_RULES = Set.of("YELLOW", "COLORS");
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
@@ -163,10 +163,10 @@ class MessageRulesTest {
 
     @Test
     void theLinesOfOneCommandShareOneAnswer() {
-        assertEquals(List.of("COLOURS"), found(List.of("chat\t7\t§7[MapTool] §aSaved One.", "chat\t7\t§aSaved Two.")).toList());
+        assertEquals(List.of("COLORS"), found(List.of("chat\t7\t§7[MapTool] §aSaved One.", "chat\t7\t§aSaved Two.")).toList());
         assertEquals(List.of(), found(List.of("chat\t7\t§7[MapTool] §aSaved One.", "chat\t8\t§7[MapTool] §aSaved Two.")).toList());
         assertEquals(List.of(), found(List.of("chat\t-7\t§7[MapTool] §aSaved One.", "chat\t-7\t§7[MapTool] §aSaved Two.")).toList());
-        assertEquals(List.of("COLOURS"), found(List.of("chat\t-7\t§7[MapTool] §aSaved One.", "chat\t-7\t§aSaved Two.")).toList());
+        assertEquals(List.of("COLORS"), found(List.of("chat\t-7\t§7[MapTool] §aSaved One.", "chat\t-7\t§aSaved Two.")).toList());
         assertEquals(List.of(), found(List.of("title\t7\t§eOne: 1")).toList());
     }
 

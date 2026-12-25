@@ -87,7 +87,7 @@ final class MessageRules {
         LABEL_REPEATED("the mod label or name more than once"),
         INDENTED("a line that starts with spaces"),
         YELLOW("a line that is mostly yellow or gold"),
-        COLOURS("not the colours of BrainageLib's AnswerRows");
+        COLOURS("not the colors of BrainageLib's AnswerRows");
 
         private final String description;
 

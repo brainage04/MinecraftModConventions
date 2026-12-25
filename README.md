@@ -6,6 +6,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 **3.13.0 shows every finished command for the same time.** `ClientGameTestCommands.typeCommand(context, command)` leaves it on screen for 8 ticks. Films chose 4 to 18 ticks, so take the third argument out. The chat of a film stands above the armor icons and extra rows of hearts, which cover the end of a long line in the game.
 
+**Every GameTest run fails on a chat line that isn't fit for players.** That is a line that is yellow, starts with spaces, shows a raw id or a setting's key, or has other colors than BrainageLib's `AnswerRows`. Name an exception with its reason in `gradle/message-exceptions.txt`.
+
 **A mod's texts are in American English.** A caption with a British spelling stops the film, and `conventions_check.py` fails a mod whose `README.md`, `en_us.json` or shown Java strings have one. `scripts/us_spelling.py REPO --fix` writes the American words, and `mod_sweep.py` runs it for each mod. The words are in `src/main/resources/us-spelling.txt`.
 
 **3.12.4 types text the way a person does.** `ClientGameTestCommands.typeCommand` and the new `ClientGameTestTyping.type` type one character a tick, and film rule R26 fails a film in which text appears at once. `checkFilmSettings` fails on `typeChars` and on a text field's `setValue` in recording code, so replace them with `ClientGameTestTyping.type(context, text)`. A typed command makes its scene longer by one tick a character.
@@ -1101,9 +1103,9 @@ Every GameTest run, on both loaders, on servers and in clients, collects the cha
 | `LABEL_REPEATED` | a second label in one message or in one command's answer, or the mod's name right after the label |
 | `INDENTED` | a chat line that starts with spaces. The check reads the text before the game wraps it, so the space that the game puts in front of a wrapped line does not count |
 | `YELLOW` | a chat line that is mostly yellow or gold |
-| `COLOURS` | a chat message without the colours of BrainageLib's [`AnswerRows`](https://github.com/brainage04/BrainageLib/blob/main/docs/API.md#command-feedback) |
+| `COLOURS` | a chat message without the colors of BrainageLib's [`AnswerRows`](https://github.com/brainage04/BrainageLib/blob/main/docs/API.md#command-feedback) |
 
-`COLOURS` wants the label, headings and names grey (a heading may name its subject like a value), values white, `On` green, `Off` red (`enabled` and `disabled` fail), and what a player can click or type aqua. What a value was before stands in grey with an arrow behind it (`Price: 9 → 7`), and a value that ends in `(unchanged)` or `(gone)` is all grey. It looks at names with their values (`Gap: 4`, `The panel is now Off.`), headings that end in a colon, lists with `- `, lines of a help page (`/maptool next - opens the next map`) and lines of `[clickable words]`. A sentence can be green, red, white or grey, but the lines of one answer can't all be green or all be red. A red error may end in a colon, before the entries it is about. The game's own colours for items pass as values, but the grey of its enchantment names does not.
+`COLOURS` wants the label, headings and names gray (a heading may name its subject like a value), values white, `On` green, `Off` red (`enabled` and `disabled` fail), and what a player can click or type aqua. What a value was before stands in gray with an arrow behind it (`Price: 9 → 7`), and a value that ends in `(unchanged)` or `(gone)` is all gray. It looks at names with their values (`Gap: 4`, `The panel is now Off.`), headings that end in a colon, lists with `- `, lines of a help page (`/maptool next - opens the next map`) and lines of `[clickable words]`. A sentence can be green, red, white or gray, but the lines of one answer can't all be green or all be red. A red error may end in a colon, before the entries it is about. The game's own colors for items pass as values, but the gray of its enchantment names does not.
 
 A message counts as the mod's own when a class of its `main` or `client` source set is on the call stack. The game's own translated messages are skipped with their arguments, unless the translation is only a frame such as `[%s] %s`. The echo of a reply to the other operators is skipped too, and `SETTING_KEY` skips the words of a command that the text tells the player to type.
 
@@ -1113,7 +1115,7 @@ An exception is a line in the mod's `gradle/message-exceptions.txt`, with a reas
 LABEL_MISSING | ^\[riverside_live\] | a Twitch viewer's message carries the viewer's name instead
 ```
 
-The collected messages are in `build/minecraftmodconventions/messages/<task>/messages.txt` of the loader's project, each with the colour code of every character (`7` grey, `f` white, `.` without a colour, `*` any other colour that the game gave a name).
+The collected messages are in `build/minecraftmodconventions/messages/<task>/messages.txt` of the loader's project, each with the color code of every character (`7` gray, `f` white, `.` without a color, `*` any other color that the game gave a name).
 
 ### Vanilla-server checks
 
@@ -1194,11 +1196,11 @@ permissions:
 
 jobs:
   config:
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v3.12.4
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v3.13.0
 
   build:
     needs: config
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v3.12.4
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v3.13.0
     with:
       settings: ${{ needs.config.outputs.settings }}
 ```

@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CaptionWordingTest {
     @Test
     void aCaptionInBritishEnglishFails() {
-        for (String word : new String[] {"Armour", "discoloured", "greyed", "customised", "centred"}) {
+        for (String word : new String[] {"Armor", "discoloured", "greyed", "customised", "centred"}) {
             Exception failure = assertThrows(IllegalArgumentException.class,
                     () -> CaptionWording.requireWording("Its " + word + " text"));
             assertTrue(failure.getMessage().contains('"' + word + '"'), failure.getMessage());
