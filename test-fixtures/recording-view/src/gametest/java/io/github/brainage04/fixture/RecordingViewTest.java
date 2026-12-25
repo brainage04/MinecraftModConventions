@@ -2,6 +2,7 @@ package io.github.brainage04.fixture;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.brainage04.fixture.mixin.AutosaveTimerAccessor;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestAdvancements;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestMouse;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
@@ -247,6 +248,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
         checkCursorWithoutKeyCaps(context, recording);
         checkClosedMenuLeavesTheViewAlone(context);
+        checkAdvancementScene(context, server);
         if (recording) {
             // The hold in showStep would end this one.
             ClientGameTestRecorder.showStep(context, "caption", "A caption", "");
@@ -520,6 +522,25 @@ public final class RecordingViewTest implements FabricClientGameTest {
             InputOverlay.setEnabled(true);
             context.runOnClient(client -> client.gui.setScreen(null));
         }
+    }
+
+    /** Two tabs, one of them wider than the window, so the scene has to click a tab and to drag the tree. */
+    private static void checkAdvancementScene(ClientGameTestContext context, TestDedicatedServerContext server) {
+        server.runCommand("advancement grant @a from recording_view:first/root");
+        server.runCommand("advancement grant @a from recording_view:second/root");
+        context.waitTicks(CURSOR_TICKS);
+        ClientGameTestAdvancements.show(context, "recording_view");
+        context.waitTicks(CURSOR_TICKS);
+        check(context.computeOnClient(client -> client.gui.screen() == null), "the advancements screen closes after its last entry");
+        String nothing = "";
+        try {
+            ClientGameTestAdvancements.show(context, "no_such_mod");
+        } catch (AssertionError expected) {
+            nothing = expected.getMessage();
+        }
+        System.out.println("VIEW advancements of no mod: " + nothing);
+        check(nothing.contains("none of no_such_mod"), "a mod without advancements fails the scene");
+        context.runOnClient(client -> client.gui.setScreen(null));
     }
 
     /** The last movement of a glide belongs to the menu, also when a click closes the menu before the next frame. */
