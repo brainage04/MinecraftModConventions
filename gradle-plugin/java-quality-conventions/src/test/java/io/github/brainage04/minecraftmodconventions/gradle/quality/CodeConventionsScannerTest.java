@@ -254,12 +254,63 @@ class CodeConventionsScannerTest {
         assertTrue(Rule.BOXED_COLLECTION.isHint(), "a Fastutil hint never fails the build");
     }
 
+    // ---- logger name and keybind category ------------------------------------------------------------
+
     @Test
-    void everyRuleButTheFastutilHintCanFailTheBuild() {
+    void aLoggerNamedWithModNameHoldsAndModIdIsAHint() {
+        List<Finding> held = scan("""
+                final class Logging {
+                    Logger named = LoggerFactory.getLogger(MOD_NAME);
+                    Logger fixed = LoggerFactory.getLogger("Example");
+                }
+                """, Rule.LOGGER_NAME);
+        List<Finding> broken = scan("""
+                final class Logging {
+                    Logger a = LoggerFactory.getLogger(MOD_ID);
+                    Logger b = getLogger(modId);
+                }
+                """, Rule.LOGGER_NAME);
+
+        assertEquals(List.of(), held);
+        assertEquals(List.of(2, 3), broken.stream().map(Finding::line).toList());
+        assertTrue(broken.get(0).message().contains("MOD_NAME"));
+        assertTrue(Rule.LOGGER_NAME.isHint());
+    }
+
+    @Test
+    void aKeybindCategoryNamedKeysHoldsAndAnotherSuffixIsAHint() {
+        List<Finding> held = scan("""
+                final class Keys {
+                    KeyMapping.Category a =
+                            KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "keys"));
+                    KeyMapping.Category b =
+                            new KeyMapping.Category(Identifier.fromNamespaceAndPath(MOD_ID, "keys"));
+                    KeyMapping.Category c = HudRendererLib.getKeyCategory(MOD_ID);
+                }
+                """, Rule.KEY_CATEGORY);
+        List<Finding> broken = scan("""
+                final class Keys {
+                    KeyMapping.Category a =
+                            KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "general"));
+                    KeyMapping.Category b =
+                            new KeyMapping.Category(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
+                }
+                """, Rule.KEY_CATEGORY);
+
+        assertEquals(List.of(), held);
+        assertEquals(List.of(3, 5), broken.stream().map(Finding::line).toList());
+        assertTrue(broken.get(0).message().contains("keys"));
+        assertTrue(Rule.KEY_CATEGORY.isHint());
+    }
+
+    @Test
+    void everyRuleButTheAdvisoryHintsCanFailTheBuild() {
         assertFalse(Rule.STRING_ID.isHint());
         assertFalse(Rule.EXTENSION_MEMBER.isHint());
         assertFalse(Rule.MIXIN_MEMBER.isHint());
         assertFalse(Rule.INJECTOR_NAME.isHint());
+        assertTrue(Rule.LOGGER_NAME.isHint());
+        assertTrue(Rule.KEY_CATEGORY.isHint());
     }
 
     // ---- the opt-out marker ---------------------------------------------------------------------------------------

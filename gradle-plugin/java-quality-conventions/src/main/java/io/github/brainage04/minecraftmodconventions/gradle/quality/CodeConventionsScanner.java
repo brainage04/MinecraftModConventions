@@ -17,6 +17,8 @@ public final class CodeConventionsScanner {
         EXTENSION_MEMBER(false),
         STRING_ID(false),
         CONFIG_KEY_TEXT(false),
+        LOGGER_NAME(true),
+        KEY_CATEGORY(true),
         BOXED_COLLECTION(true);
 
         private final boolean hint;
@@ -48,6 +50,8 @@ public final class CodeConventionsScanner {
     private static final Set<String> ID_SETTERS = Set.of("id", "setId", "withId");
     private static final Pattern ID_NAME = Pattern.compile("(?:[A-Z0-9_]*_ID|[a-z][A-Za-z0-9]*Id|id|ID)");
     private static final Set<String> MOD_ID_NAMES = Set.of("MOD_ID", "MODID", "modId", "modid", "NAMESPACE");
+    private static final Set<String> LOGGER_ID_NAMES = Set.of("MOD_ID", "MODID", "modId", "modid");
+    private static final String KEY_CATEGORY_PATH = "keys";
     private static final Pattern NOT_LOWERCASE_UNDERSCORE = Pattern.compile("[A-Z \\-]");
     private static final Pattern TEMPLATE_CHARACTER = Pattern.compile("[%{}$]");
 
@@ -83,6 +87,8 @@ public final class CodeConventionsScanner {
         List<Finding> raw = new ArrayList<>();
         scanTypes(tokens, 0, tokens.size(), raw);
         scanStringIds(tokens, raw);
+        scanLoggerNames(tokens, raw);
+        scanKeyCategories(tokens, raw);
         scanBoxedCollections(tokens, raw);
         configKeys.inPlayerText(tokens).forEach(mention -> raw.add(configKeyText(mention)));
         return applyOptOuts(raw, lexed.optOuts());
@@ -341,6 +347,89 @@ public final class CodeConventionsScanner {
             index -= 2;
         }
         return index >= 1 && tokens.get(last).kind() == Kind.IDENT && tokens.get(index - 1).is("@");
+    }
+
+    private void scanLoggerNames(List<Token> tokens, List<Finding> findings) {
+        for (int index = 0; index + 3 < tokens.size(); index++) {
+            Token token = tokens.get(index);
+            if (token.kind() != Kind.IDENT || !token.is("getLogger") || !tokens.get(index + 1).is("(")) {
+                continue;
+            }
+            Token argument = tokens.get(index + 2);
+            if (argument.kind() == Kind.IDENT && LOGGER_ID_NAMES.contains(argument.text())
+                    && tokens.get(index + 3).is(")")) {
+                findings.add(new Finding(argument.line(), Rule.LOGGER_NAME,
+                        "Logger name uses `" + argument.text()
+                                + "`; use `MOD_NAME` so the log shows the mod's display name.", false));
+            }
+        }
+    }
+
+    private void scanKeyCategories(List<Token> tokens, List<Finding> findings) {
+        for (int index = 0; index + 4 < tokens.size(); index++) {
+            if (!tokens.get(index).is("KeyMapping") || !tokens.get(index + 1).is(".")
+                    || !tokens.get(index + 2).is("Category")) {
+                continue;
+            }
+            int open;
+            if (tokens.get(index + 3).is("(")) {
+                open = index + 3;
+            } else if (index + 5 < tokens.size() && tokens.get(index + 3).is(".")
+                    && tokens.get(index + 4).is("register") && tokens.get(index + 5).is("(")) {
+                open = index + 5;
+            } else {
+                continue;
+            }
+            int close = JavaTokens.matching(tokens, open);
+            scanCategoryIdentifier(tokens, open + 1, close, findings);
+        }
+    }
+
+    private void scanCategoryIdentifier(List<Token> tokens, int from, int to, List<Finding> findings) {
+        for (int index = from; index + 3 < to; index++) {
+            if (!tokens.get(index).is("Identifier") || !tokens.get(index + 1).is(".")) {
+                continue;
+            }
+            String factory = tokens.get(index + 2).text();
+            boolean needsPath = factory.equals("fromNamespaceAndPath") || factory.equals("tryBuild");
+            boolean defaultNamespace = factory.equals("withDefaultNamespace");
+            if (!(needsPath || defaultNamespace) || !tokens.get(index + 3).is("(")) {
+                continue;
+            }
+            int open = index + 3;
+            int close = JavaTokens.matching(tokens, open);
+            List<int[]> arguments = argumentRanges(tokens, open, close);
+            if (arguments.isEmpty()) {
+                continue;
+            }
+            int[] argument = arguments.get(needsPath ? arguments.size() - 1 : 0);
+            if (argument[1] - argument[0] == 1 && tokens.get(argument[0]).kind() == Kind.STRING) {
+                Token literal = tokens.get(argument[0]);
+                String path = literal.text();
+                if (!path.equals(KEY_CATEGORY_PATH) && !TEMPLATE_CHARACTER.matcher(path).find()) {
+                    findings.add(new Finding(literal.line(), Rule.KEY_CATEGORY,
+                            "Keybind category id ends with \"" + path + "\"; use \"" + KEY_CATEGORY_PATH
+                                    + "\" so every mod's keys sit in one category.", false));
+                }
+            }
+        }
+    }
+
+    private static List<int[]> argumentRanges(List<Token> tokens, int open, int close) {
+        List<int[]> arguments = new ArrayList<>();
+        int start = open + 1;
+        for (int index = open + 1; index <= close; index++) {
+            Token token = tokens.get(index);
+            if (index < close && (token.is("(") || token.is("{") || token.is("["))) {
+                index = JavaTokens.matching(tokens, index);
+            } else if (index == close || token.is(",")) {
+                if (index > start) {
+                    arguments.add(new int[] {start, index});
+                }
+                start = index + 1;
+            }
+        }
+        return arguments;
     }
 
     private void scanStringIds(List<Token> tokens, List<Finding> findings) {
