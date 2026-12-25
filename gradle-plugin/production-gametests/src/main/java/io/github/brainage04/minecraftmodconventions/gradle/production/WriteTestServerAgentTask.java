@@ -31,7 +31,7 @@ public abstract class WriteTestServerAgentTask extends DefaultTask {
     private static final String AGENT_PACKAGE = TestServerAgent.class.getPackageName().replace('.', '/') + "/";
     private static final List<String> AGENT_CLASSES = List.of(
             "TestServerAgent.class", "MessageCollector.class", "MessageCollector$1.class", "MessageCollector$Hook.class",
-            "MessageCollector$Burst.class");
+            "MessageCollector$Burst.class", "MessageCollector$Text.class");
 
     @Input
     public List<byte[]> getAgentClasses() {

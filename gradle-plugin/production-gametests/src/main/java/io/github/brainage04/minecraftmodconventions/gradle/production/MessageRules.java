@@ -3,13 +3,16 @@ package io.github.brainage04.minecraftmodconventions.gradle.production;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 final class MessageRules {
@@ -41,12 +44,34 @@ final class MessageRules {
     private static final Pattern COMMAND = Pattern.compile(
             "(?<![\\w/])/[a-z][\\w:-]*(?: (?!" + JOINING_WORD + ")[A-Za-z0-9_<>|\\[\\]*-]+(?:\\.\\w+)*)*");
 
+    /** The colours that BrainageLib's AnswerRows gives an answer. */
+    private static final String GREY = "7";
+    private static final String WHITE = "f" + MessageCollector.NO_COLOUR;
+    private static final String VALUE = WHITE + MessageCollector.GAME_COLOUR;
+    private static final String AQUA = "b";
+    private static final String GREEN = "a";
+    private static final String RED = "c";
+    private static final String YELLOW = "e";
+    /** AnswerRows puts this between two pairs of one line. */
+    private static final String CELL_GAP = "   ";
+    /** A name and its value, such as {@code Ore Limit: 128}. */
+    private static final Pattern ROW = Pattern.compile("[^:.]+: \\S.*");
+    private static final Pattern CELL = Pattern.compile(
+            "(?<name>[^:]+: )(?<value>\\S.*?)(?<note> \\([^()]*\\))?(?<link> /\\S.*)?");
+    /** The same in a sentence, such as {@code Vein Mining is On.} */
+    private static final Pattern STATE = Pattern.compile(".* is (?:now )?(?<value>enabled|disabled|on|off|On|Off|[0-9.]+)\\.?");
+    private static final Pattern ENTRY = Pattern.compile("(?<dash>-) (?<text>.*?)(?<links>(?: \\[[^]]+])*)");
+    private static final Pattern LINKS = Pattern.compile("\\[[^]]+](?: \\[[^]]+])*");
+    private static final Pattern HELP = Pattern.compile("(?<command>/.*?)(?<text> - .*)");
+
     enum Rule {
         RAW_ID("a raw id"),
         SETTING_KEY("a setting's key instead of its name"),
         PLURAL("a plural after 1"),
         LABEL_MISSING("no mod label"),
-        LABEL_REPEATED("the mod label or name more than once");
+        LABEL_REPEATED("the mod label or name more than once"),
+        YELLOW("a line that is mostly yellow"),
+        COLOURS("not the colours of BrainageLib's AnswerRows");
 
         private final String description;
 
@@ -55,14 +80,21 @@ final class MessageRules {
         }
     }
 
-    /** @param answer one player's answer to one command, or the negative number of lines that came at once without one */
-    record Message(String kind, int answer, String text) {
+    /** @param answer one player's answer to one command, or the negative number of lines that came at once without one
+     * @param colours the colour code of each character of the text */
+    record Message(String kind, int answer, String text, String colours) {
         static Message parse(String line) {
             String[] fields = line.split("\t", -1);
-            if (fields.length != 3) {
+            if (fields.length != 4) {
                 throw new IllegalArgumentException("Not a collected message: " + line);
             }
-            return new Message(fields[0], Integer.parseInt(fields[1]), unescape(fields[2]));
+            return new Message(fields[0], Integer.parseInt(fields[1]), unescape(fields[2]), fields[3]);
+        }
+
+        private static Message joined(List<Message> answer) {
+            return new Message(answer.getFirst().kind(), answer.getFirst().answer(),
+                    answer.stream().map(Message::text).collect(Collectors.joining("\n")),
+                    answer.stream().map(Message::colours).collect(Collectors.joining("\n")));
         }
 
         private static String unescape(String text) {
@@ -94,30 +126,65 @@ final class MessageRules {
 
     private final String label;
     private final Pattern repeatedName;
-    private final Set<String> settingKeys;
+    private final Set<String> settingKeys = new HashSet<>();
+    private final Set<String> settingNames = new HashSet<>();
     private final List<Allowed> exceptions;
 
-    MessageRules(String modName, Set<String> translationKeys, List<Allowed> exceptions) {
+    MessageRules(String modName, Map<String, String> translations, List<Allowed> exceptions) {
         this.label = "[" + modName + "]";
         this.repeatedName = Pattern.compile("^" + Pattern.quote(modName) + "\\b", Pattern.CASE_INSENSITIVE);
-        this.settingKeys = translationKeys.stream().map(SETTING_TRANSLATION::matcher)
-                .filter(Matcher::matches).map(setting -> setting.group(1)).collect(Collectors.toSet());
+        translations.forEach((key, name) -> {
+            Matcher setting = SETTING_TRANSLATION.matcher(key);
+            if (setting.matches()) {
+                settingKeys.add(setting.group(1));
+                settingNames.add(name);
+            }
+        });
         this.exceptions = exceptions;
     }
 
     List<String> findings(List<Message> messages) {
         Set<String> findings = new LinkedHashSet<>();
         Set<Integer> labelledAnswers = new HashSet<>();
+        Map<Integer, List<Message>> answers = new LinkedHashMap<>();
         for (Message message : messages) {
-            for (Rule rule : broken(message, labelledAnswers)) {
-                if (exceptions.stream().noneMatch(allowed ->
-                        allowed.rule() == rule && allowed.text().matcher(message.text()).find())) {
-                    findings.add("[" + rule + "] " + rule.description + " in the " + message.kind() + ": "
-                            + message.text().replace("\n", "\\n"));
-                }
+            broken(message, labelledAnswers).forEach(rule -> report(rule, message, findings));
+            if (message.kind().equals(MessageCollector.CHAT)) {
+                // Messages without a command have no common answer, but one of them can have several lines.
+                answers.computeIfAbsent(message.answer() > 0 ? message.answer() : -answers.size() - 1,
+                        _ -> new ArrayList<>()).add(message);
             }
         }
+        answers.values().stream().map(Message::joined).filter(this::isOneColour)
+                .forEach(answer -> report(Rule.COLOURS, answer, findings));
         return List.copyOf(findings);
+    }
+
+    private void report(Rule rule, Message message, Set<String> findings) {
+        if (exceptions.stream().noneMatch(allowed ->
+                allowed.rule() == rule && allowed.text().matcher(message.text()).find())) {
+            findings.add("[" + rule + "] " + rule.description + " in the " + message.kind() + ": "
+                    + message.text().replace("\n", "\\n"));
+        }
+    }
+
+    /** Several lines that are all green or all red, where nothing stands out. */
+    private boolean isOneColour(Message answer) {
+        List<Line> lines = lines(answer).filter(line -> !line.text().isEmpty()).toList();
+        return lines.size() > 1 && Stream.of(GREEN, RED)
+                .anyMatch(colour -> lines.stream().allMatch(line -> line.mostly(colour)));
+    }
+
+    /** The lines of a message without the mod's label. */
+    private Stream<Line> lines(Message message) {
+        List<Line> lines = new ArrayList<>();
+        int start = 0;
+        for (String text : message.text().split("\n", -1)) {
+            int end = start + text.length();
+            lines.add(new Line(text, message.colours().substring(start, end)).from(text.startsWith(label) ? label.length() : 0));
+            start = end + 1;
+        }
+        return lines.stream();
     }
 
     private static boolean names(String name, String id) {
@@ -156,6 +223,93 @@ final class MessageRules {
         if (chat && labelled) {
             labelledAnswers.add(message.answer());
         }
+        if (chat && lines(message).anyMatch(line -> line.mostly(YELLOW))) {
+            broken.add(Rule.YELLOW);
+        } else if (chat && (labelled && !new Line(label, message.colours()).is(0, label.length(), GREY)
+                || !lines(message).allMatch(this::hasSharedColours))) {
+            broken.add(Rule.COLOURS);
+        }
         return broken;
+    }
+
+    private boolean hasSharedColours(Line line) {
+        String text = line.text();
+        boolean setting = settingNames.stream().anyMatch(name -> text.startsWith(name + ": "));
+        if (!setting && !text.isEmpty() && (line.is(0, 1, GREEN) || line.is(0, 1, RED))) {
+            return true;
+        }
+        Matcher entry = ENTRY.matcher(text);
+        if (entry.matches()) {
+            return line.is(entry, "dash", GREY) && line.is(entry, "links", AQUA);
+        }
+        if (text.endsWith(":")) {
+            return line.is(0, text.length(), GREY);
+        }
+        if (LINKS.matcher(text).matches()) {
+            return line.is(0, text.length(), AQUA);
+        }
+        Matcher help = HELP.matcher(text);
+        if (help.matches()) {
+            return line.is(help, "command", AQUA) && line.is(help, "text", WHITE);
+        }
+        if (setting || ROW.matcher(text).matches()) {
+            int start = 0;
+            for (String cell : text.split(CELL_GAP)) {
+                if (!hasCellColours(new Line(cell, line.colours().substring(start, start + cell.length())))) {
+                    return false;
+                }
+                start += cell.length() + CELL_GAP.length();
+            }
+            return true;
+        }
+        Matcher state = STATE.matcher(text);
+        return !state.matches() || hasValueColour(line, state);
+    }
+
+    private static boolean hasCellColours(Line line) {
+        Matcher cell = CELL.matcher(line.text());
+        return cell.matches() && line.is(cell, "name", GREY) && hasValueColour(line, cell)
+                && line.is(cell, "note", WHITE + GREY) && line.is(cell, "link", AQUA);
+    }
+
+    private static boolean hasValueColour(Line line, Matcher match) {
+        String value = match.group("value");
+        return switch (value) {
+            case "enabled", "disabled", "on", "off" -> false;
+            case "On" -> line.is(match, "value", GREEN);
+            case "Off" -> line.is(match, "value", RED);
+            default -> line.is(match, "value", value.startsWith("/") ? AQUA : VALUE);
+        };
+    }
+
+    /** A line of chat with the colour code of each of its characters. */
+    private record Line(String text, String colours) {
+        /** The rest of the line without the spaces around it. */
+        private Line from(int start) {
+            int from = start;
+            int to = text.length();
+            while (from < to && text.charAt(from) == ' ') {
+                from++;
+            }
+            while (to > from && text.charAt(to - 1) == ' ') {
+                to--;
+            }
+            return new Line(text.substring(from, to), colours.substring(from, to));
+        }
+
+        private boolean is(Matcher match, String group, String codes) {
+            return match.group(group) == null || is(match.start(group), match.end(group), codes);
+        }
+
+        private boolean is(int from, int to, String codes) {
+            return IntStream.range(from, to)
+                    .allMatch(index -> text.charAt(index) == ' ' || codes.indexOf(colours.charAt(index)) >= 0);
+        }
+
+        private boolean mostly(String codes) {
+            int[] words = IntStream.range(0, text.length()).filter(index -> text.charAt(index) != ' ').toArray();
+            return 2 * IntStream.of(words).filter(index -> codes.indexOf(colours.charAt(index)) >= 0).count()
+                    > words.length;
+        }
     }
 }

@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
-import java.util.Set;
 import java.util.stream.Stream;
 
 /** Has a GameTest run collect the mod's messages and fails the run when one is not fit for players. */
@@ -53,7 +52,7 @@ final class MessageCheck {
             task.setDescription("Fails when a message of " + runName + " is not fit for players.");
             task.onlyIf("the GameTests passed", _ -> passed(project.getTasks().getByName(runName)));
             task.doLast(_ -> check(directory, property(root, "mod_name"),
-                    translations(resources, property(root, "mod_id")).keySet(), exceptions));
+                    translations(resources, property(root, "mod_id")), exceptions));
         });
     }
 
@@ -141,7 +140,7 @@ final class MessageCheck {
         return translations;
     }
 
-    static void check(Path directory, String modName, Set<String> translationKeys, Path exceptionsFile) {
+    static void check(Path directory, String modName, Map<String, String> translations, Path exceptionsFile) {
         Path file = directory.resolve(MessageCollector.MESSAGES_FILE);
         if (!Files.exists(file)) {
             throw new GradleException("The GameTest run collected no messages: " + file + " is missing.");
@@ -149,7 +148,7 @@ final class MessageCheck {
         try {
             List<MessageRules.Allowed> exceptions = Files.exists(exceptionsFile)
                     ? MessageRules.Allowed.parse(Files.readAllLines(exceptionsFile)) : List.of();
-            List<String> findings = new MessageRules(modName, translationKeys, exceptions)
+            List<String> findings = new MessageRules(modName, translations, exceptions)
                     .findings(Files.readAllLines(file).stream().map(MessageRules.Message::parse).toList());
             if (!findings.isEmpty()) {
                 throw new GradleException("Messages that are not fit for players (" + findings.size() + "):\n  "

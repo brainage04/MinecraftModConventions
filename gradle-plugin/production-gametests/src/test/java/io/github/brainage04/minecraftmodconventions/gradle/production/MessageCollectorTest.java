@@ -24,8 +24,16 @@ class MessageCollectorTest {
     void writesWhatTheModSendsAndNothingElse() throws Exception {
         source("net/minecraft/network/chat/Component", """
                 package net.minecraft.network.chat;
-                public record Component(Object getContents, java.util.List<Component> getSiblings, String getString) {
+                public record Component(Object getContents, java.util.List<Component> getSiblings, String getString, Style getStyle) {
+                    public record Style(TextColor getColor) {}
+                    public record TextColor(int getValue) {}
+                    public Component(Object contents, java.util.List<Component> siblings, String text) {
+                        this(contents, siblings, text, new Style(null));
+                    }
                     public static Component of(String text) { return new Component("literal{" + text + "}", java.util.List.of(), text); }
+                    public Component coloured(int value) {
+                        return new Component(getContents, getSiblings, getString, new Style(new TextColor(value)));
+                    }
                 }
                 """);
         source("net/minecraft/commands/CommandSource", """
@@ -84,6 +92,11 @@ class MessageCollectorTest {
                         Component game = new Component(new Translation("commands.time.set", 1), java.util.List.of(), "Time");
                         Component own = new Component(new Translation("mod.set", Component.of("Gap"), 1), java.util.List.of(), "mod.set");
                         player.sendSystemMessage(own, false);
+                        player.sendSystemMessage(new Component(
+                                new Translation("mod.set", Component.of("Gap").coloured(0xFFFFFF), 1),
+                                java.util.List.of(Component.of("!"), Component.of("?").coloured(0x123456),
+                                        new Component(new Translation("chat.type.announcement"), java.util.List.of(), "[A] B").coloured(0xFFFF55)),
+                                "mod.set!?[A] B").coloured(0xAAAAAA), false);
                         player.sendSystemMessage(
                                 new Component("literal{[Mod] }", java.util.List.of(own), "[Mod] mod.set"), false);
                         player.sendSystemMessage(new Component(
@@ -137,18 +150,19 @@ class MessageCollectorTest {
         assertEquals(0, game.waitFor());
 
         assertEquals(List.of(
-                "chat\t1\tOne\\nline",
-                "action bar\t1\tBar",
-                "chat\t2\tOther",
-                "title\t3\tTitle",
-                "chat\t1\tGap is 100% of 1",
-                "chat\t1\t[Mod] Gap is 100% of 1",
-                "chat\t1\tminecraft:stone",
-                "chat\t1\t ",
-                "chat\t1\t[Mod] minecraft:stone",
-                "chat\t1\tTime minecraft:stone",
-                "chat\t-4\tTwo",
-                "chat\t-4\tlines"), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
+                "chat\t1\tOne\\nline\t........",
+                "action bar\t1\tBar\t...",
+                "chat\t2\tOther\t.....",
+                "title\t3\tTitle\t.....",
+                "chat\t1\tGap is 100% of 1\t................",
+                "chat\t1\tGap is 100% of 1!?[A] B\tfff77777777777777#*****",
+                "chat\t1\t[Mod] Gap is 100% of 1\t......................",
+                "chat\t1\tminecraft:stone\t...............",
+                "chat\t1\t \t.",
+                "chat\t1\t[Mod] minecraft:stone\t.....................",
+                "chat\t1\tTime minecraft:stone\t....................",
+                "chat\t-4\tTwo\t...",
+                "chat\t-4\tlines\t....."), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
     }
 
     private File agentJar() throws IOException {

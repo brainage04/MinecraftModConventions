@@ -36,8 +36,8 @@ import java.util.stream.Stream;
 
 /**
  * Runs inside the game's JVM beside {@link TestServerAgent} and uses nothing but the JDK. Writes every chat, title and
- * action bar message that the mod's own code sends or shows, one per line: kind, answer and text. The game's own
- * translated messages are left out.
+ * action bar message that the mod's own code sends or shows, one per line: kind, answer, text and the colour of each
+ * character of the text. The game's own translated messages are left out.
  *
  * <p>The game's classes cannot see this one, so the code added to them reaches it through a system property that holds
  * a {@link BiConsumer}.
@@ -58,6 +58,17 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     private static final long BURST_NANOS = 500_000_000L;
     /** Repeats a reply, which is checked where it goes to the sender, to the other operators. */
     private static final String ADMIN_ECHO = "chat.type.admin";
+    /** Text without a colour of its own, which chat shows in white. */
+    static final char NO_COLOUR = '.';
+    /** A name that the game coloured itself, such as an item by its rarity or an enchantment. */
+    static final char GAME_COLOUR = '*';
+    static final char OTHER_COLOUR = '#';
+    /** The codes of the game's named colours, by their value (TextColor.java). */
+    private static final Map<Integer, Character> COLOUR_CODES = Map.ofEntries(
+            Map.entry(0x000000, '0'), Map.entry(0x0000AA, '1'), Map.entry(0x00AA00, '2'), Map.entry(0x00AAAA, '3'),
+            Map.entry(0xAA0000, '4'), Map.entry(0xAA00AA, '5'), Map.entry(0xFFAA00, '6'), Map.entry(0xAAAAAA, '7'),
+            Map.entry(0x555555, '8'), Map.entry(0x5555FF, '9'), Map.entry(0x55FF55, 'a'), Map.entry(0x55FFFF, 'b'),
+            Map.entry(0xFF5555, 'c'), Map.entry(0xFF55FF, 'd'), Map.entry(0xFFFF55, 'e'), Map.entry(0xFFFFFF, 'f'));
     private static final String GAME_LANGUAGE = "/assets/minecraft/lang/en_us.json";
 
     private static final ClassDesc COMPONENT = ClassDesc.of("net.minecraft.network.chat.Component");
@@ -105,6 +116,16 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     }
 
     private record Burst(int id, long nanos) {
+    }
+
+    private static final class Text {
+        private final StringBuilder characters = new StringBuilder();
+        private final StringBuilder colours = new StringBuilder();
+
+        private void add(String text, char colour) {
+            characters.append(text);
+            colours.repeat(colour, text.length());
+        }
     }
 
     private MessageCollector(Path directory) {
@@ -225,14 +246,16 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         }
         Object receiver = ((Object[]) receiverAndMessage)[0];
         Object message = ((Object[]) receiverAndMessage)[1];
-        String text = read(message);
+        Text read = new Text();
+        read(message, NO_COLOUR, read);
+        String text = read.characters.toString();
         if (!text.isBlank() && isGameText(message)) {
             return;
         }
         int answer = classes.stream().anyMatch(COMMAND_RUNNERS::contains)
                 ? answers.computeIfAbsent(command.get() + "/" + System.identityHashCode(receiver), _ -> newAnswer.incrementAndGet())
                 : -burst(receiver);
-        String line = Stream.of(kind, Integer.toString(answer), text)
+        String line = Stream.of(kind, Integer.toString(answer), text, read.colours.toString())
                 .map(MessageCollector::escape)
                 .reduce((left, right) -> left + '\t' + right)
                 .orElseThrow() + '\n';
@@ -261,24 +284,48 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     }
 
     /** The text that the player reads. A server does not load a mod's language file, but the player's client does. */
-    private String read(Object component) {
+    private void read(Object component, char inherited, Text text) {
         Object contents = call(component, "getContents");
-        String template = isTranslation(contents) ? translations.getProperty(key(contents)) : null;
-        StringBuilder text = new StringBuilder(template == null ? ownText(component) : fill(template, contents));
-        siblings(component).forEach(sibling -> text.append(read(sibling)));
-        return text.toString();
+        boolean translation = isTranslation(contents);
+        char colour = colour(component, translation && gameText(component, key(contents)) != null, inherited);
+        String template = translation ? translations.getProperty(key(contents)) : null;
+        if (template == null) {
+            text.add(ownText(component), colour);
+        } else {
+            fill(template, contents, colour, text);
+        }
+        siblings(component).forEach(sibling -> read(sibling, colour, text));
     }
 
-    private String fill(String template, Object translation) {
+    /** A style without a colour takes the one around it (Style.applyTo). */
+    private static char colour(Object component, boolean ofTheGame, char inherited) {
+        Object colour = call(call(component, "getStyle"), "getColor");
+        if (colour == null) {
+            return inherited;
+        }
+        return ofTheGame ? GAME_COLOUR : COLOUR_CODES.getOrDefault((Integer) call(colour, "getValue"), OTHER_COLOUR);
+    }
+
+    private void fill(String template, Object translation, char colour, Text text) {
         Object[] arguments = (Object[]) call(translation, "getArgs");
-        AtomicInteger next = new AtomicInteger();
-        return PLACEHOLDER.matcher(template).replaceAll(place -> {
+        Matcher place = PLACEHOLDER.matcher(template);
+        int next = 0;
+        int end = 0;
+        while (place.find()) {
+            text.add(template.substring(end, place.start()), colour);
+            end = place.end();
             if (place.group().equals("%%")) {
-                return "%";
+                text.add("%", colour);
+                continue;
             }
-            int index = place.group(1) == null ? next.getAndIncrement() : Integer.parseInt(place.group(1)) - 1;
-            return Matcher.quoteReplacement(argument(arguments[index]));
-        });
+            Object argument = arguments[place.group(1) == null ? next++ : Integer.parseInt(place.group(1)) - 1];
+            if (isComponent(argument)) {
+                read(argument, colour, text);
+            } else {
+                text.add(String.valueOf(argument), colour);
+            }
+        }
+        text.add(template.substring(end), colour);
     }
 
     /** What a component adds to the text of its siblings. */
@@ -299,7 +346,14 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         return (String) call(translation, "getKey");
     }
 
-    private synchronized boolean isGameKey(Object message, String key) {
+    private boolean isGameKey(Object message, String key) {
+        String text = gameText(message, key);
+        // A frame without words of its own, such as "[%s] %s", holds what the mod says.
+        return text != null && (key.equals(ADMIN_ECHO)
+                || PLACEHOLDER.matcher(text).replaceAll("").codePoints().anyMatch(Character::isLetter));
+    }
+
+    private synchronized String gameText(Object message, String key) {
         if (gameTexts == null) {
             try (InputStream language = message.getClass().getResourceAsStream(GAME_LANGUAGE)) {
                 gameTexts = new String(language.readAllBytes(), StandardCharsets.UTF_8);
@@ -308,15 +362,12 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
             }
         }
         Matcher text = Pattern.compile('"' + Pattern.quote(key) + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").matcher(gameTexts);
-        // A frame without words of its own, such as "[%s] %s", holds what the mod says.
-        return text.find() && (key.equals(ADMIN_ECHO)
-                || PLACEHOLDER.matcher(text.group(1)).replaceAll("").codePoints().anyMatch(Character::isLetter));
+        return text.find() ? text.group(1) : null;
     }
 
-    private String argument(Object argument) {
+    private static boolean isComponent(Object argument) {
         return argument != null && Stream.of(argument.getClass().getMethods())
-                .anyMatch(method -> method.getName().equals("getString") && method.getParameterCount() == 0)
-                ? read(argument) : String.valueOf(argument);
+                .anyMatch(method -> method.getName().equals("getString") && method.getParameterCount() == 0);
     }
 
     private static String text(Object message) {

@@ -8,10 +8,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
 class MessageRulesTest {
+    private static final Set<String> COLOUR_RULES = Set.of("YELLOW", "COLOURS");
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
             chat       | [MapTool] Map explored: 1 chunk received.                 |
@@ -67,6 +70,54 @@ class MessageRulesTest {
         assertEquals(rule == null ? List.of() : List.of(rule.split(" ")), rules(List.of(kind + "\t0\t" + text)));
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            §7[MapTool] §fNo map is open.                                       |
+            §7[MapTool] Nothing has a colour.                                   |
+            §7[MapTool] §eNo map is open.                                       | YELLOW
+            §7[MapTool] §eCreated map §bOne                                     | YELLOW
+            §7[MapTool] §fSaved.\\n§ePick the next one.                        | YELLOW
+            §7[MapTool] §f64 §e[Enchanted Book]                                 | YELLOW
+            §7[MapTool] §f64 §*[Enchanted Book]                                 |
+            §7[MapTool] §aSaved 3 maps.                                         |
+            §7[MapTool] §cUnknown map: One                                      |
+            [MapTool] §aSaved 3 maps.                                           | COLOURS
+            §7[MapTool] Gap: §f4                                                |
+            §7[MapTool] Gap: §f4   §7Panel: §aOn   §7Sound: §cOff §f(muted)     |
+            §7[MapTool] Gap: §f4   Panel: §aOn                                  | COLOURS
+            §7[MapTool] Gap: 4                                                  | COLOURS
+            §7[MapTool] §fGap: 4                                                | COLOURS
+            §7[MapTool] §aMax. Gap: 4                                           | COLOURS
+            §7[MapTool] Panel: §cOn                                             | COLOURS
+            §7[MapTool] Panel: §fenabled                                        | COLOURS
+            §7[MapTool] Best Trade: §*Mending                                   |
+            §7[MapTool] Next: §b/maptool next                                   |
+            §7[MapTool] Next: §f/maptool next                                   | COLOURS
+            §7[MapTool] §fThe panel is Off.                                     | COLOURS
+            §7[MapTool] §fThe panel is now §cOff§f.                             |
+            §7[MapTool] §fThe panel is now enabled.                             | COLOURS
+            §7[MapTool] Maps:\\n- §fOne §b[Open] [Delete]\\n§b[New map]        |
+            §7[MapTool] §fMaps:                                                 | COLOURS
+            §7[MapTool] Maps:\\n§f- One                                        | COLOURS
+            §7[MapTool] Maps:\\n- §fOne [Open]                                 | COLOURS
+            §7[MapTool] Maps:\\n- §fOne\\n[New map]                           | COLOURS
+            §7[MapTool] §b/maptool next§f - opens the next map                  |
+            §7[MapTool] §f/maptool next - opens the next map                    | COLOURS
+            §7[MapTool] §aSaved One.\\nSaved Two.                              | COLOURS
+            §7[MapTool] §aSaved One.\\n§cTwo is locked.                        |
+            """)
+    void findsAnswersWithoutTheSharedColours(String text, String rule) {
+        assertEquals(rule == null ? List.of() : List.of(rule), found(List.of("chat\t0\t" + text)).toList());
+    }
+
+    @Test
+    void theLinesOfOneCommandShareOneAnswer() {
+        assertEquals(List.of("COLOURS"), found(List.of("chat\t7\t§7[MapTool] §aSaved One.", "chat\t7\t§aSaved Two.")).toList());
+        assertEquals(List.of(), found(List.of("chat\t7\t§7[MapTool] §aSaved One.", "chat\t8\t§7[MapTool] §aSaved Two.")).toList());
+        assertEquals(List.of(), found(List.of("chat\t-7\t§7[MapTool] §aSaved One.", "chat\t-7\t§7[MapTool] §aSaved Two.")).toList());
+        assertEquals(List.of(), found(List.of("title\t7\t§eOne: 1")).toList());
+    }
+
     @Test
     void oneAnswerCarriesTheLabelOnce() {
         assertEquals(List.of("LABEL_REPEATED"), rules(List.of("chat\t7\t[MapTool] One", "chat\t7\t[MapTool] Two")));
@@ -90,8 +141,33 @@ class MessageRulesTest {
     }
 
     private static List<String> rules(List<String> lines, String... exceptions) {
-        return new MessageRules("MapTool", Set.of("config.maptool.gap"), MessageRules.Allowed.parse(List.of(exceptions)))
-                .findings(lines.stream().map(MessageRules.Message::parse).toList()).stream()
-                .map(finding -> finding.substring(1, finding.indexOf(']'))).toList();
+        return found(lines, exceptions).filter(rule -> !COLOUR_RULES.contains(rule)).toList();
+    }
+
+    private static Stream<String> found(List<String> lines, String... exceptions) {
+        return new MessageRules("MapTool", Map.of("config.maptool.gap", "Max. Gap"), MessageRules.Allowed.parse(List.of(exceptions)))
+                .findings(lines.stream().map(MessageRulesTest::message).toList()).stream()
+                .map(finding -> finding.substring(1, finding.indexOf(']')));
+    }
+
+    /** A collected line, whose text starts each colour with its code, as in {@code §7[MapTool] §fGap}. */
+    private static MessageRules.Message message(String line) {
+        String[] fields = line.split("\t");
+        StringBuilder text = new StringBuilder();
+        StringBuilder colours = new StringBuilder();
+        char colour = MessageCollector.NO_COLOUR;
+        for (int index = 0; index < fields[2].length(); index++) {
+            char character = fields[2].charAt(index);
+            if (character == '§') {
+                colour = fields[2].charAt(++index);
+                continue;
+            }
+            text.append(character);
+            if (character == '\\') {
+                text.append(fields[2].charAt(++index));
+            }
+            colours.append(colour);
+        }
+        return MessageRules.Message.parse(String.join("\t", fields[0], fields[1], text, colours));
     }
 }
