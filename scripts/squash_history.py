@@ -43,8 +43,9 @@ LATER_MESSAGE = "Changes since 1.0.0"
 BUILD = ".github/workflows/build.yml"
 # GitHub created the build 3 seconds after a push (VeinMiner pushed at 20:58:41Z on 24 December 2026, see
 # https://github.com/brainage04/VeinMiner/actions/runs/51665901295) and 21 seconds after the first push to a new repo
-# (runs 51716200083 and 51717446438). The waits after the build are three times that. BUILD_APPEARS_SECONDS only limits
-# how long a missing build is waited for, and the release stays off when it ends.
+# (runs 51716200083 and 51717446438). The waits after the build are three times that. BUILD_APPEARS_SECONDS [GUESS] only
+# limits how long a missing build is waited for, and the release stays off when it ends. POLL_SECONDS [GUESS] is short
+# beside the 102 seconds between a release run and its first store job (IceSkates, run 51713372772).
 BUILD_APPEARS_SECONDS = 600
 AFTER_BUILD_SECONDS = 60
 WATCH_SECONDS = 60
@@ -128,9 +129,12 @@ def save(repo: str, work: Path, folder: Path) -> tuple[dict[str, str], list[Any]
 
 
 def same_files(work: Path, commit: str, message: str, *parents: str) -> str:
-    """A new commit with the files and the date of the old one, by the last committer who isn't GitHub's merge button."""
+    """A new commit with the files and the date of the old one, by the owner as in the last commit he made himself."""
     date = git(work, "log", "-1", "--format=%cd", "--date=raw", commit)
-    name, email = git(work, "log", "-1", "--perl-regexp", "--committer=^(?!GitHub <)", "--format=%cn%n%ce", commit).splitlines()
+    author = git(work, "log", "-1", f"--author=^{OWNER} <", "--format=%an%n%ae", commit)
+    if not author:
+        raise Refused(f"no commit is by {OWNER}, so the new one would have no author")
+    name, email = author.splitlines()
     extra = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in (("NAME", name), ("EMAIL", email), ("DATE", date))}
     return git(work, "commit-tree", f"{commit}^{{tree}}", *parents, "-m", message, extra=extra)
 

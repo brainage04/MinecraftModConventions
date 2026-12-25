@@ -186,13 +186,19 @@ class SquashHistoryTest(unittest.TestCase):
         self.assertIn("the release", output)
         self.assertIn("repos/brainage04/Mod/actions/runs/77/cancel", [argument for call in self.calls for argument in call])
 
-    def test_the_author_is_the_last_committer_who_is_not_github(self) -> None:
-        self.git(self.clone, "-c", "user.name=GitHub", "-c", "user.email=noreply@github.com", "commit", "--quiet", "--allow-empty", "--message", "Merge")
+    def test_the_author_is_the_owner_whoever_merged_or_runs_it(self) -> None:
+        self.git(self.clone, "-c", "user.name=Thomas", "-c", "user.email=other@example.com", "commit", "--quiet", "--allow-empty", "--message", "Merge")
         self.push("main")
         with patch.dict(squash_history.os.environ, {"GIT_AUTHOR_NAME": "Someone", "GIT_COMMITTER_NAME": "Someone"}):
             code, output = self.squash()
         self.assertEqual(code, 0, output)
         self.assertEqual(self.on_hub("log", "-1", "--format=%an %ae %cn", "main"), "brainage04 mods@example.com brainage04")
+
+    def test_a_history_without_a_commit_by_the_owner_is_refused(self) -> None:
+        with patch.object(squash_history, "OWNER", "someone-else"):
+            code, output = self.squash("--check")
+        self.assertEqual(code, 1)
+        self.assertIn("no commit is by someone-else", output)
 
     def test_a_workflow_that_stays_on_stops_it(self) -> None:
         self.release()
