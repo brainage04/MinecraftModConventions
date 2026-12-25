@@ -269,7 +269,7 @@ final class MessageRules {
             return false;
         }
         if (text.endsWith(":")) {
-            return line.is(0, text.length(), GREY + MessageCollector.GAME_COLOUR);
+            return line.is(0, 1, GREY) && line.is(0, text.length(), GREY + VALUE);
         }
         if (!text.isEmpty() && line.is(0, 1, GREEN) && !setting) {
             return true;

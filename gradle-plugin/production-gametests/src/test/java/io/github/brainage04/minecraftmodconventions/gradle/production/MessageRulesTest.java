@@ -128,6 +128,9 @@ class MessageRulesTest {
             §7[MapTool] §aMaps:                                                 | COLOURS
             §7[MapTool] §cThese maps are locked:\\n§7- §fOne                    |
             §7[MapTool] About §*Fortune§7:                                      |
+            §7[MapTool] About §fFortune§7:                                      |
+            §7[MapTool] About §aFortune§7:                                      | COLOURS
+            §7[MapTool] Best Trade: Mending                                     | COLOURS
             §7[MapTool] §9No map is open.                                       | COLOURS
             §7[MapTool] §bNo map is open.                                       | COLOURS
             §7[MapTool] §2Saved One.\\n§2Saved Two.                            | COLOURS
