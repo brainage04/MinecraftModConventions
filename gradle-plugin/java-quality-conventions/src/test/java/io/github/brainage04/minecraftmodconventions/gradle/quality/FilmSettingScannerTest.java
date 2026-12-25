@@ -41,12 +41,15 @@ class FilmSettingScannerTest {
 
     @Test
     void flagsTextThatAppearsAtOnce() {
-        assertEquals(List.of("1:typeChars", "2:setValue", "3:setValue"), hits("""
+        assertEquals(List.of("1:typeChars", "2:setValue", "3:setValue", "4:setValue", "5:setValue"), hits("""
                 context.getInput().typeChars("smarttrades filter");
                 searchBox.setValue("stone");
                 screen.input.setValue(command);
+                screen.input.setValue("/" + command.name(a, b));
+                screen.input.setValue("filter %s, %s".formatted(first, second.name()));
                 level.setBlockAndUpdate(pos, state.setValue(ChestBlock.FACING, Direction.NORTH));
                 ClientGameTestTyping.type(context, "stone");
+                ClientGameTestStages.allowInstantText(context, "/time set noon", "A click puts it there");
                 """));
     }
 

@@ -330,7 +330,7 @@ def pacing_failures(events: list[dict], stages: list[dict], fps: Fraction) -> li
         for left, right in zip(cuts, cuts[1:]):
             ticks = in_footage(events, "tick", left, right)
             inputs = [e["time_millis"] for e in ticks if e.get("press") or e.get("release")]
-            inputs.extend(e["time_millis"] for e in in_footage(events, "chat", left, right))
+            inputs.extend(e["time_millis"] for kind in ("chat", "typed") for e in in_footage(events, kind, left, right))
             motion = [e["time_millis"] for e in ticks if e["moved"]]
             for kind, x, y in (("view", "yaw", "pitch"), ("cursor", "x", "y")):
                 samples = in_footage(events, kind, left, right)

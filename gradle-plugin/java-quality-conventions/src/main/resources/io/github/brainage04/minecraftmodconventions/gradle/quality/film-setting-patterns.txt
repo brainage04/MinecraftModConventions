@@ -18,7 +18,8 @@ command = time +(?:of +[\w:./-]+ +)?(?:set|add|pause|resume|rate(?= ))|weather (
 
 # Text that appears at once (R26). BlockState.setValue has two arguments and stays out.
 hit = \.(?<setting>typeChars)\s*\(
-hit = \.(?<setting>setValue)\(\s*(?:"(?:[^"\\]|\\.)*"|[\w.]+)\s*\)
+text = "(?:[^"\\]|\\.)*"
+hit = \.(?<setting>setValue)\((?:{text}|[^(),"]|\((?:{text}|[^()"]|\((?:{text}|[^()"])*\))*\))+\)
 
 hit = \.(?<setting>{option})\(\)\s*\.set\(
 hit = \.(?<setting>setCameraType)\(

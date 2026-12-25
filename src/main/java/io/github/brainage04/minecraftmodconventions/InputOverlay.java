@@ -175,6 +175,7 @@ public final class InputOverlay {
 
     /** Each character lights its keys. */
     public static void onTyped(int character) {
+        RecordingEvents.typed(character);
         TextEntry.typed();
         ClosingTurn.input();
         HiddenChanges.visibleInput();

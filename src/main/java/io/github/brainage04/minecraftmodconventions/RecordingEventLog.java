@@ -29,7 +29,8 @@ final class RecordingEventLog {
                     "craft",
                     "view",
                     "cursor",
-                    "server");
+                    "server",
+                    "typed");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";

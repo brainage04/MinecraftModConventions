@@ -2,6 +2,9 @@ package io.github.brainage04.minecraftmodconventions;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AnvilScreen;
+import net.minecraft.world.inventory.AnvilMenu;
 
 /**
  * R26: text appears one character a tick, as a person types it. A script that types a whole word at once, sets a text
@@ -12,6 +15,8 @@ public final class TextEntry {
     private static int tick = UNKNOWN_TICK;
     private static int typed;
     private static int inserted;
+    private static Screen screen;
+    private static int typedOnScreen;
     private static boolean allowed;
 
     private TextEntry() {
@@ -19,6 +24,7 @@ public final class TextEntry {
 
     static void beginStage() {
         tick = UNKNOWN_TICK;
+        screen = null;
         allowed = false;
     }
 
@@ -29,14 +35,35 @@ public final class TextEntry {
     /** A character that reached the open screen, whatever it writes into: a sign and a book have no text field. */
     static void typed() {
         startTick();
+        Minecraft client = Minecraft.getInstance();
+        Screen now = client == null ? null : client.gui.screen();
+        if (now != screen) {
+            screen = now;
+            typedOnScreen = 0;
+        }
+        typedOnScreen++;
         typed++;
         if (typed > 1) {
             fail(typed + " characters are typed at once");
         }
     }
 
-    /** A text field on screen went from one text to another. */
-    public static void changed(String before, String after) {
+    /**
+     * The game names the item in an anvil itself (AnvilScreen.java:143 in 26.3), and a slider writes its value into
+     * a field that does not have the focus.
+     */
+    public static void changed(String before, String after, boolean focused) {
+        if (focused && !isItemName(after)) {
+            changed(before, after);
+        }
+    }
+
+    private static boolean isItemName(String text) {
+        return Minecraft.getInstance().gui.screen() instanceof AnvilScreen anvil
+                && text.equals(anvil.getMenu().getSlot(AnvilMenu.INPUT_SLOT).getItem().getHoverName().getString());
+    }
+
+    static void changed(String before, String after) {
         int count = insertedCharacters(before, after);
         if (count == 0) {
             return;
@@ -48,9 +75,11 @@ public final class TextEntry {
         }
     }
 
-    /** What a field holds when it is drawn first belongs to its screen, except in the chat, which opens empty or with a slash. */
+    /** What a field holds when it is drawn first belongs to its screen. The chat opens empty or with a slash. */
     public static void firstDrawn(String text) {
-        if (text.length() > 1 && Minecraft.getInstance().gui.screen() instanceof ChatScreen) {
+        Screen now = Minecraft.getInstance().gui.screen();
+        int characters = text.codePointCount(0, text.length()) - (now == screen ? typedOnScreen : 0);
+        if (characters > 1 && now instanceof ChatScreen) {
             fail("the chat opens with \"" + text + "\" already typed");
         }
     }

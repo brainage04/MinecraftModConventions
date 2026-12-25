@@ -1,9 +1,9 @@
 package io.github.brainage04.fixture;
 
-import io.github.brainage04.minecraftmodconventions.ClientGameTestCommands;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.brainage04.fixture.mixin.AutosaveTimerAccessor;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestAdvancements;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestCommands;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestMouse;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
@@ -557,7 +557,6 @@ public final class RecordingViewTest implements FabricClientGameTest {
         context.runOnClient(client -> client.gui.setScreen(null));
     }
 
-    /** The last movement of a glide belongs to the menu, also when a click closes the menu before the next frame. */
     private static void checkTypedText(ClientGameTestContext context) {
         ClientGameTestRecorder.showStep(context, "typed-text", "Typed text", "One character after another");
         ClientGameTestCommands.typeCommand(context, "gamerule keep_inventory", TYPED_TICKS);
@@ -578,6 +577,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(failure.contains("R26 FAIL"), "R26 names text that appears at once");
     }
 
+    /** The last movement of a glide belongs to the menu, also when a click closes the menu before the next frame. */
     private static void checkClosedMenuLeavesTheViewAlone(ClientGameTestContext context) {
         Vec2 before = context.computeOnClient(client -> client.player.getRotationVector());
         context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));

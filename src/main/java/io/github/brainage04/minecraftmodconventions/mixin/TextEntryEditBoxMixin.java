@@ -20,7 +20,7 @@ abstract class TextEntryEditBoxMixin {
     private String minecraftmodconventions$shown;
 
     @Inject(method = "extractWidgetRenderState", at = @At("HEAD"))
-    private void minecraftmodconventions$draw(
+    private void extractWidgetRenderState$noteFirstText(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo callback) {
         if (minecraftmodconventions$shown == null) {
             minecraftmodconventions$shown = value;
@@ -29,9 +29,9 @@ abstract class TextEntryEditBoxMixin {
     }
 
     @Inject(method = "onValueChange", at = @At("HEAD"))
-    private void minecraftmodconventions$change(String changed, CallbackInfo callback) {
+    private void onValueChange$noteText(String changed, CallbackInfo callback) {
         if (minecraftmodconventions$shown != null) {
-            TextEntry.changed(minecraftmodconventions$shown, value);
+            TextEntry.changed(minecraftmodconventions$shown, value, ((EditBox) (Object) this).isFocused());
             minecraftmodconventions$shown = value;
         }
     }
