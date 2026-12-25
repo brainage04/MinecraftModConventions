@@ -9,7 +9,7 @@ from fractions import Fraction
 from pathlib import Path
 from unittest import mock
 
-import device_under_test  # noqa: F401 sets the card the tests run on
+import device_under_test  # noqa: F401  sets the card the tests run on
 import film_checks
 import flipbook
 
