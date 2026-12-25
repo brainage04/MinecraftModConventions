@@ -223,6 +223,7 @@ public final class InputOverlay {
         }
         boolean pointing = cursorPointing(client);
         if (pointing && hasFreeCursor(client)) {
+            graphics.nextStratum();
             RecordingCursor.render(graphics, client);
         }
     }

@@ -49,7 +49,7 @@ public final class ClientGameTestRecordingHud {
     /** The search field of a config editor ends here, at every GUI scale. */
     private static final int EDITOR_HEADER = 58;
     private static int[][] besideTheKeyboard = {};
-    private static final String[] EDITOR_PANELS = {"stopwatch", "caption", "performance overlay", "keyboard", "mouse"};
+    private static final String[] EDITOR_PANELS = {"stopwatch", "caption", "performance overlay", "table", "keyboard", "mouse"};
     /** Where these stand while a config editor is open. */
     private static int[][] inEditorAt = {};
     private static int leastCaptionTop;
@@ -384,7 +384,7 @@ public final class ClientGameTestRecordingHud {
         int[] tableRect = renderTable(graphics, font, clock,
                 overlayPlacement == PerformanceOverlayPlacement.TOP_LEFT && !inEditor ? performanceRect : null);
         if (inEditor) {
-            inEditorAt = new int[][] {clock, captionRect, performanceRect, keys[0], keys[1]};
+            inEditorAt = new int[][] {clock, captionRect, performanceRect, tableRect, keys[0], keys[1]};
             noteOverlap(SHOWCASE_PROFILE, overlapOf(
                     "search field", new int[] {0, 0, guiWidth, EDITOR_HEADER}, "performance overlay", performanceRect));
         }

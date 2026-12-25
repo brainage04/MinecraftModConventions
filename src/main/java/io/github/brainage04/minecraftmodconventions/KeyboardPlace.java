@@ -50,6 +50,8 @@ final class KeyboardPlace {
     /** The open screen that the place is for. */
     private static @Nullable Screen menu;
     private static boolean editor;
+    /** Whether the keyboard was in the picture when the place was chosen. */
+    private static boolean shown;
     private static int slideLeft;
     private static int slideTop;
     private static long slideStart;
@@ -61,6 +63,7 @@ final class KeyboardPlace {
         aside = null;
         menu = null;
         editor = false;
+        shown = false;
     }
 
     private static void backInCorner() {
@@ -83,11 +86,12 @@ final class KeyboardPlace {
     /** Another screen, or none, changes the whole picture, so the keyboard does not slide to its new place. */
     private static void update(Minecraft client, Place corner) {
         Screen screen = client.gui.screen();
-        if (screen == menu) {
+        if (screen == menu && shown == InputOverlay.isShown()) {
             return;
         }
         menu = screen;
-        Place middle = InputOverlay.isShown() && screen != null && !(screen instanceof ChatScreen) ? editorPlace(client, screen, corner) : null;
+        shown = InputOverlay.isShown();
+        Place middle = shown && screen != null && !(screen instanceof ChatScreen) ? editorPlace(client, screen, corner) : null;
         editor = middle != null;
         if (editor) {
             aside = middle;

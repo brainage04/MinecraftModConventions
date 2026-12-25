@@ -677,6 +677,12 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(!hasKeyboardInCorner(context), "the keyboard is in the middle when an editor opens");
         int[] middle = headerRows(context, "editor-open");
         checkTooltipInFrontOfTheCaption(context, middle);
+        context.runOnClient(_ -> InputOverlay.setEnabled(false));
+        context.waitTicks(1);
+        check(headerRows(context, "editor-without-keyboard")[2] >= corner[2], "without the keyboard the caption stays in its corner");
+        context.runOnClient(_ -> InputOverlay.setEnabled(true));
+        context.waitTicks(1);
+        check(!hasKeyboardInCorner(context), "the keyboard comes back in the editor's middle");
         context.runOnClient(client -> client.gui.setScreen(null));
         context.waitTicks(1);
         check(hasKeyboardInCorner(context), "the keyboard is back in its corner when the editor closes");
@@ -716,7 +722,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             this.addWidget(new EditorList(this.width, this.height));
         }
 
-        /** The game moves a tooltip away from the cursor by {@code MOUSE_OFFSET}. */
+        /** The game moves a tooltip away from the cursor by {@code MOUSE_OFFSET} (DefaultTooltipPositioner.java:14 in 26.3). */
         @Override
         public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
             super.extractRenderState(graphics, mouseX, mouseY, partialTick);
