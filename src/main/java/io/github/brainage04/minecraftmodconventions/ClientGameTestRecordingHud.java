@@ -345,7 +345,7 @@ public final class ClientGameTestRecordingHud {
 
         int textY = panelY + PANEL_PADDING;
         OverlayStillness.Frame shown =
-                new OverlayStillness.Frame("caption panel", List.of(panelY, widestCaption),
+                new OverlayStillness.Frame("caption panel", List.of(inEditor, panelY, widestCaption),
                         panelX, panelY, panelWidth, panelHeight);
         for (int index = 0; index < wrapped.size(); index++) {
             HudLine line = wrapped.get(index);
@@ -364,6 +364,7 @@ public final class ClientGameTestRecordingHud {
                 font,
                 client,
                 inEditor,
+                mostWidth,
                 inEditor ? panelY + panelHeight
                         : captionTop + panelHeight(Math.max(captionLinesAtMost(SHOWCASE_PROFILE), wrapped.size())));
         performanceBottom = performanceRect == null ? 0 : performanceRect[1] + performanceRect[3];
@@ -376,7 +377,7 @@ public final class ClientGameTestRecordingHud {
                 keys[0], keys[1]));
         int[] subtitles = FilmSubtitles.takeRect();
         int[] actionBar = actionBarRect(client, font);
-        besideTheKeyboard = new int[][] {inEditor ? null : performanceRect, tableRect, subtitles, actionBar};
+        besideTheKeyboard = new int[][] {performanceRect, tableRect, subtitles, actionBar};
         noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "caption", captionRect));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "table", tableRect));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "keyboard", keys[0]));
@@ -389,10 +390,16 @@ public final class ClientGameTestRecordingHud {
                 new String[] {"attack indicator", "offhand slot", "keyboard"}, sides[0], sides[1], keys[0]));
     }
 
-    /** What the keyboard may not stand on when it makes room for a menu, with nulls for what is not in the picture. */
-    static int[][] shownBesideTheKeyboard(Minecraft client) {
+    /**
+     * What the keyboard may not stand on when it makes room for a menu, with nulls for what is not in the picture. In an editor
+     * the performance overlay stands above the keyboard, wherever it was before.
+     */
+    static int[][] shownBesideTheKeyboard(Minecraft client, boolean inEditor) {
         int[][] shown = Arrays.copyOf(besideTheKeyboard, besideTheKeyboard.length + 1);
         shown[besideTheKeyboard.length] = chatRect(client);
+        if (inEditor && besideTheKeyboard.length > 0) {
+            shown[0] = null;
+        }
         return shown;
     }
 
@@ -648,9 +655,8 @@ public final class ClientGameTestRecordingHud {
     }
 
     private static int[] renderPerformance(
-            GuiGraphicsExtractor graphics, Font font, Minecraft client, boolean inEditor, int captionBottom) {
+            GuiGraphicsExtractor graphics, Font font, Minecraft client, boolean inEditor, int mostWidth, int captionBottom) {
         boolean recording = ClientGameTestRecordingSession.isEnabled();
-        int mostWidth = maxTextWidth(FilmClock.rect(client));
         List<OverlayLine> lines = new ArrayList<>();
         if (recording) {
             lines.addAll(RecordingPerformance.sample(client));
@@ -677,7 +683,7 @@ public final class ClientGameTestRecordingHud {
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
         int textY = panelY + PANEL_PADDING;
         OverlayStillness.Frame shown = new OverlayStillness.Frame("performance overlay",
-                List.of(overlayPlacement, captionBottom, client.gui.screen() instanceof ChatScreen),
+                List.of(inEditor, overlayPlacement, captionBottom, client.gui.screen() instanceof ChatScreen),
                 panelX, panelY, panelWidth, panelHeight);
         for (OverlayLine line : lines) {
             List<FixedNumbers.Part> parts = FixedNumbers.placed(line, textWidth(panelWidth), font::width);

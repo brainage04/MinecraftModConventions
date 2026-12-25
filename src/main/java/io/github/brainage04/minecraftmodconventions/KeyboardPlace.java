@@ -112,17 +112,17 @@ final class KeyboardPlace {
             return null;
         }
         return raised(middle(corner, guiWidth, scale), client.getWindow().getGuiScaledHeight() * scale / 2, scale,
-                inTheWay(client, screen));
+                inTheWay(client, screen, true));
     }
 
     private static Place middle(Place corner, int guiWidth, int scale) {
         return new Place(Spot.MIDDLE, (guiWidth * scale - FilmKeyboard.WIDTH) / 2, corner.top());
     }
 
-    private static List<int[]> inTheWay(Minecraft client, Screen screen) {
+    private static List<int[]> inTheWay(Minecraft client, Screen screen, boolean inEditor) {
         List<int[]> parts = new ArrayList<>();
         addWidgets(screen, new int[] {0, 0, client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight()}, parts);
-        addShown(ClientGameTestRecordingHud.shownBesideTheKeyboard(client), parts);
+        addShown(ClientGameTestRecordingHud.shownBesideTheKeyboard(client, inEditor), parts);
         addShown(HotbarSides.rects(client), parts);
         return parts;
     }
@@ -161,7 +161,7 @@ final class KeyboardPlace {
         if (!hides(standing, scale, wanted, row)) {
             return;
         }
-        Place next = choose(corner, guiWidth, guiHeight, scale, wanted, row, inTheWay(client, screen));
+        Place next = choose(corner, guiWidth, guiHeight, scale, wanted, row, inTheWay(client, screen, editor));
         if (next == null || next.equals(standing)) {
             return;
         }

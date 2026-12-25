@@ -87,7 +87,8 @@ class ShowcaseKeystrokesParityTest {
             int most = FilmClock.mostPanelWidth(clock);
             assertEquals(ShowcaseStandard.SCREEN_MARGIN, clock[0] - (ShowcaseStandard.SCREEN_MARGIN + most), "left");
             int rightPanel = guiWidth - ShowcaseStandard.SCREEN_MARGIN - most;
-            assertEquals(ShowcaseStandard.SCREEN_MARGIN, rightPanel - clock[0] - clock[2], 1.0, "right");
+            int right = rightPanel - clock[0] - clock[2];
+            assertTrue(right == ShowcaseStandard.SCREEN_MARGIN || right == ShowcaseStandard.SCREEN_MARGIN + 1, "right " + right);
         }
     }
 

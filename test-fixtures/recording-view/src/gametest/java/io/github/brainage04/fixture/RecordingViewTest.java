@@ -456,20 +456,24 @@ public final class RecordingViewTest implements FabricClientGameTest {
         }
     }
 
-    /** The first row with the cyan of the caption's header, and how many of its pixels there are. */
+    /** The cyan of the caption's header: its first row, its number of pixels, and its first and last column. */
     private static int[] headerRows(ClientGameTestContext context, String name) {
         BufferedImage picture = picture(context, name);
         int first = -1;
         int count = 0;
+        int left = picture.getWidth();
+        int right = -1;
         for (int y = 0; y < picture.getHeight() / 2; y++) {
             for (int x = picture.getWidth() / 2; x < picture.getWidth(); x++) {
                 if ((picture.getRGB(x, y) & 0xFFFFFF) == CAPTION_HEADER) {
                     first = first < 0 ? y : first;
                     count++;
+                    left = Math.min(left, x);
+                    right = Math.max(right, x);
                 }
             }
         }
-        return new int[] {first, count};
+        return new int[] {first, count, left, right};
     }
 
     private static void checkHiddenChange(ClientGameTestContext context, TestDedicatedServerContext server) {
@@ -663,16 +667,16 @@ public final class RecordingViewTest implements FabricClientGameTest {
     /** The panels are in the middle from the first frame of an editor, before any glide. */
     private static void checkPanelsInAnEditor(ClientGameTestContext context) {
         ClientGameTestRecorder.showStep(context, "editor", "An editor", "The panels stand between its names and its buttons");
-        int right = headerRows(context, "editor-closed")[1];
+        int[] corner = headerRows(context, "editor-closed");
         context.runOnClient(client -> client.gui.setScreen(new EditorScreen()));
         context.waitTicks(1);
         check(!hasKeyboardInCorner(context), "the keyboard is in the middle when an editor opens");
-        int middle = headerRows(context, "editor-open")[1];
+        int[] middle = headerRows(context, "editor-open");
         context.runOnClient(client -> client.gui.setScreen(null));
         context.waitTicks(1);
         check(hasKeyboardInCorner(context), "the keyboard is back in its corner when the editor closes");
-        System.out.println("VIEW caption header pixels in the right half=" + right + " in an editor=" + middle);
-        check(right > 0 && middle > 0 && middle < right, "the caption goes to the middle too");
+        System.out.println("VIEW caption header=" + Arrays.toString(corner) + " in an editor=" + Arrays.toString(middle));
+        check(corner[1] > 0 && middle[1] > 0 && middle[3] < corner[2], "the caption goes to the middle too");
     }
 
     /** As a config editor has it: one list over the whole width, with a button at the right of each row. */
