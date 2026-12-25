@@ -9,6 +9,9 @@ link is the repo. The README comes from the default branch.
 Drafts are written. For a page that players or a store's reviewers can already see, the difference is only printed,
 unless --published names its repo. Only the description is written, nothing is submitted for review and no file is
 uploaded.
+
+A mod without a page is a problem once it has a GitHub release. Before that its page is still to come, and the output
+names it. Under systemd that is once a day, remembered in the unit's STATE_DIRECTORY.
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +40,7 @@ from curseforge_sync import (
     ERROR_MAX_CHARS, HTML_DESCRIPTION_TYPE, PROJECT_STATUS, REREAD_DEADLINE_SECONDS, REREAD_INTERVAL_SECONDS,
     CurseForgeClient, LiveProject, absolutize_readme, render_description, save_faults,
 )
-from github_fleet import GitHubError, property_by_repo
+from github_fleet import GitHubError, has_release, property_by_repo
 
 OWNER = "brainage04"
 TEMPLATE = "ModernMinecraftModTemplate"
@@ -223,6 +227,19 @@ class Sync:
             return None
 
 
+def first_run_today() -> bool:
+    """True for every run by hand, and for the first one of a day under systemd."""
+    folder = os.environ.get("STATE_DIRECTORY")
+    if folder is None:
+        return True
+    seen = Path(folder) / "pages-to-come-named"
+    today = date.today().isoformat()
+    if seen.is_file() and seen.read_text() == today:
+        return False
+    seen.write_text(today)
+    return True
+
+
 def curseforge_status(client: CurseForgeClient, live: LiveProject) -> str:
     """CurseForge calls a project new until it is approved. Its review starts with the first file."""
     number = live.raw_project["status"]
@@ -251,9 +268,18 @@ def run(args: argparse.Namespace, modrinth: Modrinth, connect: Callable[[], Curs
         raise SyncError(f"No public mod is called {', '.join(sorted(unknown))}")
     on_modrinth = sync.store("Modrinth", lambda: sync.modrinth(modrinth, mods))
     on_curseforge = sync.store("CurseForge", lambda: sync.curseforge(connect(), mods))
-    for store, found in (("Modrinth", on_modrinth), ("CurseForge", on_curseforge)):
-        if found is not None:
-            sync.problems += [f"{mod.repo}: no page on {store}" for mod in mods if mod.repo not in found]
+    to_come = []
+    for mod in mods:
+        missing = [
+            store for store, found in (("Modrinth", on_modrinth), ("CurseForge", on_curseforge))
+            if found is not None and mod.repo not in found
+        ]
+        if missing and has_release(OWNER, mod.repo):
+            sync.problems += [f"{mod.repo}: no page on {store}" for store in missing]
+        elif missing:
+            to_come.append(f"{mod.repo}: no page on {' or '.join(missing)} yet, and no release")
+    if to_come and first_run_today():
+        print("\n".join(to_come))
     print(f"Checked {len(mods)} mods")
     return sync.problems
 

@@ -111,29 +111,6 @@
         }
       }
     },
-    "BrainageReconnect": {
-      "exceptions": {
-        "version": {
-          "reason": "is a Velocity proxy plugin, not a Minecraft mod",
-          "path": "README.md",
-          "quote": "is a Velocity plugin"
-        },
-        "manifest": {
-          "reason": "is a Velocity proxy plugin, not a Minecraft mod",
-          "path": "README.md",
-          "quote": "is a Velocity plugin"
-        },
-        "license.text": {
-          "reason": "is a fork of LimboReconnect, which is GPL-3.0-or-later",
-          "path": "README.md",
-          "quote": "GPL-3.0-or-later, as the original"
-        },
-        "release": {
-          "reason": "stays private, so it has no store release",
-          "decided": "2026-12-22"
-        }
-      }
-    },
     "BuildTools": {},
     "ContainerExport": {},
     "DebugHudBackport": {
@@ -205,6 +182,25 @@
     },
     "PlaySuggest": {},
     "ProceduralDungeon": {},
+    "RestartLounge": {
+      "exceptions": {
+        "version": {
+          "reason": "is a Velocity proxy plugin, not a Minecraft mod",
+          "path": "README.md",
+          "quote": "is a server-side Velocity plugin"
+        },
+        "manifest": {
+          "reason": "is a Velocity proxy plugin, not a Minecraft mod",
+          "path": "README.md",
+          "quote": "is a server-side Velocity plugin"
+        },
+        "license.text": {
+          "reason": "is a fork of LimboReconnect, which is GPL-3.0-or-later",
+          "path": "README.md",
+          "quote": "[GPL-3.0-or-later](LICENSE)"
+        }
+      }
+    },
     "RoboBuddy": {},
     "SimpleHomes": {},
     "SimpleTPA": {},

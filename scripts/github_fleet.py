@@ -37,6 +37,10 @@ def gradle_property(repository: str, key: str) -> str | None:
     return parse_properties(base64.b64decode(answer["content"]).decode("utf-8")).get(key)
 
 
+def has_release(owner: str, repo: str) -> bool:
+    return bool(json.loads(github("api", f"repos/{owner}/{repo}/releases?per_page=1")))
+
+
 def mod_versions(owner: str, skipped: Collection[str], public_only: bool = False) -> dict[str, str]:
     """The conventions version of each mod by repo name, without archived repos and forks."""
     return property_by_repo(owner, VERSION_KEY, skipped, public_only)
