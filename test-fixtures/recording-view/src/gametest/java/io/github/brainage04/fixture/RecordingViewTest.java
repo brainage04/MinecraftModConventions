@@ -257,6 +257,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
         checkClosedMenuLeavesTheViewAlone(context);
         checkAdvancementScene(context, server);
         if (recording) {
+            checkChatAboveArmour(context, server);
             // The hold in showStep would end this one.
             ClientGameTestRecorder.showStep(context, "caption", "A caption", "");
             ClientGameTestStages.hold(() -> {
@@ -267,7 +268,6 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
             ClientGameTestRecorder.showStep(context, "even-space", "Each side has the same space", "No line has a tail");
             ClientGameTestStages.hold(() -> checkSpaceInPanels(context, server));
-            ClientGameTestStages.hold(() -> checkChatAboveArmour(context, server));
             checkTypedText(context);
             checkHiddenChange(context, server);
             checkSubtitlesThatReachAPanel(context);
