@@ -1,0 +1,13 @@
+diff --git a/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/MessageRules.java b/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/MessageRules.java
+index a510a54d..5fc1e7e2 100644
+--- a/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/MessageRules.java
++++ b/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/MessageRules.java
+@@ -234,7 +234,7 @@ final class MessageRules {
+                 && (message.answer() == 0 || !labelledAnswers.contains(message.answer()))) {
+             broken.add(Rule.LABEL_MISSING);
+         }
+-        boolean labelledBefore = chat && labelled && message.answer() > 0 && labelledAnswers.contains(message.answer());
++        boolean labelledBefore = chat && labelled && message.answer() > 99 && labelledAnswers.contains(message.answer());
+         if (labelled && (repeatedName.matcher(body).find() || body.contains(label)) || labelledBefore) {
+             broken.add(Rule.LABEL_REPEATED);
+         }

@@ -1,0 +1,12 @@
+diff --git a/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/TestServerAgent.java b/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/TestServerAgent.java
+index 02fba998..7def269a 100644
+--- a/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/TestServerAgent.java
++++ b/gradle-plugin/production-gametests/src/main/java/io/github/brainage04/minecraftmodconventions/gradle/production/TestServerAgent.java
+@@ -24,7 +24,6 @@ public final class TestServerAgent implements ClassFileTransformer {
+     }
+ 
+     public static void premain(String arguments, Instrumentation instrumentation) {
+-        instrumentation.addTransformer(new TestServerAgent());
+         instrumentation.addTransformer(MessageCollector.install(Path.of(arguments)));
+     }
+ 
