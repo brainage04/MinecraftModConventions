@@ -94,7 +94,8 @@ class MotionTest(unittest.TestCase):
 
     def test_only_a_picture_of_nothing_but_sky_is_plain(self):
         crosshair, panel = "drawbox=x=946:y=526:w=27:h=27:c=white:t=fill", "drawbox=x=0:y=0:w=566:h=360:c=0x202840:t=fill"
-        for landmark, plain in (("", True), (",drawbox=x=1200:y=700:w=24:h=24:c=0x305020:t=fill", False)):
+        for landmark, plain in (("", True), (",drawbox=x=1200:y=700:w=24:h=24:c=0x305020:t=fill", False),
+                                (",drawbox=x=1200:y=340:w=24:h=24:c=0x305020:t=fill", False)):
             with tempfile.TemporaryDirectory() as folder:
                 video = Path(folder, "sky.mp4")
                 subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c=0x78a7ff:s=1920x1080:r=60,{crosshair},{panel}{landmark}",
