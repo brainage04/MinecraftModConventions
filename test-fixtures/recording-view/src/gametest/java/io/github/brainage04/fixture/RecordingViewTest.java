@@ -565,18 +565,24 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     private static void checkChatAboveArmour(ClientGameTestContext context, TestDedicatedServerContext server) {
         server.runCommand("gamemode survival @a");
-        server.runCommand("tellraw @a {text:\"A line to click\",click_event:{action:\"run_command\",command:\"/help\"}}");
-        context.waitTicks(CURSOR_TICKS);
-        double without = ClientGameTestCommands.chatCommandScreenPoint(context, "help")[1];
+        double without = lineToClick(context, server);
         server.runCommand("item replace entity @a armor.chest with diamond_chestplate");
-        context.waitTicks(CURSOR_TICKS);
-        double with = ClientGameTestCommands.chatCommandScreenPoint(context, "help")[1];
+        double with = lineToClick(context, server);
         server.runCommand("item replace entity @a armor.chest with air");
         server.runCommand("gamemode spectator @a");
         context.waitTicks(CURSOR_TICKS);
         int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
         System.out.println("VIEW chat line without armor=" + without + " and with=" + with + " scale=" + scale);
         check(without - with == ICON_ROW * scale, "the chat stands above the armor icons");
+    }
+
+    /** The height of the only line in the chat. */
+    private static double lineToClick(ClientGameTestContext context, TestDedicatedServerContext server) {
+        context.waitTicks(CURSOR_TICKS);
+        ClientGameTestCommands.clearChat(context);
+        server.runCommand("tellraw @a {text:\"A line to click\",click_event:{action:\"run_command\",command:\"/help\"}}");
+        context.waitTicks(CURSOR_TICKS);
+        return ClientGameTestCommands.chatCommandScreenPoint(context, "help")[1];
     }
 
     private static void checkTypedText(ClientGameTestContext context) {
