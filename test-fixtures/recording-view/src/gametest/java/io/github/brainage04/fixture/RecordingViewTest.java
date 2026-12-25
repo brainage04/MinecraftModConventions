@@ -246,6 +246,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
         System.out.println("VIEW blindEnd=" + blind.environmentalEnd);
         check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
         checkCursorWithoutKeyCaps(context, recording);
+        checkClosedMenuLeavesTheViewAlone(context);
         if (recording) {
             // The hold in showStep would end this one.
             ClientGameTestRecorder.showStep(context, "caption", "A caption", "");
@@ -519,6 +520,18 @@ public final class RecordingViewTest implements FabricClientGameTest {
             InputOverlay.setEnabled(true);
             context.runOnClient(client -> client.gui.setScreen(null));
         }
+    }
+
+    /** The last movement of a glide belongs to the menu, also when a click closes the menu before the next frame. */
+    private static void checkClosedMenuLeavesTheViewAlone(ClientGameTestContext context) {
+        Vec2 before = context.computeOnClient(client -> client.player.getRotationVector());
+        context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
+        ClientGameTestMouse.glideTo(context, new Vec2(CURSOR_PIXEL, CURSOR_PIXEL));
+        context.runOnClient(client -> client.gui.setScreen(null));
+        context.waitTicks(CURSOR_TICKS);
+        Vec2 after = context.computeOnClient(client -> client.player.getRotationVector());
+        System.out.println("VIEW view before a menu=" + before.x + ", " + before.y + " and after=" + after.x + ", " + after.y);
+        check(before.equals(after), "a menu that closes does not turn the view");
     }
 
     private static boolean drawsCursor(ClientGameTestContext context) {
