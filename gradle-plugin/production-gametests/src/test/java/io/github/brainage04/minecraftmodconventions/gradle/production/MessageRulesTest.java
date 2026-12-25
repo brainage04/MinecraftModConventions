@@ -13,7 +13,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 class MessageRulesTest {
-    private static final Set<String> COLOUR_RULES = Set.of("YELLOW", "COLOURS");
+    private static final Set<String> COLOUR_RULES = Set.of("YELLOW", "COLORS");
 
     @ParameterizedTest
     @CsvSource(delimiter = '|', textBlock = """
@@ -83,79 +83,79 @@ class MessageRulesTest {
             §7[MapTool] §f64 §e[Enchanted Book]                                 | YELLOW
             §7[MapTool] §f64 §*[Enchanted Book]                                 |
             §7[MapTool] Items:\\n- §f64 §*[Enchanted Book]\\n[Clock]            |
-            §7[MapTool] Items:\\n- Clock                                        | COLOURS
-            §7[MapTool] Items:\\n- §fClock enabled                              | COLOURS
-            §7[MapTool] Items:\\n§a- Clock                                      | COLOURS
-            §7[MapTool] Items:\\n§c[Remove]                                    | COLOURS
-            §7[MapTool] §a/maptool next - opens the next map                    | COLOURS
-            §7[MapTool] Items:\\n- §c[Remove]                                  | COLOURS
-            §7[MapTool] Items:\\n- §fClock §7with grey text                    | COLOURS
-            §7[MapTool] Items:\\n- §aClock                                     | COLOURS
-            §7[MapTool] Items:\\n- §fClock §a(minecraft:clock)                 | COLOURS
+            §7[MapTool] Items:\\n- Clock                                        | COLORS
+            §7[MapTool] Items:\\n- §fClock enabled                              | COLORS
+            §7[MapTool] Items:\\n§a- Clock                                      | COLORS
+            §7[MapTool] Items:\\n§c[Remove]                                    | COLORS
+            §7[MapTool] §a/maptool next - opens the next map                    | COLORS
+            §7[MapTool] Items:\\n- §c[Remove]                                  | COLORS
+            §7[MapTool] Items:\\n- §fClock §7with grey text                    | COLORS
+            §7[MapTool] Items:\\n- §aClock                                     | COLORS
+            §7[MapTool] Items:\\n- §fClock §a(minecraft:clock)                 | COLORS
             §7[MapTool] Items:\\n- §fClock §7(minecraft:clock) §b[Remove]      |
             §7[MapTool] Items:\\n- §fClock: One\\n§7- Gap: §f4                |
-            §7[MapTool] Items:\\n- §fPanel: On                                 | COLOURS
-            §7[MapTool] Items:\\n- §fThe panel is Off.                         | COLOURS
+            §7[MapTool] Items:\\n- §fPanel: On                                 | COLORS
+            §7[MapTool] Items:\\n- §fThe panel is Off.                         | COLORS
             §7[MapTool] Items:\\n- §fThe panel is §cOff§f.                     |
-            §7[MapTool] Panel: §fON                                             | COLOURS
-            §7[MapTool] §fThe panel is OFF                                      | COLOURS
-            §7[MapTool] §fPanel Disabled                                        | COLOURS
+            §7[MapTool] Panel: §fON                                             | COLORS
+            §7[MapTool] §fThe panel is OFF                                      | COLORS
+            §7[MapTool] §fPanel Disabled                                        | COLORS
             §7[MapTool] §aSaved 3 maps.                                         |
             §7[MapTool] §cUnknown map: One                                      |
-            [MapTool] §aSaved 3 maps.                                           | COLOURS
+            [MapTool] §aSaved 3 maps.                                           | COLORS
             §7[MapTool] Gap: §f4                                                |
             §7[MapTool] Gap: §f4   §7Panel: §aOn   §7Sound: §cOff §f(muted)     |
-            §7[MapTool] Gap: §f4   Panel: §aOn                                  | COLOURS
-            §7[MapTool] Gap: 4                                                  | COLOURS
-            §7[MapTool] §fGap: 4                                                | COLOURS
-            §7[MapTool] §aMax. Gap: 4                                           | COLOURS
-            §7[MapTool] Panel: §cOn                                             | COLOURS
-            §7[MapTool] Panel: §fenabled                                        | COLOURS
+            §7[MapTool] Gap: §f4   Panel: §aOn                                  | COLORS
+            §7[MapTool] Gap: 4                                                  | COLORS
+            §7[MapTool] §fGap: 4                                                | COLORS
+            §7[MapTool] §aMax. Gap: 4                                           | COLORS
+            §7[MapTool] Panel: §cOn                                             | COLORS
+            §7[MapTool] Panel: §fenabled                                        | COLORS
             §7[MapTool] Best Trade: §*Mending                                   |
             §7[MapTool] Next: §b/maptool next                                   |
-            §7[MapTool] Next: §f/maptool next                                   | COLOURS
-            §7[MapTool] §fThe panel is Off.                                     | COLOURS
+            §7[MapTool] Next: §f/maptool next                                   | COLORS
+            §7[MapTool] §fThe panel is Off.                                     | COLORS
             §7[MapTool] §fThe panel is now §cOff§f.                             |
-            §7[MapTool] §fThe panel is now enabled.                             | COLOURS
+            §7[MapTool] §fThe panel is now enabled.                             | COLORS
             §7[MapTool] Maps:\\n- §fOne §b[Open] [Delete]\\n§b[New map]        |
             §7[MapTool] Guide: §bhttps://example.com                             |
-            §7[MapTool] §aThe panel is now enabled.                             | COLOURS
-            §7[MapTool] §fPanel disabled                                        | COLOURS
+            §7[MapTool] §aThe panel is now enabled.                             | COLORS
+            §7[MapTool] §fPanel disabled                                        | COLORS
             §7[MapTool] §cThe map is disabled.                                  |
-            §7[MapTool] §aThe panel is now Off.                                 | COLOURS
+            §7[MapTool] §aThe panel is now Off.                                 | COLORS
             §7[MapTool] §aThe panel is now §cOff§a.                             |
-            §7[MapTool] §aThe panel is ON.                                      | COLOURS
-            §7[MapTool] §cThe panel is now On.                                  | COLOURS
+            §7[MapTool] §aThe panel is ON.                                      | COLORS
+            §7[MapTool] §cThe panel is now On.                                  | COLORS
             §7[MapTool] §cThe limit is 10.                                      |
-            §7[MapTool] §aMaps:                                                 | COLOURS
+            §7[MapTool] §aMaps:                                                 | COLORS
             §7[MapTool] §cThese maps are locked:\\n§7- §fOne                    |
             §7[MapTool] About §*Fortune§7:                                      |
             §7[MapTool] About §fFortune§7:                                      |
-            §7[MapTool] About §aFortune§7:                                      | COLOURS
-            §7[MapTool] Best Trade: Mending                                     | COLOURS
-            §7[MapTool] §9No map is open.                                       | COLOURS
-            §7[MapTool] §bNo map is open.                                       | COLOURS
-            §7[MapTool] §2Saved One.\\n§2Saved Two.                            | COLOURS
+            §7[MapTool] About §aFortune§7:                                      | COLORS
+            §7[MapTool] Best Trade: Mending                                     | COLORS
+            §7[MapTool] §9No map is open.                                       | COLORS
+            §7[MapTool] §bNo map is open.                                       | COLORS
+            §7[MapTool] §2Saved One.\\n§2Saved Two.                            | COLORS
             §7[MapTool] §fOpen it with §b/maptool next§f.                       |
-            §7[MapTool] §fMaps:                                                 | COLOURS
-            §7[MapTool] Maps:\\n§f- One                                        | COLOURS
-            §7[MapTool] Maps:\\n- §fOne [Open]                                 | COLOURS
-            §7[MapTool] Maps:\\n- §fOne\\n[New map]                           | COLOURS
+            §7[MapTool] §fMaps:                                                 | COLORS
+            §7[MapTool] Maps:\\n§f- One                                        | COLORS
+            §7[MapTool] Maps:\\n- §fOne [Open]                                 | COLORS
+            §7[MapTool] Maps:\\n- §fOne\\n[New map]                           | COLORS
             §7[MapTool] §b/maptool next§f - opens the next map                  |
-            §7[MapTool] §f/maptool next - opens the next map                    | COLOURS
-            §7[MapTool] §b/maptool next - opens the next map                    | COLOURS
-            §7[MapTool] §aSaved One.\\nSaved Two.                              | COLOURS
+            §7[MapTool] §f/maptool next - opens the next map                    | COLORS
+            §7[MapTool] §b/maptool next - opens the next map                    | COLORS
+            §7[MapTool] §aSaved One.\\nSaved Two.                              | COLORS
             §7[MapTool] §aSaved One.\\n§cTwo is locked.                        |
             §7[MapTool] Trade 1/2: One → §fTwo for §79 → §f7 Maps              |
             §7[MapTool] Trade 1/2: One\\n→ §fTwo                              |
             §7[MapTool] Trade 1/2: One for 9 Maps (unchanged)                   |
-            §7[MapTool] Trade 1/2: §fOne for 9 Maps (gone)                      | COLOURS
-            §7[MapTool] Trade 1/2: One → Two                                    | COLOURS
-            §7[MapTool] Trade 1/2: One §fTwo → Three                            | COLOURS
-            §7[MapTool] Trade 1/2: One for 9 Maps (each)                        | COLOURS
-            §7[MapTool] Trade 1/2: One → Two for 9 → §f7 Maps                  | COLOURS
-            §7[MapTool] Trade 1/2: One →                                        | COLOURS
-            §7[MapTool] Trade 1/2: §fOne §7→ §fTwo                             | COLOURS
+            §7[MapTool] Trade 1/2: §fOne for 9 Maps (gone)                      | COLORS
+            §7[MapTool] Trade 1/2: One → Two                                    | COLORS
+            §7[MapTool] Trade 1/2: One §fTwo → Three                            | COLORS
+            §7[MapTool] Trade 1/2: One for 9 Maps (each)                        | COLORS
+            §7[MapTool] Trade 1/2: One → Two for 9 → §f7 Maps                  | COLORS
+            §7[MapTool] Trade 1/2: One →                                        | COLORS
+            §7[MapTool] Trade 1/2: §fOne §7→ §fTwo                             | COLORS
             """)
     void findsAnswersWithoutTheSharedColours(String text, String rule) {
         assertEquals(rule == null ? List.of() : List.of(rule), found(List.of("chat\t0\t" + text)).toList());
@@ -163,10 +163,10 @@ class MessageRulesTest {
 
     @Test
     void theLinesOfOneCommandShareOneAnswer() {
-        assertEquals(List.of("COLOURS"), found(List.of("chat\t7\t§7[MapTool] §aSaved One.", "chat\t7\t§aSaved Two.")).toList());
+        assertEquals(List.of("COLORS"), found(List.of("chat\t7\t§7[MapTool] §aSaved One.", "chat\t7\t§aSaved Two.")).toList());
         assertEquals(List.of(), found(List.of("chat\t7\t§7[MapTool] §aSaved One.", "chat\t8\t§7[MapTool] §aSaved Two.")).toList());
         assertEquals(List.of(), found(List.of("chat\t-7\t§7[MapTool] §aSaved One.", "chat\t-7\t§7[MapTool] §aSaved Two.")).toList());
-        assertEquals(List.of("COLOURS"), found(List.of("chat\t-7\t§7[MapTool] §aSaved One.", "chat\t-7\t§aSaved Two.")).toList());
+        assertEquals(List.of("COLORS"), found(List.of("chat\t-7\t§7[MapTool] §aSaved One.", "chat\t-7\t§aSaved Two.")).toList());
         assertEquals(List.of(), found(List.of("title\t7\t§eOne: 1")).toList());
     }
 

@@ -87,7 +87,7 @@ final class MessageRules {
         LABEL_REPEATED("the mod label or name more than once"),
         INDENTED("a line that starts with spaces"),
         YELLOW("a line that is mostly yellow or gold"),
-        COLOURS("not the colors of BrainageLib's AnswerRows");
+        COLORS("not the colors of BrainageLib's AnswerRows");
 
         private final String description;
 
@@ -179,7 +179,7 @@ final class MessageRules {
             }
         }
         answers.stream().map(Message::joined).filter(this::isOneColour)
-                .forEach(answer -> report(Rule.COLOURS, answer, findings));
+                .forEach(answer -> report(Rule.COLORS, answer, findings));
         return List.copyOf(findings);
     }
 
@@ -254,7 +254,7 @@ final class MessageRules {
             broken.add(Rule.YELLOW);
         } else if (chat && (labelled && !new Line(label, message.colours()).is(0, label.length(), GREY)
                 || !lines(message).allMatch(this::hasSharedColours))) {
-            broken.add(Rule.COLOURS);
+            broken.add(Rule.COLORS);
         }
         return broken;
     }
