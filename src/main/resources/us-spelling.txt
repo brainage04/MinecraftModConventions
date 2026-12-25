@@ -4,6 +4,7 @@ armour=armor
 behaviour=behavior
 catalogue=catalog
 catalogued=cataloged
+cataloguer=cataloger
 cataloguing=cataloging
 centre=center
 centred=centered

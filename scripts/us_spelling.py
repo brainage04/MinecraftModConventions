@@ -27,7 +27,7 @@ ENDING = "(?:s|d|r|rs|ed|er|ers|ing|ings|y|ly|ish|less|ful|fully|al|ally|able|ab
 BRITISH = re.compile(rf"\b{PREFIX}({'|'.join(sorted(AMERICAN, key=len, reverse=True))})(?={ENDING}\b)", re.IGNORECASE)
 LANGUAGE_VALUE = re.compile(r'("(?:[^"\\]|\\.)*"\s*:\s*")((?:[^"\\]|\\.)*)(?=")')
 # Comments and characters come first, so that a quote in one of them opens no string.
-JAVA_TOKEN = re.compile(r'''//[^\n]*|/\*.*?\*/|'(?:[^'\\\n]|\\.)+'|"""(?P<block>.*?)(?<!\\)"""|"(?P<string>(?:[^"\\\n]|\\.)*)"''',
+JAVA_TOKEN = re.compile(r'''//[^\n]*|/\*.*?\*/|'(?:[^'\\\n]|\\.)+'|"""(?P<block>(?:\\.|[^\\])*?)"""|"(?P<string>(?:[^"\\\n]|\\.)*)"''',
                         re.DOTALL)
 CODE_OR_LINK = re.compile(r"```.*?```|`[^`\n]*`|\]\([^)\s]*\)|https?://[^\s)>]+|<[^>\n]*>", re.DOTALL)
 SHOWN_SOURCES = ("/src/main/", "/src/client/", "/src/recording/")

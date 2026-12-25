@@ -333,15 +333,17 @@ class CurseForgeSyncTest(unittest.TestCase):
             self.run_command(site, str(repo), "--only", "icon")
 
     def test_a_project_of_another_class_is_never_selected(self) -> None:
-        projects = recorded_live()["projects"]
-        for project in projects:
-            project["classId"] = 12
-        site = FakeCurseForge(projects=projects)
         repo = str(make_repo(self.tmp / "mod"))
-        with self.assertRaisesRegex(curseforge_sync.SyncError, "No CurseForge project matches"):
-            self.run_command(site, repo)
-        with self.assertRaisesRegex(curseforge_sync.SyncError, "not a Minecraft mod"):
-            self.run_command(site, repo, "--project-id", "123456")
+        for name, class_id in (("a Bukkit plugin", 5), ("a resource pack", 12)):
+            projects = recorded_live()["projects"]
+            for project in projects:
+                project["classId"] = class_id
+            site = FakeCurseForge(projects=projects)
+            with self.subTest(name):
+                with self.assertRaisesRegex(curseforge_sync.SyncError, "No CurseForge project matches"):
+                    self.run_command(site, repo)
+                with self.assertRaisesRegex(curseforge_sync.SyncError, "not a Minecraft mod"):
+                    self.run_command(site, repo, "--project-id", "123456")
         self.assertEqual(json.loads(self.run_command(site, "--export-json"))["projects"], [])
 
     def test_a_bukkit_plugin_is_listed_with_its_own_address_and_categories(self) -> None:

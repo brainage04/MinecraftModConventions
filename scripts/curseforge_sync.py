@@ -1002,7 +1002,7 @@ def find_project_id(
                 return desired.project_id
         raise SyncError(
             f"CurseForge project id {desired.project_id} from .curseforge/project.json is not a "
-            "Minecraft mod or plugin in the signed-in account"
+            "Minecraft mod in the signed-in account"
         )
     def key(value: Any) -> str:
         return re.sub(r"[^a-z0-9]", "", str(value).lower())
