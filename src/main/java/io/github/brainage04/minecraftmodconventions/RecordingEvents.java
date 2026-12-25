@@ -191,6 +191,14 @@ public final class RecordingEvents {
         }
     }
 
+    /** Where the film's keyboard goes: to its corner, or aside for what a menu shows there. */
+    static void keyboard(final String spot) {
+        final RecordingEventLog active = log;
+        if (active != null) {
+            active.textEvent("keyboard", GameCapture.timeUs() / 1000L, spot);
+        }
+    }
+
     static void server(final double tps, final double tickRate) {
         final RecordingEventLog active = log;
         if (active != null) {

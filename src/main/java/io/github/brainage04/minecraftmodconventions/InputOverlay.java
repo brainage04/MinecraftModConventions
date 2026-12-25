@@ -86,6 +86,7 @@ public final class InputOverlay {
         Arrays.fill(MOUSE_PROGRESS, 0.0F);
         lastNanos = 0L;
         onLeft = false;
+        KeyboardPlace.reset();
     }
 
     static int currentClicks(Minecraft client, boolean attack) {
@@ -198,6 +199,9 @@ public final class InputOverlay {
         if (action == InputConstants.PRESS
                 && (button == InputConstants.MOUSE_BUTTON_LEFT || button == InputConstants.MOUSE_BUTTON_RIGHT)) {
             FilmMeasurements.press(button == InputConstants.MOUSE_BUTTON_LEFT);
+            Minecraft client = Minecraft.getInstance();
+            KeyboardPlace.checkSeen(client, client.mouseHandler.getScaledXPos(client.getWindow()),
+                    client.mouseHandler.getScaledYPos(client.getWindow()));
         }
         onKey(InputConstants.Type.MOUSE.getOrCreate(button), action);
     }
@@ -247,7 +251,7 @@ public final class InputOverlay {
         long elapsed = lastNanos == 0L ? 0L : nowNanos - lastNanos;
         lastNanos = nowNanos;
         int guiScale = client.getWindow().getGuiScale();
-        int[][] video = videoRects(client);
+        int[][] video = videoRects(KeyboardPlace.now(corner(client)));
         int[] keyboard = guiRect(video[0], guiScale);
         int[] mouse = guiRect(video[1], guiScale);
         graphics.pose().pushMatrix();
@@ -336,6 +340,9 @@ public final class InputOverlay {
         } else if (filmed && !(chat && screen == screenBefore)) {
             putCursor(client, cursorBeforeX, cursorBeforeY);
         }
+        if (screen != screenBefore) {
+            KeyboardPlace.screenChanged();
+        }
         screenBefore = null;
         STATE.cursorScreenChanged(screen, client.mouseHandler.xpos(), client.mouseHandler.ypos());
         // The chat is for typing, and gets its cursor when a glide starts.
@@ -364,15 +371,21 @@ public final class InputOverlay {
         return client.gui.screen() != null && !client.mouseHandler.isMouseGrabbed();
     }
 
-    private static int[][] videoRects(Minecraft client) {
-        return videoRects(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
+    static KeyboardPlace.Place corner(Minecraft client) {
+        return corner(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
                 client.getWindow().getGuiScale(), onLeft);
     }
 
+    static KeyboardPlace.Place corner(int guiWidth, int guiHeight, int guiScale, boolean onLeft) {
+        return new KeyboardPlace.Place(KeyboardPlace.Spot.CORNER,
+                onLeft ? SCREEN_MARGIN * guiScale : (guiWidth - SCREEN_MARGIN) * guiScale - FilmKeyboard.WIDTH,
+                (guiHeight - SCREEN_MARGIN) * guiScale - FilmKeyboard.HEIGHT);
+    }
+
     /** Where the keyboard and the mouse above it are drawn, in video pixels. They have the same size at every GUI scale. */
-    static int[][] videoRects(int guiWidth, int guiHeight, int guiScale, boolean onLeft) {
-        int left = onLeft ? SCREEN_MARGIN * guiScale : (guiWidth - SCREEN_MARGIN) * guiScale - FilmKeyboard.WIDTH;
-        int top = (guiHeight - SCREEN_MARGIN) * guiScale - FilmKeyboard.HEIGHT;
+    static int[][] videoRects(KeyboardPlace.Place place) {
+        int left = place.left();
+        int top = place.top();
         return new int[][] {
             {left, top, FilmKeyboard.WIDTH, FilmKeyboard.HEIGHT},
             {left + FilmKeyboard.WIDTH - FilmKeyboard.MOUSE_WIDTH, top - FilmKeyboard.PANEL_GAP - FilmKeyboard.MOUSE_HEIGHT,
@@ -392,7 +405,7 @@ public final class InputOverlay {
         return isShown() && !onLeft;
     }
 
-    private static boolean isShown() {
+    static boolean isShown() {
         return isEnabled() && !ClientGameTestRecordingHud.scenic();
     }
 
@@ -401,14 +414,15 @@ public final class InputOverlay {
         if (!isShown()) {
             return new int[2][];
         }
-        int[][] video = videoRects(client);
+        int[][] video = videoRects(KeyboardPlace.now(corner(client)));
         int guiScale = client.getWindow().getGuiScale();
         return new int[][] {guiRect(video[0], guiScale), guiRect(video[1], guiScale)};
     }
 
-    /** The top edge of the keys, or the GUI's bottom edge while they are not in the picture. */
+    /** The top edge of the keys in their corner, or the GUI's bottom edge while they are not in the picture. */
     static int top(Minecraft client) {
-        return isShown() ? rects(client)[1][1] : client.getWindow().getGuiScaledHeight();
+        return isShown() ? guiRect(videoRects(corner(client))[1], client.getWindow().getGuiScale())[1]
+                : client.getWindow().getGuiScaledHeight();
     }
 
     static int chatColumnWidth(double chatWidthPct, double chatScale) {

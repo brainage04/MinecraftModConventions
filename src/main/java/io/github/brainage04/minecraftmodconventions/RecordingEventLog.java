@@ -30,7 +30,8 @@ final class RecordingEventLog {
                     "view",
                     "cursor",
                     "server",
-                    "typed");
+                    "typed",
+                    "keyboard");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";

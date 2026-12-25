@@ -372,7 +372,7 @@ class ClientGameTestRecordingHudTest {
     }
 
     private static int[][] showcaseKeys() {
-        int[][] video = InputOverlay.videoRects(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, 3, false);
+        int[][] video = InputOverlay.videoRects(InputOverlay.corner(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, 3, false));
         return new int[][] {InputOverlay.guiRect(video[0], 3), InputOverlay.guiRect(video[1], 3)};
     }
 

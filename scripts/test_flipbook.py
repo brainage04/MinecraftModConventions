@@ -926,6 +926,13 @@ class LoggedFramesTest(unittest.TestCase):
 
 
 class CropsAndTextTest(unittest.TestCase):
+    def test_a_keyboard_that_steps_aside_explains_what_the_menu_shows_in_its_corner(self):
+        def goes(index, spot):
+            return {"event": "keyboard", "time_millis": self.FRAME_MS[index], "text": spot}
+        away = flipbook.keyboard_away([goes(2, "middle"), goes(4, "other corner"), goes(6, "corner"), goes(9, "middle")])
+        self.assertEqual(away, [(self.FRAME_MS[2], self.FRAME_MS[6]), (self.FRAME_MS[9], math.inf)])
+        self.assertEqual(flipbook.logged_frames({}, self.FRAME_MS, away[:1])["LMB"], {2, 3, 4, 5, 6})
+
     def setUp(self):
         self.geometry = flipbook.overlay_geometry(1920, 1080, "showcase")
 

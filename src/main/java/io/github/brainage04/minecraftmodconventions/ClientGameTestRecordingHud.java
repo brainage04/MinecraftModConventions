@@ -393,7 +393,7 @@ public final class ClientGameTestRecordingHud {
     }
 
     /** The backdrop of the chat lines in the picture, or null while there are none. */
-    private static int[] chatRect(Minecraft client) {
+    static int[] chatRect(Minecraft client) {
         if (client.gui.hud.isHidden()) {
             return null;
         }

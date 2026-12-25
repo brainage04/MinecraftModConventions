@@ -25,13 +25,16 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.SharedConstants;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec2;
 
 /**
@@ -54,6 +57,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int CURSOR_TICKS = 5;
     private static final int AUTOSAVE_TICKS = 10;
     private static final AtomicInteger SAVES = new AtomicInteger();
+    private static final int CORNER_BUTTON_SIZE = 20;
     private static final int CURSOR_PIXEL = 300;
     private static final int CAPTION_HEADER = 0x55FFFF;
     private static final int EFFECT_ICONS_BOTTOM = 25;
@@ -269,6 +273,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestRecorder.showStep(context, "even-space", "Each side has the same space", "No line has a tail");
             ClientGameTestStages.hold(() -> checkSpaceInPanels(context, server));
             checkTypedText(context);
+            checkKeyboardMakesRoom(context);
             checkHiddenChange(context, server);
             checkSubtitlesThatReachAPanel(context);
         }
@@ -565,6 +570,12 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     private static void checkChatAboveArmour(ClientGameTestContext context, TestDedicatedServerContext server) {
         server.runCommand("gamemode survival @a");
+        // A fall would bring new chunks into view.
+        server.runOnServer(running -> running.getPlayerList().getPlayers().forEach(player -> {
+            player.getAbilities().mayfly = true;
+            player.getAbilities().flying = true;
+            player.onUpdateAbilities();
+        }));
         double without = lineToClick(context, server);
         server.runCommand("item replace entity @a armor.chest with diamond_chestplate");
         double with = lineToClick(context, server);
@@ -603,6 +614,49 @@ public final class RecordingViewTest implements FabricClientGameTest {
         }
         System.out.println("VIEW instant text: " + failure);
         check(failure.contains("R26 FAIL"), "R26 names text that appears at once");
+    }
+
+    private static void checkKeyboardMakesRoom(ClientGameTestContext context) {
+        AtomicInteger clicks = new AtomicInteger();
+        ClientGameTestRecorder.showStep(context, "keyboard-aside", "A button in the corner", "The keyboard makes room for it");
+        context.runOnClient(client -> client.gui.setScreen(new CornerButtonScreen(clicks)));
+        Vec2 button = context.computeOnClient(client -> new Vec2(client.getWindow().getGuiScaledWidth() - CORNER_BUTTON_SIZE,
+                client.getWindow().getGuiScaledHeight() - CORNER_BUTTON_SIZE));
+        ClientGameTestMouse.click(context, button, InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(CURSOR_TICKS);
+        context.runOnClient(client -> client.gui.setScreen(null));
+        ClientGameTestRecorder.showStep(context, "click-under-the-keyboard", "The same button", "The keyboard hides it");
+        context.runOnClient(client -> client.gui.setScreen(new CornerButtonScreen(clicks)));
+        int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
+        context.getInput().setCursorPos(button.x * scale, button.y * scale);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(CURSOR_TICKS);
+        context.runOnClient(client -> client.gui.setScreen(null));
+        String failure = "";
+        try {
+            ClientGameTestRecorder.showStep(context, "after-hidden-click", "The next scene", "");
+        } catch (AssertionError expected) {
+            failure = expected.getMessage();
+        }
+        System.out.println("VIEW hidden click: " + failure + " clicks=" + clicks.get());
+        check(clicks.get() == 2, "both clicks reach the button");
+        check(failure.contains("R27 FAIL"), "R27 names a click under the keyboard");
+    }
+
+    private static final class CornerButtonScreen extends Screen {
+        private final AtomicInteger clicks;
+
+        CornerButtonScreen(AtomicInteger clicks) {
+            super(Component.literal("A button in the corner"));
+            this.clicks = clicks;
+        }
+
+        @Override
+        protected void init() {
+            this.addRenderableWidget(Button.builder(Component.literal("Click"), _ -> this.clicks.incrementAndGet())
+                    .bounds(this.width - 2 * CORNER_BUTTON_SIZE, this.height - CORNER_BUTTON_SIZE - CORNER_BUTTON_SIZE / 2,
+                            2 * CORNER_BUTTON_SIZE, CORNER_BUTTON_SIZE).build());
+        }
     }
 
     /** The last movement of a glide belongs to the menu, also when a click closes the menu before the next frame. */
