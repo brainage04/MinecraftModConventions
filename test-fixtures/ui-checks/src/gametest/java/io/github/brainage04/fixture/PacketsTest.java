@@ -6,12 +6,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
+import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 
-/** A tick waits for late packets, reports a connection that delivers none, and hides no difference between client and server. */
 public final class PacketsTest implements FabricClientGameTest {
     private static final int LOAD_TICKS = 400;
     private static final int IDLE_TICKS = 5;
@@ -32,52 +34,75 @@ public final class PacketsTest implements FabricClientGameTest {
         try (var world = context.worldBuilder().create()) {
             ClientGameTestWaits.waitForWholeView(context, IDLE_TICKS, LOAD_TICKS);
             TestServerContext server = world.getServer();
-
-            AtomicBoolean checked = new AtomicBoolean();
-            PacketFaults.arrives = checked::get;
-            ClientGameTestPackets.allowLatePackets(() -> selectNextSlot(context, server));
-            check(!sidesAgree(context, server), "the late packet was not late, so this test shows nothing");
-            checked.set(true);
-
-            Thread test = Thread.currentThread();
-            AtomicBoolean tickWaited = new AtomicBoolean();
-            PacketFaults.arrives = () -> {
-                tickWaited.compareAndSet(false, PacketFaults.waitsForPackets(test));
-                return tickWaited.get();
-            };
-            selectNextSlot(context, server);
-            check(tickWaited.get() && sidesAgree(context, server), "a tick started before the late packet had arrived");
-            PacketFaults.arrives = () -> true;
-
-            PacketFaults.lost = ClientboundSetHeldSlotPacket.class;
-            selectNextSlot(context, server);
-            check(!sidesAgree(context, server), "waiting for packets hid that client and server disagree");
+            findsFaults(context, server, new Direction("client", ClientboundSetHeldSlotPacket.class, () -> server.runOnServer(running -> {
+                ServerPlayer player = running.getPlayerList().getPlayers().getFirst();
+                player.connection.send(new ClientboundSetHeldSlotPacket(selectNextSlot(player.getInventory())));
+            })));
+            findsFaults(context, server, new Direction("server", ServerboundSetCarriedItemPacket.class, () -> context.runOnClient(client ->
+                    client.getConnection().send(new ServerboundSetCarriedItemPacket(selectNextSlot(client.player.getInventory()))))));
 
             PacketFaults.lost = ClientboundPingPacket.class;
             context.waitTick();
             PacketFaults.lost = null;
 
-            AtomicBoolean works = new AtomicBoolean();
-            PacketFaults.arrives = works::get;
-            String failure = failureOf(() -> selectNextSlot(context, server));
-            works.set(true);
-            check((PacketsTest.class.getName() + ": a packet to the client did not arrive within 10 seconds").equals(failure),
-                    "a dead connection ended the wait with: " + failure);
-            selectNextSlot(context, server);
-            check(sidesAgree(context, server), "the connection did not work again");
+            LocalPlayer before = context.computeOnClient(client -> client.player);
+            server.runOnServer(running -> ServerPlayNetworking.reconfigure(running.getPlayerList().getPlayers().getFirst()));
+            context.waitFor(client -> client.player != null && client.player != before, LOAD_TICKS);
+            context.waitTicks(ANSWER_TICKS);
+            check(sidesAgree(context, server), "the connection did not come back from the configuration phase");
         }
     }
 
-    private static void selectNextSlot(ClientGameTestContext context, TestServerContext server) {
+    /** A packet to one side, sent by a change of the selected slot on the other. */
+    private record Direction(String receiver, Class<?> packet, Runnable change) {
+    }
+
+    private static void findsFaults(ClientGameTestContext context, TestServerContext server, Direction direction) {
+        PacketFaults.held = direction.packet();
+        AtomicBoolean checked = new AtomicBoolean();
+        PacketFaults.arrives = checked::get;
+        ClientGameTestPackets.allowLatePackets(() -> change(context, direction));
+        check(!sidesAgree(context, server), "the late packet was not late, so this test shows nothing");
+        checked.set(true);
+
+        Thread test = Thread.currentThread();
+        AtomicBoolean tickWaited = new AtomicBoolean();
+        PacketFaults.arrives = () -> {
+            tickWaited.compareAndSet(false, PacketFaults.waitsForPackets(test));
+            return tickWaited.get();
+        };
+        change(context, direction);
+        check(tickWaited.get() && sidesAgree(context, server),
+                "a tick started before the late packet to the " + direction.receiver() + " had arrived");
+        PacketFaults.arrives = () -> true;
+
+        PacketFaults.lost = direction.packet();
+        change(context, direction);
+        check(!sidesAgree(context, server), "waiting for packets hid that client and server disagree");
+        PacketFaults.lost = null;
+
+        AtomicBoolean works = new AtomicBoolean();
+        PacketFaults.arrives = works::get;
+        String failure = failureOf(() -> change(context, direction));
+        works.set(true);
+        check((PacketsTest.class.getName() + ": a packet to the " + direction.receiver() + " did not arrive within 10 seconds").equals(failure),
+                "a dead connection ended the wait with: " + failure);
+        change(context, direction);
+        check(sidesAgree(context, server), "the connection did not work again");
+        PacketFaults.held = null;
+    }
+
+    private static void change(ClientGameTestContext context, Direction direction) {
         // The client answers a new slot with a packet of its own, which would set the server's slot again.
         context.waitTicks(ANSWER_TICKS);
-        server.runOnServer(running -> {
-            ServerPlayer player = running.getPlayerList().getPlayers().getFirst();
-            int slot = (player.getInventory().getSelectedSlot() + 1) % Inventory.getSelectionSize();
-            player.getInventory().setSelectedSlot(slot);
-            player.connection.send(new ClientboundSetHeldSlotPacket(slot));
-        });
+        direction.change().run();
         context.waitTicks(WAIT_TICKS);
+    }
+
+    private static int selectNextSlot(Inventory inventory) {
+        int slot = (inventory.getSelectedSlot() + 1) % Inventory.getSelectionSize();
+        inventory.setSelectedSlot(slot);
+        return slot;
     }
 
     private static boolean sidesAgree(ClientGameTestContext context, TestServerContext server) {

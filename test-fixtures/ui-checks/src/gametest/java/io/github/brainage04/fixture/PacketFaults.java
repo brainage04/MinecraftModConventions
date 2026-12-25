@@ -5,14 +5,15 @@ import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 
 /** A slow or broken connection, for {@link PacketsTest}. */
 public final class PacketFaults {
     private static final long HOLD_LIMIT_NANOS = TimeUnit.SECONDS.toNanos(60);
     private static final long POLL_MILLIS = 10L;
 
-    /** Until this is true, a held slot packet and all packets behind it stay on their way. */
+    static volatile Class<?> held;
+
+    /** Until this is true, a {@link #held} packet and all packets behind it stay on their way. */
     static volatile BooleanSupplier arrives = () -> true;
 
     static volatile Class<?> lost;
@@ -30,7 +31,7 @@ public final class PacketFaults {
     }
 
     public static void hold(Packet<?> packet) {
-        if (!(packet instanceof ClientboundSetHeldSlotPacket)) {
+        if (held == null || !held.isInstance(packet)) {
             return;
         }
         BooleanSupplier released = arrives;

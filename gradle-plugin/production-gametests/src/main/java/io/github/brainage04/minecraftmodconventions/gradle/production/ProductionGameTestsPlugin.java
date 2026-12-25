@@ -130,6 +130,8 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                 task -> {
                     task.setGroup("verification");
                     task.setDescription("Runs Fabric client GameTests in Loom's production client environment.");
+                    task.getJvmArgs().addAll(ClientGameTestOptions.recording(project.getProviders())
+                            .map(recording -> recording ? List.of() : List.of(FIRST_COMPILER_ONLY)));
                     configureClientRun(task, productionExtension, gameTestJar, prepareRuns, runtimeLibraries);
                 }
         );
@@ -150,8 +152,6 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
         task.includeRuntimeLibrariesInClasspath();
         task.getUseXVFB().convention(productionExtension.getClientUseXvfb());
         task.getSilenceAudio().convention(productionExtension.getClientSilenceAudio());
-        task.getJvmArgs().addAll(ClientGameTestOptions.recording(task.getProject().getProviders())
-                .map(recording -> recording ? List.of() : List.of(FIRST_COMPILER_ONLY)));
         task.getJvmArgs().add("-Dfabric.client.gametest");
         if (productionExtension.getDisableClientNetworkSynchronizer().get()) {
             task.getJvmArgs().add("-Dfabric.client.gametest.disableNetworkSynchronizer=true");

@@ -105,6 +105,8 @@ class PluginComponentIsolationTest {
                         assert clientArguments.contains('-Dminecraftmodconventions.clientGameTest=true')
                         def recording = System.getenv('CLIENT_GAMETEST_RECORDING_START_SIGNAL') != null
                         assert clientArguments.contains('-XX:TieredStopAtLevel=1') != recording
+                        assert !project.tasks.named('runVanillaServerClientGameTest').get().jvmArgs.get()
+                                .contains('-XX:TieredStopAtLevel=1')
                         assert clientArguments.indexOf('-XX:TieredStopAtLevel=1') < clientArguments.indexOf('-XX:TieredStopAtLevel=4')
                     }
                 }
