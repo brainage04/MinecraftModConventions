@@ -75,6 +75,7 @@ class PluginComponentIsolationTest {
                 productionGameTests {
                     includeFabricApiDependency = false
                     runtimeLibraryDependencies.add("example:runtime-library:1.0")
+                    clientJvmArgs.add('-XX:TieredStopAtLevel=4')
                 }
 
                 tasks.register('verifyProductionIsolation') {
@@ -100,8 +101,11 @@ class PluginComponentIsolationTest {
                         assert project.tasks.named('runProductionServerGameTest').get().mods.files.any {
                             it.name.endsWith('-production-gametest.jar')
                         }
-                        assert project.tasks.named('runProductionClientGameTest').get().jvmArgs.get()
-                                .contains('-Dminecraftmodconventions.clientGameTest=true')
+                        def clientArguments = project.tasks.named('runProductionClientGameTest').get().jvmArgs.get()
+                        assert clientArguments.contains('-Dminecraftmodconventions.clientGameTest=true')
+                        def recording = System.getenv('CLIENT_GAMETEST_RECORDING_START_SIGNAL') != null
+                        assert clientArguments.contains('-XX:TieredStopAtLevel=1') != recording
+                        assert clientArguments.indexOf('-XX:TieredStopAtLevel=1') < clientArguments.indexOf('-XX:TieredStopAtLevel=4')
                     }
                 }
                 """);
@@ -117,6 +121,13 @@ class PluginComponentIsolationTest {
         );
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":verifyProductionIsolation").getOutcome());
+        var recording = GradleRunner.create()
+                .withProjectDir(projectDir.toFile())
+                .withPluginClasspath()
+                .withEnvironment(java.util.Map.of("CLIENT_GAMETEST_RECORDING_START_SIGNAL", "start"))
+                .withArguments("verifyProductionIsolation")
+                .build();
+        assertEquals(TaskOutcome.SUCCESS, recording.task(":verifyProductionIsolation").getOutcome());
         assertEquals(
                 "eula=true\n",
                 Files.readString(projectDir.resolve("build/run/productionClientGameTest/eula.txt"))

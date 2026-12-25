@@ -27,6 +27,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
     private static final String DEVELOPMENT_GAMETEST_TASK = "runGameTest";
     private static final String RUNTIME_LIBRARIES_CONFIGURATION = "productionGameTestRuntimeLibraries";
     private static final String GALLERY_TERRAIN_PROPERTY = "galleryTerrain";
+    private static final String FIRST_COMPILER_ONLY = "-XX:TieredStopAtLevel=1";
     private static final String CLIENT_GAMETEST_ENABLED_PROPERTY = "minecraftmodconventions.clientGameTest";
     public static final String DEVELOPMENT_CLIENT_GAMETEST_RUN_PROPERTY =
             "minecraftmodconventions.developmentClientGameTestRun";
@@ -149,6 +150,8 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
         task.includeRuntimeLibrariesInClasspath();
         task.getUseXVFB().convention(productionExtension.getClientUseXvfb());
         task.getSilenceAudio().convention(productionExtension.getClientSilenceAudio());
+        task.getJvmArgs().addAll(ClientGameTestOptions.recording(task.getProject().getProviders())
+                .map(recording -> recording ? List.of() : List.of(FIRST_COMPILER_ONLY)));
         task.getJvmArgs().add("-Dfabric.client.gametest");
         if (productionExtension.getDisableClientNetworkSynchronizer().get()) {
             task.getJvmArgs().add("-Dfabric.client.gametest.disableNetworkSynchronizer=true");

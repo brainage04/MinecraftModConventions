@@ -1119,6 +1119,8 @@ productionGameTests {
 
 Loom's production runs do not inherit the dev classpath, so extra mods and libraries must be listed here; Fabric API is added automatically. Tasks: `productionGameTestJar`, `runProductionClientGameTest` (Xvfb by default), `runVanillaServerClientGameTest` (the same client against a vanilla server, see [vanilla-server checks](#vanilla-server-checks)), `runProductionServerGameTest`, and in single-loader builds `runAllProductionGameTests` (multi-loader builds use the root `runAllGameTests`; neither includes the vanilla-server run). `includeClient`, `includeServer`, `clientUseXvfb`, `clientSilenceAudio`, `clientJvmArgs` and `serverProgramArgs` override the defaults. Under `recordClientGameTest`, `client-gametest-recorder` turns `clientUseXvfb` and `clientSilenceAudio` off, so the production client uses the recorder's display and audio sink.
 
+`runProductionClientGameTest` runs with Java's first compiler alone (`-XX:TieredStopAtLevel=1`), which took SimpleTPA's test a quarter less processor time. A recording keeps both. `clientJvmArgs.add('-XX:TieredStopAtLevel=4')` turns the second one back on.
+
 ## Publishing
 
 `mod-publishing` enables a destination only when its block is configured:
