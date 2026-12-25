@@ -7,10 +7,12 @@ For each repo of brainage04:
 1. Saves every ref in one bundle, and the issues, pull requests, releases and their files beside it. Restores the
    bundle once and compares it with GitHub.
 2. Makes a commit with exactly the files of main. If main went on after v1.0.0, that is a second commit.
-3. Switches every workflow off, so that no moved tag starts a release, and reads that back. Lifts the rules that
-   forbid moving main.
-4. Moves main and v1.0.0 in one push, which GitHub refuses if either changed since step 1.
-5. Puts the rules and workflows back, compares the files and the GitHub release with step 1, and starts the build.
+3. Switches every workflow but build.yml off, so that no moved tag starts a release, and reads that back. Lifts the
+   rules that forbid moving main.
+4. Moves main and v1.0.0 in one push, which GitHub refuses if either changed since step 1. Puts the rules back.
+5. Switches the workflows on again once the build of the new main shows that GitHub has handled the push. Cancels a
+   release that starts anyway: its store jobs wait for the jar, which takes longer than the watch does to see it.
+6. Compares the files and the GitHub release with step 1.
 
 --check stops after step 2. A run that was cut off puts the settings back when it runs again.
 Refuses a repo with another version tag, an open pull request, a running workflow, or a branch that starts from the old
@@ -37,8 +39,13 @@ FIRST_TAG = "v1.0.0"
 MAIN = "refs/heads/main"
 TAG = f"refs/tags/{FIRST_TAG}"
 LATER_MESSAGE = "Changes since 1.0.0"
-# GitHub creates the runs of a push shortly after it.
-RUNS_APPEAR_SECONDS = 30
+BUILD = ".github/workflows/build.yml"
+# GitHub created the build of a push after 3 to 21 seconds (4 pushes on 25 December 2026). The build of main and the
+# release of the tag come from one push, so the release would show up around the same time. The waits are three times that.
+BUILD_APPEARS_SECONDS = 600
+AFTER_BUILD_SECONDS = 60
+WATCH_SECONDS = 60
+POLL_SECONDS = 5
 RULE_FIELDS = ("name", "target", "enforcement", "bypass_actors", "conditions", "rules")
 RELEASE_FIELDS = ("id", "tag_name", "name", "body", "draft", "prerelease", "published_at", "html_url")
 ASSET_FIELDS = ("id", "name", "label", "size", "digest", "content_type", "browser_download_url")
@@ -53,11 +60,8 @@ def address(repo: str) -> str:
     return f"https://github.com/{OWNER}/{repo}.git"
 
 
-def git(folder: Path, *arguments: str, stdin: bytes | None = None, dates: str | None = None) -> str:
-    environment = dict(os.environ)
-    if dates:
-        environment |= {"GIT_AUTHOR_DATE": dates, "GIT_COMMITTER_DATE": dates}
-    result = subprocess.run(["git", "-C", str(folder), *arguments], input=stdin, capture_output=True, env=environment)
+def git(folder: Path, *arguments: str, stdin: bytes | None = None, extra: dict[str, str] | None = None) -> str:
+    result = subprocess.run(["git", "-C", str(folder), *arguments], input=stdin, capture_output=True, env=os.environ | (extra or {}))
     if result.returncode:
         raise Refused(f"git {arguments[0]} failed: {result.stderr.decode().strip()}")
     return result.stdout.decode().strip()
@@ -92,7 +96,8 @@ def save(repo: str, work: Path, folder: Path) -> tuple[dict[str, str], list[Any]
     before = refs(work, address(repo))
     git(work, "fetch", "--quiet", "--no-tags", address(repo), "+refs/*:refs/*")
     folder.mkdir(parents=True, exist_ok=True)
-    bundle = folder / "history.bundle"
+    # Named by what it holds: a later run, after a branch was deleted, never replaces an earlier bundle.
+    bundle = folder / f"history-{hashlib.sha256(json.dumps(before).encode()).hexdigest()[:8]}.bundle"
     git(work, "bundle", "create", "--quiet", str(bundle), "--all")
     with tempfile.TemporaryDirectory(dir=folder) as restored:
         git(Path(restored), "clone", "--quiet", "--mirror", str(bundle), "back")
@@ -119,27 +124,28 @@ def save(repo: str, work: Path, folder: Path) -> tuple[dict[str, str], list[Any]
     return before, releases
 
 
-def root_commit(repo: str, work: Path, commit: str) -> str:
-    return git(work, "commit-tree", f"{commit}^{{tree}}", "-m", repo, dates=git(work, "log", "-1", "--format=%cd", "--date=raw", commit))
+def same_files(work: Path, commit: str, message: str, *parents: str) -> str:
+    """A new commit with the files and the date of the old one, by the last committer who isn't GitHub's merge button."""
+    date = git(work, "log", "-1", "--format=%cd", "--date=raw", commit)
+    name, email = git(work, "log", "-1", "--perl-regexp", "--committer=^(?!GitHub <)", "--format=%cn%n%ce", commit).splitlines()
+    extra = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in (("NAME", name), ("EMAIL", email), ("DATE", date))}
+    return git(work, "commit-tree", f"{commit}^{{tree}}", *parents, "-m", message, extra=extra)
 
 
 def new_history(repo: str, work: Path, before: dict[str, str]) -> dict[str, str]:
     """The new main, and the new tag if there is one. The dates come from the old commits, so every run gives the same."""
     old_main = before[MAIN]
     if TAG not in before:
-        return {MAIN: root_commit(repo, work, old_main)}
+        return {MAIN: same_files(work, old_main, repo)}
     if git(work, "cat-file", "-t", before[TAG]) != "tag":
         raise Refused(f"{FIRST_TAG} has no text of its own, so the release text could change")
     released = git(work, "rev-parse", f"{TAG}^{{commit}}")
     if git(work, "merge-base", released, old_main) != released:
         raise Refused(f"{FIRST_TAG} is not on main")
-    root = root_commit(repo, work, released)
+    root = same_files(work, released, repo)
     body = subprocess.run(["git", "-C", str(work), "cat-file", "tag", before[TAG]], capture_output=True, check=True).stdout
     tag = git(work, "hash-object", "-t", "tag", "-w", "--stdin", stdin=body.replace(released.encode(), root.encode(), 1))
-    main = root
-    if released != old_main:
-        dates = git(work, "log", "-1", "--format=%cd", "--date=raw", old_main)
-        main = git(work, "commit-tree", f"{old_main}^{{tree}}", "-p", root, "-m", LATER_MESSAGE, dates=dates)
+    main = root if released == old_main else same_files(work, old_main, LATER_MESSAGE, "-p", root)
     return {MAIN: main, TAG: tag}
 
 
@@ -165,10 +171,14 @@ def refuse_open_work(repo: str, work: Path, before: dict[str, str], releases: li
             raise Refused("a workflow is running. Wait for it, then run this again.")
 
 
-def own_workflows(repo: str) -> dict[str, str]:
-    """The state of each workflow in the repo by id. GitHub's own ones, such as CodeQL, can't be switched off here."""
+def may_release(path: str) -> bool:
+    """GitHub's own workflows, such as CodeQL, have other paths and can't be switched off."""
+    return path.startswith(".github/workflows/") and path != BUILD
+
+
+def active_workflows(repo: str) -> list[str]:
     workflows = api(repo, "actions/workflows?per_page=100")["workflows"]
-    return {str(workflow["id"]): workflow["state"] for workflow in workflows if workflow["path"].startswith(".github/workflows/")}
+    return [str(workflow["id"]) for workflow in workflows if may_release(workflow["path"]) and workflow["state"] == "active"]
 
 
 def rulesets(repo: str) -> dict[str, Any]:
@@ -184,33 +194,60 @@ def set_ruleset(repo: str, number: str, rule: Any) -> None:
 
 
 def lift(repo: str, settings: Path) -> None:
-    active = [number for number, state in own_workflows(repo).items() if state == "active"]
-    settings.write_text(json.dumps({"workflows": active, "rulesets": rulesets(repo)}, indent=2) + "\n", encoding="utf-8")
-    for number in active:
+    saved = {"workflows": active_workflows(repo), "rulesets": rulesets(repo)}
+    settings.write_text(json.dumps(saved, indent=2) + "\n", encoding="utf-8")
+    for number in saved["workflows"]:
         api(repo, f"actions/workflows/{number}/disable", "-X", "PUT")
-    if "active" in own_workflows(repo).values():
+    if active_workflows(repo):
         raise Refused("a workflow is still switched on, so nothing was moved")
-    for number, rule in json.loads(settings.read_text(encoding="utf-8"))["rulesets"].items():
+    for number, rule in saved["rulesets"].items():
         set_ruleset(repo, number, rule | {"enforcement": "disabled"})
+
+
+def put_rules_back(repo: str, settings: Path) -> None:
+    saved = json.loads(settings.read_text(encoding="utf-8"))["rulesets"]
+    for number, rule in saved.items():
+        set_ruleset(repo, number, rule)
+    if rulesets(repo) != saved:
+        raise Refused(f"the rules in {settings} are not all back. Run this again.")
 
 
 def put_back(repo: str, settings: Path) -> None:
     if not settings.exists():
         return
-    saved = json.loads(settings.read_text(encoding="utf-8"))
-    for number, rule in saved["rulesets"].items():
-        set_ruleset(repo, number, rule)
-    for number in saved["workflows"]:
+    put_rules_back(repo, settings)
+    saved = json.loads(settings.read_text(encoding="utf-8"))["workflows"]
+    for number in saved:
         api(repo, f"actions/workflows/{number}/enable", "-X", "PUT")
-    states = own_workflows(repo)
-    if rulesets(repo) != saved["rulesets"] or any(states[number] != "active" for number in saved["workflows"]):
-        raise Refused(f"the settings in {settings} are not all back. Run this again.")
+    if not set(saved) <= set(active_workflows(repo)):
+        raise Refused(f"the workflows in {settings} are not all on again. Run this again.")
     settings.unlink()
 
 
-def runs_of(repo: str, commit: str) -> list[str]:
-    runs = api(repo, f"actions/runs?head_sha={commit}")["workflow_runs"]
-    return [run["html_url"] for run in runs if run["path"].startswith(".github/workflows/")]
+def runs_of(repo: str, commit: str) -> list[Any]:
+    return api(repo, f"actions/runs?head_sha={commit}")["workflow_runs"]
+
+
+def wait_for_build(repo: str, commit: str) -> None:
+    end = time.monotonic() + BUILD_APPEARS_SECONDS
+    while not any(run["path"] == BUILD for run in runs_of(repo, commit)):
+        if time.monotonic() > end:
+            raise Refused(f"GitHub started no build of {commit[:8]}, so the release workflow stays off. Run this again when the build is there.")
+        time.sleep(POLL_SECONDS)
+    time.sleep(AFTER_BUILD_SECONDS)
+
+
+def cancel_releases(repo: str, commits: set[str]) -> None:
+    end = time.monotonic() + WATCH_SECONDS
+    while True:
+        started = [run for commit in commits for run in runs_of(repo, commit) if may_release(run["path"])]
+        for run in started:
+            api(repo, f"actions/runs/{run['id']}/cancel", "-X", "POST")
+        if started:
+            raise Refused(f"a release started and was cancelled, look at it now: {', '.join(run['html_url'] for run in started)}")
+        if time.monotonic() > end:
+            return
+        time.sleep(POLL_SECONDS)
 
 
 def squash(repo: str, saves: Path, check: bool) -> None:
@@ -236,12 +273,13 @@ def squash(repo: str, saves: Path, check: bool) -> None:
             lift(repo, settings)
             leases = [f"--force-with-lease={name}:{before[name]}" for name in moved]
             git(work, "push", "--quiet", "--atomic", *leases, address(repo), *(f"{sha}:{name}" for name, sha in moved.items()))
-            time.sleep(RUNS_APPEAR_SECONDS)
-            started = runs_of(repo, after[MAIN])
-        finally:
+        except BaseException:
             put_back(repo, settings)
-        if started:
-            raise Refused(f"these runs started although every workflow was off, look at them now: {', '.join(started)}")
+            raise
+        put_rules_back(repo, settings)
+        wait_for_build(repo, after[MAIN])
+        put_back(repo, settings)
+        cancel_releases(repo, {after[MAIN], git(work, "rev-list", "--max-parents=0", after[MAIN])})
         now = refs(work, address(repo))
         if any(now[name] != sha for name, sha in after.items()):
             raise Refused("main or the tag is not where it was moved to")
@@ -251,7 +289,6 @@ def squash(repo: str, saves: Path, check: bool) -> None:
         if release_state(every(repo, "releases?")) != release_state(releases):
             raise Refused(f"the GitHub release changed. The old one is in {folder}/releases.json")
         print(f"{repo}: main has {git(work, 'rev-list', '--count', 'refs/check/main')} commit(s) and the same files, nothing was released again")
-        github("workflow", "run", "build.yml", "--repo", f"{OWNER}/{repo}", "--ref", "main")
 
 
 def main(arguments: list[str]) -> int:

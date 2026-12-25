@@ -3,7 +3,7 @@
 1. Update `mod_version` in `gradle.properties`.
 2. Commit that change.
 3. Push that commit.
-4. For a mod's first release, 1.0.0, run `scripts/squash_history.py --save DIR REPO` from MinecraftModConventions. It saves the old history in `DIR` and gives `main` one commit with the same files. The release workflow refuses `v1.0.0` on a longer history.
+4. For a mod's first release, 1.0.0, run `scripts/squash_history.py --save DIR REPO` from MinecraftModConventions. It saves the old history in `DIR` and gives `main` one commit with the same files. Then run `git fetch && git reset --keep origin/main` in your clone, or the tag lands on the old history. The release workflow refuses `v1.0.0` on a longer history.
 5. Create a matching annotated git tag in the form `vX.Y.Z` so the tag message becomes the GitHub release notes.
 6. For a short release note, run `git tag -a v1.0.1 -m "Summarise the release here"`.
 7. For longer release notes, put them in a file and run `git tag -a v1.0.1 --cleanup=verbatim -F RELEASE_NOTES.md`. Without `--cleanup=verbatim`, git deletes every line that starts with `#`, so Markdown headings would vanish from the notes.

@@ -15,6 +15,10 @@ from unittest.mock import patch
 import squash_history
 
 NOTES = "## Added\n\n- A thing, first made in {commit}\n"
+RELEASE = ".github/workflows/release.yml"
+WORKFLOWS = {"1": RELEASE, "2": ".github/workflows/other.yml", "3": ".github/workflows/old.yml", "4": squash_history.BUILD, "9": "dynamic/codeql"}
+SETTLED = {"1": "active", "2": "active", "3": "disabled_manually", "4": "active", "9": "active"}
+WHILE_MOVING = SETTLED | {"1": "disabled_manually", "2": "disabled_manually"}
 
 
 class SquashHistoryTest(unittest.TestCase):
@@ -36,7 +40,10 @@ class SquashHistoryTest(unittest.TestCase):
         self.releases: list[dict] = []
         self.pulls: list[dict] = []
         self.busy = 0
-        self.workflows = {"1": "active", "2": "active", "3": "disabled_manually"}
+        self.workflows = dict(SETTLED)
+        self.builds_appear_after = 0
+        self.at_poll: list[dict[str, str]] = []
+        self.runs: list[dict] = []
         self.rule = {"name": "protect", "target": "branch", "enforcement": "active", "bypass_actors": [], "conditions": {}, "rules": []}
         self.at_push: list[object] = []
         self.calls: list[tuple[str, ...]] = []
@@ -54,7 +61,8 @@ class SquashHistoryTest(unittest.TestCase):
                 return None
             return real_run(command, **options)
 
-        for name, value in {"github": self.github, "address": lambda _: str(self.hub), "git": watched_git, "RUNS_APPEAR_SECONDS": 0}.items():
+        waits = {name: 0 for name in ("AFTER_BUILD_SECONDS", "WATCH_SECONDS", "POLL_SECONDS")}
+        for name, value in {"github": self.github, "address": lambda _: str(self.hub), "git": watched_git, **waits}.items():
             replaced = patch.object(squash_history, name, value)
             replaced.start()
             self.addCleanup(replaced.stop)
@@ -91,12 +99,16 @@ class SquashHistoryTest(unittest.TestCase):
         if switch:
             self.workflows[switch[1]] = "active" if switch[2] == "enable" else "disabled_manually"
         elif path.startswith("actions/workflows"):
-            entries = [{"id": int(number), "state": state, "path": f".github/workflows/{number}.yml"} for number, state in self.workflows.items()]
-            return json.dumps({"workflows": [*entries, {"id": 9, "state": "active", "path": "dynamic/codeql"}]})
+            entries = [{"id": int(number), "state": state, "path": WORKFLOWS[number]} for number, state in self.workflows.items()]
+            return json.dumps({"workflows": entries})
         elif path.startswith("actions/runs?status"):
             return json.dumps({"total_count": self.busy})
-        elif path.startswith("actions/runs"):
-            return json.dumps({"workflow_runs": []})
+        elif path.startswith("actions/runs?head_sha="):
+            commit = path.partition("=")[2]
+            self.at_poll.append(dict(self.workflows))
+            built = commit == self.on_hub("rev-parse", "main") and len(self.at_poll) > self.builds_appear_after
+            build = [{"id": 1, "path": squash_history.BUILD, "html_url": "build"}] if built else []
+            return json.dumps({"workflow_runs": build + [run for run in self.runs if commit == self.on_hub("rev-parse", run["of"])]})
         elif path == "rulesets":
             return json.dumps([{"id": 5, "source_type": "Repository", "enforcement": self.rule["enforcement"]}])
         elif path == "rulesets/5":
@@ -120,7 +132,7 @@ class SquashHistoryTest(unittest.TestCase):
         return self.git(self.hub, *arguments)
 
     def assert_settings_are_back(self) -> None:
-        self.assertEqual(self.workflows, {"1": "active", "2": "active", "3": "disabled_manually"})
+        self.assertEqual(self.workflows, SETTLED)
         self.assertEqual(self.rule["enforcement"], "active")
 
     def test_a_mod_without_a_release_gets_one_commit_with_the_same_files(self) -> None:
@@ -146,11 +158,41 @@ class SquashHistoryTest(unittest.TestCase):
         moved = self.on_hub("cat-file", "tag", "v1.0.0")
         self.assertEqual(moved.splitlines()[1:], text.splitlines()[1:])
 
-    def test_every_workflow_and_rule_is_off_while_the_tag_moves(self) -> None:
+    def test_the_release_is_off_until_the_build_of_the_new_main_is_there(self) -> None:
         self.release()
-        self.squash()
-        self.assertEqual(self.at_push, [(dict.fromkeys("123", "disabled_manually"), "disabled")])
+        self.builds_appear_after = 3
+        code, output = self.squash()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.at_push, [(WHILE_MOVING, "disabled")])
+        self.assertEqual(self.at_poll[:4], [WHILE_MOVING] * 4)
         self.assert_settings_are_back()
+
+    def test_the_release_stays_off_without_a_build(self) -> None:
+        self.release()
+        self.builds_appear_after = 1000
+        with patch.object(squash_history, "BUILD_APPEARS_SECONDS", 0):
+            code, output = self.squash()
+        self.assertEqual(code, 1)
+        self.assertIn("started no build", output)
+        self.assertEqual((self.workflows, self.rule["enforcement"]), (WHILE_MOVING, "active"))
+
+    def test_a_release_that_starts_anyway_is_cancelled(self) -> None:
+        self.release()
+        self.commit("later.txt", "3")
+        self.push("main")
+        self.runs.append({"id": 77, "path": RELEASE, "html_url": "the release", "of": "v1.0.0^{commit}"})
+        code, output = self.squash()
+        self.assertEqual(code, 1)
+        self.assertIn("the release", output)
+        self.assertIn("repos/brainage04/Mod/actions/runs/77/cancel", [argument for call in self.calls for argument in call])
+
+    def test_the_author_is_the_last_committer_who_is_not_github(self) -> None:
+        self.git(self.clone, "-c", "user.name=GitHub", "-c", "user.email=noreply@github.com", "commit", "--quiet", "--allow-empty", "--message", "Merge")
+        self.push("main")
+        with patch.dict(squash_history.os.environ, {"GIT_AUTHOR_NAME": "Someone", "GIT_COMMITTER_NAME": "Someone"}):
+            code, output = self.squash()
+        self.assertEqual(code, 0, output)
+        self.assertEqual(self.on_hub("log", "-1", "--format=%an %ae %cn", "main"), "brainage04 mods@example.com brainage04")
 
     def test_a_workflow_that_stays_on_stops_it(self) -> None:
         self.release()
@@ -179,7 +221,7 @@ class SquashHistoryTest(unittest.TestCase):
     def test_a_run_that_was_cut_off_puts_the_settings_back(self) -> None:
         self.saves.mkdir()
         (self.saves / "Mod-settings.json").write_text(json.dumps({"workflows": ["1", "2"], "rulesets": {"5": self.rule}}))
-        self.workflows |= {"1": "disabled_manually", "2": "disabled_manually"}
+        self.workflows = dict(WHILE_MOVING)
         self.rule = self.rule | {"enforcement": "disabled"}
         self.squash("--check")
         self.assert_settings_are_back()
@@ -191,9 +233,19 @@ class SquashHistoryTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
         self.assertEqual(self.on_hub("rev-parse", "main"), old)
         folder = self.saves / f"Mod-{old[:8]}"
-        self.git(self.root, "clone", "--quiet", str(folder / "history.bundle"), "restored")
+        (bundle,) = folder.glob("*.bundle")
+        self.git(self.root, "clone", "--quiet", str(bundle), "restored")
         self.assertEqual(self.git(self.root / "restored", "rev-list", "--count", "v1.0.0"), "2")
         self.assertEqual((folder / "files" / "7" / "mod.jar").read_bytes(), self.jar)
+
+    def test_a_branch_that_was_deleted_after_it_was_saved_stays_saved(self) -> None:
+        self.push("main:refs/heads/feat/old")
+        self.squash()
+        self.push("--delete", "feat/old")
+        code, output = self.squash()
+        self.assertEqual(code, 0, output)
+        saved = [self.git(self.root, "ls-remote", str(bundle), "refs/heads/feat/old") for bundle in self.saves.glob("Mod-*/*.bundle")]
+        self.assertTrue(any(saved))
 
     def test_a_second_run_changes_nothing(self) -> None:
         self.release()
@@ -237,14 +289,9 @@ class SquashHistoryTest(unittest.TestCase):
     def test_a_branch_on_the_new_history_may_stay(self) -> None:
         code, output = self.squash("--check")
         new = re.search(r"becomes (\w{40})", output)[1]
-        tree = self.on_hub("rev-parse", "main^{tree}")
-        date = self.on_hub("log", "-1", "--format=%cd", "--date=raw", "main")
-        environment = {f"GIT_{role}_{part}": value for role in ("AUTHOR", "COMMITTER") for part, value in (("DATE", date),)}
-        root = subprocess.run(
-            ["git", "-C", str(self.hub), "commit-tree", tree, "-m", "Mod"], env={**squash_history.os.environ, **environment}, check=True, capture_output=True, text=True
-        ).stdout.strip()
+        root = squash_history.same_files(self.hub, self.on_hub("rev-parse", "main"), "Mod")
         self.assertEqual(root, new)
-        self.on_hub("update-ref", "refs/heads/feat/new", root)
+        self.on_hub("update-ref", "refs/heads/feat/new", self.on_hub("commit-tree", "main^{tree}", "-p", root, "-m", "Work"))
         code, output = self.squash()
         self.assertEqual(code, 0, output)
 
