@@ -120,6 +120,14 @@ public final class RecordingEvents {
         }
     }
 
+    /** The cursor rests on this advancement, and the screen shows its description. */
+    static void advancementShown(final String id) {
+        final RecordingEventLog active = log;
+        if (active != null) {
+            active.textEvent("advancement_shown", GameCapture.timeUs() / 1000L, id);
+        }
+    }
+
     static void award(final String id) {
         final RecordingEventLog active = log;
         if (active != null) {

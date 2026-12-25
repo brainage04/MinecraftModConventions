@@ -6,7 +6,7 @@ Prints one line per failure and exits 1, or exits 0. R11 reads the stopwatch off
 recorder logged for every frame (`view` lines) and fails where the turning speed changes at once, inside footage the
 film shows without a cut. R14 reads the cursor drawn on every frame (`cursor` lines) the same way.
 R16 reads the performance overlay's ticks per second for every frame (`server` lines).
-R17 checks advancement awards, R18 the idle time at scene edges and R19 the cut pictures during motion.
+R17 checks advancement awards and the scene that shows them, R18 the idle time at scene edges and R19 the cut pictures during motion.
 R24 names every scene in which the player walks or turns without a reason in the film's code, and R25 every scene that
 starts at another place or view than the scene before it.
 R23 reads from the take's metadata that a graphics card drew and compressed it, at 60 frames a second or more.
@@ -305,12 +305,17 @@ def advancement_failures(events: list[dict], stages: list[dict], fps: Fraction) 
     missing = {key for key in required if not key.startswith("!")}
     if silent:
         print("R17 silent advancements (no chat announcement): " + ", ".join(sorted(silent)))
+    unread = set(missing)
     for start, end, _ in kept_footage(stages, fps):
+        for shown in in_footage(events, "advancement_shown", start, end):
+            unread.discard(shown["text"])
         for earned in in_footage(events, "earned", start, end):
             missing.discard(earned["text"])
         for award in in_footage(events, "award", start, end):
             silent.discard(award["text"])
     return ([f"R17 FAIL the film never shows the player earning {key}" for key in sorted(missing)]
+            + [f"R17 FAIL the film never rests the cursor on {key} in the advancements screen. End it with a scene that calls "
+               "ClientGameTestAdvancements.show(context, \"<mod id>\")" for key in sorted(unread)]
             + [f"R17 FAIL the player did not earn silent advancement {key} in the cut" for key in sorted(silent)])
 
 

@@ -17,6 +17,8 @@
   ],
   "client": [
     "ActionBarMixin",
+    "AdvancementTabAccessor",
+    "AdvancementsScreenAccessor",
     "AttackIndicatorMixin",
     "ChatComponentAccessor",
     "ChatScreenAccessor",

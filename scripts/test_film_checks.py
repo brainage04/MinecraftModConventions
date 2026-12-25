@@ -277,6 +277,8 @@ class SceneEvidenceTest(unittest.TestCase):
     def test_ice_skates_must_earn_each_advancement_in_the_cut(self):
         stages = [clip(0, 60, 1000)]
         events = [{"event": "advancements", "text": "ice_skates:root,ice_skates:skate_by_shooting"},
+                  {"event": "advancement_shown", "time_millis": 1300, "text": "ice_skates:root"},
+                  {"event": "advancement_shown", "time_millis": 1500, "text": "ice_skates:skate_by_shooting"},
                   {"event": "earned", "time_millis": 1200, "text": "ice_skates:root"},
                   {"event": "earned", "time_millis": 2000, "text": "ice_skates:skate_by_shooting"}]
         self.assertIn("ice_skates:skate_by_shooting", film_checks.advancement_failures(events, stages, FPS)[0])
@@ -292,11 +294,13 @@ class SceneEvidenceTest(unittest.TestCase):
                   {"event": "award", "time_millis": 1300, "text": "mod:visible"}]
         with contextlib.redirect_stdout(io.StringIO()) as report:
             failures = film_checks.advancement_failures(events, stages, FPS)
-            self.assertEqual(len(failures), 2)
+            self.assertEqual(len(failures), 3)
             self.assertIn("mod:visible", failures[0])
-            self.assertIn("mod:trigger", failures[1])
+            self.assertIn("never rests the cursor on mod:visible", failures[1])
+            self.assertIn("mod:trigger", failures[2])
             events[2]["time_millis"] = 1999
             events.append({"event": "earned", "time_millis": 1400, "text": "mod:visible"})
+            events.append({"event": "advancement_shown", "time_millis": 1500, "text": "mod:visible"})
             self.assertEqual(film_checks.advancement_failures(events, stages, FPS), [])
         self.assertIn("mod:root, mod:trigger", report.getvalue())
 
