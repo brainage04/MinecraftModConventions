@@ -22,16 +22,16 @@ import java.util.List;
  * of the mod's advancements for as long as its text takes to read. Call it inside a stage that already has its caption.
  */
 public final class ClientGameTestAdvancements {
-    // AdvancementsScreen.WINDOW_INSIDE_X and WINDOW_INSIDE_Y, which are private.
+    // AdvancementsScreen.WINDOW_INSIDE_X and WINDOW_INSIDE_Y, private at AdvancementsScreen.java:28-29 in 26.3.
     private static final int INSIDE_X = 9;
     private static final int INSIDE_Y = 18;
-    /** From a widget's corner to the middle of its frame (AdvancementWidget.isMouseOver). */
+    /** From a widget's corner to the middle of its frame (AdvancementWidget.java:295-301 in 26.3). */
     private static final int WIDGET_MIDDLE = 13;
     /** Adults read 238 words a minute on average (Brysbaert 2019), which is four a second. */
     private static final int TICKS_PER_WORD = SharedConstants.TICKS_PER_SECOND / 4;
     /** The eye has to find the box before it reads. */
     private static final int FIND_TICKS = SharedConstants.TICKS_PER_SECOND / 2;
-    /** The first movement of a drag only starts it (AdvancementsScreen.mouseDragged), so one drag may fall short. */
+    /** The first movement of a drag only starts it (AdvancementsScreen.java:171-172 in 26.3), so one drag may fall short. */
     private static final int MAX_DRAGS = 6;
     private static final int LONGEST_DRAG = 80;
 
@@ -49,7 +49,7 @@ public final class ClientGameTestAdvancements {
             if (context.computeOnClient(client -> screen(client).minecraftmodconventions$selectedTab() != entry.tab())) {
                 ClientGameTestMouse.click(context,
                         context.computeOnClient(client -> tabMiddle(client, entry.tab())), InputConstants.MOUSE_BUTTON_LEFT);
-                // The screen centres a tab when it first draws it.
+                // The screen centres a tab when it first draws it (AdvancementTab.java:125-128 in 26.3).
                 context.waitTick();
             }
             bringIntoView(context, entry);
@@ -90,11 +90,12 @@ public final class ClientGameTestAdvancements {
 
     /** Drags the tree, as a player does, until the whole frame of the advancement is inside the window. */
     private static void bringIntoView(ClientGameTestContext context, Entry entry) {
-        for (int drag = 0; drag < MAX_DRAGS; drag++) {
+        for (int drag = 0; ; drag++) {
             Vec2 away = context.computeOnClient(client -> outside(client, entry));
             if (away.equals(Vec2.ZERO)) {
                 return;
             }
+            ClientGameTestScenes.require(drag < MAX_DRAGS, "The advancement " + entry.id() + " stays outside the window");
             Vec2 middle = context.computeOnClient(client -> new Vec2(
                     client.getWindow().getGuiScaledWidth() / 2.0F, client.getWindow().getGuiScaledHeight() / 2.0F));
             ClientGameTestMouse.glideTo(context, middle);
@@ -102,7 +103,6 @@ public final class ClientGameTestAdvancements {
                     middle.x - Mth.clamp(away.x, -LONGEST_DRAG, LONGEST_DRAG),
                     middle.y - Mth.clamp(away.y, -LONGEST_DRAG / 2, LONGEST_DRAG / 2))), InputConstants.MOUSE_BUTTON_LEFT);
         }
-        throw new AssertionError("The advancement " + entry.id() + " stays outside the window");
     }
 
     /** How far the widget's middle is past the window's edge, with room for its frame, or zero when it is inside. */

@@ -356,6 +356,7 @@ def pacing_failures(events: list[dict], stages: list[dict], fps: Fraction) -> li
 class Scene(NamedTuple):
     """What the event log says about one stage."""
     name: str
+    # Those with a camera: a loading screen has none.
     ticks: list[dict]
     # The moves that the film's code gives a reason for.
     allowed: set[str]
@@ -370,7 +371,7 @@ def filmed_scenes(events: list[dict]) -> list[Scene]:
             scenes.append(Scene(event["stage_id"], [], set()))
         if kind in ("stage_start", "stage_end"):
             is_open = kind == "stage_start"
-        elif is_open and kind == "tick":
+        elif is_open and kind == "tick" and event["yaw"] is not None:
             scenes[-1].ticks.append(event)
         elif is_open and kind == "setting_opt_out":
             scenes[-1].allowed.add(event["setting"])
@@ -386,10 +387,10 @@ def move_failures(events: list[dict]) -> list[str]:
     failures = []
     for scene in filmed_scenes(events):
         walked = sum(tick["moved"] for tick in scene.ticks
-                     if VISIBLE_BLOCKS <= tick["moved"] < TELEPORT_BLOCKS
+                     if VISIBLE_BLOCKS <= (tick["moved"] or 0.0) < TELEPORT_BLOCKS
                      and WALK_KEYS & {*tick["down"], *tick.get("press", ())})
         turned = sum(degrees for before, after in zip(scene.ticks, scene.ticks[1:])
-                     if after["moved"] < TELEPORT_BLOCKS and (degrees := turned_degrees(before, after)) >= PIXEL_DEGREES)
+                     if (after["moved"] or 0.0) < TELEPORT_BLOCKS and (degrees := turned_degrees(before, after)) >= PIXEL_DEGREES)
         if walked and WALK not in scene.allowed:
             failures.append(f"R24 FAIL stage {scene.name}: the player walks {walked:.1f} blocks. Place the player so that the scene "
                             "works from one spot, or say why it can't with ClientGameTestStages.allowWalk(context, \"<reason>\")")

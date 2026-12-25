@@ -378,9 +378,11 @@ class MoveTest(unittest.TestCase):
             "a teleport": [{}, {"moved": 5.0, "yaw": 90.0, "down": ["key.keyboard.w"]}],
             "a push": [{}, {"moved": 0.4}],
             "a step against a wall": [{}, {"down": ["key.keyboard.w"]}],
+            "a loading screen": [{}, dict.fromkeys(("x", "y", "z", "yaw", "pitch", "moved")), {"moved": None}],
         }.items():
             with self.subTest(name):
-                self.assertEqual(film_checks.move_failures(self.stage("scene", *ticks)), [])
+                events = self.stage("scene", *ticks)
+                self.assertEqual(film_checks.move_failures(events) + film_checks.start_failures(events + self.stage("next", {})), [])
 
     def test_a_move_between_scenes_is_set_up(self):
         between = [{"event": "tick", "moved": 0.2, "down": ["key.keyboard.w"], "yaw": 50.0, "pitch": 0.0}]
