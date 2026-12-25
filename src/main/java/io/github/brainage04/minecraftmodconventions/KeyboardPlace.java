@@ -29,6 +29,8 @@ final class KeyboardPlace {
     /** What the viewer has to see around the cursor, in GUI pixels: the height of a button and the middle of its text. */
     private static final int CLEAR_X = 40;
     private static final int CLEAR_Y = 12;
+    /** The tooltip of a button at an editor's right begins at the edge of a keyboard that stands exactly in the middle. */
+    private static final int EDITOR_SHIFT = 2 * InputOverlay.SCREEN_MARGIN;
 
     enum Spot {
         CORNER("corner"),
@@ -115,12 +117,22 @@ final class KeyboardPlace {
                 || !list.equals(screen.getChildAt(guiWidth - InputOverlay.SCREEN_MARGIN, row))) {
             return null;
         }
-        return raised(middle(corner, guiWidth, scale), client.getWindow().getGuiScaledHeight() * scale / 2, scale,
+        return raised(middle(corner, guiWidth, scale, true), client.getWindow().getGuiScaledHeight() * scale / 2, scale,
                 inTheWay(client, screen, true));
     }
 
-    private static Place middle(Place corner, int guiWidth, int scale) {
-        return new Place(Spot.MIDDLE, (guiWidth * scale - FilmKeyboard.WIDTH) / 2, corner.top());
+    private static Place middle(Place corner, int guiWidth, int scale, boolean inEditor) {
+        int left = (guiWidth * scale - FilmKeyboard.WIDTH) / 2;
+        return new Place(Spot.MIDDLE, inEditor ? left - EDITOR_SHIFT * scale : left, corner.top());
+    }
+
+    /**
+     * The left edge of the film's panels in a config editor, in GUI pixels. They share it with the keyboard, because the game
+     * puts the cursor in the screen's middle when a menu opens, and a tooltip there reaches to the right.
+     */
+    static int editorLeft(Minecraft client) {
+        int scale = client.getWindow().getGuiScale();
+        return Math.floorDiv(middle(InputOverlay.corner(client), client.getWindow().getGuiScaledWidth(), scale, true).left(), scale);
     }
 
     private static List<int[]> inTheWay(Minecraft client, Screen screen, boolean inEditor) {
@@ -165,7 +177,7 @@ final class KeyboardPlace {
         if (!hides(standing, scale, wanted, row)) {
             return;
         }
-        Place next = choose(corner, guiWidth, guiHeight, scale, wanted, row, inTheWay(client, screen, editor));
+        Place next = choose(corner, guiWidth, guiHeight, scale, editor, wanted, row, inTheWay(client, screen, editor));
         if (next == null || next.equals(standing)) {
             return;
         }
@@ -196,12 +208,12 @@ final class KeyboardPlace {
      * A corner may not hide the wanted part's {@code row} either.
      */
     static @Nullable Place choose(
-            Place corner, int guiWidth, int guiHeight, int scale, int[] wanted, int[] row, List<int[]> inTheWay) {
+            Place corner, int guiWidth, int guiHeight, int scale, boolean inEditor, int[] wanted, int[] row, List<int[]> inTheWay) {
         int other = guiWidth * scale - FilmKeyboard.WIDTH - corner.left();
         List<int[]> all = new ArrayList<>(inTheWay);
         all.add(wanted);
         List<Place> places = new ArrayList<>(List.of(corner));
-        Place raised = raised(middle(corner, guiWidth, scale), guiHeight * scale / 2, scale, all);
+        Place raised = raised(middle(corner, guiWidth, scale, inEditor), guiHeight * scale / 2, scale, all);
         if (raised != null) {
             places.add(raised);
         }

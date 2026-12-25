@@ -16,7 +16,7 @@ class KeyboardPlaceTest {
     private static final int[] SAVE = {483, 513, 200, 20};
 
     private static KeyboardPlace.Place choose(int[] wanted, List<int[]> inTheWay) {
-        return KeyboardPlace.choose(CORNER, WIDTH, HEIGHT, SCALE, wanted, wanted, inTheWay);
+        return KeyboardPlace.choose(CORNER, WIDTH, HEIGHT, SCALE, false, wanted, wanted, inTheWay);
     }
 
     @Test
@@ -47,9 +47,19 @@ class KeyboardPlaceTest {
         int[] row = {0, ROW_BUTTON[1], WIDTH, ROW_BUTTON[3]};
         for (boolean onLeft : new boolean[] {false, true}) {
             KeyboardPlace.Place corner = InputOverlay.corner(WIDTH, HEIGHT, SCALE, onLeft);
-            KeyboardPlace.Place place = KeyboardPlace.choose(corner, WIDTH, HEIGHT, SCALE, ROW_BUTTON, row, List.of(ROW_BUTTON, SAVE));
+            KeyboardPlace.Place place = KeyboardPlace.choose(
+                    corner, WIDTH, HEIGHT, SCALE, false, ROW_BUTTON, row, List.of(ROW_BUTTON, SAVE));
             assertEquals(KeyboardPlace.Spot.MIDDLE, place.spot(), "keyboard on the left " + onLeft);
         }
+    }
+
+    @Test
+    void theKeyboardOfAnEditorEndsBeforeTheTooltipOfItsButtons() {
+        int tooltipLeft = 642;
+        KeyboardPlace.Place place = KeyboardPlace.choose(
+                CORNER, WIDTH, HEIGHT, SCALE, true, ROW_BUTTON, ROW_BUTTON, List.of(ROW_BUTTON, SAVE));
+        assertEquals(KeyboardPlace.Spot.MIDDLE, place.spot());
+        assertTrue(place.left() + FilmKeyboard.WIDTH <= (tooltipLeft - InputOverlay.SCREEN_MARGIN) * SCALE);
     }
 
     @Test

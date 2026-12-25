@@ -352,7 +352,7 @@ public final class ClientGameTestRecordingHud {
         int lineHeight = FONT_LINE_HEIGHT + LINE_GAP;
         int panelWidth = panelWidth(width);
         int panelHeight = panelHeight(wrapped.size());
-        int panelX = inEditor ? (guiWidth - panelWidth) / 2 : guiWidth - panelWidth - SCREEN_MARGIN;
+        int panelX = inEditor ? KeyboardPlace.editorLeft(client) : guiWidth - panelWidth - SCREEN_MARGIN;
         int panelY = inEditor ? keys[1][1] - LINE_GAP - panelHeight : captionTop;
         graphics.fill(
                 panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
@@ -701,7 +701,7 @@ public final class ClientGameTestRecordingHud {
             return null;
         }
         if (inEditor) {
-            position = new int[] {(client.getWindow().getGuiScaledWidth() - panelWidth) / 2, captionEdge - LINE_GAP - panelHeight};
+            position = new int[] {KeyboardPlace.editorLeft(client), captionEdge - LINE_GAP - panelHeight};
         }
         lines.forEach(line -> noteCutOff(line.text(), line.width(font::width), mostWidth));
         int panelX = position[0];
