@@ -141,7 +141,7 @@ class MessageRulesTest {
             §7[MapTool] Maps:\\n- §fOne\\n[New map]                           | COLOURS
             §7[MapTool] §b/maptool next§f - opens the next map                  |
             §7[MapTool] §f/maptool next - opens the next map                    | COLOURS
-            §7[MapTool] §b/maptool help§f - see §b/maptool info                 |
+            §7[MapTool] §b/maptool next - opens the next map                    | COLOURS
             §7[MapTool] §aSaved One.\\nSaved Two.                              | COLOURS
             §7[MapTool] §aSaved One.\\n§cTwo is locked.                        |
             """)

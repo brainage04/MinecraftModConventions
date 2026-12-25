@@ -261,7 +261,7 @@ final class MessageRules {
         }
         Matcher help = HELP.matcher(text);
         if (help.matches()) {
-            return line.is(help, "command", AQUA) && line.is(help, "text", VALUE);
+            return line.is(help, "command", AQUA) && line.is(help, "text", WHITE);
         }
         Matcher state = STATE.matcher(text);
         boolean word = state.matches() && STATE_WORDS.contains(state.group("value").toLowerCase(Locale.ROOT));
