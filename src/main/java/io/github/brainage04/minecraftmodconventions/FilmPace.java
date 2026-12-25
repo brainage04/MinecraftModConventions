@@ -131,7 +131,11 @@ public final class FilmPace {
         server = started;
     }
 
-    public static void serverStopped() {
+    /**
+     * A stopping server ticks no more, so {@link #tickDue} would stay set. Without time left it runs no chunk task
+     * (MinecraftServer.pollTaskInternal in 26.3) and waits for ever for its last chunks to unload.
+     */
+    public static void serverStopping() {
         server = null;
     }
 
@@ -145,7 +149,7 @@ public final class FilmPace {
     }
 
     public static boolean serverMayWait() {
-        return !tickDue || !isActive();
+        return !tickDue || server == null || !isActive();
     }
 
     /** A server that ran ahead of real time would otherwise sleep until real time caught up. */

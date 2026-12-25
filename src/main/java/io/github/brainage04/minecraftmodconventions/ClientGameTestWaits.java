@@ -93,6 +93,10 @@ public final class ClientGameTestWaits {
                         + maxChunkX + "," + maxChunkZ);
     }
 
+    /**
+     * Waits until something happens on the server. The film's event log names it, so that R18 does not take a scene that
+     * waits for a blast, a fire or a falling drop for one in which nothing happens.
+     */
     public static void waitForServer(
             ClientGameTestContext context,
             TestServerContext server,
@@ -105,6 +109,9 @@ public final class ClientGameTestWaits {
         requirePositive(timeoutTicks, "timeoutTicks");
         for (int tick = 0; tick < timeoutTicks; tick++) {
             if (server.computeOnServer(condition::test)) {
+                if (tick > 0) {
+                    RecordingEvents.outcome(description);
+                }
                 return;
             }
             context.waitTick();

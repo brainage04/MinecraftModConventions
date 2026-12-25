@@ -236,7 +236,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     "-Dminecraftmodconventions.clientGameTestRecorder.inputOverlay=false",
                     "-Dgallery.outputDir=" + build.get().dir("gallery").getAsFile().getAbsolutePath());
         });
-        RequireNewestConventionsTask.requireFor(project, capture);
+        RequireFilmVersionTask.requireFor(project, capture);
     }
 
     private static String requiredProperty(Project project, String name) {

@@ -2,6 +2,7 @@ package io.github.brainage04.fixture;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.brainage04.fixture.mixin.AutosaveTimerAccessor;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestAdvancements;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestMouse;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
@@ -13,6 +14,7 @@ import io.github.brainage04.minecraftmodconventions.RecordingView;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -63,6 +65,13 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int ROW_IN_TABLE = 15;
     private static final int CLICK_RATE = 5;
     private static final int CLICK_COUNT = 15;
+    private static final int PANEL_SPACE = 4;
+    /** A letter looks the same in front of white and black walls. */
+    private static final int LETTER_CHANGE = 3;
+    /** A letter's shadow is a quarter as bright as the letter. */
+    private static final int LETTER_BRIGHTNESS = 160;
+    /** The backdrop lets 37% of the wall's light through, so the picture gets this much brighter at its edge. */
+    private static final double EDGE_STEP = 1.5D;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
 
     private static FogData fog(ClientGameTestContext context) {
@@ -142,7 +151,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
-        if (System.getenv("CLIP_MEASURE") != null) {
+        if (System.getenv("CLIP_MEASURE") != null || System.getenv(RecordedServerStopTest.ENVIRONMENT) != null) {
             return;
         }
         String expected = System.getenv("EXPECTED_RECORDING_VIEW");
@@ -239,6 +248,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
         System.out.println("VIEW blindEnd=" + blind.environmentalEnd);
         check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
         checkCursorWithoutKeyCaps(context, recording);
+        checkClosedMenuLeavesTheViewAlone(context);
+        checkAdvancementScene(context, server);
         if (recording) {
             // The hold in showStep would end this one.
             ClientGameTestRecorder.showStep(context, "caption", "A caption", "");
@@ -248,6 +259,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
             });
             ClientGameTestStages.hold(() -> checkKeyboardOnAnyBackground(context, server));
             ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
+            ClientGameTestRecorder.showStep(context, "even-space", "Each side has the same space", "No line has a tail");
+            ClientGameTestStages.hold(() -> checkSpaceInPanels(context, server));
             checkHiddenChange(context, server);
             checkSubtitlesThatReachAPanel(context);
         }
@@ -343,6 +356,65 @@ public final class RecordingViewTest implements FabricClientGameTest {
         server.runCommand("effect clear @a");
         buildRoom(server, "air");
         context.waitTicks(SETTLE_TICKS);
+    }
+
+    /** Measures the space between the letters and the edges of the panels in the pixels of two pictures. */
+    private static void checkSpaceInPanels(ClientGameTestContext context, TestDedicatedServerContext server) {
+        server.runCommand("effect give @a minecraft:night_vision 60 0 true");
+        BufferedImage white = keyboardOn(context, server, "white_concrete");
+        BufferedImage black = keyboardOn(context, server, "black_concrete");
+        int third = white.getWidth() / 3;
+        int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
+        int[] caption = spaceAround(white, black, 2 * third, white.getWidth(), scale);
+        int[] overlay = spaceAround(white, black, 0, third, scale);
+        System.out.println("VIEW space left, top, right and bottom in the caption=" + Arrays.toString(caption)
+                + " in the overlay=" + Arrays.toString(overlay));
+        for (int[] panel : new int[][] {caption, overlay}) {
+            for (int space : panel) {
+                check(space == PANEL_SPACE, "a panel has the same space on every side of its letters");
+            }
+        }
+        server.runCommand("effect clear @a");
+        buildRoom(server, "air");
+        context.waitTicks(SETTLE_TICKS);
+    }
+
+    /** GUI pixels from the letters to the panel's left, top, right and bottom edge, in the upper third between two columns. */
+    private static int[] spaceAround(BufferedImage white, BufferedImage black, int from, int to, int scale) {
+        int left = to;
+        int top = white.getHeight();
+        int right = 0;
+        int bottom = 0;
+        for (int y = 0; y < white.getHeight() / 3; y++) {
+            for (int x = from; x < to; x++) {
+                if (brightness(white, x, y) >= LETTER_BRIGHTNESS
+                        && Math.abs(brightness(white, x, y) - brightness(black, x, y)) <= LETTER_CHANGE) {
+                    left = Math.min(left, x);
+                    top = Math.min(top, y);
+                    right = Math.max(right, x);
+                    bottom = Math.max(bottom, y);
+                }
+            }
+        }
+        int middleX = (left + right) / 2;
+        int middleY = (top + bottom) / 2;
+        return new int[] {
+                spaceTo(white, left, middleY, -1, 0) / scale, spaceTo(white, middleX, top, 0, -1) / scale,
+                spaceTo(white, right, middleY, 1, 0) / scale, spaceTo(white, middleX, bottom, 0, 1) / scale};
+    }
+
+    /** The pixels of backdrop that follow this one in a direction. */
+    private static int spaceTo(BufferedImage white, int x, int y, int stepX, int stepY) {
+        int space = 1;
+        while (brightness(white, x + (space + 1) * stepX, y + (space + 1) * stepY)
+                < EDGE_STEP * brightness(white, x + space * stepX, y + space * stepY)) {
+            space++;
+        }
+        return space;
+    }
+
+    private static int brightness(BufferedImage picture, int x, int y) {
+        return picture.getRGB(x, y) >> 8 & 0xFF;
     }
 
     private static void buildRoom(TestDedicatedServerContext server, String block) {
@@ -461,6 +533,37 @@ public final class RecordingViewTest implements FabricClientGameTest {
             InputOverlay.setEnabled(true);
             context.runOnClient(client -> client.gui.setScreen(null));
         }
+    }
+
+    /** Two tabs, one of them wider than the window, so the scene has to click a tab and to drag the tree. */
+    private static void checkAdvancementScene(ClientGameTestContext context, TestDedicatedServerContext server) {
+        server.runCommand("advancement grant @a from recording_view:first/root");
+        server.runCommand("advancement grant @a from recording_view:second/root");
+        context.waitTicks(CURSOR_TICKS);
+        ClientGameTestAdvancements.show(context, "recording_view");
+        context.waitTicks(CURSOR_TICKS);
+        check(context.computeOnClient(client -> client.gui.screen() == null), "the advancements screen closes after its last entry");
+        String nothing = "";
+        try {
+            ClientGameTestAdvancements.show(context, "no_such_mod");
+        } catch (AssertionError expected) {
+            nothing = expected.getMessage();
+        }
+        System.out.println("VIEW advancements of no mod: " + nothing);
+        check(nothing.contains("none of no_such_mod"), "a mod without advancements fails the scene");
+        context.runOnClient(client -> client.gui.setScreen(null));
+    }
+
+    /** The last movement of a glide belongs to the menu, also when a click closes the menu before the next frame. */
+    private static void checkClosedMenuLeavesTheViewAlone(ClientGameTestContext context) {
+        Vec2 before = context.computeOnClient(client -> client.player.getRotationVector());
+        context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
+        ClientGameTestMouse.glideTo(context, new Vec2(CURSOR_PIXEL, CURSOR_PIXEL));
+        context.runOnClient(client -> client.gui.setScreen(null));
+        context.waitTicks(CURSOR_TICKS);
+        Vec2 after = context.computeOnClient(client -> client.player.getRotationVector());
+        System.out.println("VIEW view before a menu=" + before.x + ", " + before.y + " and after=" + after.x + ", " + after.y);
+        check(before.equals(after), "a menu that closes does not turn the view");
     }
 
     private static boolean drawsCursor(ClientGameTestContext context) {

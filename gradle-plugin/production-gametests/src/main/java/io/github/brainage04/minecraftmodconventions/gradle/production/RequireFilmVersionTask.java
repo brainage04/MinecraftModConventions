@@ -18,22 +18,25 @@ import java.nio.charset.StandardCharsets;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Stops a film or gallery of a mod on an old version, since the newest film checks would not run on it. */
-@DisableCachingByDefault(because = "Asks Maven Central for the newest version.")
-public abstract class RequireNewestConventionsTask extends DefaultTask {
-    public static final String TASK_NAME = "requireNewestConventions";
+/**
+ * Stops a film or gallery that a recording fault of its version would make useless. The oldest usable version is read
+ * from main, because a mod's own pinned plugin can't know of later faults. {@code scripts/film_version.py} asks for the
+ * newest version, before the job waits in a queue.
+ */
+@DisableCachingByDefault(because = "Asks GitHub for the oldest usable version.")
+public abstract class RequireFilmVersionTask extends DefaultTask {
+    public static final String TASK_NAME = "requireFilmVersion";
     static final String VERSION_PROPERTY = "minecraftmodconventions_version";
-    private static final String METADATA =
-            "https://repo1.maven.org/maven2/io/github/brainage04/minecraftmodconventions/maven-metadata.xml";
+    private static final String OLDEST_FILM_VERSION =
+            "https://raw.githubusercontent.com/brainage04/MinecraftModConventions/main/scripts/oldest-film-version";
     private static final int TIMEOUT_MILLIS = 30_000;
-    private static final Pattern RELEASE = Pattern.compile("<release>([^<]+)</release>");
     private static final Pattern VERSION = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)");
 
     @Input
     public abstract Property<String> getUsedVersion();
 
     @Input
-    public abstract Property<URI> getMetadata();
+    public abstract Property<URI> getOldestVersion();
 
     /** Does nothing in a project without the version property, such as this repo's own fixtures. */
     public static void requireFor(Project project, TaskProvider<? extends Task> pictures) {
@@ -42,10 +45,10 @@ public abstract class RequireNewestConventionsTask extends DefaultTask {
             return;
         }
         if (!project.getTasks().getNames().contains(TASK_NAME)) {
-            project.getTasks().register(TASK_NAME, RequireNewestConventionsTask.class, task -> {
-                task.setDescription("Fails if the mod is not on the newest MinecraftModConventions.");
+            project.getTasks().register(TASK_NAME, RequireFilmVersionTask.class, task -> {
+                task.setDescription("Fails if films of the mod's MinecraftModConventions are no longer usable.");
                 task.getUsedVersion().set(used.toString());
-                task.getMetadata().convention(URI.create(METADATA));
+                task.getOldestVersion().convention(URI.create(OLDEST_FILM_VERSION));
             });
         }
         pictures.configure(task -> task.dependsOn(TASK_NAME));
@@ -53,34 +56,30 @@ public abstract class RequireNewestConventionsTask extends DefaultTask {
 
     @TaskAction
     public void check() {
-        String newest = newest();
+        String oldest = oldest();
         String used = getUsedVersion().get();
-        if (isOlder(used, newest)) {
-            throw new GradleException("This mod is on MinecraftModConventions " + used + ", and " + newest
-                    + " is out. Move " + VERSION_PROPERTY + " to " + newest + " before you film or take pictures.");
+        if (isOlder(used, oldest)) {
+            throw new GradleException("This mod is on MinecraftModConventions " + used + ", and films need " + oldest
+                    + " or newer. Move " + VERSION_PROPERTY + " to the newest version.");
         }
     }
 
-    private String newest() {
+    private String oldest() {
         try {
-            URLConnection connection = getMetadata().get().toURL().openConnection();
+            URLConnection connection = getOldestVersion().get().toURL().openConnection();
             connection.setConnectTimeout(TIMEOUT_MILLIS);
             connection.setReadTimeout(TIMEOUT_MILLIS);
             try (InputStream stream = connection.getInputStream()) {
-                Matcher release = RELEASE.matcher(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
-                if (release.find()) {
-                    return release.group(1);
-                }
+                return new String(stream.readAllBytes(), StandardCharsets.UTF_8).strip();
             }
         } catch (IOException exception) {
-            throw new GradleException("Can't read the newest version from " + getMetadata().get(), exception);
+            throw new GradleException("Can't read the oldest usable version from " + getOldestVersion().get(), exception);
         }
-        throw new GradleException(getMetadata().get() + " names no release");
     }
 
-    static boolean isOlder(String used, String newest) {
+    static boolean isOlder(String used, String oldest) {
         Matcher left = parse(used);
-        Matcher right = parse(newest);
+        Matcher right = parse(oldest);
         for (int part = 1; part <= left.groupCount(); part++) {
             int order = Integer.compare(Integer.parseInt(left.group(part)), Integer.parseInt(right.group(part)));
             if (order != 0) {

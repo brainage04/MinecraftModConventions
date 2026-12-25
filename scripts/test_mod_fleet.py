@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import film_version
 import mod_fleet
 
 
@@ -30,6 +31,7 @@ class RecordingOutputLayoutTest(unittest.TestCase):
             output = downloads / "minecraft-mod-gametest-recordings-20260727-120000"
             workspace = root / "workspace"
             (workspace / "ExampleMod").mkdir(parents=True)
+            (workspace / "ExampleMod/gradle.properties").write_text("minecraftmodconventions_version=3.11.0\n")
 
             manifest = {
                 "repositories": [
@@ -62,7 +64,8 @@ class RecordingOutputLayoutTest(unittest.TestCase):
                     encoding="utf-8",
                 )
 
-            with patch.object(mod_fleet, "run_streaming", side_effect=create_recording):
+            with patch.object(mod_fleet, "run_streaming", side_effect=create_recording), \
+                    patch.object(film_version, "newest_release", return_value="3.11.0"):
                 results = mod_fleet.run_recordings(
                     manifest,
                     audit,
@@ -86,6 +89,42 @@ class RecordingOutputLayoutTest(unittest.TestCase):
             )
             self.assertEqual(Path(metadata["video"]), expected_video.resolve())
             self.assertEqual(Path(metadata["recordingDirectory"]), output.resolve())
+
+    def test_a_release_during_the_first_film_does_not_stop_the_second(self) -> None:
+        with TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            names = ["First", "Second"]
+            for name in names:
+                (root / name).mkdir()
+                (root / name / "gradle.properties").write_text("minecraftmodconventions_version=3.11.0\n")
+            central = root / "maven-metadata.xml"
+            central.write_text("<release>3.11.0</release>")
+
+            def record_while_a_version_is_released(
+                command: list[str], cwd: Path, env: dict[str, str], log_path: Path
+            ) -> None:
+                recording = Path(env["GTR_RECORDING_DIR"]) / cwd.name
+                recording.with_suffix(".mp4").write_bytes(b"video")
+                recording.with_suffix(".json").write_text("{}")
+                central.write_text("<release>3.12.0</release>")
+
+            def record(resume: bool = False) -> list[str]:
+                results = mod_fleet.run_recordings(
+                    {"repositories": [{"name": name, "recording": {"enabled": True}} for name in names]},
+                    {"repositories": [{"name": name, "recording": {"ready": True, "missing": []}} for name in names]},
+                    root, root / "output", includes=set(), dry_run=False, fail_fast=False, resume=resume,
+                )
+                (root / "output/fleet-report.json").write_text(json.dumps({"recordingResults": results}))
+                return [result["status"] for result in results]
+
+            with patch.object(mod_fleet, "run_streaming", side_effect=record_while_a_version_is_released), \
+                    patch.object(film_version, "METADATA", central.as_uri()):
+                self.assertEqual(record(), ["passed", "passed"])
+                central.rename(root / "offline.xml")
+                self.assertEqual(record(resume=True), ["passed", "passed"], "finished films need no version")
+                self.assertEqual(record(), ["failed", "failed"], "an unknown version is reported for each film")
+                (root / "offline.xml").rename(central)
+                self.assertEqual(record(), ["failed", "failed"], "films sent after the release")
 
 
 class VanillaIdentityScanTest(unittest.TestCase):

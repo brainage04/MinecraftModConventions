@@ -32,6 +32,8 @@ public final class ClientGameTestMouse {
         try {
             context.waitTick();
             follow(context, points);
+            // The game tells the screen of a drag on the next frame, and the button must not be up by then.
+            context.waitTick();
         } finally {
             context.getInput().releaseMouse(button);
         }

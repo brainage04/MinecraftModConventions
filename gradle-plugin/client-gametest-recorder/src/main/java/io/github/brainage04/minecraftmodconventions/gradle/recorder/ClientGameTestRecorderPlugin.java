@@ -6,7 +6,7 @@ import io.github.brainage04.minecraftmodconventions.gradle.production.ClientLaun
 import io.github.brainage04.minecraftmodconventions.gradle.production.PrepareProductionGameTestRunsTask;
 import io.github.brainage04.minecraftmodconventions.gradle.production.ProductionGameTestExtension;
 import io.github.brainage04.minecraftmodconventions.gradle.production.ProductionGameTestsPlugin;
-import io.github.brainage04.minecraftmodconventions.gradle.production.RequireNewestConventionsTask;
+import io.github.brainage04.minecraftmodconventions.gradle.production.RequireFilmVersionTask;
 import net.fabricmc.loom.api.LoomGradleExtensionAPI;
 import net.fabricmc.loom.task.AbstractRunTask;
 import org.gradle.api.GradleException;
@@ -82,7 +82,7 @@ public final class ClientGameTestRecorderPlugin implements Plugin<Project> {
             task.getGameTestClasses().from(project.provider(() -> classes(project, "gametest")));
             task.getOutputs().upToDateWhen(_ -> false);
         });
-        RequireNewestConventionsTask.requireFor(project, record);
+        RequireFilmVersionTask.requireFor(project, record);
 
         project.afterEvaluate(_ -> project.getTasks()
                 .matching(task -> task.getName().equals("runClientGameTest"))

@@ -111,6 +111,30 @@ public final class ClientGameTestStages {
         context.runOnClient(_ -> RuntimeChecks.allowClosingTurn(shown.strip(), reason.strip()));
     }
 
+    /** Says why the player walks in the open stage. R24 fails a scene that would work from one spot. */
+    public static void allowWalk(final ClientGameTestContext context, final String reason) {
+        allowMove(context, FilmMove.WALK, reason);
+    }
+
+    /** Says why the camera turns in the open stage. R24 fails a scene that would work with one view. */
+    public static void allowTurn(final ClientGameTestContext context, final String reason) {
+        allowMove(context, FilmMove.TURN, reason);
+    }
+
+    /** Says why the open stage starts at another place or view than the stage before it (R25). */
+    public static void allowNewStart(final ClientGameTestContext context, final String reason) {
+        allowMove(context, FilmMove.NEW_START, reason);
+    }
+
+    private static void allowMove(
+            final ClientGameTestContext context, final FilmMove move, final String reason) {
+        Objects.requireNonNull(context, "context");
+        if (reason.isBlank()) {
+            throw new IllegalArgumentException("Name what the scene needs this for");
+        }
+        context.runOnClient(_ -> RuntimeChecks.allowMove(move, reason.strip()));
+    }
+
     /**
      * Lets the named parts of ridden models, such as tassels, touch the ground for the whole take. R9 leaves out only
      * these parts and still measures the rest of the model and its riders.

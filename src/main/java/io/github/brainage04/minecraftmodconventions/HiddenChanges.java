@@ -11,9 +11,11 @@ import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
@@ -276,25 +278,37 @@ public final class HiddenChanges {
     }
 
     /** Reads only the files whose time or size differs from {@code before}. */
-    private static Map<Path, SavedFile> readFiles(Path directory, Map<Path, SavedFile> before) {
+    static Map<Path, SavedFile> readFiles(Path directory, Map<Path, SavedFile> before) {
         if (!Files.isDirectory(directory)) {
             return Map.of();
         }
         Map<Path, SavedFile> found = new HashMap<>();
-        try (Stream<Path> paths = Files.walk(directory)) {
-            for (Path path : (Iterable<Path>) paths::iterator) {
-                try {
-                    BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
-                    if (attributes.isRegularFile()) {
-                        SavedFile old = before.get(path);
-                        found.put(path, old != null && old.sameStamp(attributes) ? old : new SavedFile(
-                                attributes.lastModifiedTime(), attributes.size(), Arrays.hashCode(Files.readAllBytes(path))));
+        try {
+            Files.walkFileTree(directory, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path path, BasicFileAttributes ofLink) throws IOException {
+                    try {
+                        BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
+                        if (attributes.isRegularFile()) {
+                            SavedFile old = before.get(path);
+                            found.put(path, old != null && old.sameStamp(attributes) ? old : new SavedFile(
+                                    attributes.lastModifiedTime(), attributes.size(), Arrays.hashCode(Files.readAllBytes(path))));
+                        }
+                        return FileVisitResult.CONTINUE;
+                    } catch (IOException exception) {
+                        return visitFileFailed(path, exception);
                     }
-                } catch (NoSuchFileException replaced) {
-                    // A mod saves by replacing its file, so a temporary file can be gone by now.
-                    continue;
                 }
-            }
+
+                /** A mod saves by replacing its file, so a temporary file can be gone by now. */
+                @Override
+                public FileVisitResult visitFileFailed(Path path, IOException exception) throws IOException {
+                    if (exception instanceof NoSuchFileException) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                    throw exception;
+                }
+            });
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }

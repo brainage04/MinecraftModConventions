@@ -336,6 +336,17 @@ public final class RuntimeChecks {
         RecordingEvents.settingOptOut(checks.stage(), "R22 " + shown, reason);
     }
 
+    /** The film's checks read the move and its reason from the event log. */
+    static void allowMove(FilmMove move, String reason) {
+        if (!active) {
+            return;
+        }
+        if (!checks.isOpen()) {
+            throw new IllegalStateException("No stage is open to name the reason for a move in");
+        }
+        RecordingEvents.settingOptOut(checks.stage(), move.id(), reason);
+    }
+
     static void allowItemDetour(String item, String reason) {
         if (!active) {
             return;
