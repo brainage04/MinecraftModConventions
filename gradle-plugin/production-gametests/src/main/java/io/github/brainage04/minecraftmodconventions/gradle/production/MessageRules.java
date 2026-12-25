@@ -2,8 +2,8 @@ package io.github.brainage04.minecraftmodconventions.gradle.production;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -155,16 +155,23 @@ final class MessageRules {
     List<String> findings(List<Message> messages) {
         Set<String> findings = new LinkedHashSet<>();
         Set<Integer> labelledAnswers = new HashSet<>();
-        Map<Integer, List<Message>> answers = new LinkedHashMap<>();
+        List<List<Message>> answers = new ArrayList<>();
+        Map<Integer, List<Message>> latest = new HashMap<>();
         for (Message message : messages) {
             broken(message, labelledAnswers).forEach(rule -> report(rule, message, findings));
             if (message.kind().equals(MessageCollector.CHAT)) {
-                // Messages without a command have no common answer, but one of them can have several lines.
-                answers.computeIfAbsent(message.answer() > 0 ? message.answer() : -answers.size() - 1,
-                        _ -> new ArrayList<>()).add(message);
+                // Messages without a command have no common answer, but unlabelled lines go on with the one before.
+                List<Message> answer = latest.get(message.answer());
+                if (answer == null || message.answer() == 0
+                        || message.answer() < 0 && message.text().startsWith(label)) {
+                    answer = new ArrayList<>();
+                    latest.put(message.answer(), answer);
+                    answers.add(answer);
+                }
+                answer.add(message);
             }
         }
-        answers.values().stream().map(Message::joined).filter(this::isOneColour)
+        answers.stream().map(Message::joined).filter(this::isOneColour)
                 .forEach(answer -> report(Rule.COLOURS, answer, findings));
         return List.copyOf(findings);
     }
@@ -254,7 +261,7 @@ final class MessageRules {
         }
         Matcher help = HELP.matcher(text);
         if (help.matches()) {
-            return line.is(help, "command", AQUA) && line.is(help, "text", WHITE);
+            return line.is(help, "command", AQUA) && line.is(help, "text", VALUE);
         }
         Matcher state = STATE.matcher(text);
         boolean word = state.matches() && STATE_WORDS.contains(state.group("value").toLowerCase(Locale.ROOT));
@@ -323,9 +330,7 @@ final class MessageRules {
         };
     }
 
-    /** A line of chat with the colour code of each of its characters. */
     private record Line(String text, String colours) {
-        /** The rest of the line without the spaces around it. */
         private Line from(int start) {
             int from = start;
             int to = text.length();

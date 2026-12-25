@@ -141,6 +141,7 @@ class MessageRulesTest {
             §7[MapTool] Maps:\\n- §fOne\\n[New map]                           | COLOURS
             §7[MapTool] §b/maptool next§f - opens the next map                  |
             §7[MapTool] §f/maptool next - opens the next map                    | COLOURS
+            §7[MapTool] §b/maptool help§f - see §b/maptool info                 |
             §7[MapTool] §aSaved One.\\nSaved Two.                              | COLOURS
             §7[MapTool] §aSaved One.\\n§cTwo is locked.                        |
             """)
@@ -153,6 +154,7 @@ class MessageRulesTest {
         assertEquals(List.of("COLOURS"), found(List.of("chat\t7\t§7[MapTool] §aSaved One.", "chat\t7\t§aSaved Two.")).toList());
         assertEquals(List.of(), found(List.of("chat\t7\t§7[MapTool] §aSaved One.", "chat\t8\t§7[MapTool] §aSaved Two.")).toList());
         assertEquals(List.of(), found(List.of("chat\t-7\t§7[MapTool] §aSaved One.", "chat\t-7\t§7[MapTool] §aSaved Two.")).toList());
+        assertEquals(List.of("COLOURS"), found(List.of("chat\t-7\t§7[MapTool] §aSaved One.", "chat\t-7\t§aSaved Two.")).toList());
         assertEquals(List.of(), found(List.of("title\t7\t§eOne: 1")).toList());
     }
 

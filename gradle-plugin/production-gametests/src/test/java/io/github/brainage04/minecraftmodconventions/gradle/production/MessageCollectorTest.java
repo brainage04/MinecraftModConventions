@@ -120,6 +120,8 @@ class MessageCollectorTest {
                         player.sendSystemMessage(new Component("empty", java.util.List.of(new Component(
                                 new Translation("item.minecraft.clock"), java.util.List.of(), "Clock").coloured(0xAAAAAA),
                                 Component.of("!")), "Clock!"), false);
+                        player.sendSystemMessage(new Component(new Translation("item.minecraft.clock"),
+                                java.util.List.of(Component.of(" is broken")), "Clock is broken").coloured(0xFFFF55), false);
                         player.sendSystemMessage(Component.of(" "), false);
                         player.sendSystemMessage(new Component(new Translation("chat.type.announcement",
                                 Component.of("Mod"), Component.of("minecraft:stone")),
@@ -183,6 +185,7 @@ class MessageCollectorTest {
                 "chat\t1\t[Open]\teeeeee",
                 "chat\t1\t[Shut]\teeeeee",
                 "chat\t1\tClock!\t77777.",
+                "chat\t1\tClock is broken\t*****eeeeeeeeee",
                 "chat\t1\t \t.",
                 "chat\t1\t[Mod] minecraft:stone\t.....................",
                 "chat\t1\tTime minecraft:stone\t....................",

@@ -294,14 +294,16 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     /** The text that the player reads. A server does not load a mod's language file, but the player's client does. */
     private void read(Object component, char inherited, Text text) {
         Object contents = call(component, "getContents");
-        char colour = colour(component, inherited);
+        char real = colour(component, inherited);
+        char colour = colours(component) && real != GREY && real != WHITE && isNameOfTheGame(component) ? GAME_COLOUR : real;
         String template = isTranslation(contents) ? template(component, key(contents)) : null;
         if (template == null) {
             text.add(ownText(component), colour);
         } else {
             fill(template, contents, colour, text);
         }
-        siblings(component).forEach(sibling -> read(sibling, colour, text));
+        // What the mod adds to a name of the game takes the colour, but is no name.
+        siblings(component).forEach(sibling -> read(sibling, isNameOfTheGame(sibling) ? colour : real, text));
     }
 
     /** What the mod says, or a frame of the game around it. The game's own text needs none. */
@@ -311,13 +313,17 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     }
 
     /** A style without a colour takes the one around it (Style.java:501 in 26.3). */
-    private char colour(Object component, char inherited) {
-        Object colour = call(call(component, "getStyle"), "getColor");
-        if (colour == null) {
-            return inherited;
-        }
-        char code = COLOUR_CODES.getOrDefault((Integer) call(colour, "getValue"), OTHER_COLOUR);
-        return code != GREY && code != WHITE && isNameOfTheGame(component) ? GAME_COLOUR : code;
+    private static char colour(Object component, char inherited) {
+        return colours(component)
+                ? COLOUR_CODES.getOrDefault((Integer) call(styleColour(component), "getValue"), OTHER_COLOUR) : inherited;
+    }
+
+    private static boolean colours(Object component) {
+        return styleColour(component) != null;
+    }
+
+    private static Object styleColour(Object component) {
+        return call(call(component, "getStyle"), "getColor");
     }
 
     /**
@@ -358,7 +364,6 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         text.add(template.substring(end), colour);
     }
 
-    /** What a component adds to the text of its siblings. */
     private static String ownText(Object component) {
         String all = text(component);
         return all.substring(0, all.length() - siblings(component).stream().mapToInt(part -> text(part).length()).sum());
