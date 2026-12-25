@@ -3,6 +3,8 @@
   "package": "io.github.brainage04.minecraftmodconventions.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "ClientGameTestConnectionMixin",
+    "ConnectionAccessor",
     "CommandsAccessor",
     "CommandReplyMixin",
     "CommandSenderMixin",
@@ -24,6 +26,8 @@
     "ChatScreenAccessor",
     "ClientAdvancementsMixin",
     "ClientGameTestInputMixin",
+    "ClientGameTestServerStartMixin",
+    "ClientGameTestThreadingMixin",
     "ClientLevelAccessor",
     "ClientPacketListenerMixin",
     "ContainerScreenAccessor",
