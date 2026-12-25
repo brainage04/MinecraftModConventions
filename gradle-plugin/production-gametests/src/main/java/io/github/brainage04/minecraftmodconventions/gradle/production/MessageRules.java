@@ -57,6 +57,8 @@ final class MessageRules {
     private static final String RED = "c";
     /** Yellow and gold. */
     private static final String YELLOW = "e6";
+    /** What no line of an answer is written in. */
+    private static final String FOREIGN = "01234589d#";
     /** AnswerRows puts this between two pairs of one line. */
     private static final String CELL_GAP = "   ";
     /** A name and its value, such as {@code Ore Limit: 128}. */
@@ -64,7 +66,7 @@ final class MessageRules {
     private static final Pattern CELL = Pattern.compile(
             "(?<name>[^:]+: )(?<value>\\S.*?)(?<note> \\([^()]*\\))?(?<link> /\\S.*)?");
     /** The same in a sentence, such as {@code Vein Mining is On.} */
-    private static final Pattern STATE = Pattern.compile(".* is (?:now )?(?<value>(?i:on|off)|[0-9.]+)\\.?");
+    private static final Pattern STATE = Pattern.compile(".* is (?:now )?(?<value>(?i:on|off)|[0-9]+(?:\\.[0-9]+)?)\\.?");
     private static final Pattern OLD_STATE = Pattern.compile(".*\\b(?:enabled|disabled)\\.?", Pattern.CASE_INSENSITIVE);
     private static final Pattern ENTRY = Pattern.compile("(?<dash>-) (?<text>.*?)(?<links>(?: \\[[^]]+])*)");
     private static final Pattern TRAILING_ID = Pattern.compile(" \\([^()]*\\)$");
@@ -254,17 +256,23 @@ final class MessageRules {
         if (help.matches()) {
             return line.is(help, "command", AQUA) && line.is(help, "text", WHITE);
         }
+        Matcher state = STATE.matcher(text);
+        boolean word = state.matches() && STATE_WORDS.contains(state.group("value").toLowerCase(Locale.ROOT));
+        boolean looksLikeLink = text.contains(" ") && !text.startsWith("/") && line.is(0, text.length(), AQUA);
+        if (word && !hasValueColour(line, state) || looksLikeLink || line.mostly(FOREIGN)) {
+            return false;
+        }
         if (!text.isEmpty() && line.is(0, 1, RED) && !setting) {
             return true;
         }
         if (OLD_STATE.matcher(text).matches()) {
             return false;
         }
+        if (text.endsWith(":")) {
+            return line.is(0, text.length(), GREY + MessageCollector.GAME_COLOUR);
+        }
         if (!text.isEmpty() && line.is(0, 1, GREEN) && !setting) {
             return true;
-        }
-        if (text.endsWith(":")) {
-            return line.is(0, text.length(), GREY);
         }
         if (setting || ROW.matcher(text).matches()) {
             int start = 0;
@@ -276,7 +284,6 @@ final class MessageRules {
             }
             return true;
         }
-        Matcher state = STATE.matcher(text);
         return !state.matches() || hasValueColour(line, state);
     }
 

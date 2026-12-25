@@ -52,7 +52,7 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     static final String SUBTITLE = "subtitle";
     private static final String COMMAND = "command";
     private static final String PROPERTY = "minecraftmodconventions.messageCollector";
-    /** The game's own form of a translation's arguments (TranslatableContents.java). */
+    /** The game's own form of a translation's arguments (TranslatableContents.java:53 in 26.3). */
     private static final Pattern PLACEHOLDER = Pattern.compile("%(?:(\\d+)\\$)?s|%%");
     /** The lines of one key press follow at once, but a busy computer can pause between two of them. */
     private static final long BURST_NANOS = 500_000_000L;
@@ -63,7 +63,7 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     /** A name that the game coloured itself, such as an item by its rarity or an enchantment. */
     static final char GAME_COLOUR = '*';
     static final char OTHER_COLOUR = '#';
-    /** The codes of the game's named colours, by their value (TextColor.java). */
+    /** The codes of the game's named colours, by their value (TextColor.java:14 in 26.3). */
     private static final Map<Integer, Character> COLOUR_CODES = Map.ofEntries(
             Map.entry(0x000000, '0'), Map.entry(0x0000AA, '1'), Map.entry(0x00AA00, '2'), Map.entry(0x00AAAA, '3'),
             Map.entry(0xAA0000, '4'), Map.entry(0xAA00AA, '5'), Map.entry(0xFFAA00, '6'), Map.entry(0xAAAAAA, '7'),
@@ -308,7 +308,7 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         return own != null || isGameKey(component, key) ? own : gameText(component, key);
     }
 
-    /** A style without a colour takes the one around it (Style.applyTo). */
+    /** A style without a colour takes the one around it (Style.java:501 in 26.3). */
     private char colour(Object component, char inherited) {
         Object colour = call(call(component, "getStyle"), "getColor");
         if (colour == null) {

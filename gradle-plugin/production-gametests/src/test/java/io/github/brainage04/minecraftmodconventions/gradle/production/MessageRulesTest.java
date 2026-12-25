@@ -120,6 +120,18 @@ class MessageRulesTest {
             §7[MapTool] §aThe panel is now enabled.                             | COLOURS
             §7[MapTool] §fPanel disabled                                        | COLOURS
             §7[MapTool] §cThe map is disabled.                                  |
+            §7[MapTool] §aThe panel is now Off.                                 | COLOURS
+            §7[MapTool] §aThe panel is now §cOff§a.                             |
+            §7[MapTool] §aThe panel is ON.                                      | COLOURS
+            §7[MapTool] §cThe panel is now On.                                  | COLOURS
+            §7[MapTool] §cThe limit is 10.                                      |
+            §7[MapTool] §aMaps:                                                 | COLOURS
+            §7[MapTool] §cThese maps are locked:\\n§7- §fOne                    |
+            §7[MapTool] About §*Fortune§7:                                      |
+            §7[MapTool] §9No map is open.                                       | COLOURS
+            §7[MapTool] §bNo map is open.                                       | COLOURS
+            §7[MapTool] §2Saved One.\\n§2Saved Two.                            | COLOURS
+            §7[MapTool] §fOpen it with §b/maptool next§f.                       |
             §7[MapTool] §fMaps:                                                 | COLOURS
             §7[MapTool] Maps:\\n§f- One                                        | COLOURS
             §7[MapTool] Maps:\\n- §fOne [Open]                                 | COLOURS
