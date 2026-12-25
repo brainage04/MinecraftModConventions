@@ -77,6 +77,7 @@ class MessageRulesTest {
             §7[MapTool] §eNo map is open.                                       | YELLOW
             §7[MapTool] §eCreated map §bOne                                     | YELLOW
             §7[MapTool] §fSaved.\\n§ePick the next one.                        | YELLOW
+            §7[MapTool] §6No map is open.                                       | YELLOW
             §7[MapTool] §f64 §e[Enchanted Book]                                 | YELLOW
             §7[MapTool] §f64 §*[Enchanted Book]                                 |
             §7[MapTool] §aSaved 3 maps.                                         |
@@ -97,6 +98,10 @@ class MessageRulesTest {
             §7[MapTool] §fThe panel is now §cOff§f.                             |
             §7[MapTool] §fThe panel is now enabled.                             | COLOURS
             §7[MapTool] Maps:\\n- §fOne §b[Open] [Delete]\\n§b[New map]        |
+            §7[MapTool] Guide: §bhttps://example.com                             |
+            §7[MapTool] §aThe panel is now enabled.                             | COLOURS
+            §7[MapTool] §fPanel disabled                                        | COLOURS
+            §7[MapTool] §cThe map is disabled.                                  |
             §7[MapTool] §fMaps:                                                 | COLOURS
             §7[MapTool] Maps:\\n§f- One                                        | COLOURS
             §7[MapTool] Maps:\\n- §fOne [Open]                                 | COLOURS

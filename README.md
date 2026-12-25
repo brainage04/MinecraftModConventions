@@ -1070,10 +1070,10 @@ Every GameTest run, on both loaders, on servers and in clients, collects the cha
 | `PLURAL` | `1 entries`, `all 1 map chunks` |
 | `LABEL_MISSING` | a chat message that does not start with `[<mod_name>]`, unless an earlier line of the same answer, or of lines that reach the player at once, does. Titles and the action bar need no label |
 | `LABEL_REPEATED` | a second label in one message or in one command's answer, or the mod's name right after the label |
-| `YELLOW` | a chat line that is mostly yellow |
+| `YELLOW` | a chat line that is mostly yellow or gold |
 | `COLOURS` | a chat message without the colours of BrainageLib's [`AnswerRows`](https://github.com/brainage04/BrainageLib/blob/main/docs/API.md#command-feedback) |
 
-`COLOURS` wants the label, headings and names grey, values white, `On` green, `Off` red, and what a player can click or type aqua. It looks at names with their values (`Gap: 4`, `The panel is now Off.`), headings that end in a colon, lists with `- `, lines of a help page (`/maptool next - opens the next map`) and lines of `[clickable words]`. A sentence can be green, red or white, but the lines of one answer can't all be green or all be red. The game's own colours for items and enchantments pass as values.
+`COLOURS` wants the label, headings and names grey, values white, `On` green, `Off` red (`enabled` and `disabled` fail), and what a player can click or type aqua. It looks at names with their values (`Gap: 4`, `The panel is now Off.`), headings that end in a colon, lists with `- `, lines of a help page (`/maptool next - opens the next map`) and lines of `[clickable words]`. A sentence can be green, red or white, but the lines of one answer can't all be green or all be red. The game's own colours for items and enchantments pass as values.
 
 A message counts as the mod's own when a class of its `main` or `client` source set is on the call stack. The game's own translated messages are skipped with their arguments, unless the translation is only a frame such as `[%s] %s`. The echo of a reply to the other operators is skipped too, and `SETTING_KEY` skips the words of a command that the text tells the player to type.
 

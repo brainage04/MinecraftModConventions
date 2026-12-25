@@ -47,11 +47,13 @@ final class MessageRules {
     /** The colours that BrainageLib's AnswerRows gives an answer. */
     private static final String GREY = "7";
     private static final String WHITE = "f" + MessageCollector.NO_COLOUR;
-    private static final String VALUE = WHITE + MessageCollector.GAME_COLOUR;
     private static final String AQUA = "b";
+    /** A value can be a link. */
+    private static final String VALUE = WHITE + AQUA + MessageCollector.GAME_COLOUR;
     private static final String GREEN = "a";
     private static final String RED = "c";
-    private static final String YELLOW = "e";
+    /** Yellow and gold. */
+    private static final String YELLOW = "e6";
     /** AnswerRows puts this between two pairs of one line. */
     private static final String CELL_GAP = "   ";
     /** A name and its value, such as {@code Ore Limit: 128}. */
@@ -59,7 +61,8 @@ final class MessageRules {
     private static final Pattern CELL = Pattern.compile(
             "(?<name>[^:]+: )(?<value>\\S.*?)(?<note> \\([^()]*\\))?(?<link> /\\S.*)?");
     /** The same in a sentence, such as {@code Vein Mining is On.} */
-    private static final Pattern STATE = Pattern.compile(".* is (?:now )?(?<value>enabled|disabled|on|off|On|Off|[0-9.]+)\\.?");
+    private static final Pattern STATE = Pattern.compile(".* is (?:now )?(?<value>on|off|On|Off|[0-9.]+)\\.?");
+    private static final Pattern OLD_STATE = Pattern.compile(".*\\b(?:enabled|disabled)\\.?");
     private static final Pattern ENTRY = Pattern.compile("(?<dash>-) (?<text>.*?)(?<links>(?: \\[[^]]+])*)");
     private static final Pattern LINKS = Pattern.compile("\\[[^]]+](?: \\[[^]]+])*");
     private static final Pattern HELP = Pattern.compile("(?<command>/.*?)(?<text> - .*)");
@@ -70,7 +73,7 @@ final class MessageRules {
         PLURAL("a plural after 1"),
         LABEL_MISSING("no mod label"),
         LABEL_REPEATED("the mod label or name more than once"),
-        YELLOW("a line that is mostly yellow"),
+        YELLOW("a line that is mostly yellow or gold"),
         COLOURS("not the colours of BrainageLib's AnswerRows");
 
         private final String description;
@@ -235,7 +238,13 @@ final class MessageRules {
     private boolean hasSharedColours(Line line) {
         String text = line.text();
         boolean setting = settingNames.stream().anyMatch(name -> text.startsWith(name + ": "));
-        if (!setting && !text.isEmpty() && (line.is(0, 1, GREEN) || line.is(0, 1, RED))) {
+        if (!text.isEmpty() && line.is(0, 1, RED) && !setting) {
+            return true;
+        }
+        if (OLD_STATE.matcher(text).matches()) {
+            return false;
+        }
+        if (!text.isEmpty() && line.is(0, 1, GREEN) && !setting) {
             return true;
         }
         Matcher entry = ENTRY.matcher(text);
