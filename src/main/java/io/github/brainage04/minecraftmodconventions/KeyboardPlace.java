@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
@@ -12,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Where the film's keyboard stands. In an open menu it slides aside before the cursor reaches something under it, and it is
@@ -19,7 +21,9 @@ import java.util.Locale;
  * Client thread only.
  */
 final class KeyboardPlace {
-    private static final long SLIDE_NANOS = 200_000_000L;
+    /** The keyboard is out of the way when the shortest glide ends. */
+    private static final long SLIDE_NANOS =
+            TimeUnit.MILLISECONDS.toNanos((long) CursorPath.FEWEST_TICKS * SharedConstants.MILLIS_PER_TICK);
     /** What the viewer has to see around the cursor, in GUI pixels: the height of a button and the middle of its text. */
     private static final int CLEAR_X = 40;
     private static final int CLEAR_Y = 12;
@@ -54,6 +58,10 @@ final class KeyboardPlace {
 
     /** A menu that opens or closes changes the whole picture, so the keyboard does not slide back. */
     static void screenChanged() {
+        backInCorner();
+    }
+
+    private static void backInCorner() {
         if (aside != null) {
             aside = null;
             RecordingEvents.keyboard(Spot.CORNER.id);
@@ -70,7 +78,12 @@ final class KeyboardPlace {
         if (aside == null) {
             return corner;
         }
-        float share = CameraTurn.ease(Math.clamp((float) (GameCapture.nanos() - slideStart) / SLIDE_NANOS, 0.0F, 1.0F));
+        float time = Math.clamp((float) (GameCapture.nanos() - slideStart) / SLIDE_NANOS, 0.0F, 1.0F);
+        if (time == 1.0F && aside.spot() == Spot.CORNER) {
+            backInCorner();
+            return corner;
+        }
+        float share = CameraTurn.ease(time);
         return new Place(aside.spot(), Math.round(slideLeft + share * (aside.left() - slideLeft)),
                 Math.round(slideTop + share * (aside.top() - slideTop)));
     }
@@ -88,12 +101,12 @@ final class KeyboardPlace {
             return;
         }
         List<int[]> inTheWay = new ArrayList<>();
-        addWidgets(screen, inTheWay);
-        addShown(ClientGameTestRecordingHud.chatRect(client), inTheWay);
-        for (int[] side : HotbarSides.rects(client)) {
-            addShown(side, inTheWay);
-        }
-        Place next = choose(corner, client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(), scale, wanted, inTheWay);
+        int guiWidth = client.getWindow().getGuiScaledWidth();
+        int guiHeight = client.getWindow().getGuiScaledHeight();
+        addWidgets(screen, new int[] {0, 0, guiWidth, guiHeight}, inTheWay);
+        addShown(ClientGameTestRecordingHud.shownBesideTheKeyboard(client), inTheWay);
+        addShown(HotbarSides.rects(client), inTheWay);
+        Place next = choose(corner, guiWidth, guiHeight, scale, wanted, inTheWay);
         if (next == null) {
             return;
         }
@@ -102,7 +115,9 @@ final class KeyboardPlace {
         slideTop = shown.top();
         slideStart = GameCapture.nanos();
         aside = next;
-        RecordingEvents.keyboard(next.spot().id);
+        if (next.spot() != Spot.CORNER) {
+            RecordingEvents.keyboard(next.spot().id);
+        }
     }
 
     /** R27, for a click and for the point at which the cursor stops. */
@@ -110,7 +125,7 @@ final class KeyboardPlace {
         if (!InputOverlay.isShown() || client.gui.screen() == null) {
             return;
         }
-        if (covers(standing(InputOverlay.corner(client)), client.getWindow().getGuiScale(), new int[] {(int) x, (int) y, 1, 1})) {
+        if (covers(now(InputOverlay.corner(client)), client.getWindow().getGuiScale(), new int[] {(int) x, (int) y, 1, 1})) {
             RecordingFaults.note(RecordingFaults.Rule.R27, String.format(Locale.ROOT, "the film's keyboard covers the cursor at %.0f, %.0f"
                     + " (GUI pixels) in %s. Move the cursor with ClientGameTestMouse, which makes room for it, or scroll the menu",
                     x, y, client.gui.screen().getClass().getSimpleName()));
@@ -162,26 +177,40 @@ final class KeyboardPlace {
     private static boolean covers(Place place, int scale, int[] part) {
         for (int[] video : InputOverlay.videoRects(place)) {
             int[] rect = InputOverlay.guiRect(video, scale);
-            if (part[0] < rect[0] + rect[2] && rect[0] < part[0] + part[2]
-                    && part[1] < rect[1] + rect[3] && rect[1] < part[1] + part[3]) {
+            if (overlap(rect, part)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static void addShown(int @Nullable [] rect, List<int[]> parts) {
-        if (rect != null) {
-            parts.add(rect);
+    private static boolean overlap(int[] one, int[] other) {
+        return one[0] < other[0] + other[2] && other[0] < one[0] + one[2]
+                && one[1] < other[1] + other[3] && other[1] < one[1] + one[3];
+    }
+
+    private static void addShown(int[][] rects, List<int[]> parts) {
+        for (int[] rect : rects) {
+            if (rect != null) {
+                parts.add(rect);
+            }
         }
     }
 
-    private static void addWidgets(ContainerEventHandler parent, List<int[]> parts) {
+    /** A list leaves the entries that it scrolled away where they were last drawn, so only what lies in {@code area} counts. */
+    private static void addWidgets(ContainerEventHandler parent, int[] area, List<int[]> parts) {
         for (GuiEventListener child : parent.children()) {
+            int[] box = area;
+            if (child instanceof AbstractWidget widget) {
+                box = new int[] {widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight()};
+                if (!widget.visible || !overlap(box, area)) {
+                    continue;
+                }
+            }
             if (child instanceof ContainerEventHandler container) {
-                addWidgets(container, parts);
-            } else if (child instanceof AbstractWidget widget && widget.visible) {
-                parts.add(new int[] {widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight()});
+                addWidgets(container, box, parts);
+            } else if (child instanceof AbstractWidget) {
+                parts.add(box);
             }
         }
     }

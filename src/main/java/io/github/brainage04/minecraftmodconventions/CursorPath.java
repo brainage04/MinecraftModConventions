@@ -21,7 +21,7 @@ final class CursorPath {
     static final double MOST_SHARE = 0.19D;
     static final double UNSEEN_CHANGE = 1.9D / ShowcaseStandard.SHOWCASE_GUI_SCALE;
     /** A glide also keeps two clicks apart by {@link ClientGameTestPlayerActions#RELEASED_GAP_TICKS}. */
-    private static final int FEWEST_TICKS = 3;
+    static final int FEWEST_TICKS = 3;
     /** Video frames fall anywhere between ticks, and a stop looks hardest when no frame lands on its tick. */
     private static final int FRAME_OFFSETS = 10;
     /** How far from a stop its corner begins: less than half a slot, so a drag turns inside the slot it stops in. */

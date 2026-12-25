@@ -15,6 +15,7 @@ import io.github.brainage04.minecraftmodconventions.mixin.ChatScreenAccessor;
 import io.github.brainage04.minecraftmodconventions.mixin.HudAccessor;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -45,6 +46,7 @@ public final class ClientGameTestRecordingHud {
     private static FilmVersion filmVersion;
     private static List<String> widestCaption = List.of();
     private static int performanceBottom;
+    private static int[][] besideTheKeyboard = {};
     private static int leastCaptionTop;
     static final int MAX_BLOCK_LINES = 4;
     private static final String ELLIPSIS = "…";
@@ -367,17 +369,25 @@ public final class ClientGameTestRecordingHud {
                 FilmClock.rect(guiWidth), captionRect, performanceRect, tableRect, chatRect(client),
                 keys[0], keys[1]));
         int[] subtitles = FilmSubtitles.takeRect();
+        int[] actionBar = actionBarRect(client, font);
+        besideTheKeyboard = new int[][] {performanceRect, tableRect, subtitles, actionBar};
         noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "caption", captionRect));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "table", tableRect));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "keyboard", keys[0]));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("subtitles", subtitles, "mouse", keys[1]));
-        int[] actionBar = actionBarRect(client, font);
         noteOverlap(SHOWCASE_PROFILE, overlapOf("action bar", actionBar, "keyboard", keys[0]));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("action bar", actionBar, "mouse", keys[1]));
         noteOverlap(SHOWCASE_PROFILE, overlapOf("typed line", typedLineRect(client, font), "keyboard", keys[0]));
         int[][] sides = HotbarSides.rects(client);
         noteOverlap(SHOWCASE_PROFILE, firstOverlap(
                 new String[] {"attack indicator", "offhand slot", "keyboard"}, sides[0], sides[1], keys[0]));
+    }
+
+    /** What the keyboard may not stand on when it makes room for a menu, with nulls for what is not in the picture. */
+    static int[][] shownBesideTheKeyboard(Minecraft client) {
+        int[][] shown = Arrays.copyOf(besideTheKeyboard, besideTheKeyboard.length + 1);
+        shown[besideTheKeyboard.length] = chatRect(client);
+        return shown;
     }
 
     static String firstOverlap(String[] names, int[]... rects) {
@@ -393,7 +403,7 @@ public final class ClientGameTestRecordingHud {
     }
 
     /** The backdrop of the chat lines in the picture, or null while there are none. */
-    static int[] chatRect(Minecraft client) {
+    private static int[] chatRect(Minecraft client) {
         if (client.gui.hud.isHidden()) {
             return null;
         }

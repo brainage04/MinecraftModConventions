@@ -256,7 +256,7 @@ public final class InputOverlay {
         int[] mouse = guiRect(video[1], guiScale);
         graphics.pose().pushMatrix();
         graphics.pose().scale(1.0F / guiScale, 1.0F / guiScale);
-        OverlayStillness.Frame shown = new OverlayStillness.Frame("keyboard", List.of(keyboard[0], mouse[1]),
+        OverlayStillness.Frame shown = new OverlayStillness.Frame("keyboard", List.of(video[0][0], video[0][1]),
                 keyboard[0], mouse[1], keyboard[2], keyboard[1] + keyboard[3] - mouse[1]);
         renderPanel(graphics, client, shown, FilmKeyboard.KEYS, KEY_PROGRESS, video[0], now, elapsed);
         renderPanel(graphics, client, shown, FilmKeyboard.MOUSE, MOUSE_PROGRESS, video[1], now, elapsed);
