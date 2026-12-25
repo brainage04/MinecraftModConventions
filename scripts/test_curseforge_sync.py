@@ -139,6 +139,8 @@ class FakeCurseForge:
             return self.answer({"categories": [{"value": 421, "name": "API and Library"}, {"value": 435, "name": "Server Utility"}]})
         if path == "/_api/project-license/license-types":
             return self.answer({"licenseTypes": [{"id": 4, "label": "MIT License"}]})
+        if path == "/_api/projects/5/categories":
+            return self.answer({"categories": [{"value": 115, "name": "Admin Tools"}]})
         raise AssertionError(path)
 
     def json_request(self, method: str, path: str, value: dict) -> dict:
@@ -334,6 +336,14 @@ class CurseForgeSyncTest(unittest.TestCase):
         with self.assertRaisesRegex(curseforge_sync.SyncError, "not a Minecraft mod"):
             self.run_command(site, repo, "--project-id", "123456")
         self.assertEqual(json.loads(self.run_command(site, "--export-json"))["projects"], [])
+
+    def test_a_bukkit_plugin_is_listed_with_its_own_address_and_categories(self) -> None:
+        site = FakeCurseForge(projects=recorded_live()["projects"][:1])
+        site.projects[0]["classId"] = 5
+        site.page["project"] |= {"classId": 5, "primaryCategoryId": 115, "subCategoryIds": []}
+        page = json.loads(self.run_command(site, "--export-json"))["projects"][0]
+        self.assertEqual(page["url"], "https://www.curseforge.com/minecraft/bukkit-plugins/samplemod")
+        self.assertEqual(page["categories"], ["Admin Tools"])
 
     def test_gallery_refuses_files_outside_the_repo_and_repeated_names(self) -> None:
         write(self.tmp / "private.png", png_bytes(8, 8, (1, 2, 3, 255)))
