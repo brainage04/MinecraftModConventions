@@ -25,7 +25,7 @@ public final class ChatAboveIcons {
     }
 
     static int lift(float maxHealth, int absorption, int armour) {
-        int rows = Mth.ceil((maxHealth + absorption) / HEALTH_PER_ROW);
+        int rows = Math.max(1, Mth.ceil((maxHealth + absorption) / HEALTH_PER_ROW));
         int rowHeight = Math.max(ROW_HEIGHT - (rows - 2), LEAST_ROW_HEIGHT);
         return (rows - 1) * rowHeight + (armour > 0 ? ROW_HEIGHT : 0);
     }

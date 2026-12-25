@@ -11,11 +11,12 @@ class SpellingTest(unittest.TestCase):
         for british, american in {
             "Armour Info HUD": "Armor Info HUD", "coloured, COLOUR": "colored, COLOR", "centred at the centre": "centered at the center",
             "initialising the licence": "initializing the license", "Discoloured greys": "Discolored grays",
+            "a catalogued neighbourhood, metred": "a cataloged neighborhood, metered", "optimised organisations": "optimized organizations",
         }.items():
             self.assertEqual(us_spelling.american(british), american)
 
     def test_like_looking_words_stay(self):
-        for text in ("enter the parameter", "advise and promise", "obey", "a colossal metric"):
+        for text in ("enter the parameter", "an optimistic organism", "a greyhound", "ArmourInfo", "advise and promise", "obey", "a colossal metric"):
             self.assertEqual(us_spelling.american(text), text)
 
     def test_code_and_links_in_a_readme_stay(self):
@@ -27,9 +28,17 @@ class SpellingTest(unittest.TestCase):
         self.assertEqual(us_spelling.american_java(text),
                          'load("colour", "TEXT_COLOUR"); show("Text color", "Armor"); int armour = 1; // the armour')
 
+    def test_comments_and_characters_of_java_stay(self):
+        for text in ("""show('"' + colour + '"')""", '// shows "Text colour"', '/* "Text\ncolour" */ int a;'):
+            self.assertEqual(us_spelling.american_java(text), text)
+
+    def test_a_text_block_changes(self):
+        self.assertEqual(us_spelling.american_java('show("""\n  The colour\n  of it.""");'),
+                         'show("""\n  The color\n  of it.""");')
+
     def test_a_translation_key_stays(self):
-        self.assertEqual(us_spelling.rewritten("a/lang/en_us.json", '{"option.textColour": "Text Colour"}'),
-                         '{"option.textColour": "Text Color"}')
+        self.assertEqual(us_spelling.rewritten("a/lang/en_us.json", '{"option.textColour":"Text Colour"}'),
+                         '{"option.textColour":"Text Color"}')
 
     def test_a_repository_is_checked_and_fixed_with_its_tests(self):
         with tempfile.TemporaryDirectory() as folder:

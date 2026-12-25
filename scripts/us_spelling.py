@@ -21,10 +21,14 @@ from pathlib import Path
 WORDS_FILE = Path(__file__).resolve().parents[1] / "src/main/resources/us-spelling.txt"
 AMERICAN = dict(line.split("=") for line in WORDS_FILE.read_text(encoding="utf-8").splitlines()
                 if line and not line.startswith("#"))
-BRITISH = re.compile(r"\b(un|re|dis|multi|pre|)(" + "|".join(sorted(AMERICAN, key=len, reverse=True)) + r")(?=[a-z]*\b)",
-                     re.IGNORECASE)
-LANGUAGE_VALUE = re.compile(r'(?<=": ")(?:[^"\\]|\\.)*(?=")')
-JAVA_STRING = re.compile(r'(?<!\\)"((?:[^"\\\n]|\\.)*)"')
+PREFIX = "(un|re|dis|multi|pre|)"
+# CaptionWording.java has the same.
+ENDING = "(?:s|d|r|rs|ed|er|ers|ing|ings|y|ly|ish|less|ful|fully|al|ally|able|ably|ist|ists|ite|ites|hood|hoods)?"
+BRITISH = re.compile(rf"\b{PREFIX}({'|'.join(sorted(AMERICAN, key=len, reverse=True))})(?={ENDING}\b)", re.IGNORECASE)
+LANGUAGE_VALUE = re.compile(r'("(?:[^"\\]|\\.)*"\s*:\s*")((?:[^"\\]|\\.)*)(?=")')
+# Comments and characters come first, so that a quote in one of them opens no string.
+JAVA_TOKEN = re.compile(r'''//[^\n]*|/\*.*?\*/|'(?:[^'\\\n]|\\.)+'|"""(?P<block>.*?)(?<!\\)"""|"(?P<string>(?:[^"\\\n]|\\.)*)"''',
+                        re.DOTALL)
 CODE_OR_LINK = re.compile(r"```.*?```|`[^`\n]*`|\]\([^)\s]*\)|https?://[^\s)>]+|<[^>\n]*>", re.DOTALL)
 SHOWN_SOURCES = ("/src/main/", "/src/client/", "/src/recording/")
 
@@ -48,16 +52,18 @@ def american_prose(text: str) -> str:
 
 def american_java(text: str) -> str:
     def replace(match: re.Match[str]) -> str:
-        content = match.group(1)
-        shown = " " in content.strip() or content[:1].isupper() and not content.isupper()
+        if match["block"] is not None:
+            return f'"""{american(match["block"])}"""'
+        content = match["string"]
+        shown = content and (" " in content.strip() or content[0].isupper() and not content.isupper())
         return f'"{american(content)}"' if shown else match.group()
 
-    return JAVA_STRING.sub(replace, text)
+    return JAVA_TOKEN.sub(replace, text)
 
 
 def rewritten(path: str, text: str) -> str:
-    if path.endswith("/lang/en_us.json"):
-        return LANGUAGE_VALUE.sub(lambda match: american(match.group()), text)
+    if path.endswith("en_us.json"):
+        return LANGUAGE_VALUE.sub(lambda match: match[1] + american(match[2]), text)
     if path == "README.md":
         return american_prose(text)
     return american_java(text)

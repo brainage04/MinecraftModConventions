@@ -576,7 +576,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(without - with == ICON_ROW * scale, "the chat stands above the armor icons");
     }
 
-    /** The height of the only line in the chat. */
+    /** Where the only line of the chat stands on the screen, in pixels from the top. */
     private static double lineToClick(ClientGameTestContext context, TestDedicatedServerContext server) {
         context.waitTicks(CURSOR_TICKS);
         ClientGameTestCommands.clearChat(context);

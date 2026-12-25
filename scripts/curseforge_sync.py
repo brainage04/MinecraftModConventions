@@ -1473,7 +1473,8 @@ def run(args: argparse.Namespace, client: CurseForgeClient, out: Any) -> None:
     desired = desired_project_from_repo(
         args.repo, project_id=args.project_id, curseforge_config_path=args.curseforge_config
     )
-    project_id = find_project_id(client.list_projects(), desired)
+    mods = [project for project in client.list_projects() if project["classId"] == CLASS_ID]
+    project_id = find_project_id(mods, desired)
     desired.description, desired.description_type = render_description(client, desired.description)
     if args.create:
         if project_id is not None:

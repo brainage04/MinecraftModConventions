@@ -19,6 +19,6 @@ class CaptionWordingTest {
     @Test
     void americanAndLikeLookingWordsPass() {
         assertDoesNotThrow(() -> CaptionWording.requireWording("Vanilla behavior (the armor's color is gray)"));
-        assertDoesNotThrow(() -> CaptionWording.requireWording("Enter the parameter, promise and advise otherwise"));
+        assertDoesNotThrow(() -> CaptionWording.requireWording("Enter the parameter, an optimistic organism, a greyhound"));
     }
 }

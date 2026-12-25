@@ -15,6 +15,9 @@ final class CaptionWording {
                     + "|(?:has|have) changed)\\b",
             Pattern.CASE_INSENSITIVE);
 
+    /** As in scripts/us_spelling.py. */
+    private static final String ENDING = "(?:s|d|r|rs|ed|er|ers|ing|ings|y|ly|ish|less|ful|fully|al|ally|able|ably|ist|ists"
+            + "|ite|ites|hood|hoods)?";
     private static final Pattern BRITISH = british();
 
     private CaptionWording() {
@@ -44,7 +47,7 @@ final class CaptionWording {
                     .map(line -> line.substring(0, line.indexOf('=')))
                     .sorted(Comparator.comparingInt(String::length).reversed())
                     .collect(Collectors.joining("|"));
-            return Pattern.compile("\\b(?:un|re|dis|multi|pre)?(?:" + stems + ")[a-z]*\\b", Pattern.CASE_INSENSITIVE);
+            return Pattern.compile("\\b(?:un|re|dis|multi|pre)?(?:" + stems + ")" + ENDING + "\\b", Pattern.CASE_INSENSITIVE);
         } catch (IOException exception) {
             throw new UncheckedIOException(exception);
         }
