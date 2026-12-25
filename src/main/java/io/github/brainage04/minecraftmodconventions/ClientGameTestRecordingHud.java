@@ -256,6 +256,7 @@ public final class ClientGameTestRecordingHud {
         captionTextLines = 0;
         captionShownTick = 0;
         captionShownGuiTick = 0;
+        besideTheKeyboard = new int[0][];
         CAPTION_IDS.set(0);
         drawnCaptionId = NO_CAPTION;
         overlayPlacement = PerformanceOverlayPlacement.TOP_LEFT;

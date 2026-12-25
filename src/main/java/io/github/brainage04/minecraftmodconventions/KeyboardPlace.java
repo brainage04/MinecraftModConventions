@@ -211,7 +211,10 @@ final class KeyboardPlace {
         }
     }
 
-    /** A list leaves the entries that it scrolled away where they were last drawn, so only what lies in {@code area} counts. */
+    /**
+     * A list places the buttons of an entry only while it draws them (KeyBindsList.java:135-138 in 26.3), so those that it
+     * scrolled away stay where they were. Only what lies in {@code area} counts.
+     */
     private static void addWidgets(ContainerEventHandler parent, int[] area, List<int[]> parts) {
         for (GuiEventListener child : parent.children()) {
             int[] box = area;
