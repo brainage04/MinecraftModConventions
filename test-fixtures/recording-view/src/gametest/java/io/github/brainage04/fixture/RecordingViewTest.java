@@ -66,11 +66,12 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int CLICK_RATE = 5;
     private static final int CLICK_COUNT = 15;
     private static final int PANEL_SPACE = 4;
-    /** Between white and black walls, a pixel outside a panel changes by more than this, and one of its backdrop by less. */
-    private static final int BACKDROP_CHANGE = 45;
+    /** A letter looks the same in front of white and black walls. */
     private static final int LETTER_CHANGE = 3;
     /** A letter's shadow is a quarter as bright as the letter. */
     private static final int LETTER_BRIGHTNESS = 160;
+    /** The backdrop lets 37% of the wall's light through, so the picture gets this much brighter at its edge. */
+    private static final double EDGE_STEP = 1.5D;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
 
     private static FogData fog(ClientGameTestContext context) {
@@ -379,31 +380,42 @@ public final class RecordingViewTest implements FabricClientGameTest {
         context.waitTicks(SETTLE_TICKS);
     }
 
-    /** GUI pixels from the panel's left, top, right and bottom edge to its letters, in the upper third between two columns. */
+    /** GUI pixels from the letters to the panel's left, top, right and bottom edge, in the upper third between two columns. */
     private static int[] spaceAround(BufferedImage white, BufferedImage black, int from, int to, int scale) {
-        int[] panel = {to, white.getHeight(), 0, 0};
-        int[] letters = panel.clone();
+        int left = to;
+        int top = white.getHeight();
+        int right = 0;
+        int bottom = 0;
         for (int y = 0; y < white.getHeight() / 3; y++) {
             for (int x = from; x < to; x++) {
-                int onWhite = white.getRGB(x, y) >> 8 & 0xFF;
-                int change = Math.abs(onWhite - (black.getRGB(x, y) >> 8 & 0xFF));
-                if (change < BACKDROP_CHANGE) {
-                    grow(panel, x, y);
-                    if (change <= LETTER_CHANGE && onWhite >= LETTER_BRIGHTNESS) {
-                        grow(letters, x, y);
-                    }
+                if (brightness(white, x, y) >= LETTER_BRIGHTNESS
+                        && Math.abs(brightness(white, x, y) - brightness(black, x, y)) <= LETTER_CHANGE) {
+                    left = Math.min(left, x);
+                    top = Math.min(top, y);
+                    right = Math.max(right, x);
+                    bottom = Math.max(bottom, y);
                 }
             }
         }
-        return new int[] {(letters[0] - panel[0]) / scale, (letters[1] - panel[1]) / scale,
-                (panel[2] - letters[2]) / scale, (panel[3] - letters[3]) / scale};
+        int middleX = (left + right) / 2;
+        int middleY = (top + bottom) / 2;
+        return new int[] {
+                spaceTo(white, left, middleY, -1, 0) / scale, spaceTo(white, middleX, top, 0, -1) / scale,
+                spaceTo(white, right, middleY, 1, 0) / scale, spaceTo(white, middleX, bottom, 0, 1) / scale};
     }
 
-    private static void grow(int[] box, int x, int y) {
-        box[0] = Math.min(box[0], x);
-        box[1] = Math.min(box[1], y);
-        box[2] = Math.max(box[2], x);
-        box[3] = Math.max(box[3], y);
+    /** The pixels of backdrop that follow this one in a direction. */
+    private static int spaceTo(BufferedImage white, int x, int y, int stepX, int stepY) {
+        int space = 1;
+        while (brightness(white, x + (space + 1) * stepX, y + (space + 1) * stepY)
+                < EDGE_STEP * brightness(white, x + space * stepX, y + space * stepY)) {
+            space++;
+        }
+        return space;
+    }
+
+    private static int brightness(BufferedImage picture, int x, int y) {
+        return picture.getRGB(x, y) >> 8 & 0xFF;
     }
 
     private static void buildRoom(TestDedicatedServerContext server, String block) {
