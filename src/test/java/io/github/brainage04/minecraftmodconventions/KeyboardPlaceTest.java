@@ -16,7 +16,7 @@ class KeyboardPlaceTest {
     private static final int[] SAVE = {483, 513, 200, 20};
 
     private static KeyboardPlace.Place choose(int[] wanted, List<int[]> inTheWay) {
-        return KeyboardPlace.choose(CORNER, WIDTH, HEIGHT, SCALE, wanted, inTheWay);
+        return KeyboardPlace.choose(CORNER, WIDTH, HEIGHT, SCALE, wanted, wanted, inTheWay);
     }
 
     @Test
@@ -40,6 +40,16 @@ class KeyboardPlaceTest {
     void theKeyboardGoesBackToItsCornerWhenTheMiddleIsWanted() {
         int[] inTheMiddle = {440, 460, 80, 24};
         assertEquals(CORNER, choose(inTheMiddle, List.of(inTheMiddle)));
+    }
+
+    @Test
+    void neitherCornerMayHideTheNameOfTheRowThatIsClicked() {
+        int[] row = {0, ROW_BUTTON[1], WIDTH, ROW_BUTTON[3]};
+        for (boolean onLeft : new boolean[] {false, true}) {
+            KeyboardPlace.Place corner = InputOverlay.corner(WIDTH, HEIGHT, SCALE, onLeft);
+            KeyboardPlace.Place place = KeyboardPlace.choose(corner, WIDTH, HEIGHT, SCALE, ROW_BUTTON, row, List.of(ROW_BUTTON, SAVE));
+            assertEquals(KeyboardPlace.Spot.MIDDLE, place.spot(), "keyboard on the left " + onLeft);
+        }
     }
 
     @Test

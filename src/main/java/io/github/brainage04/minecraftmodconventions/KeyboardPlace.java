@@ -95,20 +95,24 @@ final class KeyboardPlace {
         if (!InputOverlay.isShown() || screen == null || screen instanceof ChatScreen) {
             return;
         }
+        int guiWidth = client.getWindow().getGuiScaledWidth();
+        int guiHeight = client.getWindow().getGuiScaledHeight();
         int[] wanted = {(int) at.x - CLEAR_X, (int) at.y - CLEAR_Y, 2 * CLEAR_X, 2 * CLEAR_Y};
+        // A row of a list has its name at one side and its button at the other.
+        boolean inList = screen.getChildAt(at.x, at.y).filter(ContainerEventHandler.class::isInstance).isPresent();
+        int[] row = inList ? new int[] {0, wanted[1], guiWidth, wanted[3]} : wanted;
         Place corner = InputOverlay.corner(client);
+        Place standing = standing(corner);
         int scale = client.getWindow().getGuiScale();
-        if (!covers(standing(corner), scale, wanted)) {
+        if (!hides(standing, scale, wanted, row)) {
             return;
         }
         List<int[]> inTheWay = new ArrayList<>();
-        int guiWidth = client.getWindow().getGuiScaledWidth();
-        int guiHeight = client.getWindow().getGuiScaledHeight();
         addWidgets(screen, new int[] {0, 0, guiWidth, guiHeight}, inTheWay);
         addShown(ClientGameTestRecordingHud.shownBesideTheKeyboard(client), inTheWay);
         addShown(HotbarSides.rects(client), inTheWay);
-        Place next = choose(corner, guiWidth, guiHeight, scale, wanted, inTheWay);
-        if (next == null) {
+        Place next = choose(corner, guiWidth, guiHeight, scale, wanted, row, inTheWay);
+        if (next == null || next.equals(standing)) {
             return;
         }
         Place shown = now(corner);
@@ -134,8 +138,12 @@ final class KeyboardPlace {
         }
     }
 
-    /** The first spot that hides neither the wanted part nor another one, else the first that hides at least not the wanted one. */
-    static @Nullable Place choose(Place corner, int guiWidth, int guiHeight, int scale, int[] wanted, List<int[]> inTheWay) {
+    /**
+     * The first spot that hides neither what is wanted nor another part, else the first that hides at least not the wanted one.
+     * A corner may not hide the wanted part's {@code row} either.
+     */
+    static @Nullable Place choose(
+            Place corner, int guiWidth, int guiHeight, int scale, int[] wanted, int[] row, List<int[]> inTheWay) {
         int middle = (guiWidth * scale - FilmKeyboard.WIDTH) / 2;
         int other = guiWidth * scale - FilmKeyboard.WIDTH - corner.left();
         List<int[]> all = new ArrayList<>(inTheWay);
@@ -149,13 +157,17 @@ final class KeyboardPlace {
         Place second = null;
         for (Place place : places) {
             if (!covers(place, scale, wanted)) {
-                if (inTheWay.stream().noneMatch(part -> covers(place, scale, part))) {
+                if (!hides(place, scale, wanted, row) && inTheWay.stream().noneMatch(part -> covers(place, scale, part))) {
                     return place;
                 }
                 second = second == null ? place : second;
             }
         }
         return second;
+    }
+
+    private static boolean hides(Place place, int scale, int[] wanted, int[] row) {
+        return covers(place, scale, place.spot() == Spot.MIDDLE ? wanted : row);
     }
 
     /** The place moved up over whatever it covers, or null when it would reach the upper half. */
