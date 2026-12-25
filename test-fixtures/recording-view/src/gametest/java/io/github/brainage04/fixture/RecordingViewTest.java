@@ -24,6 +24,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.fog.FogData;
@@ -47,6 +48,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int STRADDLE_LOW_Y = 66;
     private static final int STRADDLE_HIGH_Y = 70;
     private static final int TYPED_TICKS = 10;
+    /** The subtitle of an earlier check is gone after this time (SubtitleOverlay.java:23 in 26.3). */
+    private static final int SUBTITLE_TICKS = 4 * SharedConstants.TICKS_PER_SECOND;
     private static final int CURSOR_TICKS = 5;
     private static final int AUTOSAVE_TICKS = 10;
     private static final AtomicInteger SAVES = new AtomicInteger();
@@ -305,6 +308,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     /** The white background tells the keyboard's two greys from the world. The same pixels must keep them on the others. */
     private static void checkKeyboardOnAnyBackground(ClientGameTestContext context, TestDedicatedServerContext server) {
+        context.waitTicks(SUBTITLE_TICKS);
         server.runCommand("effect give @a minecraft:night_vision 60 0 true");
         BufferedImage white = keyboardOn(context, server, "white_concrete");
         BufferedImage black = keyboardOn(context, server, "black_concrete");
