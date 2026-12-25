@@ -148,6 +148,18 @@ public final class ClientGameTestStages {
         context.runOnClient(_ -> RuntimeChecks.allowPartsInGround(parts, reason.strip()));
     }
 
+    /**
+     * Lets chunks arrive and be drawn for the whole take, for a film whose subject is flying to chunks the client does
+     * not have yet. R13 still fails a scene in which a chunk in view is missing.
+     */
+    public static void allowArrivingChunks(final ClientGameTestContext context, final String reason) {
+        Objects.requireNonNull(context, "context");
+        if (reason.isBlank()) {
+            throw new IllegalArgumentException("Name the reason why chunks arrive during the film");
+        }
+        context.runOnClient(_ -> RuntimeChecks.allowArrivingChunks(reason.strip()));
+    }
+
     private static void allow(
             final ClientGameTestContext context,
             final String setting,

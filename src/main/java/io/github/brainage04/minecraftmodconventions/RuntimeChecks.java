@@ -365,6 +365,13 @@ public final class RuntimeChecks {
         }
     }
 
+    static void allowArrivingChunks(String reason) {
+        if (active) {
+            FilmChunks.allowArrivals();
+            RecordingEvents.settingOptOut(null, "R13 arriving chunks", reason);
+        }
+    }
+
     static void open(String id, StageOptions options) {
         if (!active) {
             return;
