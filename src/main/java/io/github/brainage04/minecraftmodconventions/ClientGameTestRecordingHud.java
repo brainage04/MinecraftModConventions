@@ -337,7 +337,8 @@ public final class ClientGameTestRecordingHud {
         int[] clock = FilmClock.rect(clockPlace, guiHeight, guiScale);
         // An editor's list has the names at the left and the buttons at the right, so the panels stand between them. They are
         // stacked on the keyboard, because a search leaves its results at the top, and there their tooltips open.
-        boolean inEditor = KeyboardPlace.inEditor(client);
+        int[][] keys = InputOverlay.rects(client);
+        boolean inEditor = keys[1] != null && KeyboardPlace.inEditor(client);
         int mostWidth = inEditor ? textWidth(FilmKeyboard.WIDTH / guiScale) : mostBesideClock;
         List<HudLine> wrapped = wrapped(lines, mostWidth, font::width);
         widestCaption = FixedNumbers.widest(widestCaption, wrapped.stream().map(HudLine::text).toList(), font::width);
@@ -352,7 +353,6 @@ public final class ClientGameTestRecordingHud {
         int panelWidth = panelWidth(width);
         int panelHeight = panelHeight(wrapped.size());
         int panelX = inEditor ? (guiWidth - panelWidth) / 2 : guiWidth - panelWidth - SCREEN_MARGIN;
-        int[][] keys = InputOverlay.rects(client);
         int panelY = inEditor ? keys[1][1] - LINE_GAP - panelHeight : captionTop;
         graphics.fill(
                 panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);

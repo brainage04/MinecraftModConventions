@@ -679,7 +679,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
         checkTooltipInFrontOfTheCaption(context, middle);
         context.runOnClient(_ -> InputOverlay.setEnabled(false));
         context.waitTicks(1);
-        check(headerRows(context, "editor-without-keyboard")[2] >= corner[2], "without the keyboard the caption stays in its corner");
+        check(Arrays.equals(corner, headerRows(context, "editor-without-keyboard")),
+                "without the keyboard the caption stays in its corner");
         context.runOnClient(_ -> InputOverlay.setEnabled(true));
         context.waitTicks(1);
         check(!hasKeyboardInCorner(context), "the keyboard comes back in the editor's middle");
