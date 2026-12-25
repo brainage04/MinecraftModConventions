@@ -6,6 +6,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 **3.12.4 types text the way a person does.** `ClientGameTestCommands.typeCommand` and the new `ClientGameTestTyping.type` type one character a tick, and film rule R26 fails a film in which text appears at once. `checkFilmSettings` fails on `typeChars` and on a text field's `setValue` in recording code, so replace them with `ClientGameTestTyping.type(context, text)`. A typed command makes its scene longer by one tick a character.
 
+A film about flying to new chunks calls `ClientGameTestStages.allowArrivingChunks(context, reason)`, and R13 then fails only a missing chunk.
+
 **3.12.3 ends a take that hangs.** A film that ended while its server still generated chunks never finished, because the server waited for ever for its last chunks. It now stops as it does outside a recording. `recordClientGameTest` also gives up when the game draws nothing for five minutes, and frees the graphics card. This covers the default capture, which takes the game's own pictures. A screen grab (`GTR_RECORDING_CAPTURE=x11grab`) keeps recording a frozen window.
 
 **It also fails a film whose player moves without need.** Film rule R24 names every scene in which the player walks or turns, and R25 every scene that starts at another place or view than the scene before it. A scene that needs the move says why in its code with `ClientGameTestStages.allowWalk`, `allowTurn` or `allowNewStart`. R18 used to call a scene dead while it waited for a blast or a fire, so films walked to pass it. Whatever `ClientGameTestWaits.waitForServer` waits for now counts as something that happens. `BlastStand` lays the two blocks of obsidian on which a player sets off TNT or a creeper without a step.
@@ -919,7 +921,7 @@ Every line is one JSON object with `tick`, `client_tick`, `time_millis` (epoch m
 | `typed` | a character that the open screen receives | `text` |
 | `input_end` | the log closes with input pending | `down`, `press`, `press_while_down`, `release` |
 | `rule_check` | a stage's end marker, once for each of R1, R2, R4, R6 to R10, R13, R15, R20 to R22 and R26, and at the end of the take, for R6 drift while no stage was open | `rule`, `stage_id` (empty for that drift), `ok`, `text` (the failure message, when `ok` is false) |
-| `setting_opt_out` | `allowSetting`, `allowHiddenChange`, their `ForTake` forms, `allowItemDetour`, `allowClosingTurn`, `allowInstantText`, `allowWalk`, `allowTurn` or `allowNewStart` | `scope` (`stage` or `take`), `stage_id` (a `stage` scope only), `setting`, `reason` |
+| `setting_opt_out` | `allowSetting`, `allowHiddenChange`, their `ForTake` forms, `allowItemDetour`, `allowClosingTurn`, `allowInstantText`, `allowArrivingChunks`, `allowWalk`, `allowTurn` or `allowNewStart` | `scope` (`stage` or `take`), `stage_id` (a `stage` scope only), `setting`, `reason` |
 | `span` | a caption span of a film with no stage markers ends (the next caption, or the end of the recording) | `stage_id`, `start_millis` (when its caption came; `time_millis` is when it ended) |
 | `span_start` | a caption span of a film with no stage markers starts (a new caption on screen) | `stage_id`, `start_millis` (the same as `time_millis`, and as `start_millis` of the `span` line that closes it) |
 | `hold_start`, `hold_end` | `ClientGameTestStages.hold` | `ticks` |
