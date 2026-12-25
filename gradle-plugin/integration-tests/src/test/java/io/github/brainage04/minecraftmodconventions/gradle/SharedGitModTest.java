@@ -14,7 +14,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -153,6 +155,23 @@ class SharedGitModTest {
         runner(project).build();
         assertEquals("extramod-1.0.0.jar=whole fabric\nextramod-neoforge-1.0.0.jar=whole neoforge\n", result(project));
         assertEquals(List.of(cache.resolve(commit), cache.resolve(commit + ".lock")), entries(commit));
+
+        Files.createDirectories(cache.resolve(commit + ".building1/extramod"));
+        runner(project("other", "extramod", commit)).build();
+        assertEquals(List.of(cache.resolve(commit), cache.resolve(commit + ".lock")), entries(commit));
+    }
+
+    @Test
+    void theProjectPropertiesOfOneBuildDoNotReachTheSharedOne() throws Exception {
+        String commit = commit(WRITE_JARS.formatted("${ORG_GRADLE_PROJECT_own-none} ${UNRELATED-none}"));
+        Path project = project("project", "extramod", commit);
+        Map<String, String> environment = new HashMap<>(System.getenv());
+        environment.put("ORG_GRADLE_PROJECT_own", "property");
+        environment.put("UNRELATED", "variable");
+
+        runner(project).withEnvironment(environment).build();
+
+        assertEquals("extramod-1.0.0.jar=none variable fabric\nextramod-neoforge-1.0.0.jar=none variable neoforge\n", result(project));
     }
 
     @Test

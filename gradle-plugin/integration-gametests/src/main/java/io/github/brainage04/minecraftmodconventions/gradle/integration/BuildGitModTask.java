@@ -48,7 +48,6 @@ public abstract class BuildGitModTask extends DefaultTask {
     @Inject
     protected abstract FileSystemOperations getFileSystemOperations();
 
-    /** The root project's task for {@code gitMod}, registered by the first caller. */
     public static TaskProvider<BuildGitModTask> register(Project project, GitMod gitMod) {
         Project root = project.getRootProject();
         String name = gitMod.name();
@@ -79,8 +78,8 @@ public abstract class BuildGitModTask extends DefaultTask {
                 // The age of the lock file tells a cleanup when a build last used the commit. Files.setLastModifiedTime
                 // would open and close the file once more, and on Linux closing any descriptor of it drops the lock.
                 channel.write(ByteBuffer.allocate(1), 0);
+                deleteLeftovers(cache, gitMod);
                 if (!Files.isDirectory(releaseJars)) {
-                    deleteLeftovers(cache, gitMod);
                     Path work = Files.createTempDirectory(cache, gitMod.commit() + ".building");
                     try {
                         Files.move(buildReleaseJars(work, gitMod), releaseJars, StandardCopyOption.ATOMIC_MOVE);
