@@ -409,12 +409,12 @@ public final class InputOverlay {
         return isEnabled() && !ClientGameTestRecordingHud.scenic();
     }
 
-    /** The rectangles of the keyboard and of the mouse above it, or nulls while they are not in the picture. */
+    /** The rectangles in which the keyboard and the mouse above it stand, or nulls while they are not in the picture. */
     static int[][] rects(Minecraft client) {
         if (!isShown()) {
             return new int[2][];
         }
-        int[][] video = videoRects(KeyboardPlace.now(corner(client)));
+        int[][] video = videoRects(KeyboardPlace.standing(corner(client)));
         int guiScale = client.getWindow().getGuiScale();
         return new int[][] {guiRect(video[0], guiScale), guiRect(video[1], guiScale)};
     }

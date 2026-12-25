@@ -60,6 +60,11 @@ final class KeyboardPlace {
         }
     }
 
+    /** Where the keyboard stands, or will once it has slid there. */
+    static Place standing(Place corner) {
+        return aside == null ? corner : aside;
+    }
+
     /** The edges of the keyboard in this frame. */
     static Place now(Place corner) {
         if (aside == null) {
@@ -78,9 +83,8 @@ final class KeyboardPlace {
         }
         int[] wanted = {(int) at.x - CLEAR_X, (int) at.y - CLEAR_Y, 2 * CLEAR_X, 2 * CLEAR_Y};
         Place corner = InputOverlay.corner(client);
-        Place before = aside == null ? corner : aside;
         int scale = client.getWindow().getGuiScale();
-        if (!covers(before, scale, wanted)) {
+        if (!covers(standing(corner), scale, wanted)) {
             return;
         }
         List<int[]> inTheWay = new ArrayList<>();
@@ -106,8 +110,7 @@ final class KeyboardPlace {
         if (!InputOverlay.isShown() || client.gui.screen() == null) {
             return;
         }
-        Place place = aside == null ? InputOverlay.corner(client) : aside;
-        if (covers(place, client.getWindow().getGuiScale(), new int[] {(int) x, (int) y, 1, 1})) {
+        if (covers(standing(InputOverlay.corner(client)), client.getWindow().getGuiScale(), new int[] {(int) x, (int) y, 1, 1})) {
             RecordingFaults.note(RecordingFaults.Rule.R27, String.format(Locale.ROOT, "the film's keyboard covers the cursor at %.0f, %.0f"
                     + " (GUI pixels) in %s. Move the cursor with ClientGameTestMouse, which makes room for it, or scroll the menu",
                     x, y, client.gui.screen().getClass().getSimpleName()));
