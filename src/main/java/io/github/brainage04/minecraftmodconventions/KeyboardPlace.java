@@ -45,6 +45,8 @@ final class KeyboardPlace {
     }
 
     private static @Nullable Place aside;
+    /** The open menu that the keyboard makes room for. */
+    private static @Nullable Screen menu;
     private static int slideLeft;
     private static int slideTop;
     private static long slideStart;
@@ -54,38 +56,37 @@ final class KeyboardPlace {
 
     static void reset() {
         aside = null;
-    }
-
-    /** A menu that opens or closes changes the whole picture, so the keyboard does not slide back. */
-    static void screenChanged() {
-        backInCorner();
+        menu = null;
     }
 
     private static void backInCorner() {
-        if (aside != null) {
-            aside = null;
-            RecordingEvents.keyboard(Spot.CORNER.id);
-        }
+        reset();
+        RecordingEvents.keyboard(Spot.CORNER.id);
     }
 
     /** Where the keyboard stands, or will once it has slid there. */
     static Place standing(Place corner) {
+        // Another menu, or none, changes the whole picture, so the keyboard does not slide back.
+        if (aside != null && Minecraft.getInstance().gui.screen() != menu) {
+            backInCorner();
+        }
         return aside == null ? corner : aside;
     }
 
     /** The edges of the keyboard in this frame. */
     static Place now(Place corner) {
-        if (aside == null) {
+        Place to = standing(corner);
+        if (to == corner) {
             return corner;
         }
         float time = Math.clamp((float) (GameCapture.nanos() - slideStart) / SLIDE_NANOS, 0.0F, 1.0F);
-        if (time == 1.0F && aside.spot() == Spot.CORNER) {
+        if (time == 1.0F && to.spot() == Spot.CORNER) {
             backInCorner();
             return corner;
         }
         float share = CameraTurn.ease(time);
-        return new Place(aside.spot(), Math.round(slideLeft + share * (aside.left() - slideLeft)),
-                Math.round(slideTop + share * (aside.top() - slideTop)));
+        return new Place(to.spot(), Math.round(slideLeft + share * (to.left() - slideLeft)),
+                Math.round(slideTop + share * (to.top() - slideTop)));
     }
 
     /** Runs when the cursor starts towards {@code at}, a point of the open menu in GUI pixels. */
@@ -115,6 +116,7 @@ final class KeyboardPlace {
         slideTop = shown.top();
         slideStart = GameCapture.nanos();
         aside = next;
+        menu = screen;
         if (next.spot() != Spot.CORNER) {
             RecordingEvents.keyboard(next.spot().id);
         }

@@ -64,6 +64,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int KEYBOARD_BODY = 0x141414;
     private static final int KEYBOARD_KEY = 0x444444;
     private static final int KEYBOARD_PIXELS = 657 * 178;
+    /** The film's margin of 5 GUI pixels at scale 3, and one pixel into the keyboard. */
+    private static final int KEYBOARD_EDGE = 5 * 3 + 2;
     /** The least by which a subtitle's backdrop darkens white, and the least area of three rows. */
     private static final int SUBTITLE_SHADE = 40;
     private static final int SUBTITLE_PIXELS = 10_000;
@@ -622,9 +624,13 @@ public final class RecordingViewTest implements FabricClientGameTest {
         context.runOnClient(client -> client.gui.setScreen(new CornerButtonScreen(clicks)));
         Vec2 button = context.computeOnClient(client -> new Vec2(client.getWindow().getGuiScaledWidth() - CORNER_BUTTON_SIZE,
                 client.getWindow().getGuiScaledHeight() - CORNER_BUTTON_SIZE));
+        check(hasKeyboardInCorner(context), "the keyboard starts in its corner");
         ClientGameTestMouse.click(context, button, InputConstants.MOUSE_BUTTON_LEFT);
         context.waitTicks(CURSOR_TICKS);
+        check(!hasKeyboardInCorner(context), "the keyboard is aside while the menu is open");
         context.runOnClient(client -> client.gui.setScreen(null));
+        context.waitTicks(CURSOR_TICKS);
+        check(hasKeyboardInCorner(context), "the keyboard is back in its corner when the menu closes");
         ClientGameTestRecorder.showStep(context, "click-under-the-keyboard", "The same button", "The keyboard hides it");
         context.runOnClient(client -> client.gui.setScreen(new CornerButtonScreen(clicks)));
         int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
@@ -641,6 +647,12 @@ public final class RecordingViewTest implements FabricClientGameTest {
         System.out.println("VIEW hidden click: " + failure + " clicks=" + clicks.get());
         check(clicks.get() == 2, "both clicks reach the button");
         check(failure.contains("R27 FAIL"), "R27 names a click under the keyboard");
+    }
+
+    /** The keyboard's last corner has no key on it, only its body. */
+    private static boolean hasKeyboardInCorner(ClientGameTestContext context) {
+        BufferedImage picture = picture(context, "keyboard-corner");
+        return (picture.getRGB(picture.getWidth() - KEYBOARD_EDGE, picture.getHeight() - KEYBOARD_EDGE) & 0xFFFFFF) == KEYBOARD_BODY;
     }
 
     private static final class CornerButtonScreen extends Screen {

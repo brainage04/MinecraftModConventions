@@ -340,9 +340,6 @@ public final class InputOverlay {
         } else if (filmed && !(chat && screen == screenBefore)) {
             putCursor(client, cursorBeforeX, cursorBeforeY);
         }
-        if (screen != screenBefore) {
-            KeyboardPlace.screenChanged();
-        }
         screenBefore = null;
         STATE.cursorScreenChanged(screen, client.mouseHandler.xpos(), client.mouseHandler.ypos());
         // The chat is for typing, and gets its cursor when a glide starts.
