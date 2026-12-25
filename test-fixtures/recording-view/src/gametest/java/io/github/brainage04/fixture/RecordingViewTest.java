@@ -29,6 +29,8 @@ import net.minecraft.SharedConstants;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.AbstractContainerEventHandler;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.narration.NarratableEntry;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.fog.FogData;
@@ -685,7 +687,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
         }
     }
 
-    private static final class EditorList extends AbstractContainerEventHandler {
+    private static final class EditorList extends AbstractContainerEventHandler implements NarratableEntry {
         private final int width;
         private final int height;
         private final List<Button> buttons = new ArrayList<>();
@@ -707,6 +709,15 @@ public final class RecordingViewTest implements FabricClientGameTest {
         @Override
         public boolean isMouseOver(double x, double y) {
             return x >= 0.0 && x < this.width && y >= 0.0 && y < this.height;
+        }
+
+        @Override
+        public NarrationPriority narrationPriority() {
+            return NarrationPriority.NONE;
+        }
+
+        @Override
+        public void updateNarration(NarrationElementOutput output) {
         }
     }
 
