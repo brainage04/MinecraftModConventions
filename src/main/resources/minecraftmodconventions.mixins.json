@@ -35,6 +35,7 @@
     "FilmPaceMinecraftMixin",
     "FilmPaceUtilMixin",
     "FilmSectionMixin",
+    "FilmTooltipMixin",
     "HiddenOptionMixin",
     "HudAccessor",
     "LocalTimeMixin",

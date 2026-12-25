@@ -213,11 +213,13 @@ public final class InputOverlay {
         }
         graphics.nextStratum();
         ClientGameTestRecordingHud.renderPanels(graphics);
-        if (ClientGameTestRecordingHud.scenic()) {
-            return;
-        }
-        if (enabled) {
+        boolean scenic = ClientGameTestRecordingHud.scenic();
+        if (enabled && !scenic) {
             renderKeys(graphics, client);
+        }
+        FilmTooltip.render(graphics);
+        if (scenic) {
+            return;
         }
         boolean pointing = cursorPointing(client);
         if (pointing && hasFreeCursor(client)) {

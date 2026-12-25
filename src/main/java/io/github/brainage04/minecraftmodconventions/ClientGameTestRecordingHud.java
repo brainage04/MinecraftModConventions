@@ -49,6 +49,9 @@ public final class ClientGameTestRecordingHud {
     /** The search field of a config editor ends here, at every GUI scale. */
     private static final int EDITOR_HEADER = 58;
     private static int[][] besideTheKeyboard = {};
+    private static final String[] EDITOR_PANELS = {"stopwatch", "caption", "performance overlay", "keyboard", "mouse"};
+    /** Where these stand while a config editor is open. */
+    private static int[][] inEditorAt = {};
     private static int leastCaptionTop;
     static final int MAX_BLOCK_LINES = 4;
     private static final String ELLIPSIS = "…";
@@ -259,6 +262,7 @@ public final class ClientGameTestRecordingHud {
         captionShownTick = 0;
         captionShownGuiTick = 0;
         besideTheKeyboard = new int[0][];
+        inEditorAt = new int[0][];
         CAPTION_IDS.set(0);
         drawnCaptionId = NO_CAPTION;
         overlayPlacement = PerformanceOverlayPlacement.TOP_LEFT;
@@ -309,6 +313,7 @@ public final class ClientGameTestRecordingHud {
 
     static void renderPanels(GuiGraphicsExtractor graphics) {
         int captionTop = Math.max(leastCaptionTop, EffectIcons.takeCaptionTop());
+        inEditorAt = new int[0][];
         Minecraft client = Minecraft.getInstance();
         if (client.player == null || !isEnabledForEnvironment() || UiTrace.isChecking()
                 || client.gui.hud.isHidden() && !scenic || client.gui.screen() instanceof LevelLoadingScreen) {
@@ -330,7 +335,8 @@ public final class ClientGameTestRecordingHud {
         int[] clockPlace = FilmClock.place(panelWidth(performanceTextWidth(font, mostBesideClock)), guiScale);
         RecordingEvents.stopwatch(clockPlace[0], clockPlace[1]);
         int[] clock = FilmClock.rect(clockPlace, guiHeight, guiScale);
-        // An editor's list has the names at the left and the buttons at the right, so the panels stand between them.
+        // An editor's list has the names at the left and the buttons at the right, so the panels stand between them. They are
+        // stacked on the keyboard, because a search leaves its results at the top, and there their tooltips open.
         boolean inEditor = KeyboardPlace.inEditor(client);
         int mostWidth = inEditor ? textWidth(FilmKeyboard.WIDTH / guiScale) : mostBesideClock;
         List<HudLine> wrapped = wrapped(lines, mostWidth, font::width);
@@ -346,7 +352,8 @@ public final class ClientGameTestRecordingHud {
         int panelWidth = panelWidth(width);
         int panelHeight = panelHeight(wrapped.size());
         int panelX = inEditor ? (guiWidth - panelWidth) / 2 : guiWidth - panelWidth - SCREEN_MARGIN;
-        int panelY = inEditor ? EDITOR_HEADER + LINE_GAP : captionTop;
+        int[][] keys = InputOverlay.rects(client);
+        int panelY = inEditor ? keys[1][1] - LINE_GAP - panelHeight : captionTop;
         graphics.fill(
                 panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
 
@@ -372,12 +379,15 @@ public final class ClientGameTestRecordingHud {
                 client,
                 inEditor,
                 mostWidth,
-                inEditor ? panelY + panelHeight
-                        : captionTop + panelHeight(Math.max(captionLinesAtMost(SHOWCASE_PROFILE), wrapped.size())));
+                inEditor ? panelY : captionTop + panelHeight(Math.max(captionLinesAtMost(SHOWCASE_PROFILE), wrapped.size())));
         performanceBottom = performanceRect == null ? 0 : performanceRect[1] + performanceRect[3];
         int[] tableRect = renderTable(graphics, font, clock,
                 overlayPlacement == PerformanceOverlayPlacement.TOP_LEFT && !inEditor ? performanceRect : null);
-        int[][] keys = InputOverlay.rects(client);
+        if (inEditor) {
+            inEditorAt = new int[][] {clock, captionRect, performanceRect, keys[0], keys[1]};
+            noteOverlap(SHOWCASE_PROFILE, overlapOf(
+                    "search field", new int[] {0, 0, guiWidth, EDITOR_HEADER}, "performance overlay", performanceRect));
+        }
         noteOverlap(SHOWCASE_PROFILE, firstOverlap(
                 new String[] {"stopwatch", "caption", "performance overlay", "table", "chat", "keyboard", "mouse"},
                 clock, captionRect, performanceRect, tableRect, chatRect(client),
@@ -408,6 +418,13 @@ public final class ClientGameTestRecordingHud {
             shown[0] = null;
         }
         return shown;
+    }
+
+    /** A config editor explains its settings in tooltips, so the film's panels stay clear of them. */
+    static void noteTooltip(int[] tooltip) {
+        for (int index = 0; index < inEditorAt.length; index++) {
+            noteOverlap(SHOWCASE_PROFILE, overlapOf("tooltip", tooltip, EDITOR_PANELS[index], inEditorAt[index]));
+        }
     }
 
     static String firstOverlap(String[] names, int[]... rects) {
@@ -662,27 +679,29 @@ public final class ClientGameTestRecordingHud {
     }
 
     private static int[] renderPerformance(
-            GuiGraphicsExtractor graphics, Font font, Minecraft client, boolean inEditor, int mostWidth, int captionBottom) {
+            GuiGraphicsExtractor graphics, Font font, Minecraft client, boolean inEditor, int mostWidth, int captionEdge) {
         boolean recording = ClientGameTestRecordingSession.isEnabled();
         List<OverlayLine> lines = new ArrayList<>();
         if (recording) {
             lines.addAll(RecordingPerformance.sample(client));
-            lines.addAll(filmVersion.lines(font::width, mostWidth));
+            if (!inEditor) {
+                lines.addAll(filmVersion.lines(font::width, mostWidth));
+            }
         }
-        int width = performanceTextWidth(font, mostWidth);
+        int width = inEditor ? RecordingPerformanceStats.WIDEST_READING.width(font::width) : performanceTextWidth(font, mostWidth);
         for (OverlayLine line : lines) {
             width = Math.max(width, line.width(font::width));
         }
         int panelWidth = panelWidth(width);
         int panelHeight = panelHeight(lines.size());
         int[] position = performancePanel(recording, overlayPlacement, client.getWindow().getGuiScaledWidth(),
-                client.getWindow().getGuiScaledHeight(), captionBottom, panelWidth, panelHeight,
+                client.getWindow().getGuiScaledHeight(), captionEdge, panelWidth, panelHeight,
                 client.gui.screen() instanceof ChatScreen, InputOverlay.top(client));
         if (position == null) {
             return null;
         }
         if (inEditor) {
-            position = new int[] {(client.getWindow().getGuiScaledWidth() - panelWidth) / 2, captionBottom + LINE_GAP};
+            position = new int[] {(client.getWindow().getGuiScaledWidth() - panelWidth) / 2, captionEdge - LINE_GAP - panelHeight};
         }
         lines.forEach(line -> noteCutOff(line.text(), line.width(font::width), mostWidth));
         int panelX = position[0];
@@ -690,7 +709,7 @@ public final class ClientGameTestRecordingHud {
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
         int textY = panelY + PANEL_PADDING;
         OverlayStillness.Frame shown = new OverlayStillness.Frame("performance overlay",
-                List.of(inEditor, overlayPlacement, captionBottom, client.gui.screen() instanceof ChatScreen),
+                List.of(inEditor, overlayPlacement, captionEdge, client.gui.screen() instanceof ChatScreen),
                 panelX, panelY, panelWidth, panelHeight);
         for (OverlayLine line : lines) {
             List<FixedNumbers.Part> parts = FixedNumbers.placed(line, textWidth(panelWidth), font::width);

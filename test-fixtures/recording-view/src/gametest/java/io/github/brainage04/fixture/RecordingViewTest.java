@@ -26,6 +26,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.SharedConstants;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.events.AbstractContainerEventHandler;
 import net.minecraft.client.gui.screens.ChatScreen;
@@ -33,6 +34,7 @@ import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
@@ -40,6 +42,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec2;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Runs with the mixins of the recording view applied (a recording) or not (a plain run) and checks
@@ -463,7 +466,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
         int count = 0;
         int left = picture.getWidth();
         int right = -1;
-        for (int y = 0; y < picture.getHeight() / 2; y++) {
+        for (int y = 0; y < picture.getHeight(); y++) {
             for (int x = picture.getWidth() / 2; x < picture.getWidth(); x++) {
                 if ((picture.getRGB(x, y) & 0xFFFFFF) == CAPTION_HEADER) {
                     first = first < 0 ? y : first;
@@ -673,15 +676,37 @@ public final class RecordingViewTest implements FabricClientGameTest {
         context.waitTicks(1);
         check(!hasKeyboardInCorner(context), "the keyboard is in the middle when an editor opens");
         int[] middle = headerRows(context, "editor-open");
+        checkTooltipInFrontOfTheCaption(context, middle);
         context.runOnClient(client -> client.gui.setScreen(null));
         context.waitTicks(1);
         check(hasKeyboardInCorner(context), "the keyboard is back in its corner when the editor closes");
         System.out.println("VIEW caption header=" + Arrays.toString(corner) + " in an editor=" + Arrays.toString(middle));
         check(corner[1] > 0 && middle[1] > 0 && middle[3] < corner[2], "the caption goes to the middle too");
+        String failure = "";
+        try {
+            ClientGameTestRecorder.showStep(context, "after-tooltip", "The next scene", "");
+        } catch (AssertionError expected) {
+            failure = expected.getMessage();
+        }
+        System.out.println("VIEW hidden tooltip: " + failure);
+        check(failure.contains("R7 FAIL") && failure.contains("the tooltip panel"), "R7 names a tooltip that meets a panel in an editor");
+    }
+
+    private static void checkTooltipInFrontOfTheCaption(ClientGameTestContext context, int[] header) {
+        context.runOnClient(client -> {
+            int scale = client.getWindow().getGuiScale();
+            ((EditorScreen) client.gui.screen()).tooltipAt = new Vec2((float) header[2] / scale, (float) header[0] / scale);
+        });
+        context.waitTicks(1);
+        check(headerRows(context, "editor-tooltip")[1] == 0, "a tooltip is in front of the caption's header");
     }
 
     /** As a config editor has it: one list over the whole width, with a button at the right of each row. */
     private static final class EditorScreen extends Screen {
+        private static final List<Component> TOOLTIP =
+                List.of(Component.literal("A tooltip that is wider"), Component.literal("than the caption's header"));
+        private @Nullable Vec2 tooltipAt;
+
         EditorScreen() {
             super(Component.literal("An editor"));
         }
@@ -689,6 +714,16 @@ public final class RecordingViewTest implements FabricClientGameTest {
         @Override
         protected void init() {
             this.addWidget(new EditorList(this.width, this.height));
+        }
+
+        /** The game moves a tooltip away from the cursor by {@code MOUSE_OFFSET}. */
+        @Override
+        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            if (this.tooltipAt != null) {
+                graphics.setComponentTooltipForNextFrame(this.font, TOOLTIP, (int) this.tooltipAt.x - TooltipRenderUtil.MOUSE_OFFSET,
+                        (int) this.tooltipAt.y + TooltipRenderUtil.MOUSE_OFFSET);
+            }
         }
     }
 

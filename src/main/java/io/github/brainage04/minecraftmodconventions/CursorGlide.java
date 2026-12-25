@@ -27,6 +27,10 @@ public final class CursorGlide {
         KeyboardPlace.makeRoom(Minecraft.getInstance(), next.at(1.0F));
     }
 
+    static boolean isMoving() {
+        return path != null;
+    }
+
     /** Puts the mouse on the path's end. A test step runs before its tick, after the frames of the tick before. */
     static void finish(Minecraft client) {
         move(client, 1.0F);
