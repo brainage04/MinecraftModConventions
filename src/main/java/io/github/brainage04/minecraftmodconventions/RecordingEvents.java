@@ -71,12 +71,18 @@ public final class RecordingEvents {
         }
         final Entity camera = client.getCameraEntity();
         active.serverTick(RecordingHooks.pairedServerTick());
+        final float moved = moved(camera);
+        if (camera == null) {
+            active.position(Float.NaN, Float.NaN, Float.NaN);
+        } else {
+            active.position((float) cameraPosition.x, (float) cameraPosition.y, (float) cameraPosition.z);
+        }
         active.tick(
                 ClientGameTestRecordingSession.worldTickCount(),
                 GameCapture.timeUs() / 1000L,
                 camera == null ? Float.NaN : camera.getYRot(),
                 camera == null ? Float.NaN : camera.getXRot(),
-                moved(camera),
+                moved,
                 RecordingHooks.caption());
     }
 
@@ -103,6 +109,14 @@ public final class RecordingEvents {
         }
         for (int i = offset; i < Math.min(lines.size(), offset + count); i++) {
             FilmAdvancements.drawn(active, lines.get(i).parent().content(), GameCapture.timeUs() / 1000L);
+        }
+    }
+
+    /** Something that the film waited for has just happened, such as a blast. */
+    static void outcome(final String description) {
+        final RecordingEventLog active = log;
+        if (active != null) {
+            active.textEvent(RecordingEventLog.EVENT_OUTCOME, GameCapture.timeUs() / 1000L, description);
         }
     }
 

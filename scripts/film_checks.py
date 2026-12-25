@@ -7,6 +7,8 @@ recorder logged for every frame (`view` lines) and fails where the turning speed
 film shows without a cut. R14 reads the cursor drawn on every frame (`cursor` lines) the same way.
 R16 reads the performance overlay's ticks per second for every frame (`server` lines).
 R17 checks advancement awards, R18 the idle time at scene edges and R19 the cut pictures during motion.
+R24 names every scene in which the player walks or turns without a reason in the film's code, and R25 every scene that
+starts at another place or view than the scene before it.
 R23 reads from the take's metadata that a graphics card drew and compressed it, at 60 frames a second or more.
 """
 from __future__ import annotations
@@ -74,6 +76,10 @@ TEXTURE_FRAMES_PER_SECOND = 10
 PIXEL_DEGREES = 70 / 1080
 # Blocks a tick, as the recorder's VISIBLE_STEP for each of its three frames.
 VISIBLE_BLOCKS = 0.012
+# The keys that walk. The client GameTest starts with the game's own key bindings.
+WALK_KEYS = {"key.keyboard.w", "key.keyboard.a", "key.keyboard.s", "key.keyboard.d"}
+# FilmMove.java.
+WALK, TURN, NEW_START = "R24 walk", "R24 turn", "R25 start"
 # The overlay's reading covers the last second, so one long tick shows in it for that long.
 SAME_DIP_MILLIS = 1000.0
 # The clock's digits are white and the box behind them darkens even a white sky to 111 of 255.
@@ -329,14 +335,76 @@ def pacing_failures(events: list[dict], stages: list[dict], fps: Fraction) -> li
                     elif b.get("travel"):
                         motion.append(b["time_millis"])
             action = inputs + motion
+            # A fuse, a fire or a falling drop that the film waits for is what the scene shows.
+            outcomes = [e["time_millis"] for e in in_footage(events, "outcome", left, right)]
             for edge, padding, idle in (
                     ("start", min(inputs, default=right) - left, min(action, default=right) - left),
-                    ("end", right - max(inputs, default=left), right - max(action, default=left))):
+                    ("end", right - max(inputs, default=left), right - max(action + outcomes, default=left))):
                 if padding < SCENE_PADDING_MILLIS - TICK_MILLIS:
                     failures.append(f"R18 FAIL stage {stage['stage']}: only {padding:.0f} ms without input at the {edge}, "
                                     f"expected {SCENE_PADDING_MILLIS}")
                 if idle > MAX_IDLE_MILLIS:
                     failures.append(f"R18 FAIL stage {stage['stage']}: {idle:.0f} ms idle at the {edge}")
+    return failures
+
+
+class Scene(NamedTuple):
+    """What the event log says about one stage."""
+    name: str
+    ticks: list[dict]
+    # The moves that the film's code gives a reason for.
+    allowed: set[str]
+
+
+def filmed_scenes(events: list[dict]) -> list[Scene]:
+    scenes = []
+    is_open = False
+    for event in events:
+        kind = event["event"]
+        if kind == "stage_start":
+            scenes.append(Scene(event["stage_id"], [], set()))
+        if kind in ("stage_start", "stage_end"):
+            is_open = kind == "stage_start"
+        elif is_open and kind == "tick":
+            scenes[-1].ticks.append(event)
+        elif is_open and kind == "setting_opt_out":
+            scenes[-1].allowed.add(event["setting"])
+    return [scene for scene in scenes if scene.ticks]
+
+
+def turned_degrees(before: dict, after: dict) -> float:
+    yaw = (after["yaw"] - before["yaw"] + 180.0) % 360.0 - 180.0
+    return math.hypot(yaw, after["pitch"] - before["pitch"])
+
+
+def move_failures(events: list[dict]) -> list[str]:
+    failures = []
+    for scene in filmed_scenes(events):
+        walked = sum(tick["moved"] for tick in scene.ticks
+                     if VISIBLE_BLOCKS <= tick["moved"] < TELEPORT_BLOCKS
+                     and WALK_KEYS & {*tick["down"], *tick.get("press", ())})
+        turned = sum(degrees for before, after in zip(scene.ticks, scene.ticks[1:])
+                     if after["moved"] < TELEPORT_BLOCKS and (degrees := turned_degrees(before, after)) >= PIXEL_DEGREES)
+        if walked and WALK not in scene.allowed:
+            failures.append(f"R24 FAIL stage {scene.name}: the player walks {walked:.1f} blocks. Place the player so that the scene "
+                            "works from one spot, or say why it can't with ClientGameTestStages.allowWalk(context, \"<reason>\")")
+        if turned and TURN not in scene.allowed:
+            failures.append(f"R24 FAIL stage {scene.name}: the camera turns {turned:.0f} degrees. Aim so that one view shows the "
+                            "whole scene, or say why it can't with ClientGameTestStages.allowTurn(context, \"<reason>\")")
+    return failures
+
+
+def start_failures(events: list[dict]) -> list[str]:
+    failures = []
+    scenes = filmed_scenes(events)
+    for before, after in zip(scenes, scenes[1:]):
+        first, second = before.ticks[0], after.ticks[0]
+        away = math.dist(*((tick["x"], tick["y"], tick["z"]) for tick in (first, second)))
+        turned = turned_degrees(first, second)
+        if (away >= VISIBLE_BLOCKS or turned >= PIXEL_DEGREES) and NEW_START not in after.allowed:
+            failures.append(f"R25 FAIL stage {after.name}: it starts {away:.1f} blocks and {turned:.0f} degrees away from the start of "
+                            f"{before.name}. Start both at one place with one view, or say why the scene needs another with "
+                            "ClientGameTestStages.allowNewStart(context, \"<reason>\")")
     return failures
 
 
@@ -407,7 +475,8 @@ def film_failures(pictures: Pictures, fps: Fraction, events: list[dict], stages:
     return (clock_failures(pictures.clocks, fps) + turn_failures(events, stages, fps)
             + cursor_failures(events, stages, fps) + server_failures(events, stages, fps)
             + advancement_failures(events, stages, fps) + pacing_failures(events, stages, fps)
-            + motion_failures(pictures.changes, pictures.plain, events, stages, fps))
+            + motion_failures(pictures.changes, pictures.plain, events, stages, fps)
+            + move_failures(events) + start_failures(events))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -424,7 +493,7 @@ def main(argv: list[str] | None = None) -> int:
     note = server_note(events, stages, fps)
     if note:
         print(note)
-    passed = "R11, R12, R14, R17, R18, R19 and R23 pass." if note else "R11, R12, R14, R16, R17, R18, R19 and R23 pass."
+    passed = f"R11, R12, R14, {'' if note else 'R16, '}R17, R18, R19 and R23 to R25 pass."
     print("\n".join(failures) if failures else passed)
     return 1 if failures else 0
 

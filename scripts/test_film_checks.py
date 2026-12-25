@@ -326,6 +326,18 @@ class SceneEvidenceTest(unittest.TestCase):
         events = [{"event": "chat", "time_millis": 1000}, {"event": "hold_end", "time_millis": 2000}]
         self.assertIn("at the end", film_checks.pacing_failures(events, [clip(0, 180, 0)], FPS)[0])
 
+    def test_a_scene_that_waits_for_something_is_not_dead_until_it_has_happened(self):
+        for outcome in ("the TNT explodes", "the mob stops burning", "the drop lies on the ground"):
+            events = [{"event": "chat", "time_millis": 1000}, {"event": "outcome", "time_millis": 5000, "text": outcome}]
+            with self.subTest(outcome):
+                self.assertEqual(film_checks.pacing_failures(events, [clip(0, 360, 0)], FPS), [])
+                self.assertIn("1600 ms idle at the end",
+                              film_checks.pacing_failures(events, [clip(0, 396, 0)], FPS)[0])
+
+    def test_a_scene_in_which_nothing_happens_after_the_input_is_dead(self):
+        events = [{"event": "chat", "time_millis": 1000}]
+        self.assertIn("5000 ms idle at the end", film_checks.pacing_failures(events, [clip(0, 360, 0)], FPS)[0])
+
     def test_merged_scenes_each_keep_their_own_edges(self):
         events = [{"event": "chat", "time_millis": 1000},
                   {"event": "stage_start", "stage_id": "status", "time_millis": 2000},
@@ -333,6 +345,50 @@ class SceneEvidenceTest(unittest.TestCase):
         self.assertEqual(film_checks.pacing_failures(events, [clip(0, 240, 0)], FPS), [])
         events[0]["time_millis"], events[2]["time_millis"] = 10, 3990
         self.assertEqual(len(film_checks.pacing_failures(events, [clip(0, 240, 0)], FPS)), 4)
+
+
+class MoveTest(unittest.TestCase):
+    """R24 and R25 read the event log alone."""
+
+    @staticmethod
+    def stage(name, *ticks, allowed=()):
+        return [{"event": "stage_start", "stage_id": name},
+                *({"event": "setting_opt_out", "setting": setting} for setting in allowed),
+                *({"event": "tick", "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "moved": 0.0, "down": [], **tick}
+                  for tick in ticks),
+                {"event": "stage_end", "stage_id": name}]
+
+    def test_a_walk_needs_a_reason(self):
+        walk = [{}, {"moved": 0.2, "press": ["key.keyboard.s"]}, {"moved": 0.2, "down": ["key.keyboard.s"]}]
+        self.assertIn("walks 0.4 blocks", film_checks.move_failures(self.stage("chest", *walk))[0])
+        self.assertEqual(film_checks.move_failures(self.stage("chest", *walk, allowed=["R24 walk"])), [])
+        self.assertEqual(len(film_checks.move_failures(self.stage("chest", *walk, allowed=["R24 turn"]))), 1)
+
+    def test_a_turn_needs_a_reason(self):
+        turn = [{"yaw": 179.0}, {"yaw": -179.0}, {"yaw": -179.0, "pitch": 3.0}]
+        self.assertIn("turns 5 degrees", film_checks.move_failures(self.stage("tree", *turn))[0])
+        self.assertEqual(film_checks.move_failures(self.stage("tree", *turn, allowed=["R24 turn"])), [])
+
+    def test_what_the_player_does_not_do_is_no_move(self):
+        for name, ticks in {
+            "a teleport": [{}, {"moved": 5.0, "yaw": 90.0, "down": ["key.keyboard.w"]}],
+            "a push": [{}, {"moved": 0.4}],
+            "a step against a wall": [{}, {"down": ["key.keyboard.w"]}],
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(film_checks.move_failures(self.stage("scene", *ticks)), [])
+
+    def test_a_move_between_scenes_is_set_up(self):
+        between = [{"event": "tick", "moved": 0.2, "down": ["key.keyboard.w"], "yaw": 50.0, "pitch": 0.0}]
+        self.assertEqual(film_checks.move_failures(self.stage("a", {}) + between + self.stage("b", {})), [])
+
+    def test_a_scene_starts_where_the_one_before_it_started(self):
+        lava = self.stage("lava", {}, {"x": 9.0, "yaw": 40.0})
+        self.assertEqual(film_checks.start_failures(lava + self.stage("anyway", {})), [])
+        for start, message in (({"x": 3.0, "z": 4.0}, "5.0 blocks and 0 degrees"), ({"yaw": -30.0}, "0.0 blocks and 30 degrees")):
+            with self.subTest(message):
+                self.assertIn(message, film_checks.start_failures(lava + self.stage("anyway", start))[0])
+                self.assertEqual(film_checks.start_failures(lava + self.stage("anyway", start, allowed=["R25 start"])), [])
 
 
 class ServerTest(unittest.TestCase):
@@ -388,8 +444,8 @@ class ServerTest(unittest.TestCase):
             video.with_suffix(".stages.json").write_text(json.dumps(self.STAGES))
             metadata = video.with_suffix(".json")
             metadata.write_text(json.dumps({"gpu": {"active": True}, "videoEncoder": "h264_nvenc", "fps": "60"}))
-            for tick_rate, summary in ((20.0, "R11, R12, R14, R16, R17, R18, R19 and R23 pass."),
-                                       (None, "R11, R12, R14, R17, R18, R19 and R23 pass.")):
+            for tick_rate, summary in ((20.0, "R11, R12, R14, R16, R17, R18, R19 and R23 to R25 pass."),
+                                       (None, "R11, R12, R14, R17, R18, R19 and R23 to R25 pass.")):
                 log = Path(folder) / "film.events.jsonl"
                 log.write_text("\n".join(map(json.dumps, self.readings([tick_rate] * 180, tick_rate=tick_rate))))
                 with mock.patch.object(film_checks, "video_height_and_rate", return_value=(1080, FPS)), \

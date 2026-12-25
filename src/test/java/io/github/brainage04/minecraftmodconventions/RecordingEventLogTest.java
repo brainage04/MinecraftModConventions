@@ -19,6 +19,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -433,6 +434,18 @@ class RecordingEventLogTest {
         assertFalse(ticks.get(0).has("caption"));
         assertEquals(UNICODE_CAPTION, ticks.get(1).get("caption").getAsString());
         assertEquals(UNICODE_CAPTION, ticks.get(2).get("caption").getAsString());
+    }
+
+    @Test
+    void aTickSaysWhereTheCameraIs() {
+        RecordingEventLog log = open();
+        log.position(8.5F, -60.0F, 12.25F);
+        tick(log);
+        log.close(now);
+
+        JsonObject line = ticks().getFirst();
+        assertEquals(List.of(8.5F, -60.0F, 12.25F),
+                Stream.of("x", "y", "z").map(axis -> line.get(axis).getAsFloat()).toList());
     }
 
     @Test
