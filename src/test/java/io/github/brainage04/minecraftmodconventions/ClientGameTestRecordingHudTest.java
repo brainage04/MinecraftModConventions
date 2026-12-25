@@ -327,7 +327,7 @@ class ClientGameTestRecordingHudTest {
     void everyNameAndValueKeepFourSpacesApartWithTheLongestValues() {
         int leastGap = GameFont.WIDTH.applyAsInt("    ");
         for (int guiWidth : new int[] {640, 427}) {
-            int mostWidth = ClientGameTestRecordingHud.maxTextWidth(FilmClock.rect(guiWidth, 360, 1));
+            int mostWidth = ClientGameTestRecordingHud.maxTextWidth(guiWidth, 360, 1);
             List<RecordingPerformanceStats.OverlayLine> lines = longestLines(mostWidth);
             assertEquals(List.of("FPS", "TPS", "Minimum MSPT", "MSPT", "Maximum MSPT", "Heap", "Mod", "Modloader",
                     "Minecraft Version"), lines.stream().map(line -> line.name()).filter(name -> !name.isEmpty()).toList());
@@ -346,8 +346,8 @@ class ClientGameTestRecordingHudTest {
     void nothingAtTheTopOverlapsWithTheLongestTexts() {
         for (int[] gui : new int[][] {{640, 360, 3}, {960, 540, 2}, {427, 240, 2}, {854, 480, 1}, {1920, 1080, 1}}) {
             int guiWidth = gui[0];
-            int[] clock = FilmClock.rect(guiWidth, gui[1], gui[2]);
-            int widest = FilmClock.mostPanelWidth(clock);
+            int widest = FilmClock.mostPanelWidth(guiWidth, gui[1], gui[2]);
+            int[] clock = FilmClock.rect(FilmClock.place(widest, gui[2]), gui[1], gui[2]);
             int[] debug = {5, 5, widest, ClientGameTestRecordingHud.panelHeight(longestLines(widest - 7).size())};
             int[] caption = {guiWidth - 5 - widest, 5, widest, ClientGameTestRecordingHud.panelHeight(12)};
             for (int tableWidth : new int[] {60, widest, widest + 60}) {
@@ -366,7 +366,7 @@ class ClientGameTestRecordingHudTest {
     void anOpenChatStaysBelowTheDebugPanelAndLeftOfTheKeyboard() {
         int chatLines = 20;
         int[] chat = {0, SHOWCASE_GUI_HEIGHT - 40 - 9 * chatLines, InputOverlay.chatColumnWidth(1.0, 1.0), 9 * chatLines};
-        int widest = FilmClock.mostPanelWidth(FilmClock.rect(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, 3));
+        int widest = FilmClock.mostPanelWidth(SHOWCASE_GUI_WIDTH, SHOWCASE_GUI_HEIGHT, 3);
         int[] debug = {5, 5, widest, ClientGameTestRecordingHud.panelHeight(longestLines(widest - 7).size())};
         int[][] keys = showcaseKeys();
         assertNull(ClientGameTestRecordingHud.firstOverlap(new String[] {"chat", "debug", "keyboard", "mouse"},

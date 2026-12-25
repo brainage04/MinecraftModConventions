@@ -716,7 +716,7 @@ def overlay_geometry(width, height, profile, gui_scale=None, caps=None, caption=
     top = (gui_height - SCREEN_MARGIN) * scale - KEYBOARD_HEIGHT
     found = {name: (left + x, top + y, w, KEY_HEIGHT) for name, (x, y, w) in CAP_CELLS.items()}
     found.update(caps or {})
-    # The panel ends one margin right of the stopwatch in the middle (`FilmClock.mostPanelWidth`).
+    # The panel at its widest leaves room for the stopwatch and a panel as wide at the left (`FilmClock.mostPanelWidth`).
     panel_width = (gui_width - FILM_CLOCK_WIDTH) // 2 - 2 * SCREEN_MARGIN
     panel_height = (CAPTION_LINES_SHOWCASE if showcase else CAPTION_LINES_TEST) * CAPTION_LINE \
         + 2 * CAPTION_PADDING - CAPTION_LINE_GAP

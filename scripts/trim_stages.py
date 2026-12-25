@@ -37,7 +37,7 @@ from pathlib import Path
 
 import film_checks
 import flipbook
-from film_clock import CLOCK_TOP, clock_picture, clock_scale, clock_text, video_height_and_rate
+from film_clock import clock_picture, clock_place, clock_scale, clock_text, video_height_and_rate
 
 MILLIS_PER_SECOND = 1000.0
 TRAIL = 0.12
@@ -452,7 +452,8 @@ def selection(clips: list) -> str:
     return "+".join(f"between(n,{first},{last})" for _, _, _, first, last, *_ in clips)
 
 
-def cut_film(source_video: Path, clips: list, pts: list, out_path: Path, review: flipbook.Take | None) -> tuple:
+def cut_film(source_video: Path, clips: list, pts: list, out_path: Path, review: flipbook.Take | None,
+             clock: tuple[int, int]) -> tuple:
     """Writes the clips as one film, from one decode of the source. Returns the source time of every picture in it, and
     with a `review` what `flipbook.measure` measured on the source.
 
@@ -461,7 +462,7 @@ def cut_film(source_video: Path, clips: list, pts: list, out_path: Path, review:
     `aresample=first_pts=0`, and padded at the tail with `apad` only where source audio ends before `v_end`. Clips whose
     window does not overlap source audio use `anullsrc` so `atrim` never runs on zero frames.
 
-    The stopwatch goes on here too: one picture for each picture of the film.
+    The stopwatch goes on here too, with its left and top edge at `clock`: one picture for each picture of the film.
     """
     audio_info = audio_stream_info(source_video)
     with_audio = audio_info is not None
@@ -488,7 +489,7 @@ def cut_film(source_video: Path, clips: list, pts: list, out_path: Path, review:
     filters = [
         f"[0:v]select='{selection(clips)}',settb={1 / rate},setpts=N,{card.fetch},format=yuv420p[kept]",
         f"[1:v]settb={1 / rate},setpts=N[clock]",
-        f"[kept][clock]overlay=(W-w)/2:{CLOCK_TOP * scale}:eof_action=repeat[v]",
+        f"[kept][clock]overlay={clock[0]}:{clock[1]}:eof_action=repeat[v]",
     ]
     sounds = []
     next_input = 2
@@ -596,6 +597,7 @@ def main(argv) -> int:
     events_path = events_path_for(meta, meta_path)
     events = read_event_log(events_path)
     check_coverage(events, spans)
+    clock = clock_place(events, spans[0][0])
     pushes = caption_pushes(events)
     pts = frame_times(video_path)
     record = read_caption_record(record_path_for(meta, meta_path), len(pts))
@@ -613,7 +615,7 @@ def main(argv) -> int:
 
     # The cut reads the source, so it cannot write over the source itself (OUT.mp4 may be VIDEO.mp4).
     joining = out_path.with_name(f"{out_path.stem}-joining{out_path.suffix}")
-    kept, measured = cut_film(video_path, merged, pts, joining, review)
+    kept, measured = cut_film(video_path, merged, pts, joining, review, clock)
     held = clips_of([nearest_frame(pts, seconds) for seconds in kept], merged)
     stages = []
     ends = list(itertools.accumulate(map(len, held), initial=0))
@@ -628,7 +630,7 @@ def main(argv) -> int:
     source_end = video_end_seconds(video_path)
     with ThreadPoolExecutor(1) as reviewer:
         reviewed = reviewer.submit(flipbook.report, review, *measured) if review else None
-        pictures = film_checks.read_pictures(joining)
+        pictures = film_checks.read_pictures(joining, clock)
         if len(pictures.clocks) != len(kept):
             raise SystemExit(f"the film has {len(pictures.clocks)} frames but its clips add up to {len(kept)}; stage "
                              "frames would be wrong")

@@ -114,7 +114,7 @@ class MotionTest(unittest.TestCase):
                 video = Path(folder, "sky.mp4")
                 subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c=0x78a7ff:s=1920x1080:r=60,{crosshair},{panel}{landmark}",
                                 "-frames:v", "3", *flipbook.CARD.encode, str(video)], check=True)
-                self.assertEqual([plain] * 3, film_checks.read_pictures(video).plain)
+                self.assertEqual([plain] * 3, film_checks.read_pictures(video, (0, 0)).plain)
 
 
 class CameraTest(unittest.TestCase):
@@ -476,6 +476,7 @@ class ServerTest(unittest.TestCase):
                 log.write_text("\n".join(map(json.dumps, self.readings([tick_rate] * 180, tick_rate=tick_rate))))
                 with mock.patch.object(film_checks, "video_height_and_rate", return_value=(1080, FPS)), \
                         mock.patch.object(film_checks, "read_pictures"), \
+                        mock.patch.object(film_checks, "clock_place"), \
                         mock.patch.object(film_checks, "film_failures", return_value=[]), \
                         contextlib.redirect_stdout(io.StringIO()) as printed:
                     self.assertEqual(film_checks.main([str(video), "--events", str(log), "--metadata", str(metadata)]), 0)

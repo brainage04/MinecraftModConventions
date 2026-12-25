@@ -4,6 +4,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
+**3.15.0 puts the stopwatch beside the performance overlay.** It stands in the top row, one margin right of the overlay's corner, where it covers no title, boss bar, search field or list. The recorder logs its place as a `stopwatch` line, and `trim_stages.py` and R11 read it there, so a take of an older version can't be cut with this one. A film that sets another GUI scale does so before its first scene.
+
 **3.14.0 keeps a menu's title and its settings in view.** While a config editor is open, the film's keyboard, caption and performance overlay stand in the middle, between the names of the settings and their buttons. The stopwatch of every film is lower, below the title of a menu and the names of two boss bars. A film has to change nothing for it.
 
 **3.13.0 shows every finished command for the same time.** `ClientGameTestCommands.typeCommand(context, command)` leaves it on screen for 8 ticks. Films chose 4 to 18 ticks, so take the third argument out. The chat of a film stands above the armor icons and extra rows of hearts, which cover the end of a long line in the game. The player is always called `Player0` and so has the same skin in every film. A mod that passes its own `--username` in `clientProgramArgs` takes it out.
@@ -577,7 +579,7 @@ Every mod's recording is reviewed in the same format, so every recorded client G
 
 ### The recording standard
 
-Every recording is 1920x1080 with GUI scale 3, a 640x360 GUI (`ClientGameTestOptions` sets it and the [film profile](#film-profile) holds it, so a film that changes it fails R6), with the caption panel in the top right corner 5 pixels from the edge, and in the middle below the stopwatch while a config editor is open. The panel moves below the status effect icons in every frame that draws them (`EffectIcons`). A recording draws the panels and the keyboard over everything else, so an open menu does not darken them. It wraps its text at spaces and can be as wide as fits with 5 pixels between it and the stopwatch: 286 pixels in a 640x360 GUI (`FilmClock.mostPanelWidth`). The performance overlay at the top left has the same limit. `scripts/film_clock.json` holds the stopwatch's size for both the recorder and the script that draws it. A block of text wraps onto at most 4 lines (`MAX_BLOCK_LINES`) and ends in an ellipsis past that. On a display that already has the card, the client's window is that same 1920x1080, which vanilla centers on the display (`Window.java:118-119` in the 26.3 sources), and the capture starts at the window's own origin and size, which the recording helper reports from inside the client, so the frame holds the window and not a band of desktop. The recording fails when the display is smaller than 1920x1080, or when the window is not that size or does not lie wholly on the display, naming the sizes involved. Game sound is on at 0.7 master volume with background music off, and the recording fails without it. The same panel position and scale in every mod is the point: a viewer switching between videos sees the same overlay.
+Every recording is 1920x1080 with GUI scale 3, a 640x360 GUI (`ClientGameTestOptions` sets it and the [film profile](#film-profile) holds it, so a film that changes it fails R6), with the caption panel in the top right corner 5 pixels from the edge, and in the middle below the search field while a config editor is open. The panel moves below the status effect icons in every frame that draws them (`EffectIcons`). A recording draws the panels and the keyboard over everything else, so an open menu does not darken them. It wraps its text at spaces and can be as wide as leaves room for the stopwatch and a performance overlay of the same width: 286 pixels in a 640x360 GUI (`FilmClock.mostPanelWidth`). The performance overlay at the top left has the same limit. The stopwatch stands 5 pixels right of the overlay's corner. `scripts/film_clock.json` holds the stopwatch's size for both the recorder and the script that draws it. A block of text wraps onto at most 4 lines (`MAX_BLOCK_LINES`) and ends in an ellipsis past that. On a display that already has the card, the client's window is that same 1920x1080, which vanilla centers on the display (`Window.java:118-119` in the 26.3 sources), and the capture starts at the window's own origin and size, which the recording helper reports from inside the client, so the frame holds the window and not a band of desktop. The recording fails when the display is smaller than 1920x1080, or when the window is not that size or does not lie wholly on the display, naming the sizes involved. Game sound is on at 0.7 master volume with background music off, and the recording fails without it. The same panel position and scale in every mod is the point: a viewer switching between videos sees the same overlay.
 
 A test can also show a table panel at the left edge, under the performance overlay, with `ClientGameTestRecorder.showTable` and remove it with `ClientGameTestRecorder.clearTable`. It uses the caption panel's background, padding, line gap and fonts, with a cyan header line, a gray column-heading row, white body rows and an optional status line in green (good) or red (bad). Every column is left-aligned. In a table of two or more columns, any spare width inside the panel spreads evenly across the gaps between columns, so the last column's widest cell ends at the inner right edge. A single column stays at the left edge. With the overlay hidden or in another corner, the table starts at the top, or below the stopwatch if it is too wide to fit beside it.
 
@@ -934,6 +936,7 @@ Every line is one JSON object with `tick`, `client_tick`, `time_millis` (epoch m
 | `chat` | a line the chat accepts | `text` |
 | `typed` | a character that the open screen receives | `text` |
 | `keyboard` | the film's keyboard goes aside in a menu, or back | `text`: `corner`, `middle` or `other corner` |
+| `stopwatch` | the first frame, and again after a change of the GUI scale | `left` and `top` of the cut film's stopwatch, in video pixels |
 | `input_end` | the log closes with input pending | `down`, `press`, `press_while_down`, `release` |
 | `rule_check` | a stage's end marker, once for each of R1, R2, R4, R6 to R10, R13, R15, R20 to R22 and R26, and at the end of the take, for R6 drift while no stage was open | `rule`, `stage_id` (empty for that drift), `ok`, `text` (the failure message, when `ok` is false) |
 | `setting_opt_out` | `allowSetting`, `allowHiddenChange`, their `ForTake` forms, `allowItemDetour`, `allowClosingTurn`, `allowInstantText`, `allowArrivingChunks`, `allowWalk`, `allowTurn` or `allowNewStart` | `scope` (`stage` or `take`), `stage_id` (a `stage` scope only), `setting`, `reason` |
@@ -1204,11 +1207,11 @@ permissions:
 
 jobs:
   config:
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v3.14.0
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-config.yml@v3.15.0
 
   build:
     needs: config
-    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v3.14.0
+    uses: brainage04/MinecraftModConventions/.github/workflows/reusable-mod-build.yml@v3.15.0
     with:
       settings: ${{ needs.config.outputs.settings }}
 ```

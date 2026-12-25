@@ -31,7 +31,8 @@ final class RecordingEventLog {
                     "cursor",
                     "server",
                     "typed",
-                    "keyboard");
+                    "keyboard",
+                    "stopwatch");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";
@@ -320,6 +321,15 @@ final class RecordingEventLog {
         this.number(x);
         this.line.append(",\"y\":");
         this.number(y);
+        this.end(timeMillis, false);
+    }
+
+    synchronized void stopwatch(final long timeMillis, final int left, final int top) {
+        if (this.closed) {
+            return;
+        }
+        this.begin("stopwatch", this.clientTicks + 1, timeMillis);
+        this.line.append(",\"left\":").append(left).append(",\"top\":").append(top);
         this.end(timeMillis, false);
     }
 

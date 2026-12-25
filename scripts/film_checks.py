@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import flipbook
-from film_clock import CLOCK_COLOUR, CLOCK_TOP, clock_picture, clock_scale, clock_text, video_height_and_rate
+from film_clock import CLOCK_COLOUR, clock_picture, clock_place, clock_scale, clock_text, video_height_and_rate
 
 # RecordClientGameTestTask.VIDEO_ENCODER.
 CARD_ENCODER = "h264_nvenc"
@@ -179,15 +179,15 @@ class Pictures(NamedTuple):
     plain: list[bool]
 
 
-def read_pictures(video: Path) -> Pictures:
-    """Reads the whole film once. The card decodes it, the processor measures the two small parts the checks look at."""
+def read_pictures(video: Path, clock: tuple[int, int]) -> Pictures:
+    """Reads the whole film once. `clock` is the left and top edge of the stopwatch. The card decodes it, the processor measures the two small parts the checks look at."""
     scale = clock_scale(video_height_and_rate(video)[0])
     width, height, _ = clock_picture(clock_text(Fraction(0)), 1)
-    top = CLOCK_TOP * scale
+    left, top = clock
     chains = [
         f"[0:v]{flipbook.CARD.fetch},split=2[top][middle]",
         # Crops before the conversion to grey, so an odd margin rounds as it did when the clock was laid over the film.
-        f"[top]crop={width * scale}:{height * scale}:(iw-ow)/2:{top},format=gray,scale={width}:{height}:flags=area[clock]",
+        f"[top]crop={width * scale}:{height * scale}:{left}:{top},format=gray,scale={width}:{height}:flags=area[clock]",
         f"[middle]{WORLD_SAMPLE},signalstats,{flipbook.statistic('YDIF', flipbook.CHANGE_NUMBERS)},"
         f"split={len(WORLD_ALONE)}{''.join(f'[{part}]' for part in WORLD_ALONE)}",
         *(f"[{part}]{area},signalstats,{flipbook.statistic('YMIN', f'{part}-darkest.txt')},"
@@ -510,7 +510,8 @@ def main(argv: list[str] | None = None) -> int:
     stages = json.loads(args.video.with_suffix(".stages.json").read_text())
     fps = video_height_and_rate(args.video)[1]
     failures = card_failures(json.loads(args.metadata.read_text())) \
-        + film_failures(read_pictures(args.video), fps, events, stages)
+        + film_failures(
+            read_pictures(args.video, clock_place(events, stages[0]["sourceStartMillis"])), fps, events, stages)
     note = server_note(events, stages, fps)
     if note:
         print(note)

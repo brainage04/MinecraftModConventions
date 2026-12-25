@@ -46,6 +46,8 @@ public final class ClientGameTestRecordingHud {
     private static FilmVersion filmVersion;
     private static List<String> widestCaption = List.of();
     private static int performanceBottom;
+    /** The search field of a config editor ends here, at every GUI scale. */
+    private static final int EDITOR_HEADER = 58;
     private static int[][] besideTheKeyboard = {};
     private static int leastCaptionTop;
     static final int MAX_BLOCK_LINES = 4;
@@ -322,10 +324,15 @@ public final class ClientGameTestRecordingHud {
 
         Font font = client.font;
         int guiWidth = client.getWindow().getGuiScaledWidth();
-        int[] clock = FilmClock.rect(client);
+        int guiHeight = client.getWindow().getGuiScaledHeight();
+        int guiScale = client.getWindow().getGuiScale();
+        int mostBesideClock = maxTextWidth(guiWidth, guiHeight, guiScale);
+        int[] clockPlace = FilmClock.place(panelWidth(performanceTextWidth(font, mostBesideClock)), guiScale);
+        RecordingEvents.stopwatch(clockPlace[0], clockPlace[1]);
+        int[] clock = FilmClock.rect(clockPlace, guiHeight, guiScale);
         // An editor's list has the names at the left and the buttons at the right, so the panels stand between them.
         boolean inEditor = KeyboardPlace.inEditor(client);
-        int mostWidth = inEditor ? textWidth(FilmKeyboard.WIDTH / client.getWindow().getGuiScale()) : maxTextWidth(clock);
+        int mostWidth = inEditor ? textWidth(FilmKeyboard.WIDTH / guiScale) : mostBesideClock;
         List<HudLine> wrapped = wrapped(lines, mostWidth, font::width);
         widestCaption = FixedNumbers.widest(widestCaption, wrapped.stream().map(HudLine::text).toList(), font::width);
         int width = 0;
@@ -339,7 +346,7 @@ public final class ClientGameTestRecordingHud {
         int panelWidth = panelWidth(width);
         int panelHeight = panelHeight(wrapped.size());
         int panelX = inEditor ? (guiWidth - panelWidth) / 2 : guiWidth - panelWidth - SCREEN_MARGIN;
-        int panelY = inEditor ? clock[1] + clock[3] + LINE_GAP : captionTop;
+        int panelY = inEditor ? EDITOR_HEADER + LINE_GAP : captionTop;
         graphics.fill(
                 panelX, panelY, panelX + panelWidth, panelY + panelHeight, BACKGROUND_COLOR);
 
@@ -548,7 +555,7 @@ public final class ClientGameTestRecordingHud {
         if (overlayAbove != null) {
             return overlayAbove[1] + overlayAbove[3] + LINE_GAP;
         }
-        return panelWidth <= FilmClock.mostPanelWidth(clock) ? SCREEN_MARGIN : clock[1] + clock[3] + LINE_GAP;
+        return panelWidth <= clock[0] - 2 * SCREEN_MARGIN ? SCREEN_MARGIN : clock[1] + clock[3] + LINE_GAP;
     }
 
     private static int tableLineCount(HudTable table) {
@@ -662,7 +669,7 @@ public final class ClientGameTestRecordingHud {
             lines.addAll(RecordingPerformance.sample(client));
             lines.addAll(filmVersion.lines(font::width, mostWidth));
         }
-        int width = RecordingPerformanceStats.WIDEST_READING.width(font::width);
+        int width = performanceTextWidth(font, mostWidth);
         for (OverlayLine line : lines) {
             width = Math.max(width, line.width(font::width));
         }
@@ -695,6 +702,17 @@ public final class ClientGameTestRecordingHud {
         }
         OverlayStillness.drawn(shown);
         return new int[] {panelX, panelY, panelWidth, panelHeight};
+    }
+
+    /** Without the readings, which stay narrower, so that the stopwatch beside the overlay never moves. */
+    private static int performanceTextWidth(Font font, int mostWidth) {
+        int width = RecordingPerformanceStats.WIDEST_READING.width(font::width);
+        if (filmVersion != null) {
+            for (OverlayLine line : filmVersion.lines(font::width, mostWidth)) {
+                width = Math.max(width, line.width(font::width));
+            }
+        }
+        return width;
     }
 
     static int[] performancePanel(boolean recording, PerformanceOverlayPlacement placement, int guiWidth,
@@ -763,8 +781,8 @@ public final class ClientGameTestRecordingHud {
         return lineCount * lineHeight - LINE_GAP - EMPTY_ROWS + PANEL_PADDING * 2;
     }
 
-    static int maxTextWidth(int[] clock) {
-        return textWidth(FilmClock.mostPanelWidth(clock));
+    static int maxTextWidth(int guiWidth, int guiHeight, int guiScale) {
+        return textWidth(FilmClock.mostPanelWidth(guiWidth, guiHeight, guiScale));
     }
 
     static List<HudLine> wrapped(List<HudLine> lines, int maxWidth, ToIntFunction<String> textWidth) {
