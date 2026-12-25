@@ -292,12 +292,12 @@ final class MessageRules {
         }
         Matcher state = STATE.matcher(text);
         Matcher value = state.matches() ? state : cell;
-        if (value.matches() && STATE_WORDS.contains(value.group("value").toLowerCase(Locale.ROOT))
-                && !hasValueColour(line, value)) {
-            return false;
+        if (value.matches() && STATE_WORDS.contains(value.group("value").toLowerCase(Locale.ROOT))) {
+            return hasValueColour(line, value) && line.is(0, value.start("value"), VALUE)
+                    && line.is(value.end("value"), text.length(), VALUE);
         }
         int end = TRAILING_ID.matcher(text).replaceFirst("").length();
-        return IntStream.range(0, end).noneMatch(index -> text.charAt(index) != ' ' && line.is(index, index + 1, GREY));
+        return line.is(0, end, VALUE) && line.is(end, text.length(), VALUE + GREY);
     }
 
     private static boolean hasCellColours(Line line) {

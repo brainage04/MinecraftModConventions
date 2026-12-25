@@ -320,7 +320,8 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         Object contents = call(component, "getContents");
         if (isTranslation(contents)) {
             return isGameKey(component, key(contents)) || key(contents).equals(ITEM_FRAME)
-                    && isNameOfTheGame(((Object[]) call(contents, "getArgs"))[0]);
+                    && Stream.of((Object[]) call(contents, "getArgs"))
+                            .allMatch(argument -> isComponent(argument) && isNameOfTheGame(argument));
         }
         return ownText(component).isEmpty() && siblings(component).size() == 1
                 && isTranslation(call(siblings(component).getFirst(), "getContents"))

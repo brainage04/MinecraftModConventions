@@ -88,6 +88,8 @@ class MessageRulesTest {
             §7[MapTool] §a/maptool next - opens the next map                    | COLOURS
             §7[MapTool] Items:\\n- §c[Remove]                                  | COLOURS
             §7[MapTool] Items:\\n- §fClock §7with grey text                    | COLOURS
+            §7[MapTool] Items:\\n- §aClock                                     | COLOURS
+            §7[MapTool] Items:\\n- §fClock §a(minecraft:clock)                 | COLOURS
             §7[MapTool] Items:\\n- §fClock §7(minecraft:clock) §b[Remove]      |
             §7[MapTool] Items:\\n- §fClock: One\\n§7- Gap: §f4                |
             §7[MapTool] Items:\\n- §fPanel: On                                 | COLOURS
