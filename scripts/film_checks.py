@@ -418,10 +418,12 @@ def start_failures(events: list[dict]) -> list[str]:
 def camera_moves(events: list[dict], stages: list[dict], fps: Fraction) -> set[int]:
     """The frames in which the camera turns or travels, also a free camera that leaves the player behind."""
     frames = set()
+    teleports = teleport_ticks(events)
     for start, end, offset in kept_footage(stages, fps):
         views = in_footage(events, "view", start, end)
         frames |= {round((offset + b["time_millis"] - start) * fps / 1000) for a, b in zip(views, views[1:])
-                   if b.get("travel") or math.dist((a["yaw"], a["pitch"]), (b["yaw"], b["pitch"])) >= PIXEL_DEGREES}
+                   if not {b["client_tick"], b["client_tick"] - 1} & teleports
+                   and (b.get("travel") or turned_degrees(a, b) >= PIXEL_DEGREES)}
     return frames
 
 

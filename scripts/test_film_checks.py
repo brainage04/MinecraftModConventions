@@ -60,6 +60,9 @@ class MotionTest(unittest.TestCase):
         self.assertEqual(film_checks.camera_moves(views([0, 0, 0, 0]), shot, FPS), set())
         self.assertEqual(film_checks.camera_moves(views([0, 0, 5, 5]), shot, FPS), {2})
         self.assertEqual(len(film_checks.camera_moves([dict(v, travel=True) for v in views([0, 0, 0, 0])], shot, FPS)), 3)
+        turned = views([0, 0, 90, 90])
+        teleport = dict(event="tick", time_millis=0, client_tick=turned[2]["client_tick"], moved=15.0)
+        self.assertEqual(film_checks.camera_moves([*turned, teleport], shot, FPS), set())
 
     def test_a_stuttering_camera_and_a_walking_player_fail_but_a_still_shot_and_a_cut_do_not(self):
         changes = [0, 0.01, 0.02, 4, 0.01, 0.02, 4]

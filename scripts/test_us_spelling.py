@@ -36,6 +36,10 @@ class SpellingTest(unittest.TestCase):
         self.assertEqual(us_spelling.american_java('show("""\n  The colour\n  of it.""");'),
                          'show("""\n  The color\n  of it.""");')
 
+    def test_a_json_key_in_a_text_block_stays(self):
+        self.assertEqual(us_spelling.american_java('show("""{"colour": "Dark colour"}""");'),
+                         'show("""{"colour": "Dark color"}""");')
+
     def test_a_translation_key_stays(self):
         self.assertEqual(us_spelling.rewritten("a/lang/en_us.json", '{"option.textColour":"Text Colour"}'),
                          '{"option.textColour":"Text Color"}')

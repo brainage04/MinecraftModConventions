@@ -26,6 +26,7 @@ PREFIX = "(un|re|dis|multi|pre|)"
 ENDING = "(?:s|d|r|rs|ed|er|ers|ing|ings|y|ly|ish|less|ful|fully|al|ally|able|ably|ist|ists|ite|ites|hood|hoods)?"
 BRITISH = re.compile(rf"\b{PREFIX}({'|'.join(sorted(AMERICAN, key=len, reverse=True))})(?={ENDING}\b)", re.IGNORECASE)
 LANGUAGE_VALUE = re.compile(r'("(?:[^"\\]|\\.)*"\s*:\s*")((?:[^"\\]|\\.)*)(?=")')
+JSON_KEY = re.compile(r'("(?:[^"\\\n]|\\.)*"\s*:)')
 # Comments and characters come first, so that a quote in one of them opens no string.
 JAVA_TOKEN = re.compile(r'''//[^\n]*|/\*.*?\*/|'(?:[^'\\\n]|\\.)+'|"""(?P<block>(?:\\.|[^\\])*?)"""|"(?P<string>(?:[^"\\\n]|\\.)*)"''',
                         re.DOTALL)
@@ -50,10 +51,16 @@ def american_prose(text: str) -> str:
     return "".join(parts) + american(text[end:])
 
 
+def american_block(text: str) -> str:
+    """The keys of JSON in a text block are names in code."""
+    parts = JSON_KEY.split(text)
+    return "".join(part if index % 2 else american(part) for index, part in enumerate(parts))
+
+
 def american_java(text: str) -> str:
     def replace(match: re.Match[str]) -> str:
         if match["block"] is not None:
-            return f'"""{american(match["block"])}"""'
+            return f'"""{american_block(match["block"])}"""'
         content = match["string"]
         shown = content and (" " in content.strip() or content[0].isupper() and not content.isupper())
         return f'"{american(content)}"' if shown else match.group()
