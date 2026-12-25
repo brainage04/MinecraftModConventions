@@ -389,7 +389,7 @@ def move_failures(events: list[dict]) -> list[str]:
             failures.append(f"R24 FAIL stage {scene.name}: the player walks {walked:.1f} blocks. Place the player so that the scene "
                             "works from one spot, or say why it can't with ClientGameTestStages.allowWalk(context, \"<reason>\")")
         if turned and TURN not in scene.allowed:
-            failures.append(f"R24 FAIL stage {scene.name}: the camera turns {turned:.0f} degrees. Aim so that one view shows the "
+            failures.append(f"R24 FAIL stage {scene.name}: the camera turns {turned:.1f} degrees. Aim so that one view shows the "
                             "whole scene, or say why it can't with ClientGameTestStages.allowTurn(context, \"<reason>\")")
     return failures
 

@@ -366,7 +366,7 @@ class MoveTest(unittest.TestCase):
 
     def test_a_turn_needs_a_reason(self):
         turn = [{"yaw": 179.0}, {"yaw": -179.0}, {"yaw": -179.0, "pitch": 3.0}]
-        self.assertIn("turns 5 degrees", film_checks.move_failures(self.stage("tree", *turn))[0])
+        self.assertIn("turns 5.0 degrees", film_checks.move_failures(self.stage("tree", *turn))[0])
         self.assertEqual(film_checks.move_failures(self.stage("tree", *turn, allowed=["R24 turn"])), [])
 
     def test_what_the_player_does_not_do_is_no_move(self):
