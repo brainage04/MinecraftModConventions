@@ -346,7 +346,7 @@ class ClientGameTestRecordingHudTest {
     void nothingAtTheTopOverlapsWithTheLongestTexts() {
         for (int guiWidth : new int[] {640, 427, 854, 960, 1920}) {
             int widest = FilmClock.mostPanelWidth(guiWidth);
-            int[] debug = {5, 5, widest, ClientGameTestRecordingHud.panelHeight(longestLines(widest - 8).size())};
+            int[] debug = {5, 5, widest, ClientGameTestRecordingHud.panelHeight(longestLines(widest - 7).size())};
             int[] caption = {guiWidth - 5 - widest, 5, widest, ClientGameTestRecordingHud.panelHeight(12)};
             for (int tableWidth : new int[] {60, widest, widest + 60}) {
                 int[] table = {5, ClientGameTestRecordingHud.tableTop(guiWidth, tableWidth, debug), tableWidth, 60};
@@ -365,7 +365,7 @@ class ClientGameTestRecordingHudTest {
         int chatLines = 20;
         int[] chat = {0, SHOWCASE_GUI_HEIGHT - 40 - 9 * chatLines, InputOverlay.chatColumnWidth(1.0, 1.0), 9 * chatLines};
         int widest = FilmClock.mostPanelWidth(SHOWCASE_GUI_WIDTH);
-        int[] debug = {5, 5, widest, ClientGameTestRecordingHud.panelHeight(longestLines(widest - 8).size())};
+        int[] debug = {5, 5, widest, ClientGameTestRecordingHud.panelHeight(longestLines(widest - 7).size())};
         int[][] keys = showcaseKeys();
         assertNull(ClientGameTestRecordingHud.firstOverlap(new String[] {"chat", "debug", "keyboard", "mouse"},
                 chat, debug, keys[0], keys[1]));

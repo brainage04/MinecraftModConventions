@@ -13,6 +13,7 @@ import io.github.brainage04.minecraftmodconventions.RecordingView;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -63,6 +64,12 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int ROW_IN_TABLE = 15;
     private static final int CLICK_RATE = 5;
     private static final int CLICK_COUNT = 15;
+    private static final int PANEL_SPACE = 4;
+    /** Between white and black walls, a pixel outside a panel changes by more than this, and one of its backdrop by less. */
+    private static final int BACKDROP_CHANGE = 90;
+    private static final int LETTER_CHANGE = 3;
+    /** A letter's shadow is a quarter as bright as the letter. */
+    private static final int LETTER_BRIGHTNESS = 160;
     private static final int SECTION_LAST = SectionPos.SECTION_MAX_INDEX;
 
     private static FogData fog(ClientGameTestContext context) {
@@ -248,6 +255,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
             });
             ClientGameTestStages.hold(() -> checkKeyboardOnAnyBackground(context, server));
             ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
+            ClientGameTestRecorder.showStep(context, "even-space", "Each side has the same space", "No line has a tail");
+            ClientGameTestStages.hold(() -> checkSpaceInPanels(context, server));
             checkHiddenChange(context, server);
             checkSubtitlesThatReachAPanel(context);
         }
@@ -343,6 +352,55 @@ public final class RecordingViewTest implements FabricClientGameTest {
         server.runCommand("effect clear @a");
         buildRoom(server, "air");
         context.waitTicks(SETTLE_TICKS);
+    }
+
+    /** Measures the space between the letters and the edges of the panels in the pixels of two pictures. */
+    private static void checkSpaceInPanels(ClientGameTestContext context, TestDedicatedServerContext server) {
+        server.runCommand("effect give @a minecraft:night_vision 60 0 true");
+        BufferedImage white = keyboardOn(context, server, "white_concrete");
+        BufferedImage black = keyboardOn(context, server, "black_concrete");
+        int middle = white.getWidth() / 2;
+        int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
+        int[] caption = spaceAround(white, black, middle, white.getWidth(), scale);
+        int[] overlay = spaceAround(white, black, 0, middle, scale);
+        System.out.println("VIEW space left, top, right and bottom in the caption=" + Arrays.toString(caption)
+                + " in the overlay=" + Arrays.toString(overlay));
+        for (int side = 0; side < caption.length; side++) {
+            check(caption[side] == PANEL_SPACE, "the caption has the same space on every side");
+        }
+        // The overlay keeps room at its right for longer numbers.
+        check(overlay[0] == PANEL_SPACE && overlay[1] == PANEL_SPACE && overlay[3] == PANEL_SPACE,
+                "the overlay has the same space at the left, the top and the bottom");
+        server.runCommand("effect clear @a");
+        buildRoom(server, "air");
+        context.waitTicks(SETTLE_TICKS);
+    }
+
+    /** GUI pixels from the panel's left, top, right and bottom edge to its letters, in the upper third between two columns. */
+    private static int[] spaceAround(BufferedImage white, BufferedImage black, int from, int to, int scale) {
+        int[] panel = {to, white.getHeight(), 0, 0};
+        int[] letters = panel.clone();
+        for (int y = 0; y < white.getHeight() / 3; y++) {
+            for (int x = from; x < to; x++) {
+                int onWhite = white.getRGB(x, y) >> 8 & 0xFF;
+                int change = Math.abs(onWhite - (black.getRGB(x, y) >> 8 & 0xFF));
+                if (change < BACKDROP_CHANGE) {
+                    grow(panel, x, y);
+                    if (change <= LETTER_CHANGE && onWhite >= LETTER_BRIGHTNESS) {
+                        grow(letters, x, y);
+                    }
+                }
+            }
+        }
+        return new int[] {(letters[0] - panel[0]) / scale, (letters[1] - panel[1]) / scale,
+                (panel[2] - letters[2]) / scale, (panel[3] - letters[3]) / scale};
+    }
+
+    private static void grow(int[] box, int x, int y) {
+        box[0] = Math.min(box[0], x);
+        box[1] = Math.min(box[1], y);
+        box[2] = Math.max(box[2], x);
+        box[3] = Math.max(box[3], y);
     }
 
     private static void buildRoom(TestDedicatedServerContext server, String block) {
