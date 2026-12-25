@@ -8,6 +8,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 A film about flying to new chunks calls `ClientGameTestStages.allowArrivingChunks(context, reason)`, and R13 then fails only a missing chunk.
 
+`ClientGameTestAdvancements.show` rests on each advancement for half a second and two ticks a word, down from five.
+
 **3.12.3 ends a take that hangs.** A film that ended while its server still generated chunks never finished, because the server waited for ever for its last chunks. It now stops as it does outside a recording. `recordClientGameTest` also gives up when the game draws nothing for five minutes, and frees the graphics card. This covers the default capture, which takes the game's own pictures. A screen grab (`GTR_RECORDING_CAPTURE=x11grab`) keeps recording a frozen window.
 
 **It also fails a film whose player moves without need.** Film rule R24 names every scene in which the player walks or turns, and R25 every scene that starts at another place or view than the scene before it. A scene that needs the move says why in its code with `ClientGameTestStages.allowWalk`, `allowTurn` or `allowNewStart`. R18 used to call a scene dead while it waited for a blast or a fire, so films walked to pass it. Whatever `ClientGameTestWaits.waitForServer` waits for now counts as something that happens. `BlastStand` lays the two blocks of obsidian on which a player sets off TNT or a creeper without a step.

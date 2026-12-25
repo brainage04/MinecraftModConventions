@@ -27,8 +27,8 @@ public final class ClientGameTestAdvancements {
     private static final int INSIDE_Y = 18;
     /** From a widget's corner to the middle of its frame (AdvancementWidget.java:295-301 in 26.3). */
     private static final int WIDGET_MIDDLE = 13;
-    /** Adults read 238 words a minute on average (Brysbaert 2019), which is four a second. */
-    private static final int TICKS_PER_WORD = SharedConstants.TICKS_PER_SECOND / 4;
+    /** Less than the average reader's five ticks (Brysbaert 2019), because Thomas finds five too slow for these texts. */
+    private static final int TICKS_PER_WORD = 2;
     /** The eye has to find the box before it reads. */
     private static final int FIND_TICKS = SharedConstants.TICKS_PER_SECOND / 2;
     /** The first movement of a drag only starts it (AdvancementsScreen.java:171-172 in 26.3), so one drag may fall short. */

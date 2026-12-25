@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ClientGameTestAdvancementsTest {
     @Test
     void aLongerTextStaysLonger() {
-        assertEquals(20, ClientGameTestAdvancements.readingTicks("Ice Skates"));
-        assertEquals(65, ClientGameTestAdvancements.readingTicks("On Thin Ice  Skate over a lake\nand come back dry "));
+        assertEquals(14, ClientGameTestAdvancements.readingTicks("Ice Skates"));
+        assertEquals(32, ClientGameTestAdvancements.readingTicks("On Thin Ice  Skate over a lake\nand come back dry "));
     }
 }
