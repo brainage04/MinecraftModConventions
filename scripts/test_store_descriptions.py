@@ -73,7 +73,7 @@ class StoreDescriptionsTest(unittest.TestCase):
         subprocess.run(["git", "init", "--quiet", str(self.origin)], check=True)
         self.commit("Readme")
         self.is_public = True
-        self.releases = [{"tag_name": "v1.0.0"}]
+        self.release_error: str | None = None
         environment = {
             "GIT_CONFIG_COUNT": "1",
             "GIT_CONFIG_KEY_0": f"url.{self.origin.as_uri()}.insteadOf",
@@ -97,8 +97,10 @@ class StoreDescriptionsTest(unittest.TestCase):
         if arguments[0] == "repo":
             wants_public = arguments[arguments.index("--visibility") + 1] == "public" if "--visibility" in arguments else False
             return json.dumps([{"name": "Sample"}] if self.is_public or not wants_public else [])
-        if arguments == ("api", "repos/brainage04/Sample/releases?per_page=1"):
-            return json.dumps(self.releases)
+        if arguments == ("api", "repos/brainage04/Sample/releases/latest"):
+            if self.release_error:
+                raise github_fleet.GitHubError(self.release_error)
+            return json.dumps({"tag_name": "v1.0.0"})
         self.assertEqual(arguments, ("api", "repos/brainage04/Sample/contents/gradle.properties"))
         return json.dumps({"content": base64.b64encode(f"project_slug={SLUG}\n".encode()).decode()})
 
@@ -197,19 +199,22 @@ class StoreDescriptionsTest(unittest.TestCase):
         self.assertEqual(self.run_sync(modrinth, site)[0], problems)
 
     def test_a_mod_without_a_release_is_named_once_a_day_and_is_no_problem(self) -> None:
-        self.releases = []
+        self.release_error = "gh: Not Found (HTTP 404)"
         modrinth, site = FakeModrinth(), FakeAuthorSite(slug="other")
         modrinth.pages = []
         named = "Sample: no page on Modrinth or CurseForge yet, and no release\nChecked 1 mods\n"
         for _ in range(2):
             self.assertEqual(self.run_sync(modrinth, site), ([], named))
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict("os.environ", STATE_DIRECTORY=folder):
+            self.assertEqual(self.run_sync(modrinth, site, "--dry-run"), ([], named))
             self.assertEqual(self.run_sync(modrinth, site), ([], named))
             self.assertEqual(self.run_sync(modrinth, site), ([], "Checked 1 mods\n"))
             with mock.patch.object(store_descriptions, "date", wraps=date) as clock:
                 clock.today.return_value = date.today() + timedelta(days=1)
                 self.assertEqual(self.run_sync(modrinth, site), ([], named))
-        self.assertEqual(modrinth.pages, [])
+        self.release_error = "HTTP 503"
+        problems, text = self.run_sync(modrinth, site)
+        self.assertEqual((problems, text), (["brainage04/Sample's releases can't be read: HTTP 503"], "Checked 1 mods\n"))
 
     def test_a_store_that_refuses_does_not_stop_the_other(self) -> None:
         modrinth, site = FakeModrinth(), FakeAuthorSite()

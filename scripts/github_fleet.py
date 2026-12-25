@@ -38,7 +38,14 @@ def gradle_property(repository: str, key: str) -> str | None:
 
 
 def has_release(owner: str, repo: str) -> bool:
-    return bool(json.loads(github("api", f"repos/{owner}/{repo}/releases?per_page=1")))
+    """Drafts and prereleases don't count: GitHub's latest release is neither."""
+    try:
+        github("api", f"repos/{owner}/{repo}/releases/latest")
+    except GitHubError as error:
+        if "HTTP 404" in str(error):
+            return False
+        raise GitHubError(f"{owner}/{repo}'s releases can't be read: {error}") from error
+    return True
 
 
 def mod_versions(owner: str, skipped: Collection[str], public_only: bool = False) -> dict[str, str]:

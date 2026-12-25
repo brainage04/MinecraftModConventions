@@ -274,11 +274,18 @@ def run(args: argparse.Namespace, modrinth: Modrinth, connect: Callable[[], Curs
             store for store, found in (("Modrinth", on_modrinth), ("CurseForge", on_curseforge))
             if found is not None and mod.repo not in found
         ]
-        if missing and has_release(OWNER, mod.repo):
+        if not missing:
+            continue
+        try:
+            released = has_release(OWNER, mod.repo)
+        except GitHubError as error:
+            sync.problems.append(str(error))
+            continue
+        if released:
             sync.problems += [f"{mod.repo}: no page on {store}" for store in missing]
-        elif missing:
+        else:
             to_come.append(f"{mod.repo}: no page on {' or '.join(missing)} yet, and no release")
-    if to_come and first_run_today():
+    if to_come and (args.dry_run or first_run_today()):
         print("\n".join(to_come))
     print(f"Checked {len(mods)} mods")
     return sync.problems
