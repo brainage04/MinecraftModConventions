@@ -108,6 +108,8 @@ class MessageCollectorTest {
                                         new Component("empty", java.util.List.of(new Component(new Translation("item.minecraft.clock"),
                                                 java.util.List.of(), "Clock")), "Clock").coloured(0xFFFF55)), "[Clock]Clock")),
                                 java.util.List.of(), "[Mod] [Clock]Clock").coloured(0xAAAAAA), false);
+                        player.sendSystemMessage(new Component(new Translation("chat.square_brackets", Component.of("Open")),
+                                java.util.List.of(), "[Open]").coloured(0xFFFF55), false);
                         player.sendSystemMessage(Component.of(" "), false);
                         player.sendSystemMessage(new Component(new Translation("chat.type.announcement",
                                 Component.of("Mod"), Component.of("minecraft:stone")),
@@ -168,6 +170,7 @@ class MessageCollectorTest {
                 "chat\t1\t[Mod] Gap is 100% of 1\t......................",
                 "chat\t1\tminecraft:stone\t...............",
                 "chat\t1\t[Mod] [Clock]Clock\t7eee77************",
+                "chat\t1\t[Open]\teeeeee",
                 "chat\t1\t \t.",
                 "chat\t1\t[Mod] minecraft:stone\t.....................",
                 "chat\t1\tTime minecraft:stone\t....................",

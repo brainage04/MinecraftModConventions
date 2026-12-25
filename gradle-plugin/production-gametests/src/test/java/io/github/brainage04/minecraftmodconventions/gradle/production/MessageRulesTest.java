@@ -83,7 +83,16 @@ class MessageRulesTest {
             §7[MapTool] Items:\\n- §f64 §*[Enchanted Book]\\n[Clock]            |
             §7[MapTool] Items:\\n- Clock                                        | COLOURS
             §7[MapTool] Items:\\n- §fClock enabled                              | COLOURS
-            §7[MapTool] Items:\\n§a- Clock\\n§c[Remove]                         | COLOURS
+            §7[MapTool] Items:\\n§a- Clock                                      | COLOURS
+            §7[MapTool] Items:\\n§c[Remove]                                    | COLOURS
+            §7[MapTool] §a/maptool next - opens the next map                    | COLOURS
+            §7[MapTool] Items:\\n- §c[Remove]                                  | COLOURS
+            §7[MapTool] Items:\\n- §fClock §7with grey text                    | COLOURS
+            §7[MapTool] Items:\\n- §fClock §7(minecraft:clock) §b[Remove]      |
+            §7[MapTool] Items:\\n- §fClock: One\\n§7- Gap: §f4                |
+            §7[MapTool] Items:\\n- §fPanel: On                                 | COLOURS
+            §7[MapTool] Items:\\n- §fThe panel is Off.                         | COLOURS
+            §7[MapTool] Items:\\n- §fThe panel is §cOff§f.                     |
             §7[MapTool] Panel: §fON                                             | COLOURS
             §7[MapTool] §fThe panel is OFF                                      | COLOURS
             §7[MapTool] §fPanel Disabled                                        | COLOURS

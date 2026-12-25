@@ -312,11 +312,15 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         return isNameOfTheGame(component) ? GAME_COLOUR : COLOUR_CODES.getOrDefault((Integer) call(colour, "getValue"), OTHER_COLOUR);
     }
 
-    /** A translation of the game, or what ItemStack.java puts around an item's name with the colour of its rarity. */
+    /**
+     * A translation of the game, or an item's name, whose rarity colours a component around it
+     * (ItemStack.java:835 and :1045 in 26.3).
+     */
     private boolean isNameOfTheGame(Object component) {
         Object contents = call(component, "getContents");
         if (isTranslation(contents)) {
-            return key(contents).equals(ITEM_FRAME) || isGameKey(component, key(contents));
+            return isGameKey(component, key(contents)) || key(contents).equals(ITEM_FRAME)
+                    && isNameOfTheGame(((Object[]) call(contents, "getArgs"))[0]);
         }
         return ownText(component).isEmpty() && siblings(component).size() == 1
                 && isTranslation(call(siblings(component).getFirst(), "getContents"))

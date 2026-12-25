@@ -67,6 +67,7 @@ final class MessageRules {
     private static final Pattern STATE = Pattern.compile(".* is (?:now )?(?<value>(?i:on|off)|[0-9.]+)\\.?");
     private static final Pattern OLD_STATE = Pattern.compile(".*\\b(?:enabled|disabled)\\.?", Pattern.CASE_INSENSITIVE);
     private static final Pattern ENTRY = Pattern.compile("(?<dash>-) (?<text>.*?)(?<links>(?: \\[[^]]+])*)");
+    private static final Pattern TRAILING_ID = Pattern.compile(" \\([^()]*\\)$");
     private static final Pattern LINKS = Pattern.compile("\\[[^]]+](?: \\[[^]]+])*");
     private static final Pattern HELP = Pattern.compile("(?<command>/.*?)(?<text> - .*)");
 
@@ -243,9 +244,8 @@ final class MessageRules {
         boolean setting = settingNames.stream().anyMatch(name -> text.startsWith(name + ": "));
         Matcher entry = ENTRY.matcher(text);
         if (entry.matches()) {
-            return !OLD_STATE.matcher(text).matches() && line.is(entry, "dash", GREY)
-                    && !line.is(entry.start("text"), entry.start("text") + 1, GREY)
-                    && line.is(entry, "links", LINK);
+            return line.is(entry, "dash", GREY) && line.is(entry, "links", LINK)
+                    && hasEntryColours(line.slice(entry, "text"));
         }
         if (LINKS.matcher(text).matches()) {
             return line.is(0, text.length(), LINK);
@@ -280,6 +280,26 @@ final class MessageRules {
         return !state.matches() || hasValueColour(line, state);
     }
 
+    /** What an entry lists, which can also be a row. AnswerRows writes it in white, and an id after it in grey. */
+    private static boolean hasEntryColours(Line line) {
+        String text = line.text();
+        if (OLD_STATE.matcher(text).matches() || LINKS.matcher(text).matches() && !line.is(0, text.length(), LINK)) {
+            return false;
+        }
+        Matcher cell = CELL.matcher(text);
+        if (cell.matches() && line.is(cell, "name", GREY)) {
+            return hasCellColours(line);
+        }
+        Matcher state = STATE.matcher(text);
+        Matcher value = state.matches() ? state : cell;
+        if (value.matches() && STATE_WORDS.contains(value.group("value").toLowerCase(Locale.ROOT))
+                && !hasValueColour(line, value)) {
+            return false;
+        }
+        int end = TRAILING_ID.matcher(text).replaceFirst("").length();
+        return IntStream.range(0, end).noneMatch(index -> text.charAt(index) != ' ' && line.is(index, index + 1, GREY));
+    }
+
     private static boolean hasCellColours(Line line) {
         Matcher cell = CELL.matcher(line.text());
         return cell.matches() && line.is(cell, "name", GREY) && hasValueColour(line, cell)
@@ -309,6 +329,10 @@ final class MessageRules {
                 to--;
             }
             return new Line(text.substring(from, to), colours.substring(from, to));
+        }
+
+        private Line slice(Matcher match, String group) {
+            return new Line(match.group(group), colours.substring(match.start(group), match.end(group)));
         }
 
         private boolean is(Matcher match, String group, String codes) {
