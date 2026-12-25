@@ -72,7 +72,7 @@ public final class ClientGameTestCommands {
         // The key opens the chat with the slash already typed.
         context.getInput().pressKey(options -> options.keyCommand);
         context.waitForScreen(ChatScreen.class);
-        context.getInput().typeChars(line);
+        ClientGameTestTyping.type(context, line);
         context.waitTicks(visibleTicks);
         context.getInput().pressKey(InputConstants.KEY_RETURN);
     }

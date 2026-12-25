@@ -3,6 +3,7 @@ package io.github.brainage04.fixture;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.brainage04.fixture.mixin.AutosaveTimerAccessor;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestAdvancements;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestCommands;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestMouse;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
@@ -23,6 +24,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.renderer.fog.FogData;
@@ -45,6 +47,9 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int SPAWN_Y = 75;
     private static final int STRADDLE_LOW_Y = 66;
     private static final int STRADDLE_HIGH_Y = 70;
+    private static final int TYPED_TICKS = 10;
+    /** The subtitle of an earlier check is gone after this time (SubtitleOverlay.java:23 in 26.3). */
+    private static final int SUBTITLE_TICKS = 4 * SharedConstants.TICKS_PER_SECOND;
     private static final int CURSOR_TICKS = 5;
     private static final int AUTOSAVE_TICKS = 10;
     private static final AtomicInteger SAVES = new AtomicInteger();
@@ -261,6 +266,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
             ClientGameTestRecorder.showStep(context, "even-space", "Each side has the same space", "No line has a tail");
             ClientGameTestStages.hold(() -> checkSpaceInPanels(context, server));
+            checkTypedText(context);
             checkHiddenChange(context, server);
             checkSubtitlesThatReachAPanel(context);
         }
@@ -302,6 +308,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     /** The white background tells the keyboard's two greys from the world. The same pixels must keep them on the others. */
     private static void checkKeyboardOnAnyBackground(ClientGameTestContext context, TestDedicatedServerContext server) {
+        context.waitTicks(SUBTITLE_TICKS);
         server.runCommand("effect give @a minecraft:night_vision 60 0 true");
         BufferedImage white = keyboardOn(context, server, "white_concrete");
         BufferedImage black = keyboardOn(context, server, "black_concrete");
@@ -552,6 +559,26 @@ public final class RecordingViewTest implements FabricClientGameTest {
         System.out.println("VIEW advancements of no mod: " + nothing);
         check(nothing.contains("none of no_such_mod"), "a mod without advancements fails the scene");
         context.runOnClient(client -> client.gui.setScreen(null));
+    }
+
+    private static void checkTypedText(ClientGameTestContext context) {
+        ClientGameTestRecorder.showStep(context, "typed-text", "Typed text", "One character after another");
+        ClientGameTestCommands.typeCommand(context, "gamerule keep_inventory", TYPED_TICKS);
+        ClientGameTestRecorder.showStep(context, "instant-text", "Instant text", "The whole command at once");
+        context.getInput().pressKey(options -> options.keyCommand);
+        context.waitForScreen(ChatScreen.class);
+        // film-setting: this scene has to fail
+        context.getInput().typeChars("gamerule keep_inventory");
+        context.waitTicks(TYPED_TICKS);
+        context.getInput().pressKey(InputConstants.KEY_RETURN);
+        String failure = "";
+        try {
+            ClientGameTestRecorder.showStep(context, "after-instant-text", "The next scene", "");
+        } catch (AssertionError expected) {
+            failure = expected.getMessage();
+        }
+        System.out.println("VIEW instant text: " + failure);
+        check(failure.contains("R26 FAIL"), "R26 names text that appears at once");
     }
 
     /** The last movement of a glide belongs to the menu, also when a click closes the menu before the next frame. */

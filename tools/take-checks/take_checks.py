@@ -34,7 +34,7 @@ EVENT_STREAMS = {
     "goal_reached", "failure", "inventory", "screen_step", "setting_change",
     "action_intent", "action", "damage", "retry", "landing", "death", "stall",
     "wrong_result", "movement_cause", "work_plan", "planned_path", "frame", "audio",
-    "rule_check", "hold", "span", "caption", "setting_opt_out", "craft", "view", "cursor", "server",
+    "rule_check", "hold", "span", "caption", "setting_opt_out", "craft", "view", "cursor", "server", "typed",
 }
 REQUIRED_TICK_COLUMNS = {
     "tick", "pos_x", "pos_y", "pos_z", "vel_x", "vel_y", "vel_z", "yaw",

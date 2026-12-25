@@ -326,6 +326,12 @@ class SceneEvidenceTest(unittest.TestCase):
         self.assertIn("only 100 ms without input at the start",
                       film_checks.pacing_failures(skating, [clip(0, 180, 0)], FPS)[0])
 
+    def test_a_typed_character_is_an_input(self):
+        events = [{"event": "typed", "time_millis": tick * 50, "text": "a"} for tick in range(20, 61)]
+        self.assertEqual(film_checks.pacing_failures(events, [clip(0, 240, 0)], FPS), [])
+        self.assertIn("only 500 ms without input at the end",
+                      film_checks.pacing_failures(events, [clip(0, 210, 0)], FPS)[0])
+
     def test_reading_is_not_an_action(self):
         events = [{"event": "chat", "time_millis": 1000}, {"event": "hold_end", "time_millis": 2000}]
         self.assertIn("at the end", film_checks.pacing_failures(events, [clip(0, 180, 0)], FPS)[0])

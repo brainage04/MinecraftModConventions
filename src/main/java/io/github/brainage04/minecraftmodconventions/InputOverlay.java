@@ -173,8 +173,12 @@ public final class InputOverlay {
         return null;
     }
 
-    /** Text that a script types letter by letter lights its keys. Text entered at once lights none. */
+    /** Each character lights its keys. */
     public static void onTyped(int character) {
+        RecordingEvents.typed(character);
+        TextEntry.typed();
+        ClosingTurn.input();
+        HiddenChanges.visibleInput();
         STATE.typed(FilmKeyboard.keysFor(character), clickTime());
     }
 
