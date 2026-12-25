@@ -111,6 +111,16 @@ public final class ClientGameTestStages {
         context.runOnClient(_ -> RuntimeChecks.allowClosingTurn(shown.strip(), reason.strip()));
     }
 
+    /** Lets text of the open stage appear at once, such as a command that a click puts into the chat (R26). */
+    public static void allowInstantText(
+            final ClientGameTestContext context, final String text, final String reason) {
+        Objects.requireNonNull(context, "context");
+        if (text.isBlank() || reason.isBlank()) {
+            throw new IllegalArgumentException("Name the text and why it isn't typed");
+        }
+        context.runOnClient(_ -> RuntimeChecks.allowInstantText(text.strip(), reason.strip()));
+    }
+
     /** Says why the player walks in the open stage. R24 fails a scene that would work from one spot. */
     public static void allowWalk(final ClientGameTestContext context, final String reason) {
         allowMove(context, FilmMove.WALK, reason);

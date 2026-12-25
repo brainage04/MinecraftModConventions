@@ -40,6 +40,17 @@ class FilmSettingScannerTest {
     }
 
     @Test
+    void flagsTextThatAppearsAtOnce() {
+        assertEquals(List.of("1:typeChars", "2:setValue", "3:setValue"), hits("""
+                context.getInput().typeChars("smarttrades filter");
+                searchBox.setValue("stone");
+                screen.input.setValue(command);
+                level.setBlockAndUpdate(pos, state.setValue(ChestBlock.FACING, Direction.NORTH));
+                ClientGameTestTyping.type(context, "stone");
+                """));
+    }
+
+    @Test
     void flagsTimeAndWeatherWritesWhateverTheirForm() {
         assertEquals(List.of("1:timeOfDay", "2:timeOfDay", "3:weather", "4:weather", "5:timeOfDay", "6:timeOfDay",
                 "7:weather", "8:timeOfDay"), hits("""

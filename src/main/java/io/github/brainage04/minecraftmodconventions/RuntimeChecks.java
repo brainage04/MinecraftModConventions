@@ -336,6 +336,17 @@ public final class RuntimeChecks {
         RecordingEvents.settingOptOut(checks.stage(), "R22 " + shown, reason);
     }
 
+    static void allowInstantText(String text, String reason) {
+        if (!active) {
+            return;
+        }
+        if (!checks.isOpen()) {
+            throw new IllegalStateException("No stage is open to allow \"" + text + "\" at once in");
+        }
+        TextEntry.allow();
+        RecordingEvents.settingOptOut(checks.stage(), "R26 " + text, reason);
+    }
+
     /** The film's checks read the move and its reason from the event log. */
     static void allowMove(FilmMove move, String reason) {
         if (!active) {
@@ -431,6 +442,7 @@ public final class RuntimeChecks {
         HiddenChanges.beginStage();
         ItemWatch.beginStage();
         ClosingTurn.beginStage();
+        TextEntry.beginStage();
     }
 
     public static void containerClicked(AbstractContainerMenu menu, int slotIndex, int button, ContainerInput input) {

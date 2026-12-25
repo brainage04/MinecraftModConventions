@@ -16,6 +16,10 @@ option = fov|fovEffectScale|bobView|damageTiltStrength|screenEffectScale|darknes
 timeHelper = setTimeOfDay|setWorldTime|setDayTime|moveToTimeMarker|prepareDayClear|setTotalTicks
 command = time +(?:of +[\w:./-]+ +)?(?:set|add|pause|resume|rate(?= ))|weather (?:clear|rain|thunder)|gamerule (?:minecraft:)?(?:advance_time|advance_weather|do_daylight_cycle|do_weather_cycle) (?:true|false)
 
+# Text that appears at once (R26). BlockState.setValue has two arguments and stays out.
+hit = \.(?<setting>typeChars)\s*\(
+hit = \.(?<setting>setValue)\(\s*(?:"(?:[^"\\]|\\.)*"|[\w.]+)\s*\)
+
 hit = \.(?<setting>{option})\(\)\s*\.set\(
 hit = \.(?<setting>setCameraType)\(
 hit = \.(?<setting>smartCull)\s*=(?!=)

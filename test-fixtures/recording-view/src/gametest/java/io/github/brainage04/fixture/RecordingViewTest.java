@@ -1,5 +1,6 @@
 package io.github.brainage04.fixture;
 
+import io.github.brainage04.minecraftmodconventions.ClientGameTestCommands;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.brainage04.fixture.mixin.AutosaveTimerAccessor;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestAdvancements;
@@ -45,6 +46,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int SPAWN_Y = 75;
     private static final int STRADDLE_LOW_Y = 66;
     private static final int STRADDLE_HIGH_Y = 70;
+    private static final int TYPED_TICKS = 10;
     private static final int CURSOR_TICKS = 5;
     private static final int AUTOSAVE_TICKS = 10;
     private static final AtomicInteger SAVES = new AtomicInteger();
@@ -249,6 +251,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
         checkCursorWithoutKeyCaps(context, recording);
         checkClosedMenuLeavesTheViewAlone(context);
+        checkTypedText(context);
         checkAdvancementScene(context, server);
         if (recording) {
             // The hold in showStep would end this one.
@@ -555,6 +558,29 @@ public final class RecordingViewTest implements FabricClientGameTest {
     }
 
     /** The last movement of a glide belongs to the menu, also when a click closes the menu before the next frame. */
+    private static void checkTypedText(ClientGameTestContext context) {
+        ClientGameTestStages.markStage("typed-text");
+        ClientGameTestRecorder.showStep(context, "typed-text", "Typed text", "One character after another");
+        ClientGameTestCommands.typeCommand(context, "gamerule keep_inventory", TYPED_TICKS);
+        ClientGameTestStages.endStage(context, "typed-text");
+        ClientGameTestStages.markStage("instant-text");
+        ClientGameTestRecorder.showStep(context, "instant-text", "Instant text", "The whole command at once");
+        context.getInput().pressKey(options -> options.keyCommand);
+        context.waitForScreen(ChatScreen.class);
+        // film-setting: this scene has to fail
+        context.getInput().typeChars("gamerule keep_inventory");
+        context.waitTicks(TYPED_TICKS);
+        context.getInput().pressKey(InputConstants.KEY_RETURN);
+        try {
+            ClientGameTestStages.endStage(context, "instant-text");
+        } catch (AssertionError expected) {
+            System.out.println("VIEW instant text: " + expected.getMessage());
+            check(expected.getMessage().contains("R26 FAIL"), "R26 names text that appears at once");
+            return;
+        }
+        throw new AssertionError("a command typed at once passes R26");
+    }
+
     private static void checkClosedMenuLeavesTheViewAlone(ClientGameTestContext context) {
         Vec2 before = context.computeOnClient(client -> client.player.getRotationVector());
         context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
