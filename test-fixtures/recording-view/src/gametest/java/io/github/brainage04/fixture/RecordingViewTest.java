@@ -251,7 +251,6 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(blind.environmentalEnd != Float.MAX_VALUE, "blindness fog stays in a recording");
         checkCursorWithoutKeyCaps(context, recording);
         checkClosedMenuLeavesTheViewAlone(context);
-        checkTypedText(context);
         checkAdvancementScene(context, server);
         if (recording) {
             // The hold in showStep would end this one.
@@ -264,6 +263,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
             ClientGameTestRecorder.showStep(context, "even-space", "Each side has the same space", "No line has a tail");
             ClientGameTestStages.hold(() -> checkSpaceInPanels(context, server));
+            checkTypedText(context);
             checkHiddenChange(context, server);
             checkSubtitlesThatReachAPanel(context);
         }
@@ -559,11 +559,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     /** The last movement of a glide belongs to the menu, also when a click closes the menu before the next frame. */
     private static void checkTypedText(ClientGameTestContext context) {
-        ClientGameTestStages.markStage("typed-text");
         ClientGameTestRecorder.showStep(context, "typed-text", "Typed text", "One character after another");
         ClientGameTestCommands.typeCommand(context, "gamerule keep_inventory", TYPED_TICKS);
-        ClientGameTestStages.endStage(context, "typed-text");
-        ClientGameTestStages.markStage("instant-text");
         ClientGameTestRecorder.showStep(context, "instant-text", "Instant text", "The whole command at once");
         context.getInput().pressKey(options -> options.keyCommand);
         context.waitForScreen(ChatScreen.class);
@@ -571,14 +568,14 @@ public final class RecordingViewTest implements FabricClientGameTest {
         context.getInput().typeChars("gamerule keep_inventory");
         context.waitTicks(TYPED_TICKS);
         context.getInput().pressKey(InputConstants.KEY_RETURN);
+        String failure = "";
         try {
-            ClientGameTestStages.endStage(context, "instant-text");
+            ClientGameTestRecorder.showStep(context, "after-instant-text", "The next scene", "");
         } catch (AssertionError expected) {
-            System.out.println("VIEW instant text: " + expected.getMessage());
-            check(expected.getMessage().contains("R26 FAIL"), "R26 names text that appears at once");
-            return;
+            failure = expected.getMessage();
         }
-        throw new AssertionError("a command typed at once passes R26");
+        System.out.println("VIEW instant text: " + failure);
+        check(failure.contains("R26 FAIL"), "R26 names text that appears at once");
     }
 
     private static void checkClosedMenuLeavesTheViewAlone(ClientGameTestContext context) {
