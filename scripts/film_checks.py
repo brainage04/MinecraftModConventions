@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import flipbook
-from film_clock import CLOCK_COLOUR, CLOCK_MARGIN, clock_picture, clock_scale, clock_text, video_height_and_rate
+from film_clock import CLOCK_COLOUR, CLOCK_TOP, clock_picture, clock_scale, clock_text, video_height_and_rate
 
 # RecordClientGameTestTask.VIDEO_ENCODER.
 CARD_ENCODER = "h264_nvenc"
@@ -183,11 +183,11 @@ def read_pictures(video: Path) -> Pictures:
     """Reads the whole film once. The card decodes it, the processor measures the two small parts the checks look at."""
     scale = clock_scale(video_height_and_rate(video)[0])
     width, height, _ = clock_picture(clock_text(Fraction(0)), 1)
-    margin = CLOCK_MARGIN * scale
+    top = CLOCK_TOP * scale
     chains = [
         f"[0:v]{flipbook.CARD.fetch},split=2[top][middle]",
         # Crops before the conversion to grey, so an odd margin rounds as it did when the clock was laid over the film.
-        f"[top]crop={width * scale}:{height * scale}:(iw-ow)/2:{margin},format=gray,scale={width}:{height}:flags=area[clock]",
+        f"[top]crop={width * scale}:{height * scale}:(iw-ow)/2:{top},format=gray,scale={width}:{height}:flags=area[clock]",
         f"[middle]{WORLD_SAMPLE},signalstats,{flipbook.statistic('YDIF', flipbook.CHANGE_NUMBERS)},"
         f"split={len(WORLD_ALONE)}{''.join(f'[{part}]' for part in WORLD_ALONE)}",
         *(f"[{part}]{area},signalstats,{flipbook.statistic('YMIN', f'{part}-darkest.txt')},"

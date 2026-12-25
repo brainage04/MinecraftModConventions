@@ -226,12 +226,12 @@ class StopwatchTest(unittest.TestCase):
         status, printed = fixture.trim()
         self.assertEqual(0, status, printed)
         self.assertEqual(film_clock.video_height_and_rate(fixture.video), film_clock.video_height_and_rate(fixture.cut))
-        margin = film_clock.CLOCK_MARGIN
+        top = film_clock.CLOCK_TOP
         for frame in (0, fixture.held_frames()[0] + 5):
             width, height, picture = film_clock.clock_picture(film_clock.clock_text(Fraction(frame, 30)), 1)
             shown = subprocess.run(
                 ["ffmpeg", "-v", "error", "-i", str(fixture.cut), "-vf",
-                 f"select=eq(n\\,{frame}),crop={width}:{height}:(iw-ow)/2:{margin}", "-frames:v", "1",
+                 f"select=eq(n\\,{frame}),crop={width}:{height}:(iw-ow)/2:{top}", "-frames:v", "1",
                  "-f", "rawvideo", "-pix_fmt", "gray", "-"], check=True, capture_output=True).stdout
             for pixel in range(width * height):
                 if picture[pixel * 4:pixel * 4 + 4] == film_clock.CLOCK_COLOUR:

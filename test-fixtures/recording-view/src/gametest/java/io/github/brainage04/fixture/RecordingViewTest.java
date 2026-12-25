@@ -15,6 +15,7 @@ import io.github.brainage04.minecraftmodconventions.RecordingView;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
@@ -26,6 +27,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerCon
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.events.AbstractContainerEventHandler;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -276,6 +278,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestStages.hold(() -> checkSpaceInPanels(context, server));
             checkTypedText(context);
             checkKeyboardMakesRoom(context);
+            checkPanelsInAnEditor(context);
             checkHiddenChange(context, server);
             checkSubtitlesThatReachAPanel(context);
         }
@@ -653,6 +656,58 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static boolean hasKeyboardInCorner(ClientGameTestContext context) {
         BufferedImage picture = picture(context, "keyboard-corner");
         return (picture.getRGB(picture.getWidth() - KEYBOARD_EDGE, picture.getHeight() - KEYBOARD_EDGE) & 0xFFFFFF) == KEYBOARD_BODY;
+    }
+
+    /** The panels are in the middle from the first frame of an editor, before any glide. */
+    private static void checkPanelsInAnEditor(ClientGameTestContext context) {
+        ClientGameTestRecorder.showStep(context, "editor", "An editor", "The panels stand between its names and its buttons");
+        int right = headerRows(context, "editor-closed")[1];
+        context.runOnClient(client -> client.gui.setScreen(new EditorScreen()));
+        context.waitTicks(1);
+        check(!hasKeyboardInCorner(context), "the keyboard is in the middle when an editor opens");
+        int middle = headerRows(context, "editor-open")[1];
+        context.runOnClient(client -> client.gui.setScreen(null));
+        context.waitTicks(1);
+        check(hasKeyboardInCorner(context), "the keyboard is back in its corner when the editor closes");
+        System.out.println("VIEW caption header pixels in the right half=" + right + " in an editor=" + middle);
+        check(right > 0 && middle > 0 && middle < right, "the caption goes to the middle too");
+    }
+
+    /** As a config editor has it: one list over the whole width, with a button at the right of each row. */
+    private static final class EditorScreen extends Screen {
+        EditorScreen() {
+            super(Component.literal("An editor"));
+        }
+
+        @Override
+        protected void init() {
+            this.addWidget(new EditorList(this.width, this.height));
+        }
+    }
+
+    private static final class EditorList extends AbstractContainerEventHandler {
+        private final int width;
+        private final int height;
+        private final List<Button> buttons = new ArrayList<>();
+
+        EditorList(int width, int height) {
+            this.width = width;
+            this.height = height;
+            for (int y = CORNER_BUTTON_SIZE; y < height; y += CORNER_BUTTON_SIZE) {
+                this.buttons.add(Button.builder(Component.literal("Yes"), _ -> {
+                }).bounds(width - 3 * CORNER_BUTTON_SIZE, y, 2 * CORNER_BUTTON_SIZE, CORNER_BUTTON_SIZE).build());
+            }
+        }
+
+        @Override
+        public List<Button> children() {
+            return this.buttons;
+        }
+
+        @Override
+        public boolean isMouseOver(double x, double y) {
+            return x >= 0.0 && x < this.width && y >= 0.0 && y < this.height;
+        }
     }
 
     private static final class CornerButtonScreen extends Screen {

@@ -7,13 +7,15 @@ import subprocess
 from fractions import Fraction
 from pathlib import Path
 
-# The stopwatch at the top centre, in the recording HUD's look: its margin, padding and pixel size (GUI scale 3 at 1080p).
+# The stopwatch below the top centre, in the recording HUD's look: its padding and pixel size (GUI scale 3 at 1080p).
 CLOCK_ROWS = 360
-CLOCK_MARGIN = 5
 CLOCK_PADDING = 4
 # The recording HUD reads the same file (FilmClock.java) and keeps its panels beside this box.
 _BOX = json.loads(Path(__file__).with_name("film_clock.json").read_text())
 CLOCK_WIDTH, CLOCK_HEIGHT = _BOX["width"], _BOX["height"]
+# Below the title of a menu, whose header is 33 high (HeaderAndFooterLayout.java:11 in 26.3), and below two boss bars, whose names
+# start at 3 and 22 and whose bars end at 17 and 36 (BossHealthOverlay.java:63-72).
+CLOCK_TOP = _BOX["top"]
 CLOCK_BACKDROP = bytes((0, 0, 0, 144))
 CLOCK_COLOUR = bytes((255, 255, 255, 255))
 CLOCK_SHADOW = bytes((62, 62, 62, 255))

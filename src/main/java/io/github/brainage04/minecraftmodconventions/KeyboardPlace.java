@@ -2,6 +2,7 @@ package io.github.brainage04.minecraftmodconventions;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.AbstractSelectionList;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
@@ -13,12 +14,13 @@ import org.jspecify.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Where the film's keyboard stands. In an open menu it slides aside before the cursor reaches something under it, and it is
- * back in its corner when that menu closes. R27 fails a click or a stop of the cursor that it covers all the same.
- * Client thread only.
+ * Where the film's keyboard stands. In a config editor that is the middle. In another menu it slides aside before the cursor
+ * reaches something under it, and it is back in its corner when that menu closes. R27 fails a click or a stop of the cursor
+ * that it covers all the same. Client thread only.
  */
 final class KeyboardPlace {
     /** The keyboard is out of the way when the shortest glide ends. */
@@ -45,8 +47,9 @@ final class KeyboardPlace {
     }
 
     private static @Nullable Place aside;
-    /** The open menu that the keyboard makes room for. */
+    /** The open screen that the place is for. */
     private static @Nullable Screen menu;
+    private static boolean editor;
     private static int slideLeft;
     private static int slideTop;
     private static long slideStart;
@@ -57,20 +60,71 @@ final class KeyboardPlace {
     static void reset() {
         aside = null;
         menu = null;
+        editor = false;
     }
 
     private static void backInCorner() {
-        reset();
+        aside = null;
         RecordingEvents.keyboard(Spot.CORNER.id);
+    }
+
+    /** Whether a config editor is open, in which the film's panels stand in the middle from its first frame to its last. */
+    static boolean inEditor(Minecraft client) {
+        update(client, InputOverlay.corner(client));
+        return editor;
     }
 
     /** Where the keyboard stands, or will once it has slid there. */
     static Place standing(Place corner) {
-        // Another menu, or none, changes the whole picture, so the keyboard does not slide back.
-        if (aside != null && Minecraft.getInstance().gui.screen() != menu) {
+        update(Minecraft.getInstance(), corner);
+        return aside == null ? corner : aside;
+    }
+
+    /** Another screen, or none, changes the whole picture, so the keyboard does not slide to its new place. */
+    private static void update(Minecraft client, Place corner) {
+        Screen screen = client.gui.screen();
+        if (screen == menu) {
+            return;
+        }
+        menu = screen;
+        Place middle = InputOverlay.isShown() && screen != null && !(screen instanceof ChatScreen) ? editorPlace(client, screen, corner) : null;
+        editor = middle != null;
+        if (editor) {
+            aside = middle;
+            slideStart = GameCapture.nanos() - SLIDE_NANOS;
+            RecordingEvents.keyboard(middle.spot().id);
+        } else if (aside != null) {
             backInCorner();
         }
-        return aside == null ? corner : aside;
+    }
+
+    /**
+     * The middle, if the screen is a config editor: one list over the whole width with nothing to click in its middle. The rows
+     * of the game's own lists stand in the middle.
+     */
+    private static @Nullable Place editorPlace(Minecraft client, Screen screen, Place corner) {
+        int guiWidth = client.getWindow().getGuiScaledWidth();
+        int scale = client.getWindow().getGuiScale();
+        double row = (double) corner.top() / scale;
+        Optional<GuiEventListener> list = screen.getChildAt(InputOverlay.SCREEN_MARGIN, row);
+        if (!(list.orElse(null) instanceof ContainerEventHandler) || list.get() instanceof AbstractSelectionList<?>
+                || !list.equals(screen.getChildAt(guiWidth - InputOverlay.SCREEN_MARGIN, row))) {
+            return null;
+        }
+        return raised(middle(corner, guiWidth, scale), client.getWindow().getGuiScaledHeight() * scale / 2, scale,
+                inTheWay(client, screen));
+    }
+
+    private static Place middle(Place corner, int guiWidth, int scale) {
+        return new Place(Spot.MIDDLE, (guiWidth * scale - FilmKeyboard.WIDTH) / 2, corner.top());
+    }
+
+    private static List<int[]> inTheWay(Minecraft client, Screen screen) {
+        List<int[]> parts = new ArrayList<>();
+        addWidgets(screen, new int[] {0, 0, client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight()}, parts);
+        addShown(ClientGameTestRecordingHud.shownBesideTheKeyboard(client), parts);
+        addShown(HotbarSides.rects(client), parts);
+        return parts;
     }
 
     /** The edges of the keyboard in this frame. */
@@ -107,11 +161,7 @@ final class KeyboardPlace {
         if (!hides(standing, scale, wanted, row)) {
             return;
         }
-        List<int[]> inTheWay = new ArrayList<>();
-        addWidgets(screen, new int[] {0, 0, guiWidth, guiHeight}, inTheWay);
-        addShown(ClientGameTestRecordingHud.shownBesideTheKeyboard(client), inTheWay);
-        addShown(HotbarSides.rects(client), inTheWay);
-        Place next = choose(corner, guiWidth, guiHeight, scale, wanted, row, inTheWay);
+        Place next = choose(corner, guiWidth, guiHeight, scale, wanted, row, inTheWay(client, screen));
         if (next == null || next.equals(standing)) {
             return;
         }
@@ -120,7 +170,6 @@ final class KeyboardPlace {
         slideTop = shown.top();
         slideStart = GameCapture.nanos();
         aside = next;
-        menu = screen;
         if (next.spot() != Spot.CORNER) {
             RecordingEvents.keyboard(next.spot().id);
         }
@@ -144,12 +193,11 @@ final class KeyboardPlace {
      */
     static @Nullable Place choose(
             Place corner, int guiWidth, int guiHeight, int scale, int[] wanted, int[] row, List<int[]> inTheWay) {
-        int middle = (guiWidth * scale - FilmKeyboard.WIDTH) / 2;
         int other = guiWidth * scale - FilmKeyboard.WIDTH - corner.left();
         List<int[]> all = new ArrayList<>(inTheWay);
         all.add(wanted);
         List<Place> places = new ArrayList<>(List.of(corner));
-        Place raised = raised(new Place(Spot.MIDDLE, middle, corner.top()), guiHeight * scale / 2, scale, all);
+        Place raised = raised(middle(corner, guiWidth, scale), guiHeight * scale / 2, scale, all);
         if (raised != null) {
             places.add(raised);
         }

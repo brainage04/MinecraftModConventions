@@ -37,7 +37,7 @@ from pathlib import Path
 
 import film_checks
 import flipbook
-from film_clock import CLOCK_MARGIN, clock_picture, clock_scale, clock_text, video_height_and_rate
+from film_clock import CLOCK_TOP, clock_picture, clock_scale, clock_text, video_height_and_rate
 
 MILLIS_PER_SECOND = 1000.0
 TRAIL = 0.12
@@ -488,7 +488,7 @@ def cut_film(source_video: Path, clips: list, pts: list, out_path: Path, review:
     filters = [
         f"[0:v]select='{selection(clips)}',settb={1 / rate},setpts=N,{card.fetch},format=yuv420p[kept]",
         f"[1:v]settb={1 / rate},setpts=N[clock]",
-        f"[kept][clock]overlay=(W-w)/2:{CLOCK_MARGIN * scale}:eof_action=repeat[v]",
+        f"[kept][clock]overlay=(W-w)/2:{CLOCK_TOP * scale}:eof_action=repeat[v]",
     ]
     sounds = []
     next_input = 2

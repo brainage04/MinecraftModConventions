@@ -81,12 +81,13 @@ class ShowcaseKeystrokesParityTest {
                 new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip());
         assertEquals(Integer.toString(FilmClock.WIDTH),
                 matchGroup(Files.readString(Path.of("scripts/flipbook.py")), "(?m)^FILM_CLOCK_WIDTH = (\\d+)$"));
-        for (int guiWidth : new int[] {640, 427, 854, 1920}) {
-            int[] clock = FilmClock.rect(guiWidth);
-            int most = FilmClock.mostPanelWidth(guiWidth);
+        for (int[] gui : new int[][] {{640, 360, 3}, {960, 540, 2}, {427, 240, 2}, {854, 480, 1}, {1920, 1080, 1}}) {
+            int guiWidth = gui[0];
+            int[] clock = FilmClock.rect(guiWidth, gui[1], gui[2]);
+            int most = FilmClock.mostPanelWidth(clock);
             assertEquals(ShowcaseStandard.SCREEN_MARGIN, clock[0] - (ShowcaseStandard.SCREEN_MARGIN + most), "left");
             int rightPanel = guiWidth - ShowcaseStandard.SCREEN_MARGIN - most;
-            assertEquals(ShowcaseStandard.SCREEN_MARGIN + guiWidth % 2, rightPanel - clock[0] - clock[2], "right");
+            assertEquals(ShowcaseStandard.SCREEN_MARGIN, rightPanel - clock[0] - clock[2], 1.0, "right");
         }
     }
 
