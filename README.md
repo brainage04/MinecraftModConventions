@@ -4,6 +4,8 @@ Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minec
 
 ## Release notes
 
+**3.13.0 shows every finished command for the same time.** `ClientGameTestCommands.typeCommand(context, command)` leaves it on screen for 8 ticks. Films chose 4 to 18 ticks, so take the third argument out. The chat of a film stands above the armour icons and extra rows of hearts, which cover the end of a long line in the game.
+
 **3.12.4 types text the way a person does.** `ClientGameTestCommands.typeCommand` and the new `ClientGameTestTyping.type` type one character a tick, and film rule R26 fails a film in which text appears at once. `checkFilmSettings` fails on `typeChars` and on a text field's `setValue` in recording code, so replace them with `ClientGameTestTyping.type(context, text)`. A typed command makes its scene longer by one tick a character.
 
 A film about flying to new chunks calls `ClientGameTestStages.allowArrivingChunks(context, reason)`, and R13 then fails only a missing chunk.
@@ -703,7 +705,7 @@ For a tour without a player at work, `ClientGameTestRecorder.setScenicView(conte
 | --- | --- |
 | `ClientGameTestCommands.assertCommandTree(context, commands…)` | Fails unless the connected client's command tree has each of these root commands. |
 | `ClientGameTestCommands.runCommand(context, command)` | Sends a command as the client player. |
-| `ClientGameTestCommands.typeCommand(context, command, visibleTicks)` | Presses the command key, types the command one character a tick, waits `visibleTicks` and submits it. The game's red text for half a command stays hidden. |
+| `ClientGameTestCommands.typeCommand(context, command)` | Presses the command key, types the command one character a tick, leaves it on screen for 8 ticks and submits it. The game's red text for half a command stays hidden. |
 | `ClientGameTestTyping.type(context, text)` | Types into the open screen the same way: chat, a search field, a sign or an anvil name. |
 | `ClientGameTestCommands.clearChat(context)` | Clears the chat panel before a stage. |
 | `ClientGameTestCommands.awaitChat(context[, timeoutTicks], texts…)` | Waits until each text appears in some chat message, then fails naming what the panel holds instead. |

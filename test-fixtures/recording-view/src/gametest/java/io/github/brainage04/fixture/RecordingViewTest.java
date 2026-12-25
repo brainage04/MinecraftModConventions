@@ -48,6 +48,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int STRADDLE_LOW_Y = 66;
     private static final int STRADDLE_HIGH_Y = 70;
     private static final int TYPED_TICKS = 10;
+    private static final int ICON_ROW = 10;
     /** The subtitle of an earlier check is gone after this time (SubtitleOverlay.java:23 in 26.3). */
     private static final int SUBTITLE_TICKS = 4 * SharedConstants.TICKS_PER_SECOND;
     private static final int CURSOR_TICKS = 5;
@@ -266,6 +267,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
             ClientGameTestRecorder.showStep(context, "even-space", "Each side has the same space", "No line has a tail");
             ClientGameTestStages.hold(() -> checkSpaceInPanels(context, server));
+            ClientGameTestStages.hold(() -> checkChatAboveArmour(context, server));
             checkTypedText(context);
             checkHiddenChange(context, server);
             checkSubtitlesThatReachAPanel(context);
@@ -561,9 +563,25 @@ public final class RecordingViewTest implements FabricClientGameTest {
         context.runOnClient(client -> client.gui.setScreen(null));
     }
 
+    private static void checkChatAboveArmour(ClientGameTestContext context, TestDedicatedServerContext server) {
+        server.runCommand("gamemode survival @a");
+        server.runCommand("tellraw @a {text:\"A line to click\",click_event:{action:\"run_command\",command:\"/help\"}}");
+        context.waitTicks(CURSOR_TICKS);
+        double without = ClientGameTestCommands.chatCommandScreenPoint(context, "help")[1];
+        server.runCommand("item replace entity @a armor.chest with diamond_chestplate");
+        context.waitTicks(CURSOR_TICKS);
+        double with = ClientGameTestCommands.chatCommandScreenPoint(context, "help")[1];
+        server.runCommand("item replace entity @a armor.chest with air");
+        server.runCommand("gamemode spectator @a");
+        context.waitTicks(CURSOR_TICKS);
+        int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
+        System.out.println("VIEW chat line without armour=" + without + " and with=" + with + " scale=" + scale);
+        check(without - with == ICON_ROW * scale, "the chat stands above the armour icons");
+    }
+
     private static void checkTypedText(ClientGameTestContext context) {
         ClientGameTestRecorder.showStep(context, "typed-text", "Typed text", "One character after another");
-        ClientGameTestCommands.typeCommand(context, "gamerule keep_inventory", TYPED_TICKS);
+        ClientGameTestCommands.typeCommand(context, "gamerule keep_inventory");
         ClientGameTestRecorder.showStep(context, "instant-text", "Instant text", "The whole command at once");
         context.getInput().pressKey(options -> options.keyCommand);
         context.waitForScreen(ChatScreen.class);

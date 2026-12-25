@@ -400,7 +400,8 @@ public final class ClientGameTestRecordingHud {
         int lines = ClientGameTestCommands.shownChatLines(client);
         double scale = client.options.chatScale().get();
         int height = (int) Math.ceil(lines * FONT_LINE_HEIGHT * (client.options.chatLineSpacing().get() + 1.0) * scale);
-        return lines == 0 ? null : new int[] {0, client.getWindow().getGuiScaledHeight() - CHAT_BOTTOM_MARGIN - height,
+        return lines == 0 ? null : new int[] {0, client.getWindow().getGuiScaledHeight() - CHAT_BOTTOM_MARGIN
+                - ChatAboveIcons.lift(client) - height,
                 InputOverlay.chatColumnWidth(client), height};
     }
 
