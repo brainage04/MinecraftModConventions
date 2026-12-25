@@ -33,6 +33,10 @@ public final class ClientGameTestRecordingHud {
     private static final int LINE_GAP = ShowcaseStandard.LINE_GAP;
     static final int CHAT_INPUT_HEIGHT = 14;
     static final int FONT_LINE_HEIGHT = 9;
+    /** The rows of a line below its letters, which are 7 high. */
+    private static final int EMPTY_ROWS = 2;
+    /** Font.width counts the empty column behind the last letter. */
+    private static final int EMPTY_COLUMNS = 1;
     static final int MIN_COLUMN_GAP = 8;
     // ChatComponent.BOTTOM_MARGIN, private at ChatComponent.java:47 in 26.3.
     private static final int CHAT_BOTTOM_MARGIN = 40;
@@ -340,7 +344,7 @@ public final class ClientGameTestRecordingHud {
         for (int index = 0; index < wrapped.size(); index++) {
             HudLine line = wrapped.get(index);
             List<FixedNumbers.Part> parts = FixedNumbers.placed(line.text(), widestCaption.get(index), font::width);
-            int textX = panelX + panelWidth - PANEL_PADDING - font.width(widestCaption.get(index));
+            int textX = panelX + panelWidth - PANEL_PADDING + EMPTY_COLUMNS - font.width(widestCaption.get(index));
             for (FixedNumbers.Part part : parts) {
                 graphics.text(font, part.text(), textX + part.x(), textY, line.color(), true);
             }
@@ -466,7 +470,7 @@ public final class ClientGameTestRecordingHud {
                 table.header(), columns, table.rows(), table.status(), font::width, columnX, tableWidths);
 
         int lineCount = tableLineCount(table);
-        int panelWidth = innerWidth + PANEL_PADDING * 2;
+        int panelWidth = panelWidth(innerWidth);
         int panelHeight = panelHeight(lineCount);
         int panelX = SCREEN_MARGIN;
         int panelY = tableTop(guiWidth, panelWidth, overlayAbove);
@@ -657,7 +661,7 @@ public final class ClientGameTestRecordingHud {
                 List.of(overlayPlacement, captionBottom, client.gui.screen() instanceof ChatScreen),
                 panelX, panelY, panelWidth, panelHeight);
         for (OverlayLine line : lines) {
-            List<FixedNumbers.Part> parts = FixedNumbers.placed(line, panelWidth - 2 * PANEL_PADDING, font::width);
+            List<FixedNumbers.Part> parts = FixedNumbers.placed(line, textWidth(panelWidth), font::width);
             for (FixedNumbers.Part part : parts) {
                 graphics.text(font, part.text(), panelX + PANEL_PADDING + part.x(), textY, LABEL_COLOR, true);
             }
@@ -719,17 +723,23 @@ public final class ClientGameTestRecordingHud {
         return lines;
     }
 
+    /** The panel around text of this {@code Font.width}, with the same space at both sides of the letters. */
     static int panelWidth(int textWidth) {
-        return textWidth + PANEL_PADDING * 2;
+        return textWidth - EMPTY_COLUMNS + PANEL_PADDING * 2;
     }
 
+    private static int textWidth(int panelWidth) {
+        return panelWidth + EMPTY_COLUMNS - PANEL_PADDING * 2;
+    }
+
+    /** The panel around these lines, with as much space below the letters as above them. */
     static int panelHeight(int lineCount) {
         int lineHeight = FONT_LINE_HEIGHT + LINE_GAP;
-        return lineCount * lineHeight + PANEL_PADDING * 2 - LINE_GAP;
+        return lineCount * lineHeight - LINE_GAP - EMPTY_ROWS + PANEL_PADDING * 2;
     }
 
     static int maxTextWidth(int guiWidth) {
-        return FilmClock.mostPanelWidth(guiWidth) - 2 * PANEL_PADDING;
+        return textWidth(FilmClock.mostPanelWidth(guiWidth));
     }
 
     static List<HudLine> wrapped(List<HudLine> lines, int maxWidth, ToIntFunction<String> textWidth) {
