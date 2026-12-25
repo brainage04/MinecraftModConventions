@@ -97,6 +97,15 @@ jobs:
       - name: checkout repository
         uses: actions/checkout@v5
 
+      - name: first release is one commit
+        if: github.ref_name == 'v1.0.0'
+        run: |
+          # The checkout is shallow, so git log ends here anyway. The commit itself still names its parent.
+          if git cat-file commit HEAD | sed '/^$/q' | grep -q '^parent '; then
+            echo "::error::v1.0.0 is the first release, so its history has to be one commit. Nothing was released. Delete the tag, run scripts/squash_history.py --save DIR ${GITHUB_REPOSITORY#*/} from MinecraftModConventions, and tag again."
+            exit 1
+          fi
+
       - name: read CI settings from gradle.properties
         id: props
         shell: bash
