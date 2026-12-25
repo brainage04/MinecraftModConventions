@@ -113,9 +113,9 @@ public final class ClientGameTestRecordingHud {
     }
 
     static void measuredStep(String id, String title, String subtitle, String detail) {
-        CaptionWording.requireDescribesTheMod(title);
-        CaptionWording.requireDescribesTheMod(subtitle);
-        CaptionWording.requireDescribesTheMod(detail);
+        CaptionWording.requireWording(title);
+        CaptionWording.requireWording(subtitle);
+        CaptionWording.requireWording(detail);
         String text = captionOf(title, subtitle, detail);
         captionTextLines = (clean(title).isBlank() ? 0 : 1) + (clean(subtitle).isBlank() ? 0 : 1)
                 + (clean(detail).isBlank() ? 0 : 1);

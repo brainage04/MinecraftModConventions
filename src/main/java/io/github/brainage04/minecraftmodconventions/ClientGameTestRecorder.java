@@ -86,9 +86,9 @@ public final class ClientGameTestRecorder {
     public static void showStep(
             ClientGameTestContext context, String id, String title, String subtitle, String detail) {
         Objects.requireNonNull(context, "context");
-        CaptionWording.requireDescribesTheMod(title);
-        CaptionWording.requireDescribesTheMod(subtitle);
-        CaptionWording.requireDescribesTheMod(detail);
+        CaptionWording.requireWording(title);
+        CaptionWording.requireWording(subtitle);
+        CaptionWording.requireWording(detail);
         String message = "[CLIENT_GAMETEST_RECORDER] " + clean(id) + " | " + clean(title)
                 + (clean(subtitle).isBlank() ? "" : " | " + clean(subtitle))
                 + (clean(detail).isBlank() ? "" : " | " + clean(detail));

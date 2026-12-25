@@ -26,7 +26,7 @@ class CraftingPlanTest {
         List<CraftingPlan.Move> moves = CraftingPlan.of(cells);
         assertEquals(4, moves.size());
         assertTrue(moves.stream().map(CraftingPlan.Move::path).toList().containsAll(
-                List.of(List.of(1, 5, 9), List.of(3, 5, 7))), "straight over the centre: " + moves);
+                List.of(List.of(1, 5, 9), List.of(3, 5, 7))), "straight over the center: " + moves);
         CraftingPlan.Move edges = moves.stream().filter(move -> move.stack() == 1).findFirst().orElseThrow();
         assertEquals(3 * Math.sqrt(2.0D), edges.length(), 1.0E-9D, "diagonally from edge to edge");
         assertFills(cells, moves);

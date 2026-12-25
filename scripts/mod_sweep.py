@@ -41,6 +41,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
+import us_spelling
 from conventions_check import EXCEPTIONS_FILE, KEEP_IDENTICAL, OWN_EXCEPTIONS, WORKFLOW_DIRECTORY, WORKFLOWS, shared_setting, shared_settings, workflow_call_problems
 from github_fleet import VERSION_KEY, GitHubError, mod_versions
 from mod_fleet import DEFAULT_MANIFEST, load_json, parse_properties
@@ -181,6 +182,7 @@ def prepare(name: str, args: argparse.Namespace, manifest: dict[str, Any], setti
     copy_shared_settings(repo, args.template, own)
     # After the template's workflows, which can pin another version.
     set_versions(repo, args.version, manifest["baseline"])
+    us_spelling.fix(repo)
     if git(repo, "status", "--porcelain"):
         git(repo, "commit", "--quiet", "--all", "--message", f"Build on MinecraftModConventions {args.version}")
     libraries = parse_properties((repo / "gradle.properties").read_text(encoding="utf-8")).get("ci_prepare_siblings", "")

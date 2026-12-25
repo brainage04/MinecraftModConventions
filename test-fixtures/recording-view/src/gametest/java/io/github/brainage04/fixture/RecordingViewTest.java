@@ -575,8 +575,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
         server.runCommand("gamemode spectator @a");
         context.waitTicks(CURSOR_TICKS);
         int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
-        System.out.println("VIEW chat line without armour=" + without + " and with=" + with + " scale=" + scale);
-        check(without - with == ICON_ROW * scale, "the chat stands above the armour icons");
+        System.out.println("VIEW chat line without armor=" + without + " and with=" + with + " scale=" + scale);
+        check(without - with == ICON_ROW * scale, "the chat stands above the armor icons");
     }
 
     private static void checkTypedText(ClientGameTestContext context) {
