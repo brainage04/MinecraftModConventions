@@ -122,6 +122,12 @@ class MessageCollectorTest {
                                 Component.of("!")), "Clock!"), false);
                         player.sendSystemMessage(new Component(new Translation("item.minecraft.clock"),
                                 java.util.List.of(Component.of(" is broken")), "Clock is broken").coloured(0xFFFF55), false);
+                        player.sendSystemMessage(new Component(new Translation("chat.square_brackets",
+                                new Component(new Translation("item.minecraft.clock"), java.util.List.of(), "Clock")),
+                                java.util.List.of(), "[Clock]").coloured(0xFFFFFF), false);
+                        player.sendSystemMessage(new Component(new Translation("chat.square_brackets",
+                                new Component(new Translation("item.mod.wand"), java.util.List.of(), "Wand")),
+                                java.util.List.of(), "[Wand]").coloured(0xFFFF55), false);
                         player.sendSystemMessage(Component.of(" "), false);
                         player.sendSystemMessage(new Component(new Translation("chat.type.announcement",
                                 Component.of("Mod"), Component.of("minecraft:stone")),
@@ -165,7 +171,7 @@ class MessageCollectorTest {
             assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, sources.toArray(String[]::new)));
         }
         Files.writeString(directory.resolve(MessageCollector.CLASSES_FILE), "mod.Mod\n");
-        Files.writeString(directory.resolve(MessageCollector.TRANSLATIONS_FILE), "mod.set=%s is 100%% of %2$s");
+        Files.writeString(directory.resolve(MessageCollector.TRANSLATIONS_FILE), "mod.set=%s is 100%% of %2$s\nitem.mod.wand=Wand");
 
         Process game = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-javaagent:" + agentJar() + "=" + directory, "-cp", directory.toString(), "test.Test")
@@ -186,6 +192,8 @@ class MessageCollectorTest {
                 "chat\t1\t[Shut]\teeeeee",
                 "chat\t1\tClock!\t77777.",
                 "chat\t1\tClock is broken\t*****eeeeeeeeee",
+                "chat\t1\t[Clock]\t*******",
+                "chat\t1\t[Wand]\t******",
                 "chat\t1\t \t.",
                 "chat\t1\t[Mod] minecraft:stone\t.....................",
                 "chat\t1\tTime minecraft:stone\t....................",

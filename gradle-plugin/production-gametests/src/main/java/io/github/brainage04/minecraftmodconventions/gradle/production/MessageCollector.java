@@ -72,6 +72,7 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
             Map.entry(0x555555, '8'), Map.entry(0x5555FF, '9'), Map.entry(0x55FF55, 'a'), Map.entry(0x55FFFF, 'b'),
             Map.entry(0xFF5555, 'c'), Map.entry(0xFF55FF, 'd'), Map.entry(0xFFFF55, 'e'), Map.entry(0xFFFFFF, 'f'));
     private static final String ITEM_FRAME = "chat.square_brackets";
+    private static final Pattern NAMED_THING = Pattern.compile("(?:item|block|entity|enchantment)\\..+");
     private static final String GAME_LANGUAGE = "/assets/minecraft/lang/en_us.json";
 
     private static final ClassDesc COMPONENT = ClassDesc.of("net.minecraft.network.chat.Component");
@@ -295,7 +296,9 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     private void read(Object component, char inherited, Text text) {
         Object contents = call(component, "getContents");
         char real = colour(component, inherited);
-        char colour = colours(component) && real != GREY && real != WHITE && isNameOfTheGame(component) ? GAME_COLOUR : real;
+        boolean framed = isTranslation(contents) && key(contents).equals(ITEM_FRAME);
+        char colour = colours(component) && real != GREY && (real != WHITE || framed) && isNameOfTheGame(component)
+                ? GAME_COLOUR : real;
         String template = isTranslation(contents) ? template(component, key(contents)) : null;
         if (template == null) {
             text.add(ownText(component), colour);
@@ -327,13 +330,15 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     }
 
     /**
-     * A translation of the game, or an item's name, whose rarity colours a component around it
+     * A translation of the game, the name of a mod's item, or an item's name, whose rarity colours a component around it
      * (ItemStack.java:835 and :1045 in 26.3).
      */
     private boolean isNameOfTheGame(Object component) {
         Object contents = call(component, "getContents");
         if (isTranslation(contents)) {
-            return isGameKey(component, key(contents)) || key(contents).equals(ITEM_FRAME)
+            String key = key(contents);
+            return isGameKey(component, key) || translations.containsKey(key) && NAMED_THING.matcher(key).matches()
+                    || key.equals(ITEM_FRAME)
                     && Stream.of((Object[]) call(contents, "getArgs"))
                             .allMatch(argument -> isComponent(argument) && isNameOfTheGame(argument));
         }
