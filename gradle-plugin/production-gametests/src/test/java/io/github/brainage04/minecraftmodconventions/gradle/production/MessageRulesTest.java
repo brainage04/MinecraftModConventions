@@ -153,6 +153,9 @@ class MessageRulesTest {
             §7[MapTool] Trade 1/2: One → Two                                    | COLOURS
             §7[MapTool] Trade 1/2: One §fTwo → Three                            | COLOURS
             §7[MapTool] Trade 1/2: One for 9 Maps (each)                        | COLOURS
+            §7[MapTool] Trade 1/2: One → Two for 9 → §f7 Maps                  | COLOURS
+            §7[MapTool] Trade 1/2: One →                                        | COLOURS
+            §7[MapTool] Trade 1/2: §fOne §7→ §fTwo                             | COLOURS
             """)
     void findsAnswersWithoutTheSharedColours(String text, String rule) {
         assertEquals(rule == null ? List.of() : List.of(rule), found(List.of("chat\t0\t" + text)).toList());

@@ -65,6 +65,7 @@ final class MessageRules {
     private static final Pattern ROW = Pattern.compile("[^:.]+: \\S.*");
     /** What a value was before, such as {@code Price: 9 → 7}, is grey up to the arrow. */
     private static final char ARROW = '\u2192';
+    private static final Pattern NEW_VALUE = Pattern.compile("(?:new ?)*(?:(?:old )+arrow (?:new ?)+)*");
     /** The notes of a value that is grey because it is not new. */
     private static final Set<String> OLD_NOTES = Set.of(" (unchanged)", " (gone)");
     private static final Pattern INDENT = Pattern.compile("(?m)^\\h+\\S");
@@ -327,7 +328,7 @@ final class MessageRules {
     private static boolean hasCellColours(Line line) {
         Matcher cell = CELL.matcher(line.text());
         if (cell.matches() && cell.group("note") != null && OLD_NOTES.contains(cell.group("note"))) {
-            return line.is(0, line.text().length(), GREY);
+            return line.is(0, cell.end("note"), GREY) && line.is(cell, "link", AQUA);
         }
         return cell.matches() && line.is(cell, "name", GREY) && hasValueColour(line, cell)
                 && line.is(cell, "note", WHITE + GREY) && line.is(cell, "link", AQUA);
@@ -369,20 +370,13 @@ final class MessageRules {
                     .allMatch(index -> text.charAt(index) == ' ' || codes.indexOf(colours.charAt(index)) >= 0);
         }
 
-        /** Whether only the parts in front of an arrow are grey. */
+        /** Whether everything is new, but for grey parts that each have an arrow and a new part behind them. */
         private boolean isNew() {
-            char last = ARROW;
-            for (int index = 0; index < text.length(); index++) {
-                if (text.charAt(index) == ' ') {
-                    continue;
-                }
-                if (is(index, index + 1, GREY)) {
-                    last = text.charAt(index);
-                } else if (last != ARROW || !is(index, index + 1, VALUE)) {
-                    return false;
-                }
-            }
-            return last == ARROW;
+            String kinds = IntStream.range(0, text.length()).filter(index -> text.charAt(index) != ' ')
+                    .mapToObj(index -> is(index, index + 1, VALUE) ? "new"
+                            : !is(index, index + 1, GREY) ? "other" : text.charAt(index) == ARROW ? "arrow" : "old")
+                    .collect(Collectors.joining(" "));
+            return NEW_VALUE.matcher(kinds).matches();
         }
 
         private boolean mostly(String codes) {
