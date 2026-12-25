@@ -39,7 +39,7 @@ public abstract class CheckCodeConventionsTask extends DefaultTask {
             Give every setting and game rule an English name. Use the name in player text, including command replies.
             Name the logger with MOD_NAME, and end the keybind category id with "keys".
             `// convention: <reason>` on the line, or on the line above it, silences it; a marker without a reason still reports. \
-            Fastutil candidates only warn.""";
+            Logger names, keybind categories and Fastutil candidates only warn.""";
 
     @InputFiles
     @SkipWhenEmpty

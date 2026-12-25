@@ -355,11 +355,26 @@ public final class CodeConventionsScanner {
             if (token.kind() != Kind.IDENT || !token.is("getLogger") || !tokens.get(index + 1).is("(")) {
                 continue;
             }
-            Token argument = tokens.get(index + 2);
-            if (argument.kind() == Kind.IDENT && LOGGER_ID_NAMES.contains(argument.text())
-                    && tokens.get(index + 3).is(")")) {
-                findings.add(new Finding(argument.line(), Rule.LOGGER_NAME,
-                        "Logger name uses `" + argument.text()
+            int close = JavaTokens.matching(tokens, index + 1);
+            if (close <= index + 2 || !tokens.get(close).is(")")) {
+                continue;
+            }
+            Token last = tokens.get(close - 1);
+            if (last.kind() != Kind.IDENT || !LOGGER_ID_NAMES.contains(last.text())) {
+                continue;
+            }
+            boolean qualified = true;
+            for (int part = index + 2; part < close; part++) {
+                Token current = tokens.get(part);
+                boolean isName = (part - (index + 2)) % 2 == 0;
+                if (isName ? current.kind() != Kind.IDENT : !current.is(".")) {
+                    qualified = false;
+                    break;
+                }
+            }
+            if (qualified) {
+                findings.add(new Finding(last.line(), Rule.LOGGER_NAME,
+                        "Logger name uses `" + last.text()
                                 + "`; use `MOD_NAME` so the log shows the mod's display name.", false));
             }
         }
@@ -387,13 +402,11 @@ public final class CodeConventionsScanner {
 
     private void scanCategoryIdentifier(List<Token> tokens, int from, int to, List<Finding> findings) {
         for (int index = from; index + 3 < to; index++) {
-            if (!tokens.get(index).is("Identifier") || !tokens.get(index + 1).is(".")) {
+            if (!IDENTIFIER_TYPES.contains(tokens.get(index).text()) || !tokens.get(index + 1).is(".")) {
                 continue;
             }
             String factory = tokens.get(index + 2).text();
-            boolean needsPath = factory.equals("fromNamespaceAndPath") || factory.equals("tryBuild");
-            boolean defaultNamespace = factory.equals("withDefaultNamespace");
-            if (!(needsPath || defaultNamespace) || !tokens.get(index + 3).is("(")) {
+            if (!IDENTIFIER_FACTORIES.contains(factory) || !tokens.get(index + 3).is("(")) {
                 continue;
             }
             int open = index + 3;
@@ -402,10 +415,14 @@ public final class CodeConventionsScanner {
             if (arguments.isEmpty()) {
                 continue;
             }
-            int[] argument = arguments.get(needsPath ? arguments.size() - 1 : 0);
+            int[] argument = arguments.get(lastArgument(factory) ? arguments.size() - 1 : 0);
             if (argument[1] - argument[0] == 1 && tokens.get(argument[0]).kind() == Kind.STRING) {
                 Token literal = tokens.get(argument[0]);
                 String path = literal.text();
+                int colon = path.indexOf(':');
+                if (colon >= 0) {
+                    path = path.substring(colon + 1);
+                }
                 if (!path.equals(KEY_CATEGORY_PATH) && !TEMPLATE_CHARACTER.matcher(path).find()) {
                     findings.add(new Finding(literal.line(), Rule.KEY_CATEGORY,
                             "Keybind category id ends with \"" + path + "\"; use \"" + KEY_CATEGORY_PATH

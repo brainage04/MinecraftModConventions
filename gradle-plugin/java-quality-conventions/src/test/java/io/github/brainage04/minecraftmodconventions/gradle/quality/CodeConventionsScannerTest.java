@@ -268,11 +268,12 @@ class CodeConventionsScannerTest {
                 final class Logging {
                     Logger a = LoggerFactory.getLogger(MOD_ID);
                     Logger b = getLogger(modId);
+                    Logger c = LoggerFactory.getLogger(ExampleMod.MOD_ID);
                 }
                 """, Rule.LOGGER_NAME);
 
         assertEquals(List.of(), held);
-        assertEquals(List.of(2, 3), broken.stream().map(Finding::line).toList());
+        assertEquals(List.of(2, 3, 4), broken.stream().map(Finding::line).toList());
         assertTrue(broken.get(0).message().contains("MOD_NAME"));
         assertTrue(Rule.LOGGER_NAME.isHint());
     }
@@ -301,6 +302,26 @@ class CodeConventionsScannerTest {
         assertEquals(List.of(3, 5), broken.stream().map(Finding::line).toList());
         assertTrue(broken.get(0).message().contains("keys"));
         assertTrue(Rule.KEY_CATEGORY.isHint());
+    }
+
+    @Test
+    void aParsedIdentifierCategoryIsCheckedToo() {
+        List<Finding> held = scan("""
+                final class Keys {
+                    Object a = KeyMapping.Category.register(Identifier.parse("mod:keys"));
+                    Object b = KeyMapping.Category.register(Identifier.tryParse("mod:keys"));
+                    Object c = KeyMapping.Category.register(ResourceLocation.withDefaultNamespace("keys"));
+                }
+                """, Rule.KEY_CATEGORY);
+        List<Finding> broken = scan("""
+                final class Keys {
+                    Object a = KeyMapping.Category.register(Identifier.parse("mod:general"));
+                    Object b = KeyMapping.Category.register(ResourceLocation.tryParse("mod:main"));
+                }
+                """, Rule.KEY_CATEGORY);
+
+        assertEquals(List.of(), held);
+        assertEquals(List.of(2, 3), broken.stream().map(Finding::line).toList());
     }
 
     @Test
