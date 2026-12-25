@@ -146,6 +146,13 @@ class MessageRulesTest {
             §7[MapTool] §b/maptool next - opens the next map                    | COLOURS
             §7[MapTool] §aSaved One.\\nSaved Two.                              | COLOURS
             §7[MapTool] §aSaved One.\\n§cTwo is locked.                        |
+            §7[MapTool] Trade 1/2: One → §fTwo for §79 → §f7 Maps              |
+            §7[MapTool] Trade 1/2: One\\n→ §fTwo                              |
+            §7[MapTool] Trade 1/2: One for 9 Maps (unchanged)                   |
+            §7[MapTool] Trade 1/2: §fOne for 9 Maps (gone)                      | COLOURS
+            §7[MapTool] Trade 1/2: One → Two                                    | COLOURS
+            §7[MapTool] Trade 1/2: One §fTwo → Three                            | COLOURS
+            §7[MapTool] Trade 1/2: One for 9 Maps (each)                        | COLOURS
             """)
     void findsAnswersWithoutTheSharedColours(String text, String rule) {
         assertEquals(rule == null ? List.of() : List.of(rule), found(List.of("chat\t0\t" + text)).toList());

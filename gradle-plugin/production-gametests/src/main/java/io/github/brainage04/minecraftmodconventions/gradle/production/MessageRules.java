@@ -63,6 +63,10 @@ final class MessageRules {
     private static final String CELL_GAP = "   ";
     /** A name and its value, such as {@code Ore Limit: 128}. */
     private static final Pattern ROW = Pattern.compile("[^:.]+: \\S.*");
+    /** What a value was before, such as {@code Price: 9 → 7}, is grey up to the arrow. */
+    private static final char ARROW = '\u2192';
+    /** The notes of a value that is grey because it is not new. */
+    private static final Set<String> OLD_NOTES = Set.of(" (unchanged)", " (gone)");
     private static final Pattern INDENT = Pattern.compile("(?m)^\\h+\\S");
     private static final Pattern CELL = Pattern.compile(
             "(?<name>[^:]+: )(?<value>\\S.*?)(?<note> \\([^()]*\\))?(?<link> /\\S.*)?");
@@ -197,7 +201,8 @@ final class MessageRules {
     private Stream<Line> lines(Message message) {
         List<Line> lines = new ArrayList<>();
         int start = 0;
-        for (String text : message.text().split("\n", -1)) {
+        // A change that is too long for one line goes on with its arrow on the next.
+        for (String text : message.text().replace("\n" + ARROW, " " + ARROW).split("\n", -1)) {
             int end = start + text.length();
             lines.add(new Line(text, message.colours().substring(start, end)).from(text.startsWith(label) ? label.length() : 0));
             start = end + 1;
@@ -321,6 +326,9 @@ final class MessageRules {
 
     private static boolean hasCellColours(Line line) {
         Matcher cell = CELL.matcher(line.text());
+        if (cell.matches() && cell.group("note") != null && OLD_NOTES.contains(cell.group("note"))) {
+            return line.is(0, line.text().length(), GREY);
+        }
         return cell.matches() && line.is(cell, "name", GREY) && hasValueColour(line, cell)
                 && line.is(cell, "note", WHITE + GREY) && line.is(cell, "link", AQUA);
     }
@@ -331,7 +339,7 @@ final class MessageRules {
             case "On" -> line.is(match, "value", GREEN);
             case "Off" -> line.is(match, "value", RED);
             default -> !STATE_WORDS.contains(value.toLowerCase(Locale.ROOT))
-                    && line.is(match, "value", value.startsWith("/") ? AQUA : VALUE);
+                    && (value.startsWith("/") ? line.is(match, "value", AQUA) : line.slice(match, "value").isNew());
         };
     }
 
@@ -359,6 +367,22 @@ final class MessageRules {
         private boolean is(int from, int to, String codes) {
             return IntStream.range(from, to)
                     .allMatch(index -> text.charAt(index) == ' ' || codes.indexOf(colours.charAt(index)) >= 0);
+        }
+
+        /** Whether only the parts in front of an arrow are grey. */
+        private boolean isNew() {
+            char last = ARROW;
+            for (int index = 0; index < text.length(); index++) {
+                if (text.charAt(index) == ' ') {
+                    continue;
+                }
+                if (is(index, index + 1, GREY)) {
+                    last = text.charAt(index);
+                } else if (last != ARROW || !is(index, index + 1, VALUE)) {
+                    return false;
+                }
+            }
+            return last == ARROW;
         }
 
         private boolean mostly(String codes) {
