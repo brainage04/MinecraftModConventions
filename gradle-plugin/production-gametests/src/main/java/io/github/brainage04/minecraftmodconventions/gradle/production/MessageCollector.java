@@ -60,9 +60,11 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     private static final String ADMIN_ECHO = "chat.type.admin";
     /** Text without a colour of its own, which chat shows in white. */
     static final char NO_COLOUR = '.';
-    /** A name that the game coloured itself, such as an item by its rarity or an enchantment. */
+    /** A name that the game coloured itself, such as an item by its rarity. In grey it does not stand out as a value. */
     static final char GAME_COLOUR = '*';
     static final char OTHER_COLOUR = '#';
+    private static final char GREY = '7';
+    private static final char WHITE = 'f';
     /** The codes of the game's named colours, by their value (TextColor.java:14 in 26.3). */
     private static final Map<Integer, Character> COLOUR_CODES = Map.ofEntries(
             Map.entry(0x000000, '0'), Map.entry(0x0000AA, '1'), Map.entry(0x00AA00, '2'), Map.entry(0x00AAAA, '3'),
@@ -314,7 +316,8 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         if (colour == null) {
             return inherited;
         }
-        return isNameOfTheGame(component) ? GAME_COLOUR : COLOUR_CODES.getOrDefault((Integer) call(colour, "getValue"), OTHER_COLOUR);
+        char code = COLOUR_CODES.getOrDefault((Integer) call(colour, "getValue"), OTHER_COLOUR);
+        return code != GREY && code != WHITE && isNameOfTheGame(component) ? GAME_COLOUR : code;
     }
 
     /**
