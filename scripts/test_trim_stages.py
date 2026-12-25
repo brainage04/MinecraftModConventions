@@ -155,7 +155,8 @@ class Fixture:
                  {"event": "advancements", "time_millis": START_MS, "text": ""}]
         t = tick_from_s
         while t <= tick_until_s:
-            tick = {"event": "tick", "time_millis": ms(t), "moved": 0.1}
+            tick = {"event": "tick", "time_millis": ms(t), "moved": 0.1, "down": [], "x": 0.0, "y": 0.0, "z": 0.0,
+                    "yaw": 0.0, "pitch": 0.0}
             on_screen = [caption for caption in sorted(self.captions, key=lambda c: c[1]) if caption[1] <= t]
             if on_screen:
                 tick["caption"] = on_screen[-1][3] if len(on_screen[-1]) > 3 else f"caption {on_screen[-1][0]}"
