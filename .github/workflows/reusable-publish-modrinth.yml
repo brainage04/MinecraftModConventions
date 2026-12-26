@@ -47,7 +47,7 @@ on:
         default: build/mod-publishing/modrinth-project-state.json
         type: string
       prepare_baritone:
-        description: Build the required local Baritone fork before the consumer
+        description: Build the required local Baritone before the consumer
         required: false
         default: false
         type: boolean
@@ -182,17 +182,47 @@ jobs:
         if: steps.config.outputs.enabled == 'true'
         uses: gradle/actions/setup-gradle@v5
 
-      - name: prepare required local Baritone fork
+      - name: prepare required local Baritone
         if: steps.config.outputs.enabled == 'true' && inputs.prepare_baritone
         run: |
           MINECRAFT_VERSION="$(sed -n 's/^minecraft_version=//p' gradle.properties)"
+          # Keep this reviewed commit in sync across the reusable workflows that prepare Baritone.
+          case "${MINECRAFT_VERSION}" in
+            26.3) baritone_commit=20d2eff1d41d8f8d116f70484bbbd50d1452bded ;;
+            *) echo "No reviewed Baritone commit for Minecraft ${MINECRAFT_VERSION}" >&2; exit 1 ;;
+          esac
           rm -rf ../baritone
-          git clone --depth 1 --branch "minecraft-${MINECRAFT_VERSION}" https://github.com/brainage04/baritone.git ../baritone
+          git init -q ../baritone
+          git -C ../baritone remote add origin https://github.com/cabaletta/baritone.git
+          git -C ../baritone fetch -q --depth 1 --no-tags origin "${baritone_commit}"
+          git -C ../baritone checkout -q --detach FETCH_HEAD
           chmod +x ../baritone/gradlew
-          ../baritone/gradlew -p ../baritone \
-            --no-daemon \
-            -Pmaven_group=io.github.brainage04 \
-            publishAllPublicationsToLocalBaritoneRepository
+          group="$(sed -n 's/^maven_group=//p' ../baritone/gradle.properties)"
+          version="$(sed -n 's/^mod_version=//p' ../baritone/gradle.properties)"
+          (cd ../baritone && ./gradlew --no-daemon \
+            -Pavailable_loaders=fabric,neoforge \
+            -Pmod_version="${version}" \
+            jar :fabric:remapJar :neoforge:remapJar)
+          group_path="${group//./\/}"
+          for artifact in common fabric neoforge; do
+            if [ "${artifact}" = common ]; then
+              jar="../baritone/build/libs/baritone-common-${version}.jar"
+            else
+              jar="../baritone/${artifact}/build/libs/baritone-${artifact}-${version}.jar"
+            fi
+            dir="../baritone/build/local-repo/${group_path}/baritone-${artifact}/${version}"
+            mkdir -p "${dir}"
+            cp "${jar}" "${dir}/baritone-${artifact}-${version}.jar"
+            cat > "${dir}/baritone-${artifact}-${version}.pom" <<POM
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>${group}</groupId>
+            <artifactId>baritone-${artifact}</artifactId>
+            <version>${version}</version>
+          </project>
+          POM
+          done
 
       - name: prepare sibling libraries
         if: steps.config.outputs.enabled == 'true' && inputs.prepare_siblings != ''
