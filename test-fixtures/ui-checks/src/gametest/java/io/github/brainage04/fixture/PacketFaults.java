@@ -1,14 +1,19 @@
 package io.github.brainage04.fixture;
 
 import io.github.brainage04.minecraftmodconventions.ClientGameTestPackets;
+import io.github.brainage04.minecraftmodconventions.mixin.ConnectionAccessor;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Queue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 
 /** A slow or broken connection, for {@link PacketsTest}. */
 public final class PacketFaults {
-    private static final long HOLD_LIMIT_NANOS = TimeUnit.SECONDS.toNanos(60);
     private static final long POLL_MILLIS = 10L;
 
     static volatile Class<?> held;
@@ -30,18 +35,37 @@ public final class PacketFaults {
         return lost != null && lost.isInstance(packet);
     }
 
-    public static void hold(Packet<?> packet) {
-        if (held == null || !held.isInstance(packet)) {
-            return;
+    static void install(Connection receiver) {
+        ((ConnectionAccessor) receiver).getChannel().pipeline().addBefore("packet_handler", "packet_faults", new Delay());
+    }
+
+    /** Keeps packets back without blocking the network thread, which also sends the receiver's own packets. */
+    private static final class Delay extends ChannelInboundHandlerAdapter {
+        private record Waiting(Object packet, BooleanSupplier arrives) {
         }
-        BooleanSupplier released = arrives;
-        long deadline = System.nanoTime() + HOLD_LIMIT_NANOS;
-        while (!released.getAsBoolean() && System.nanoTime() - deadline < 0) {
-            try {
-                Thread.sleep(POLL_MILLIS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+
+        private final Queue<Waiting> line = new ArrayDeque<>();
+
+        @Override
+        public void channelRead(ChannelHandlerContext context, Object packet) {
+            boolean isHeld = held != null && held.isInstance(packet);
+            boolean first = line.isEmpty();
+            if (first && !isHeld) {
+                context.fireChannelRead(packet);
                 return;
+            }
+            line.add(new Waiting(packet, isHeld ? arrives : () -> true));
+            if (first) {
+                deliver(context);
+            }
+        }
+
+        private void deliver(ChannelHandlerContext context) {
+            while (!line.isEmpty() && line.peek().arrives().getAsBoolean()) {
+                context.fireChannelRead(line.remove().packet());
+            }
+            if (!line.isEmpty()) {
+                context.executor().schedule(() -> deliver(context), POLL_MILLIS, TimeUnit.MILLISECONDS);
             }
         }
     }
