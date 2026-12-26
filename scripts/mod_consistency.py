@@ -14,6 +14,7 @@ the latest release, looked up on each run. A mod fails when:
 - LICENSE is missing or differs from the shared MIT text, or a manifest names another license
 - gradle.properties has no project_slug, or a second slug exists
 - shipped code uses reflection in a file without an exception
+- a default key conflicts with a hotbar slot, perspective, zoom or offhand swap
 - an exception matches nothing, or the file that proves its reason no longer has the quoted text
 
 With --stores it also reads GitHub, Modrinth and CurseForge, and a mod fails when:
@@ -99,6 +100,14 @@ REFLECTION = re.compile(
     r"|\.setAccessible\(|\.isAccessible = true"
     r"|MethodHandles|ReflectionHelper"
     r"|java\.lang\.reflect\.(?:Method|Field|Constructor|InvocationTargetException)\b"
+)
+RESERVED_KEYS = frozenset("12345QFGCRZV")
+# Direct constructors and the KeyMapping open = key(name, code, ...) helpers used by the mods.
+DEFAULT_KEY = re.compile(
+    r"\bKeyMapping(?:\s+\w+\s*=\s*key)?\s*\("
+    r"(?:[^(),;]|\([^()]*\))*,\s*"
+    r"(?:[\w.]+\s*,\s*)?"
+    r"(?:InputConstants\s*\.\s*KEY_|GLFW\s*\.\s*GLFW_KEY_)(\w+)\s*(?=[,)])"
 )
 PLACEHOLDER = re.compile(r"\$\{(\w+)\}")
 RELEASE_NUMBER = re.compile(r"v?(\d+\.\d+\.\d+)")
@@ -322,9 +331,7 @@ def slug_problems(files: Mapping[str, str], values: Mapping[str, str]) -> list[P
     return problems
 
 
-def uses_reflection(text: str) -> bool:
-    splitter = JavaLineSplitter()
-    code = "\n".join(splitter.split(line)[0] for line in text.splitlines())
+def uses_reflection(code: str) -> bool:
     if REFLECTION.search(code):
         return True
     classes = {name for match in CLASS_NAME.finditer(code) for name in match.groups() if name}
@@ -432,7 +439,15 @@ def inspect(
         or any(LIBRARY_PACKAGE in text for text in sources.values())
     )
     loaders = sorted({manifest["loader"] for manifest in manifests.values()})
-    reflection = [path for path, text in sources.items() if uses_reflection(text)]
+    reflection = []
+    keybinds = []
+    for path, text in sources.items():
+        splitter = JavaLineSplitter()
+        code = "\n".join(splitter.split(line)[0] for line in text.splitlines())
+        if uses_reflection(code):
+            reflection.append(path)
+        for key in sorted(RESERVED_KEYS.intersection(DEFAULT_KEY.findall(code))):
+            keybinds.append(Problem(f"keybind.{path}.{key}", f"{path} binds reserved key {key} by default"))
     mod_version = first_value(values, MOD_VERSION_NAMES)
     problems = [
         *version_problems(values, "neoforge" in loaders, shared),
@@ -440,6 +455,7 @@ def inspect(
         *license_problems(files, manifests, shared_license),
         *slug_problems(files, values),
         *(Problem(f"reflection.{path}", f"{path} uses reflection") for path in reflection),
+        *keybinds,
     ]
     if releases is not None:
         problems += release_problems(mod_version, files.get("CHANGELOG.md"), releases)
