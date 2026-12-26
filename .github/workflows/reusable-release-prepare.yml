@@ -24,7 +24,7 @@ on:
         default: ''
         type: string
       prepare_baritone:
-        description: Build the required local Baritone fork before the build
+        description: Build the required local Baritone before the build
         required: false
         default: false
         type: boolean
@@ -162,17 +162,39 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-      - name: prepare required local Baritone fork
+      - name: prepare required local Baritone
         if: inputs.prepare_baritone
         run: |
           MINECRAFT_VERSION="$(sed -n 's/^minecraft_version=//p' gradle.properties)"
           rm -rf ../baritone
-          git clone --depth 1 --branch "minecraft-${MINECRAFT_VERSION}" https://github.com/brainage04/baritone.git ../baritone
+          git clone --depth 1 --branch "${MINECRAFT_VERSION}" https://github.com/cabaletta/baritone.git ../baritone
           chmod +x ../baritone/gradlew
           ../baritone/gradlew -p ../baritone \
             --no-daemon \
-            -Pmaven_group=io.github.brainage04 \
-            publishAllPublicationsToLocalBaritoneRepository
+            -Pavailable_loaders=fabric,neoforge \
+            jar :fabric:remapJar :neoforge:remapJar
+          group="$(sed -n 's/^maven_group=//p' ../baritone/gradle.properties)"
+          version="$(sed -n 's/^mod_version=//p' ../baritone/gradle.properties)"
+          group_path="${group//./\/}"
+          for artifact in common fabric neoforge; do
+            if [ "${artifact}" = common ]; then
+              jar="../baritone/build/libs/baritone-common-${version}.jar"
+            else
+              jar="../baritone/${artifact}/build/libs/baritone-${artifact}-${version}.jar"
+            fi
+            dir="../baritone/build/local-repo/${group_path}/baritone-${artifact}/${version}"
+            mkdir -p "${dir}"
+            cp "${jar}" "${dir}/baritone-${artifact}-${version}.jar"
+            cat > "${dir}/baritone-${artifact}-${version}.pom" <<POM
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>${group}</groupId>
+            <artifactId>baritone-${artifact}</artifactId>
+            <version>${version}</version>
+          </project>
+          POM
+          done
 
       - name: prepare sibling libraries
         if: inputs.prepare_siblings != ''
