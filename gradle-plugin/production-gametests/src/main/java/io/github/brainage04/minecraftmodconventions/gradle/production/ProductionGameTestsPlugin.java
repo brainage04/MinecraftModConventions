@@ -33,6 +33,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
     public static final String DEVELOPMENT_CLIENT_GAMETEST_TASK = "runClientGameTest";
     private static final String RUNTIME_LIBRARIES_CONFIGURATION = "productionGameTestRuntimeLibraries";
     private static final String GALLERY_TERRAIN_PROPERTY = "galleryTerrain";
+    private static final String FIRST_COMPILER_ONLY = "-XX:TieredStopAtLevel=1";
     private static final String CLIENT_GAMETEST_ENABLED_PROPERTY = "minecraftmodconventions.clientGameTest";
     public static final String DEVELOPMENT_CLIENT_GAMETEST_RUN_PROPERTY =
             "minecraftmodconventions.developmentClientGameTestRun";
@@ -136,6 +137,8 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                 task -> {
                     task.setGroup("verification");
                     task.setDescription("Runs Fabric client GameTests in Loom's production client environment.");
+                    task.getJvmArgs().addAll(ClientGameTestOptions.recording(project.getProviders())
+                            .map(recording -> recording ? List.of() : List.of(FIRST_COMPILER_ONLY)));
                     configureClientRun(task, productionExtension, gameTestJar, prepareRuns, runtimeLibraries);
                 }
         );
