@@ -87,6 +87,7 @@ jobs:
         if: inputs.publish_with_gradle && inputs.prepare_baritone
         run: |
           MINECRAFT_VERSION="$(sed -n 's/^minecraft_version=//p' gradle.properties)"
+          # Keep this reviewed commit in sync across the reusable workflows that prepare Baritone.
           case "${MINECRAFT_VERSION}" in
             26.3) baritone_commit=20d2eff1d41d8f8d116f70484bbbd50d1452bded ;;
             *) echo "No reviewed Baritone commit for Minecraft ${MINECRAFT_VERSION}" >&2; exit 1 ;;
