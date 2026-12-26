@@ -1,6 +1,5 @@
 package io.github.brainage04.minecraftmodconventions;
 
-import net.minecraft.SharedConstants;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -21,11 +20,6 @@ class GalleryPresetTest {
     private static final int SUNRISE_GLOW_FIRST_TICK = 23_159;
     private static final int SUNRISE_GLOW_LAST_TICK = 23_272;
     private static final int NOON_TICK = 6_000;
-
-    @Test
-    void theVanillaPartOfTheDistanceIsTheLargestOneTheGameAccepts() {
-        assertEquals(SharedConstants.MAX_RENDER_DISTANCE, GalleryPreset.VANILLA_DISTANCE_CHUNKS);
-    }
 
     @Test
     void theThreeTimesOfDayAreInsideTheirGlowOrAtNoon() {

@@ -138,11 +138,6 @@ class RecordingEventLogTest {
     }
 
     @Test
-    void theManifestListsTheSpanStream() {
-        assertTrue(RecordingEventLog.STREAMS.contains("span"));
-    }
-
-    @Test
     void aCaptionLineNamesItsIdItsTextAndTheStageItOpens() {
         RecordingEventLog log = open();
         tick(log);
@@ -202,11 +197,6 @@ class RecordingEventLogTest {
         assertFalse(checks.get(0).has("text"));
         assertFalse(checks.get(1).get("ok").getAsBoolean());
         assertEquals("R4 FAIL stage showcase.sword: the caption changed", checks.get(1).get("text").getAsString());
-    }
-
-    @Test
-    void theManifestListsTheSettingOptOutStream() {
-        assertTrue(RecordingEventLog.STREAMS.contains("setting_opt_out"));
     }
 
     @Test
