@@ -15,3 +15,7 @@ GitHub Actions checks out tag pushes in a way that can obscure annotated tag con
 The release workflow builds both loader JARs and attaches the Fabric and NeoForge artifacts to the GitHub Release.
 If `ci_publish_modrinth=true` is set in `gradle.properties` and the `MODRINTH_TOKEN` secret is configured, the same workflow creates or updates the Modrinth project and publishes both loader JARs. If `ci_publish_curseforge=true` and `project_slug` are set in `gradle.properties`, the `CURSEFORGE_TOKEN` secret is configured and the `CURSEFORGE_PROJECT_ID` variable holds the project id, it publishes both loader JARs to CurseForge. See [MODRINTH.md](MODRINTH.md) and [CURSEFORGE.md](CURSEFORGE.md).
 All destinations use the same tag notes. Missing third-party credentials skip only that destination, and the GitHub Release still proceeds.
+
+## Upstream Baritone
+
+A mod with `ci_prepare_baritone=true` runs the Baritone prepare step in each reusable workflow. It fetches the reviewed cabaletta/baritone commit for its `minecraft_version`, rejects versions without a reviewed commit before fetching, and publishes its `baritone-common`, `baritone-fabric` and `baritone-neoforge` jars under Maven group `baritone` to `../baritone/build/local-repo`. Update the reviewed commit in all eight reusable workflows when adding a Minecraft version.

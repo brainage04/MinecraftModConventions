@@ -47,8 +47,8 @@
     {
       "name": "baritone",
       "visibility": "public",
-      "platform": "Fabric, NeoForge, and Forge upstream fork",
-      "status": "upstream-style fork",
+      "platform": "Fabric, NeoForge and Forge upstream project",
+      "status": "upstream cabaletta/baritone",
       "managed": false,
       "recording": {
         "enabled": false,
