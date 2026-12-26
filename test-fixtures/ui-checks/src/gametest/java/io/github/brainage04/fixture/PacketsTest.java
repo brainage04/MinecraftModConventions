@@ -2,12 +2,15 @@ package io.github.brainage04.fixture;
 
 import io.github.brainage04.minecraftmodconventions.ClientGameTestPackets;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestWaits;
+import io.github.brainage04.minecraftmodconventions.mixin.ConnectionAccessor;
+import io.netty.channel.EventLoop;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.common.ClientboundPingPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
@@ -84,7 +87,9 @@ public final class PacketsTest implements FabricClientGameTest {
         PacketFaults.arrives = works::get;
         String failure = failureOf(() -> change(context, direction));
         works.set(true);
-        check((PacketsTest.class.getName() + ": a packet to the " + direction.receiver() + " did not arrive within 10 seconds").equals(failure),
+        // PacketFaults blocks the receiver's network thread, and the wait names the server first.
+        String silent = sameNetworkThread(context, server) ? "server" : direction.receiver();
+        check((PacketsTest.class.getName() + ": a packet to the " + silent + " did not arrive within 10 seconds").equals(failure),
                 "a dead connection ended the wait with: " + failure);
         change(context, direction);
         check(sidesAgree(context, server), "the connection did not work again");
@@ -108,6 +113,15 @@ public final class PacketsTest implements FabricClientGameTest {
         int onServer = server.computeOnServer(
                 running -> running.getPlayerList().getPlayers().getFirst().getInventory().getSelectedSlot());
         return context.computeOnClient(client -> client.player.getInventory().getSelectedSlot()) == onServer;
+    }
+
+    private static boolean sameNetworkThread(ClientGameTestContext context, TestServerContext server) {
+        EventLoop ofServer = server.computeOnServer(running -> networkThread(running.getConnection().getConnections().getFirst()));
+        return context.computeOnClient(client -> networkThread(client.getConnection().getConnection())) == ofServer;
+    }
+
+    private static EventLoop networkThread(Connection connection) {
+        return ((ConnectionAccessor) connection).getChannel().eventLoop();
     }
 
     private static String failureOf(Runnable action) {
