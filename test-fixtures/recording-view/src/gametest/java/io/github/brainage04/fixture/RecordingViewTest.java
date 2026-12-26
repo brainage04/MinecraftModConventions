@@ -242,7 +242,6 @@ public final class RecordingViewTest implements FabricClientGameTest {
         int rebuilt = BuildCount.BELOW.get();
         System.out.println("VIEW compiles of sections wholly below the clip after a forced rebuild=" + rebuilt);
         check(recording == (rebuilt == 0), "no section wholly below the clip is compiled exactly in a recording");
-        check(recording || rebuilt > 0, "a plain client compiles the sections below the clip");
         BlockPos low = new BlockPos(0, STRADDLE_LOW_Y, 0);
         BlockPos high = new BlockPos(0, STRADDLE_HIGH_Y, 0);
         server.runCommand("execute in minecraft:the_nether run setblock 0 " + STRADDLE_LOW_Y + " 0 minecraft:stone");
