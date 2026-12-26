@@ -10,6 +10,7 @@ import java.util.Queue;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import net.minecraft.network.Connection;
+import net.minecraft.network.HandlerNames;
 import net.minecraft.network.protocol.Packet;
 
 /** A slow or broken connection, for {@link PacketsTest}. */
@@ -36,7 +37,7 @@ public final class PacketFaults {
     }
 
     static void install(Connection receiver) {
-        ((ConnectionAccessor) receiver).getChannel().pipeline().addBefore("packet_handler", "packet_faults", new Delay());
+        ((ConnectionAccessor) receiver).getChannel().pipeline().addBefore(HandlerNames.PACKET_HANDLER, "packet_faults", new Delay());
     }
 
     /** Keeps packets back without blocking the network thread, which also sends the receiver's own packets. */
@@ -64,7 +65,7 @@ public final class PacketFaults {
             while (!line.isEmpty() && line.peek().arrives().getAsBoolean()) {
                 context.fireChannelRead(line.remove().packet());
             }
-            if (!line.isEmpty()) {
+            if (!line.isEmpty() && context.channel().isOpen()) {
                 context.executor().schedule(() -> deliver(context), POLL_MILLIS, TimeUnit.MILLISECONDS);
             }
         }
