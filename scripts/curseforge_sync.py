@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Create or update a CurseForge project page from a mod repository's metadata.
 
-usage: scripts/curseforge_sync.py REPO [--dry-run] [--only FIELDS]
+usage: scripts/curseforge_sync.py REPO [--dry-run] [--only FIELDS] [--delete-old-pictures]
        scripts/curseforge_sync.py REPO --create
        scripts/curseforge_sync.py --export-json
 
@@ -10,7 +10,8 @@ comes from what the Modrinth sync reads: .modrinth/project.json, fabric.mod.json
 docs/icon/icon.png. CurseForge-only fields live in .curseforge/project.json.
 
 It calls the author site's internal API with the session of the signed-in Chrome profile (see
-curseforge_session.py). It never deletes anything, uploads a mod file or submits a project for review.
+curseforge_session.py). It deletes only gallery pictures, and only with
+--delete-old-pictures. It never uploads a mod file or submits a project for review.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ from curseforge_session import AUTHOR_ORIGIN, USER_AGENT, ChromeSession, SyncErr
 
 GAME_ID = 432
 CLASS_ID = 6
+# The classes the account has pages in, with their part of a page's address.
+CLASS_PATHS = {CLASS_ID: "mc-mods", 5: "bukkit-plugins"}
 MARKDOWN_DESCRIPTION_TYPE = 5
 HTML_DESCRIPTION_TYPE = 1
 AVATAR_MAX_BYTES = 102400
@@ -760,7 +763,7 @@ def diff_project(
 class GalleryPlan:
     missing: list[DesiredGalleryItem]
     retitled: list[tuple[DesiredGalleryItem, dict[str, Any]]]
-    extra: list[str]
+    extra: list[dict[str, Any]]
     ambiguous: list[str] = field(default_factory=list)
     misplaced: list[str] = field(default_factory=list)
 
@@ -771,7 +774,7 @@ class GalleryPlan:
             for label, names in (
                 ("add", [item.title for item in self.missing]),
                 ("change the text of", [item.title for item, _live in self.retitled]),
-                ("only on CurseForge, never deleted here:", self.extra),
+                ("only on CurseForge, deleted by --delete-old-pictures:", [str(entry["title"]) for entry in self.extra]),
                 ("several copies on CurseForge, remove the extra ones on the site:", self.ambiguous),
                 ("wrong order, remove these on the site and run this again:", self.misplaced),
             )
@@ -820,7 +823,7 @@ def plan_gallery(desired: DesiredProject, live: LiveProject, live_images: dict[i
             plan.misplaced.append(item.path.name)
         if (match["title"], match.get("description")) != (item.title, item.description):
             plan.retitled.append((item, match))
-    plan.extra = [str(entry["title"]) for entry in remaining]
+    plan.extra = remaining
     return plan
 
 
@@ -971,9 +974,9 @@ def live_from_recorded(responses: dict[str, Any]) -> LiveProject:
     )
     gallery = _expect_list(responses.get("gallery"), "/_api/image-attachments/<id>")
     for item in gallery:
-        if not isinstance(item, dict) or "id" not in item or "title" not in item or "url" not in item:
+        if not isinstance(item, dict) or "id" not in item or "title" not in item or "url" not in item or "type" not in item:
             raise EndpointShapeError(
-                "Unexpected response shape from GET /_api/image-attachments/<id>: entries lack id, title or url"
+                "Unexpected response shape from GET /_api/image-attachments/<id>: entries lack id, title, url or type"
             )
     return LiveProject(
         project_id=int(project["id"]),
@@ -1059,7 +1062,7 @@ class CurseForgeClient:
             )
         if len(value) == PROJECT_LIST_LIMIT:
             raise SyncError(f"The account has {PROJECT_LIST_LIMIT} or more projects; raise PROJECT_LIST_LIMIT")
-        return [item for item in value if (item["gameId"], item["classId"]) == (GAME_ID, CLASS_ID)]
+        return [item for item in value if item["gameId"] == GAME_ID and item["classId"] in CLASS_PATHS]
 
     def load_project(self, project_id: int) -> LiveProject:
         return live_from_recorded(
@@ -1079,9 +1082,12 @@ class CurseForgeClient:
         return bool(_expect_list(self._get(f"/_api/project-files?{query}"), "/_api/project-files"))
 
     def category_names(self) -> dict[int, str]:
-        path = f"/_api/projects/{CLASS_ID}/categories"
-        value = _expect_object(self._get(path), path, ("categories",))
-        return {int(item["value"]): str(item["name"]) for item in value["categories"]}
+        names = {}
+        for class_id in CLASS_PATHS:
+            path = f"/_api/projects/{class_id}/categories"
+            value = _expect_object(self._get(path), path, ("categories",))
+            names |= {int(item["value"]): str(item["name"]) for item in value["categories"]}
+        return names
 
     def license_names(self) -> dict[int, str]:
         path = "/_api/project-license/license-types"
@@ -1132,6 +1138,12 @@ class CurseForgeClient:
         body = {"description": markdown, "descriptionType": MARKDOWN_DESCRIPTION_TYPE}
         value = parse_json_response(self.session.json_request("POST", path, body), f"POST {path}")
         return str(_expect_object(value, path, ("Description",))["Description"])
+
+    def delete_gallery_image(self, project_id: int, attachment: dict[str, Any]) -> None:
+        path = f"/_api/image-attachments/{project_id}/{attachment['id']}/{attachment['type']}"
+        value = parse_json_response(self.session.request("DELETE", path), f"DELETE {path}")
+        if _expect_object(value, path, ("success",))["success"] is not True:
+            raise SyncError(f"CurseForge refused to delete gallery image {attachment['title']}")
 
     def edit_gallery_text(self, project_id: int, attachment: dict[str, Any]) -> None:
         path = f"/_api/image-attachments/{project_id}"
@@ -1314,7 +1326,7 @@ def update_project(client: CurseForgeClient, project_id: int, desired: DesiredPr
         if len(live.gallery) + len(plan.missing) > GALLERY_MAX_FILES:
             raise SyncError(
                 f"CurseForge takes at most {GALLERY_MAX_FILES} gallery images: the page has {len(live.gallery)} and "
-                f"{len(plan.missing)} are new; remove some of {', '.join(plan.extra) or 'them'} on the site"
+                f"{len(plan.missing)} are new; remove some of {', '.join(str(entry['title']) for entry in plan.extra) or 'them'} on the site"
             )
     avatar_url = live.avatar_url
     if "icon" in fields:
@@ -1329,6 +1341,33 @@ def update_project(client: CurseForgeClient, project_id: int, desired: DesiredPr
         set_gallery_text(client, project_id, plan.missing, {int(item["id"]) for item in live.gallery})
     retitled = {attachment["id"] for _item, attachment in plan.retitled}
     verify_saved(client, live, desired, fields, body, retitled)
+
+
+def delete_old_pictures(client: CurseForgeClient, project_id: int, desired: DesiredProject) -> list[str]:
+    """Deletes the pictures the repo does not have, once the page shows every picture the repo has."""
+    if not desired.gallery:
+        raise SyncError("The repo has no gallery pictures, so --delete-old-pictures would empty the page")
+    deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
+    while True:
+        live = client.load_project(project_id)
+        plan = plan_gallery(desired, live, {int(item["id"]): fetch_public_bytes(item["url"]) for item in live.gallery})
+        if not (plan.missing or plan.ambiguous or plan.misplaced):
+            break
+        if time.monotonic() >= deadline:
+            raise SyncError(f"Nothing deleted, the page does not show the repo's gallery: {plan.note}")
+        time.sleep(REREAD_INTERVAL_SECONDS)
+    if not plan.extra:
+        return []
+    for attachment in plan.extra:
+        client.delete_gallery_image(project_id, attachment)
+    kept = [item["id"] for item in live.gallery if item not in plan.extra]
+    deadline = time.monotonic() + REREAD_DEADLINE_SECONDS
+    # A deleted picture stays in the list for some seconds.
+    while (listed := [item["id"] for item in client.load_project(project_id).gallery]) != kept:
+        if time.monotonic() >= deadline:
+            raise SyncError(f"CurseForge lists the pictures {listed} after the delete, expected {kept}")
+        time.sleep(REREAD_INTERVAL_SECONDS)
+    return [f"{item['title']} ({item['id']})" for item in plan.extra]
 
 
 def create_project(client: CurseForgeClient, desired: DesiredProject) -> int:
@@ -1351,6 +1390,10 @@ def create_project(client: CurseForgeClient, desired: DesiredProject) -> int:
     return project_id
 
 
+def page_url(live: LiveProject) -> str:
+    return f"https://www.curseforge.com/minecraft/{CLASS_PATHS[live.raw_project['classId']]}/{live.slug}"
+
+
 def export_projects(client: CurseForgeClient) -> dict[str, Any]:
     """Every project's live page. ModCheckSite reads this; its repo field is the project name, which is the repo name."""
     categories = client.category_names()
@@ -1370,7 +1413,7 @@ def export_projects(client: CurseForgeClient) -> dict[str, Any]:
                 "id": live.project_id,
                 "name": live.name,
                 "slug": live.slug,
-                "url": f"https://www.curseforge.com/minecraft/mc-mods/{live.slug}",
+                "url": page_url(live),
                 "status": PROJECT_STATUS.get(status, f"status-{status}"),
                 "summary": live.summary,
                 "description": live.description,
@@ -1406,6 +1449,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--only", type=_field_set, default=set(WRITABLE_FIELDS), metavar="FIELDS",
         help="comma-separated fields to write: " + ", ".join(WRITABLE_FIELDS),
     )
+    parser.add_argument(
+        "--delete-old-pictures", action="store_true",
+        help="after the save, delete the gallery pictures that the repo does not have",
+    )
     parser.add_argument("--project-id", type=int, help="CurseForge project id (overrides .curseforge/project.json)")
     parser.add_argument(
         "--curseforge-config", type=Path, help="CurseForge-only JSON file (default <repo>/.curseforge/project.json)"
@@ -1413,6 +1460,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.export_json == (args.repo is not None):
         parser.error("pass either REPO or --export-json")
+    if args.delete_old_pictures and "gallery" not in args.only:
+        parser.error("--delete-old-pictures needs gallery in --only")
     return args
 
 
@@ -1424,7 +1473,8 @@ def run(args: argparse.Namespace, client: CurseForgeClient, out: Any) -> None:
     desired = desired_project_from_repo(
         args.repo, project_id=args.project_id, curseforge_config_path=args.curseforge_config
     )
-    project_id = find_project_id(client.list_projects(), desired)
+    mods = [project for project in client.list_projects() if project["classId"] == CLASS_ID]
+    project_id = find_project_id(mods, desired)
     desired.description, desired.description_type = render_description(client, desired.description)
     if args.create:
         if project_id is not None:
@@ -1443,6 +1493,9 @@ def run(args: argparse.Namespace, client: CurseForgeClient, out: Any) -> None:
     if changed:
         update_project(client, project_id, desired, changed)
     print(f"Wrote and reread: {', '.join(sorted(changed)) or 'nothing'}", file=out)
+    if args.delete_old_pictures:
+        deleted = delete_old_pictures(client, project_id, desired)
+        print(f"Deleted old pictures: {', '.join(deleted) or 'none'}", file=out)
 
 
 def main(argv: list[str] | None = None) -> int:

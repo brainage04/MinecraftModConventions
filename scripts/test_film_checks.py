@@ -44,11 +44,25 @@ def motion_failures(changes, events, stages, fps, plain=()):
 
 class MotionTest(unittest.TestCase):
     def test_per_tick_free_camera_and_an_intentionally_static_picture(self):
-        self.assertIn("every 3 frames", film_checks.stepped_motion([1.94, 0.04, 0.13, 1.90, 0.02, 0.25] * 10, FPS)[0])
-        self.assertEqual([], film_checks.stepped_motion([0.0] * 60, FPS))
+        def stepped(changes, moves=frozenset({30})):
+            return film_checks.stepped_motion(changes, FPS, moves)
+
+        per_tick = [1.94, 0.04, 0.13, 1.90, 0.02, 0.25] * 10
+        self.assertIn("every 3 frames", stepped(per_tick)[0])
+        self.assertEqual([], stepped(per_tick, moves=set()), "fire in front of a still camera")
+        self.assertEqual([], stepped([0.0] * 60))
         water = [0.9, 0.01, 0.0, 0.02, 0.0, 0.01]
-        self.assertEqual([], film_checks.stepped_motion(water * 10, FPS))
-        self.assertEqual([], film_checks.stepped_motion([1.9, 1.7, 1.8] * 20, FPS))
+        self.assertEqual([], stepped(water * 10))
+        self.assertEqual([], stepped([1.9, 1.7, 1.8] * 20))
+
+    def test_the_camera_moves_when_it_turns_or_travels(self):
+        shot = [clip(0, 4, 0)]
+        self.assertEqual(film_checks.camera_moves(views([0, 0, 0, 0]), shot, FPS), set())
+        self.assertEqual(film_checks.camera_moves(views([0, 0, 5, 5]), shot, FPS), {2})
+        self.assertEqual(len(film_checks.camera_moves([dict(v, travel=True) for v in views([0, 0, 0, 0])], shot, FPS)), 3)
+        turned = views([0, 0, 90, 90])
+        teleport = dict(event="tick", time_millis=0, client_tick=turned[2]["client_tick"], moved=15.0)
+        self.assertEqual(film_checks.camera_moves([*turned, teleport], shot, FPS), set())
 
     def test_a_stuttering_camera_and_a_walking_player_fail_but_a_still_shot_and_a_cut_do_not(self):
         changes = [0, 0.01, 0.02, 4, 0.01, 0.02, 4]
@@ -100,7 +114,7 @@ class MotionTest(unittest.TestCase):
                 video = Path(folder, "sky.mp4")
                 subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c=0x78a7ff:s=1920x1080:r=60,{crosshair},{panel}{landmark}",
                                 "-frames:v", "3", *flipbook.CARD.encode, str(video)], check=True)
-                self.assertEqual([plain] * 3, film_checks.read_pictures(video).plain)
+                self.assertEqual([plain] * 3, film_checks.read_pictures(video, (0, 0)).plain)
 
 
 class CameraTest(unittest.TestCase):
@@ -326,6 +340,12 @@ class SceneEvidenceTest(unittest.TestCase):
         self.assertIn("only 100 ms without input at the start",
                       film_checks.pacing_failures(skating, [clip(0, 180, 0)], FPS)[0])
 
+    def test_a_typed_character_is_an_input(self):
+        events = [{"event": "typed", "time_millis": tick * 50, "text": "a"} for tick in range(20, 61)]
+        self.assertEqual(film_checks.pacing_failures(events, [clip(0, 240, 0)], FPS), [])
+        self.assertIn("only 500 ms without input at the end",
+                      film_checks.pacing_failures(events, [clip(0, 210, 0)], FPS)[0])
+
     def test_reading_is_not_an_action(self):
         events = [{"event": "chat", "time_millis": 1000}, {"event": "hold_end", "time_millis": 2000}]
         self.assertIn("at the end", film_checks.pacing_failures(events, [clip(0, 180, 0)], FPS)[0])
@@ -456,6 +476,7 @@ class ServerTest(unittest.TestCase):
                 log.write_text("\n".join(map(json.dumps, self.readings([tick_rate] * 180, tick_rate=tick_rate))))
                 with mock.patch.object(film_checks, "video_height_and_rate", return_value=(1080, FPS)), \
                         mock.patch.object(film_checks, "read_pictures"), \
+                        mock.patch.object(film_checks, "clock_place"), \
                         mock.patch.object(film_checks, "film_failures", return_value=[]), \
                         contextlib.redirect_stdout(io.StringIO()) as printed:
                     self.assertEqual(film_checks.main([str(video), "--events", str(log), "--metadata", str(metadata)]), 0)

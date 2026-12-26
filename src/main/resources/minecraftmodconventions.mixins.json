@@ -39,6 +39,7 @@
     "FilmPaceMinecraftMixin",
     "FilmPaceUtilMixin",
     "FilmSectionMixin",
+    "FilmTooltipMixin",
     "HiddenOptionMixin",
     "HudAccessor",
     "LocalTimeMixin",
@@ -57,6 +58,8 @@
     "RuntimeChecksMinecraftMixin",
     "RuntimeChecksPacketSendMixin",
     "SubtitleOverlayMixin",
+    "TextEntryEditBoxMixin",
+    "TypedCommandMixin",
     "UiTraceStateMixin",
     "UiTraceWidgetMixin"
   ],

@@ -121,7 +121,7 @@ public final class UiChecksTest implements FabricClientGameTest {
             screen.button("C", LEFT, 64, 96);
             screen.button("D", 122, 64, 98);
         }, NOTHING);
-        passes("Gaps, centred footer has its own spacing", screen -> {
+        passes("Gaps, centered footer has its own spacing", screen -> {
             screen.button("A", LEFT, 40, 98);
             screen.button("B", 122, 40, 98);
             int halfGap = 4;
@@ -139,7 +139,7 @@ public final class UiChecksTest implements FabricClientGameTest {
 
     private void rightButtons() {
         BiConsumer<FixtureScreen, GuiGraphicsExtractor> labels = (screen, graphics) -> {
-            screen.text(graphics, "Colour", LEFT, 46);
+            screen.text(graphics, "Color", LEFT, 46);
             screen.text(graphics, "Size", LEFT, 70);
         };
         fails("Right-hand buttons, two widths", RIGHT_BUTTONS + ": the right-hand buttons have the widths 50 (\"Reset\"), 60 (\"Default\")", screen -> {

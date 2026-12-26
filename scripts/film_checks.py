@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import flipbook
-from film_clock import CLOCK_COLOUR, CLOCK_MARGIN, clock_picture, clock_scale, clock_text, video_height_and_rate
+from film_clock import CLOCK_COLOUR, clock_picture, clock_place, clock_scale, clock_text, video_height_and_rate
 
 # RecordClientGameTestTask.VIDEO_ENCODER.
 CARD_ENCODER = "h264_nvenc"
@@ -179,15 +179,15 @@ class Pictures(NamedTuple):
     plain: list[bool]
 
 
-def read_pictures(video: Path) -> Pictures:
-    """Reads the whole film once. The card decodes it, the processor measures the two small parts the checks look at."""
+def read_pictures(video: Path, clock: tuple[int, int]) -> Pictures:
+    """Reads the whole film once. `clock` is the left and top edge of the stopwatch. The card decodes it, the processor measures the two small parts the checks look at."""
     scale = clock_scale(video_height_and_rate(video)[0])
     width, height, _ = clock_picture(clock_text(Fraction(0)), 1)
-    margin = CLOCK_MARGIN * scale
+    left, top = clock
     chains = [
         f"[0:v]{flipbook.CARD.fetch},split=2[top][middle]",
         # Crops before the conversion to grey, so an odd margin rounds as it did when the clock was laid over the film.
-        f"[top]crop={width * scale}:{height * scale}:(iw-ow)/2:{margin},format=gray,scale={width}:{height}:flags=area[clock]",
+        f"[top]crop={width * scale}:{height * scale}:{left}:{top},format=gray,scale={width}:{height}:flags=area[clock]",
         f"[middle]{WORLD_SAMPLE},signalstats,{flipbook.statistic('YDIF', flipbook.CHANGE_NUMBERS)},"
         f"split={len(WORLD_ALONE)}{''.join(f'[{part}]' for part in WORLD_ALONE)}",
         *(f"[{part}]{area},signalstats,{flipbook.statistic('YMIN', f'{part}-darkest.txt')},"
@@ -330,7 +330,7 @@ def pacing_failures(events: list[dict], stages: list[dict], fps: Fraction) -> li
         for left, right in zip(cuts, cuts[1:]):
             ticks = in_footage(events, "tick", left, right)
             inputs = [e["time_millis"] for e in ticks if e.get("press") or e.get("release")]
-            inputs.extend(e["time_millis"] for e in in_footage(events, "chat", left, right))
+            inputs.extend(e["time_millis"] for kind in ("chat", "typed") for e in in_footage(events, kind, left, right))
             motion = [e["time_millis"] for e in ticks if e["moved"]]
             for kind, x, y in (("view", "yaw", "pitch"), ("cursor", "x", "y")):
                 samples = in_footage(events, kind, left, right)
@@ -415,11 +415,25 @@ def start_failures(events: list[dict]) -> list[str]:
     return failures
 
 
-def stepped_motion(changes: list[float], fps: Fraction) -> list[str]:
-    """Detect a camera that moves only on game ticks, including shots with a stationary camera entity."""
+def camera_moves(events: list[dict], stages: list[dict], fps: Fraction) -> set[int]:
+    """The frames in which the camera turns or travels, also a free camera that leaves the player behind."""
+    frames = set()
+    teleports = teleport_ticks(events)
+    for start, end, offset in kept_footage(stages, fps):
+        views = in_footage(events, "view", start, end)
+        frames |= {round((offset + b["time_millis"] - start) * fps / 1000) for a, b in zip(views, views[1:])
+                   if not {b["client_tick"], b["client_tick"] - 1} & teleports
+                   and (b.get("travel") or turned_degrees(a, b) >= PIXEL_DEGREES)}
+    return frames
+
+
+def stepped_motion(changes: list[float], fps: Fraction, moves: set[int]) -> list[str]:
+    """Detect a camera that moves only on game ticks. Fire also changes only then, so a still camera is left out."""
     second = round(fps)
     last = len(changes) - second
     for first in [*range(0, last, second), last] if last >= 0 else []:
+        if moves.isdisjoint(range(first, first + second)):
+            continue
         window = changes[first:first + second]
         for stride in range(2, second // TEXTURE_FRAMES_PER_SECOND):
             for phase in range(stride):
@@ -441,7 +455,7 @@ def moved_ticks(ticks: Iterable[dict]) -> set[int]:
 def motion_failures(changes: list[float], plain: list[bool], events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
     if not stages or len(changes) != stages[-1]["endFrameExclusive"]:
         return [f"R19 FAIL measured {len(changes)} pictures, expected the full cut"]
-    failures = stepped_motion(changes, fps)
+    failures = stepped_motion(changes, fps, camera_moves(events, stages, fps))
     teleports = teleport_ticks(events)
     moving_in_take = moved_ticks(e for e in events if e["event"] == "tick")
     for start, end, offset in kept_footage(stages, fps):
@@ -496,7 +510,8 @@ def main(argv: list[str] | None = None) -> int:
     stages = json.loads(args.video.with_suffix(".stages.json").read_text())
     fps = video_height_and_rate(args.video)[1]
     failures = card_failures(json.loads(args.metadata.read_text())) \
-        + film_failures(read_pictures(args.video), fps, events, stages)
+        + film_failures(
+            read_pictures(args.video, clock_place(events, stages[0]["sourceStartMillis"])), fps, events, stages)
     note = server_note(events, stages, fps)
     if note:
         print(note)

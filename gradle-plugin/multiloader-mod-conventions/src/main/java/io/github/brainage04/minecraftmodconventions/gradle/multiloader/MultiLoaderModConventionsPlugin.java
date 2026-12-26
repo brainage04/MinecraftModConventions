@@ -555,7 +555,10 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             run.runDir(runDirectory.getAbsolutePath());
             run.property(NEOFORGE_CLIENT_GAMETEST_PROPERTY, "true");
             run.property("devauth.enabled", "false");
+            run.programArgs("--username", ProductionGameTestsPlugin.PLAYER_NAME);
         });
+        WriteTestServerAgentTask.loadIntoDevelopmentRun(
+                neoForge, ProductionGameTestsPlugin.DEVELOPMENT_CLIENT_GAMETEST_TASK);
         TaskProvider<PrepareClientGameTestRunTask> prepare = neoForge.getTasks().register(
                 "prepareClientGameTestRun",
                 PrepareClientGameTestRunTask.class,

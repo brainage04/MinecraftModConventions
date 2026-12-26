@@ -111,6 +111,16 @@ public final class ClientGameTestStages {
         context.runOnClient(_ -> RuntimeChecks.allowClosingTurn(shown.strip(), reason.strip()));
     }
 
+    /** Lets text of the open stage appear at once, such as a command that a click puts into the chat (R26). */
+    public static void allowInstantText(
+            final ClientGameTestContext context, final String text, final String reason) {
+        Objects.requireNonNull(context, "context");
+        if (text.isBlank() || reason.isBlank()) {
+            throw new IllegalArgumentException("Name the text and why it isn't typed");
+        }
+        context.runOnClient(_ -> RuntimeChecks.allowInstantText(text.strip(), reason.strip()));
+    }
+
     /** Says why the player walks in the open stage. R24 fails a scene that would work from one spot. */
     public static void allowWalk(final ClientGameTestContext context, final String reason) {
         allowMove(context, FilmMove.WALK, reason);
@@ -146,6 +156,18 @@ public final class ClientGameTestStages {
             throw new IllegalArgumentException("Name the parts and the reason they may touch the ground");
         }
         context.runOnClient(_ -> RuntimeChecks.allowPartsInGround(parts, reason.strip()));
+    }
+
+    /**
+     * Lets chunks arrive and be drawn for the whole take, for a film whose subject is flying to chunks the client does
+     * not have yet. R13 still fails a scene in which a chunk in view is missing.
+     */
+    public static void allowArrivingChunks(final ClientGameTestContext context, final String reason) {
+        Objects.requireNonNull(context, "context");
+        if (reason.isBlank()) {
+            throw new IllegalArgumentException("Name the reason why chunks arrive during the film");
+        }
+        context.runOnClient(_ -> RuntimeChecks.allowArrivingChunks(reason.strip()));
     }
 
     private static void allow(

@@ -18,6 +18,7 @@ import flipbook
 import trim_stages
 from device_under_test import frame_count, spoil_last_packet
 
+CLOCK_PLACE = (30, 14)
 START_MS = 1_000_000
 WIDTH, HEIGHT = 640, 360
 STAGE_START_S = 3.0
@@ -152,10 +153,12 @@ class Fixture:
     def write_events(self, tick_from_s, tick_until_s):
         lines = [{"tick": 0, "client_tick": 0, "time_millis": START_MS, "event": "manifest",
                   "streams": ["ticks", "caption"]},
-                 {"event": "advancements", "time_millis": START_MS, "text": ""}]
+                 {"event": "advancements", "time_millis": START_MS, "text": ""},
+                 {"event": "stopwatch", "time_millis": START_MS, "left": CLOCK_PLACE[0], "top": CLOCK_PLACE[1]}]
         t = tick_from_s
         while t <= tick_until_s:
-            tick = {"event": "tick", "time_millis": ms(t), "moved": 0.1}
+            tick = {"event": "tick", "time_millis": ms(t), "moved": 0.1, "down": [], "x": 0.0, "y": 0.0, "z": 0.0,
+                    "yaw": 0.0, "pitch": 0.0}
             on_screen = [caption for caption in sorted(self.captions, key=lambda c: c[1]) if caption[1] <= t]
             if on_screen:
                 tick["caption"] = on_screen[-1][3] if len(on_screen[-1]) > 3 else f"caption {on_screen[-1][0]}"
@@ -226,18 +229,29 @@ class StopwatchTest(unittest.TestCase):
         status, printed = fixture.trim()
         self.assertEqual(0, status, printed)
         self.assertEqual(film_clock.video_height_and_rate(fixture.video), film_clock.video_height_and_rate(fixture.cut))
-        margin = film_clock.CLOCK_MARGIN
+        left, top = CLOCK_PLACE
         for frame in (0, fixture.held_frames()[0] + 5):
             width, height, picture = film_clock.clock_picture(film_clock.clock_text(Fraction(frame, 30)), 1)
             shown = subprocess.run(
                 ["ffmpeg", "-v", "error", "-i", str(fixture.cut), "-vf",
-                 f"select=eq(n\\,{frame}),crop={width}:{height}:(iw-ow)/2:{margin}", "-frames:v", "1",
+                 f"select=eq(n\\,{frame}),crop={width}:{height}:{left}:{top}", "-frames:v", "1",
                  "-f", "rawvideo", "-pix_fmt", "gray", "-"], check=True, capture_output=True).stdout
             for pixel in range(width * height):
                 if picture[pixel * 4:pixel * 4 + 4] == film_clock.CLOCK_COLOUR:
                     self.assertGreater(shown[pixel], 180, f"frame {frame} misses a lit pixel of its time")
                 elif picture[pixel * 4:pixel * 4 + 4] == film_clock.CLOCK_BACKDROP:
                     self.assertLess(shown[pixel], 150, f"frame {frame} lights a pixel outside its time")
+
+
+    def test_its_place_comes_from_the_log_and_stays(self):
+        def place(millis, left):
+            return {"event": "stopwatch", "time_millis": millis, "left": left, "top": 15}
+        self.assertEqual((396, 15), film_clock.clock_place([place(0, 300), place(500, 396)], 1000))
+        self.assertEqual((396, 15), film_clock.clock_place([place(1016, 396)], 1000))
+        with self.assertRaisesRegex(SystemExit, "Record the take again"):
+            film_clock.clock_place([{"event": "tick", "time_millis": 0}], 1000)
+        with self.assertRaisesRegex(SystemExit, r"move 0\.50 s after"):
+            film_clock.clock_place([place(500, 300), place(1500, 396)], 1000)
 
 
 class CutKeepsEveryStageTest(unittest.TestCase):

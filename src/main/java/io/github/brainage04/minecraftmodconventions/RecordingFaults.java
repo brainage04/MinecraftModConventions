@@ -12,7 +12,9 @@ final class RecordingFaults {
         R15,
         R20,
         R21,
-        R22
+        R22,
+        R26,
+        R27
     }
 
     static final Rule[] RULES = Rule.values();

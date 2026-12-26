@@ -20,6 +20,9 @@ public final class RecordingEvents {
      */
     private static final double VISIBLE_STEP = 0.004D;
     private static Vec3 lastView;
+    private static final int NOWHERE = -1;
+    private static int stopwatchLeft = NOWHERE;
+    private static int stopwatchTop = NOWHERE;
 
     private RecordingEvents() {}
 
@@ -47,6 +50,8 @@ public final class RecordingEvents {
         log = null;
         cameraPosition = null;
         lastView = null;
+        stopwatchLeft = NOWHERE;
+        stopwatchTop = NOWHERE;
         if (closing != null) {
             closing.close((GameCapture.timeUs() / 1000L));
         }
@@ -120,6 +125,13 @@ public final class RecordingEvents {
         }
     }
 
+    static void typed(final int character) {
+        final RecordingEventLog active = log;
+        if (active != null) {
+            active.textEvent("typed", GameCapture.timeUs() / 1000L, Character.toString(character));
+        }
+    }
+
     /** The cursor rests on this advancement, and the screen shows its description. */
     static void advancementShown(final String id) {
         final RecordingEventLog active = log;
@@ -181,6 +193,24 @@ public final class RecordingEvents {
         final RecordingEventLog active = log;
         if (active != null) {
             active.cursor(GameCapture.timeUs() / 1000L, x, y);
+        }
+    }
+
+    /** Where the film's keyboard goes: to its corner, or aside for what a menu shows there. */
+    static void keyboard(final String spot) {
+        final RecordingEventLog active = log;
+        if (active != null) {
+            active.textEvent("keyboard", GameCapture.timeUs() / 1000L, spot);
+        }
+    }
+
+    /** Where the stopwatch goes on the cut film, in video pixels. Only a new place makes a line. */
+    static void stopwatch(final int left, final int top) {
+        final RecordingEventLog active = log;
+        if (active != null && (left != stopwatchLeft || top != stopwatchTop)) {
+            stopwatchLeft = left;
+            stopwatchTop = top;
+            active.stopwatch(GameCapture.timeUs() / 1000L, left, top);
         }
     }
 

@@ -3,6 +3,7 @@ package io.github.brainage04.fixture;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.brainage04.fixture.mixin.AutosaveTimerAccessor;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestAdvancements;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestCommands;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestMouse;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
@@ -14,6 +15,7 @@ import io.github.brainage04.minecraftmodconventions.RecordingView;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
@@ -23,14 +25,24 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.SharedConstants;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.events.AbstractContainerEventHandler;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.narration.NarratableEntry;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec2;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Runs with the mixins of the recording view applied (a recording) or not (a plain run) and checks
@@ -45,15 +57,22 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int SPAWN_Y = 75;
     private static final int STRADDLE_LOW_Y = 66;
     private static final int STRADDLE_HIGH_Y = 70;
+    private static final int TYPED_TICKS = 10;
+    private static final int ICON_ROW = 10;
+    /** The subtitle of an earlier check is gone after this time (SubtitleOverlay.java:23 in 26.3). */
+    private static final int SUBTITLE_TICKS = 4 * SharedConstants.TICKS_PER_SECOND;
     private static final int CURSOR_TICKS = 5;
     private static final int AUTOSAVE_TICKS = 10;
     private static final AtomicInteger SAVES = new AtomicInteger();
+    private static final int CORNER_BUTTON_SIZE = 20;
     private static final int CURSOR_PIXEL = 300;
     private static final int CAPTION_HEADER = 0x55FFFF;
     private static final int EFFECT_ICONS_BOTTOM = 25;
     private static final int KEYBOARD_BODY = 0x141414;
     private static final int KEYBOARD_KEY = 0x444444;
     private static final int KEYBOARD_PIXELS = 657 * 178;
+    /** The film's margin of 5 GUI pixels at scale 3, and one pixel into the keyboard. */
+    private static final int KEYBOARD_EDGE = 5 * 3 + 2;
     /** The least by which a subtitle's backdrop darkens white, and the least area of three rows. */
     private static final int SUBTITLE_SHADE = 40;
     private static final int SUBTITLE_PIXELS = 10_000;
@@ -251,6 +270,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
         checkClosedMenuLeavesTheViewAlone(context);
         checkAdvancementScene(context, server);
         if (recording) {
+            checkChatAboveArmour(context, server);
             // The hold in showStep would end this one.
             ClientGameTestRecorder.showStep(context, "caption", "A caption", "");
             ClientGameTestStages.hold(() -> {
@@ -261,6 +281,9 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
             ClientGameTestRecorder.showStep(context, "even-space", "Each side has the same space", "No line has a tail");
             ClientGameTestStages.hold(() -> checkSpaceInPanels(context, server));
+            checkTypedText(context);
+            checkKeyboardMakesRoom(context);
+            checkPanelsInAnEditor(context);
             checkHiddenChange(context, server);
             checkSubtitlesThatReachAPanel(context);
         }
@@ -302,6 +325,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     /** The white background tells the keyboard's two greys from the world. The same pixels must keep them on the others. */
     private static void checkKeyboardOnAnyBackground(ClientGameTestContext context, TestDedicatedServerContext server) {
+        context.waitTicks(SUBTITLE_TICKS);
         server.runCommand("effect give @a minecraft:night_vision 60 0 true");
         BufferedImage white = keyboardOn(context, server, "white_concrete");
         BufferedImage black = keyboardOn(context, server, "black_concrete");
@@ -435,20 +459,24 @@ public final class RecordingViewTest implements FabricClientGameTest {
         }
     }
 
-    /** The first row with the cyan of the caption's header, and how many of its pixels there are. */
+    /** The cyan of the caption's header: its first row, its number of pixels, and its first and last column. */
     private static int[] headerRows(ClientGameTestContext context, String name) {
         BufferedImage picture = picture(context, name);
         int first = -1;
         int count = 0;
-        for (int y = 0; y < picture.getHeight() / 2; y++) {
+        int left = picture.getWidth();
+        int right = -1;
+        for (int y = 0; y < picture.getHeight(); y++) {
             for (int x = picture.getWidth() / 2; x < picture.getWidth(); x++) {
                 if ((picture.getRGB(x, y) & 0xFFFFFF) == CAPTION_HEADER) {
                     first = first < 0 ? y : first;
                     count++;
+                    left = Math.min(left, x);
+                    right = Math.max(right, x);
                 }
             }
         }
-        return new int[] {first, count};
+        return new int[] {first, count, left, right};
     }
 
     private static void checkHiddenChange(ClientGameTestContext context, TestDedicatedServerContext server) {
@@ -552,6 +580,208 @@ public final class RecordingViewTest implements FabricClientGameTest {
         System.out.println("VIEW advancements of no mod: " + nothing);
         check(nothing.contains("none of no_such_mod"), "a mod without advancements fails the scene");
         context.runOnClient(client -> client.gui.setScreen(null));
+    }
+
+    private static void checkChatAboveArmour(ClientGameTestContext context, TestDedicatedServerContext server) {
+        server.runCommand("gamemode survival @a");
+        // A fall would bring new chunks into view.
+        server.runOnServer(running -> running.getPlayerList().getPlayers().forEach(player -> {
+            player.getAbilities().mayfly = true;
+            player.getAbilities().flying = true;
+            player.onUpdateAbilities();
+        }));
+        double without = lineToClick(context, server);
+        server.runCommand("item replace entity @a armor.chest with diamond_chestplate");
+        double with = lineToClick(context, server);
+        server.runCommand("item replace entity @a armor.chest with air");
+        server.runCommand("gamemode spectator @a");
+        context.waitTicks(CURSOR_TICKS);
+        int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
+        System.out.println("VIEW chat line without armor=" + without + " and with=" + with + " scale=" + scale);
+        check(without - with == ICON_ROW * scale, "the chat stands above the armor icons");
+    }
+
+    /** Where the only line of the chat stands on the screen, in pixels from the top. */
+    private static double lineToClick(ClientGameTestContext context, TestDedicatedServerContext server) {
+        context.waitTicks(CURSOR_TICKS);
+        ClientGameTestCommands.clearChat(context);
+        server.runCommand("tellraw @a {text:\"A line to click\",click_event:{action:\"run_command\",command:\"/help\"}}");
+        context.waitTicks(CURSOR_TICKS);
+        return ClientGameTestCommands.chatCommandScreenPoint(context, "help")[1];
+    }
+
+    private static void checkTypedText(ClientGameTestContext context) {
+        ClientGameTestRecorder.showStep(context, "typed-text", "Typed text", "One character after another");
+        ClientGameTestCommands.typeCommand(context, "gamerule keep_inventory");
+        ClientGameTestRecorder.showStep(context, "instant-text", "Instant text", "The whole command at once");
+        context.getInput().pressKey(options -> options.keyCommand);
+        context.waitForScreen(ChatScreen.class);
+        // film-setting: this scene has to fail
+        context.getInput().typeChars("gamerule keep_inventory");
+        context.waitTicks(TYPED_TICKS);
+        context.getInput().pressKey(InputConstants.KEY_RETURN);
+        String failure = "";
+        try {
+            ClientGameTestRecorder.showStep(context, "after-instant-text", "The next scene", "");
+        } catch (AssertionError expected) {
+            failure = expected.getMessage();
+        }
+        System.out.println("VIEW instant text: " + failure);
+        check(failure.contains("R26 FAIL"), "R26 names text that appears at once");
+    }
+
+    private static void checkKeyboardMakesRoom(ClientGameTestContext context) {
+        AtomicInteger clicks = new AtomicInteger();
+        ClientGameTestRecorder.showStep(context, "keyboard-aside", "A button in the corner", "The keyboard makes room for it");
+        context.runOnClient(client -> client.gui.setScreen(new CornerButtonScreen(clicks)));
+        Vec2 button = context.computeOnClient(client -> new Vec2(client.getWindow().getGuiScaledWidth() - CORNER_BUTTON_SIZE,
+                client.getWindow().getGuiScaledHeight() - CORNER_BUTTON_SIZE));
+        check(hasKeyboardInCorner(context), "the keyboard starts in its corner");
+        ClientGameTestMouse.click(context, button, InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(CURSOR_TICKS);
+        check(!hasKeyboardInCorner(context), "the keyboard is aside while the menu is open");
+        context.runOnClient(client -> client.gui.setScreen(null));
+        context.waitTicks(CURSOR_TICKS);
+        check(hasKeyboardInCorner(context), "the keyboard is back in its corner when the menu closes");
+        ClientGameTestRecorder.showStep(context, "click-under-the-keyboard", "The same button", "The keyboard hides it");
+        context.runOnClient(client -> client.gui.setScreen(new CornerButtonScreen(clicks)));
+        int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
+        context.getInput().setCursorPos(button.x * scale, button.y * scale);
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(CURSOR_TICKS);
+        context.runOnClient(client -> client.gui.setScreen(null));
+        String failure = "";
+        try {
+            ClientGameTestRecorder.showStep(context, "after-hidden-click", "The next scene", "");
+        } catch (AssertionError expected) {
+            failure = expected.getMessage();
+        }
+        System.out.println("VIEW hidden click: " + failure + " clicks=" + clicks.get());
+        check(clicks.get() == 2, "both clicks reach the button");
+        check(failure.contains("R27 FAIL"), "R27 names a click under the keyboard");
+    }
+
+    /** The keyboard's last corner has no key on it, only its body. */
+    private static boolean hasKeyboardInCorner(ClientGameTestContext context) {
+        BufferedImage picture = picture(context, "keyboard-corner");
+        return (picture.getRGB(picture.getWidth() - KEYBOARD_EDGE, picture.getHeight() - KEYBOARD_EDGE) & 0xFFFFFF) == KEYBOARD_BODY;
+    }
+
+    /** The panels are in the middle from the first frame of an editor, before any glide. */
+    private static void checkPanelsInAnEditor(ClientGameTestContext context) {
+        ClientGameTestCommands.clearChat(context);
+        ClientGameTestRecorder.showStep(context, "editor", "An editor", "The panels stand between its names and its buttons");
+        int[] corner = headerRows(context, "editor-closed");
+        context.runOnClient(client -> client.gui.setScreen(new EditorScreen()));
+        context.waitTicks(1);
+        check(!hasKeyboardInCorner(context), "the keyboard is in the middle when an editor opens");
+        int[] middle = headerRows(context, "editor-open");
+        checkTooltipInFrontOfTheCaption(context, middle);
+        context.runOnClient(_ -> InputOverlay.setEnabled(false));
+        context.waitTicks(1);
+        check(Arrays.equals(corner, headerRows(context, "editor-without-keyboard")),
+                "without the keyboard the caption stays in its corner");
+        context.runOnClient(_ -> InputOverlay.setEnabled(true));
+        context.waitTicks(1);
+        check(!hasKeyboardInCorner(context), "the keyboard comes back in the editor's middle");
+        context.runOnClient(client -> client.gui.setScreen(null));
+        context.waitTicks(1);
+        check(hasKeyboardInCorner(context), "the keyboard is back in its corner when the editor closes");
+        System.out.println("VIEW caption header=" + Arrays.toString(corner) + " in an editor=" + Arrays.toString(middle));
+        check(corner[1] > 0 && middle[1] > 0 && middle[3] < corner[2], "the caption goes to the middle too");
+        String failure = "";
+        try {
+            ClientGameTestRecorder.showStep(context, "after-tooltip", "The next scene", "");
+        } catch (AssertionError expected) {
+            failure = expected.getMessage();
+        }
+        System.out.println("VIEW hidden tooltip: " + failure);
+        check(failure.contains("R7 FAIL") && failure.contains("the tooltip panel"), "R7 names a tooltip that meets a panel in an editor");
+    }
+
+    private static void checkTooltipInFrontOfTheCaption(ClientGameTestContext context, int[] header) {
+        context.runOnClient(client -> {
+            int scale = client.getWindow().getGuiScale();
+            ((EditorScreen) client.gui.screen()).tooltipAt = new Vec2((float) header[2] / scale, (float) header[0] / scale);
+        });
+        context.waitTicks(1);
+        check(headerRows(context, "editor-tooltip")[1] == 0, "a tooltip is in front of the caption's header");
+    }
+
+    /** As a config editor has it: one list over the whole width, with a button at the right of each row. */
+    private static final class EditorScreen extends Screen {
+        private static final List<Component> TOOLTIP =
+                List.of(Component.literal("A tooltip that is wider"), Component.literal("than the caption's header"));
+        private @Nullable Vec2 tooltipAt;
+
+        EditorScreen() {
+            super(Component.literal("An editor"));
+        }
+
+        @Override
+        protected void init() {
+            this.addWidget(new EditorList(this.width, this.height));
+        }
+
+        /** The game moves a tooltip away from the cursor by {@code MOUSE_OFFSET} (DefaultTooltipPositioner.java:14 in 26.3). */
+        @Override
+        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            if (this.tooltipAt != null) {
+                graphics.setComponentTooltipForNextFrame(this.font, TOOLTIP, (int) this.tooltipAt.x - TooltipRenderUtil.MOUSE_OFFSET,
+                        (int) this.tooltipAt.y + TooltipRenderUtil.MOUSE_OFFSET);
+            }
+        }
+    }
+
+    private static final class EditorList extends AbstractContainerEventHandler implements NarratableEntry {
+        private final int width;
+        private final int height;
+        private final List<Button> buttons = new ArrayList<>();
+
+        EditorList(int width, int height) {
+            this.width = width;
+            this.height = height;
+            for (int y = CORNER_BUTTON_SIZE; y < height; y += CORNER_BUTTON_SIZE) {
+                this.buttons.add(Button.builder(Component.literal("Yes"), _ -> {
+                }).bounds(width - 3 * CORNER_BUTTON_SIZE, y, 2 * CORNER_BUTTON_SIZE, CORNER_BUTTON_SIZE).build());
+            }
+        }
+
+        @Override
+        public List<Button> children() {
+            return this.buttons;
+        }
+
+        @Override
+        public boolean isMouseOver(double x, double y) {
+            return x >= 0.0 && x < this.width && y >= 0.0 && y < this.height;
+        }
+
+        @Override
+        public NarrationPriority narrationPriority() {
+            return NarrationPriority.NONE;
+        }
+
+        @Override
+        public void updateNarration(NarrationElementOutput output) {
+        }
+    }
+
+    private static final class CornerButtonScreen extends Screen {
+        private final AtomicInteger clicks;
+
+        CornerButtonScreen(AtomicInteger clicks) {
+            super(Component.literal("A button in the corner"));
+            this.clicks = clicks;
+        }
+
+        @Override
+        protected void init() {
+            this.addRenderableWidget(Button.builder(Component.literal("Click"), _ -> this.clicks.incrementAndGet())
+                    .bounds(this.width - 2 * CORNER_BUTTON_SIZE, this.height - CORNER_BUTTON_SIZE - CORNER_BUTTON_SIZE / 2,
+                            2 * CORNER_BUTTON_SIZE, CORNER_BUTTON_SIZE).build());
+        }
     }
 
     /** The last movement of a glide belongs to the menu, also when a click closes the menu before the next frame. */

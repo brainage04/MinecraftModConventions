@@ -86,6 +86,7 @@ public final class InputOverlay {
         Arrays.fill(MOUSE_PROGRESS, 0.0F);
         lastNanos = 0L;
         onLeft = false;
+        KeyboardPlace.reset();
     }
 
     static int currentClicks(Minecraft client, boolean attack) {
@@ -173,8 +174,12 @@ public final class InputOverlay {
         return null;
     }
 
-    /** Text that a script types letter by letter lights its keys. Text entered at once lights none. */
+    /** Each character lights its keys. */
     public static void onTyped(int character) {
+        RecordingEvents.typed(character);
+        TextEntry.typed();
+        ClosingTurn.input();
+        HiddenChanges.visibleInput();
         STATE.typed(FilmKeyboard.keysFor(character), clickTime());
     }
 
@@ -194,6 +199,9 @@ public final class InputOverlay {
         if (action == InputConstants.PRESS
                 && (button == InputConstants.MOUSE_BUTTON_LEFT || button == InputConstants.MOUSE_BUTTON_RIGHT)) {
             FilmMeasurements.press(button == InputConstants.MOUSE_BUTTON_LEFT);
+            Minecraft client = Minecraft.getInstance();
+            KeyboardPlace.checkSeen(client, client.mouseHandler.getScaledXPos(client.getWindow()),
+                    client.mouseHandler.getScaledYPos(client.getWindow()));
         }
         onKey(InputConstants.Type.MOUSE.getOrCreate(button), action);
     }
@@ -205,14 +213,17 @@ public final class InputOverlay {
         }
         graphics.nextStratum();
         ClientGameTestRecordingHud.renderPanels(graphics);
-        if (ClientGameTestRecordingHud.scenic()) {
-            return;
-        }
-        if (enabled) {
+        boolean scenic = ClientGameTestRecordingHud.scenic();
+        if (enabled && !scenic) {
             renderKeys(graphics, client);
+        }
+        FilmTooltip.render(graphics);
+        if (scenic) {
+            return;
         }
         boolean pointing = cursorPointing(client);
         if (pointing && hasFreeCursor(client)) {
+            graphics.nextStratum();
             RecordingCursor.render(graphics, client);
         }
     }
@@ -243,12 +254,12 @@ public final class InputOverlay {
         long elapsed = lastNanos == 0L ? 0L : nowNanos - lastNanos;
         lastNanos = nowNanos;
         int guiScale = client.getWindow().getGuiScale();
-        int[][] video = videoRects(client);
+        int[][] video = videoRects(KeyboardPlace.now(corner(client)));
         int[] keyboard = guiRect(video[0], guiScale);
         int[] mouse = guiRect(video[1], guiScale);
         graphics.pose().pushMatrix();
         graphics.pose().scale(1.0F / guiScale, 1.0F / guiScale);
-        OverlayStillness.Frame shown = new OverlayStillness.Frame("keyboard", List.of(keyboard[0], mouse[1]),
+        OverlayStillness.Frame shown = new OverlayStillness.Frame("keyboard", List.of(video[0][0], video[0][1]),
                 keyboard[0], mouse[1], keyboard[2], keyboard[1] + keyboard[3] - mouse[1]);
         renderPanel(graphics, client, shown, FilmKeyboard.KEYS, KEY_PROGRESS, video[0], now, elapsed);
         renderPanel(graphics, client, shown, FilmKeyboard.MOUSE, MOUSE_PROGRESS, video[1], now, elapsed);
@@ -360,15 +371,21 @@ public final class InputOverlay {
         return client.gui.screen() != null && !client.mouseHandler.isMouseGrabbed();
     }
 
-    private static int[][] videoRects(Minecraft client) {
-        return videoRects(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
+    static KeyboardPlace.Place corner(Minecraft client) {
+        return corner(client.getWindow().getGuiScaledWidth(), client.getWindow().getGuiScaledHeight(),
                 client.getWindow().getGuiScale(), onLeft);
     }
 
+    static KeyboardPlace.Place corner(int guiWidth, int guiHeight, int guiScale, boolean onLeft) {
+        return new KeyboardPlace.Place(KeyboardPlace.Spot.CORNER,
+                onLeft ? SCREEN_MARGIN * guiScale : (guiWidth - SCREEN_MARGIN) * guiScale - FilmKeyboard.WIDTH,
+                (guiHeight - SCREEN_MARGIN) * guiScale - FilmKeyboard.HEIGHT);
+    }
+
     /** Where the keyboard and the mouse above it are drawn, in video pixels. They have the same size at every GUI scale. */
-    static int[][] videoRects(int guiWidth, int guiHeight, int guiScale, boolean onLeft) {
-        int left = onLeft ? SCREEN_MARGIN * guiScale : (guiWidth - SCREEN_MARGIN) * guiScale - FilmKeyboard.WIDTH;
-        int top = (guiHeight - SCREEN_MARGIN) * guiScale - FilmKeyboard.HEIGHT;
+    static int[][] videoRects(KeyboardPlace.Place place) {
+        int left = place.left();
+        int top = place.top();
         return new int[][] {
             {left, top, FilmKeyboard.WIDTH, FilmKeyboard.HEIGHT},
             {left + FilmKeyboard.WIDTH - FilmKeyboard.MOUSE_WIDTH, top - FilmKeyboard.PANEL_GAP - FilmKeyboard.MOUSE_HEIGHT,
@@ -388,23 +405,24 @@ public final class InputOverlay {
         return isShown() && !onLeft;
     }
 
-    private static boolean isShown() {
+    static boolean isShown() {
         return isEnabled() && !ClientGameTestRecordingHud.scenic();
     }
 
-    /** The rectangles of the keyboard and of the mouse above it, or nulls while they are not in the picture. */
+    /** The rectangles in which the keyboard and the mouse above it stand, or nulls while they are not in the picture. */
     static int[][] rects(Minecraft client) {
         if (!isShown()) {
             return new int[2][];
         }
-        int[][] video = videoRects(client);
+        int[][] video = videoRects(KeyboardPlace.standing(corner(client)));
         int guiScale = client.getWindow().getGuiScale();
         return new int[][] {guiRect(video[0], guiScale), guiRect(video[1], guiScale)};
     }
 
-    /** The top edge of the keys, or the GUI's bottom edge while they are not in the picture. */
+    /** The top edge of the keys in their corner, or the GUI's bottom edge while they are not in the picture. */
     static int top(Minecraft client) {
-        return isShown() ? rects(client)[1][1] : client.getWindow().getGuiScaledHeight();
+        return isShown() ? guiRect(videoRects(corner(client))[1], client.getWindow().getGuiScale())[1]
+                : client.getWindow().getGuiScaledHeight();
     }
 
     static int chatColumnWidth(double chatWidthPct, double chatScale) {

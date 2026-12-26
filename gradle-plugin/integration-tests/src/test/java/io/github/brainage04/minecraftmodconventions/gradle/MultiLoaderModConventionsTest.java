@@ -269,7 +269,7 @@ class MultiLoaderModConventionsTest {
     }
 
     @Test
-    void theDiskWaitIsOffOnlyInGameTestServersAndNeverInAReleasedJar() throws IOException {
+    void theAgentIsOnlyInGameTestRunsAndNeverInAReleasedJar() throws IOException {
         Path stubRepository = projectDir.resolve("stub-repo");
         writeRuntimeHelperStub(stubRepository);
         writeFixture("both", """
@@ -288,7 +288,8 @@ class MultiLoaderModConventionsTest {
                                         .findAll { task -> agent(task).any { it.contains('test-server-agent') } }*.path
                             }.toSet()
                             assert loaded == [
-                                    ':fabric:runGameTest', ':fabric:runProductionServerGameTest',
+                                    ':fabric:runGameTest', ':fabric:runProductionClientGameTest',
+                                    ':fabric:runProductionServerGameTest', ':fabric:runVanillaServerClientGameTest',
                                     ':neoforge:runGameTest', ':neoforge:runProductionServerGameTest'].toSet()
                             assert project(':fabric').tasks.findByName('runServer') != null
                             assert project(':neoforge').tasks.findByName('runServer') != null
