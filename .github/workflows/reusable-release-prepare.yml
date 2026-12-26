@@ -166,15 +166,22 @@ jobs:
         if: inputs.prepare_baritone
         run: |
           MINECRAFT_VERSION="$(sed -n 's/^minecraft_version=//p' gradle.properties)"
+          case "${MINECRAFT_VERSION}" in
+            26.3) baritone_commit=20d2eff1d41d8f8d116f70484bbbd50d1452bded ;;
+            *) echo "No reviewed Baritone commit for Minecraft ${MINECRAFT_VERSION}" >&2; exit 1 ;;
+          esac
           rm -rf ../baritone
-          git clone --depth 1 --branch "${MINECRAFT_VERSION}" https://github.com/cabaletta/baritone.git ../baritone
+          git init -q ../baritone
+          git -C ../baritone remote add origin https://github.com/cabaletta/baritone.git
+          git -C ../baritone fetch -q --depth 1 --no-tags origin "${baritone_commit}"
+          git -C ../baritone checkout -q --detach FETCH_HEAD
           chmod +x ../baritone/gradlew
-          ../baritone/gradlew -p ../baritone \
-            --no-daemon \
-            -Pavailable_loaders=fabric,neoforge \
-            jar :fabric:remapJar :neoforge:remapJar
           group="$(sed -n 's/^maven_group=//p' ../baritone/gradle.properties)"
           version="$(sed -n 's/^mod_version=//p' ../baritone/gradle.properties)"
+          (cd ../baritone && ./gradlew --no-daemon \
+            -Pavailable_loaders=fabric,neoforge \
+            -Pmod_version="${version}" \
+            jar :fabric:remapJar :neoforge:remapJar)
           group_path="${group//./\/}"
           for artifact in common fabric neoforge; do
             if [ "${artifact}" = common ]; then
