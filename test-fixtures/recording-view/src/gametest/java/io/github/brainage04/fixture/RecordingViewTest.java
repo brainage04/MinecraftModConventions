@@ -13,6 +13,7 @@ import io.github.brainage04.minecraftmodconventions.FilmMeasurements;
 import io.github.brainage04.minecraftmodconventions.FilmSubtitles;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import io.github.brainage04.minecraftmodconventions.RecordingView;
+import io.github.brainage04.minecraftmodconventions.StageViewProbe;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -213,13 +214,15 @@ public final class RecordingViewTest implements FabricClientGameTest {
         });
         context.waitFor(client -> client.player.onGround(), LOAD_TICKS);
         final BlockPos ground = context.computeOnClient(client -> client.player.getOnPos());
-        ClientGameTestWaits.waitForRenderSettled(context, IDLE_TICKS, LOAD_TICKS);
+        StageViewProbe.waitDuringStage(context, IDLE_TICKS, LOAD_TICKS);
+        final float bodyYaw = context.computeOnClient(client -> client.player.yBodyRot);
         check(!context.computeOnClient(client -> client.levelRenderer.isSectionCompiledAndVisible(
                 ground.north(PROBE_DISTANCE), 0)), "the rear section was already drawn before the wait");
 
         ClientGameTestWaits.waitForWholeView(context, IDLE_TICKS, LOAD_TICKS);
         context.runOnClient(client -> {
             check(START_VIEW.equals(client.player.getRotationVector()), "the wait changed the starting view");
+            check(client.player.yBodyRot == bodyYaw, "the wait turned the player's body");
             for (final Direction direction : Direction.Plane.HORIZONTAL) {
                 check(client.levelRenderer.isSectionCompiledAndVisible(ground.relative(direction, PROBE_DISTANCE), 0),
                         "the first scene would have to build the section to the " + direction);

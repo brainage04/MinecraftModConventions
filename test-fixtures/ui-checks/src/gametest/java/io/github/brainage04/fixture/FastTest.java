@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.SectionPos;
 import net.minecraft.util.Util;
 import net.minecraft.world.level.ChunkPos;
 
@@ -41,6 +42,14 @@ public final class FastTest implements FabricClientGameTest {
                 holdsInRealTime(context);
                 return;
             }
+            context.runOnClient(client -> {
+                client.player.setYRot(0);
+                client.levelExtractor.allChanged();
+            });
+            ClientGameTestWaits.waitForWholeView(context, IDLE_TICKS, LOAD_TICKS);
+            check(context.computeOnClient(client -> client.levelRenderer.isSectionCompiledAndVisible(
+                    client.player.getOnPos().north(2 * SectionPos.SECTION_SIZE), 0)),
+                    "the fast test skipped drawing the section behind the player");
             holdsTheSameTicksInLessTime(context, world.getServer());
             screenshotShowsTheViewOfNow(context);
             loadsChunksAtNormalSpeed(context, world.getServer());
