@@ -74,6 +74,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int CORNER_BUTTON_SIZE = 20;
     private static final int CURSOR_PIXEL = 300;
     private static final int CAPTION_HEADER = 0x55FFFF;
+    private static final int CAPTION_SUBTITLE = 0x90EE90;
     private static final int EFFECT_ICONS_BOTTOM = 25;
     private static final int KEYBOARD_BODY = 0x141414;
     private static final int KEYBOARD_KEY = 0x444444;
@@ -325,6 +326,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
             ClientGameTestRecorder.showStep(context, "even-space", "Each side has the same space", "No line has a tail");
             ClientGameTestStages.hold(() -> checkSpaceInPanels(context, server));
+            ClientGameTestStages.hold(() -> checkCounter(context));
             checkTypedText(context);
             checkKeyboardMakesRoom(context);
             checkPanelsInAnEditor(context);
@@ -703,6 +705,32 @@ public final class RecordingViewTest implements FabricClientGameTest {
         System.out.println("VIEW hidden click: " + failure + " clicks=" + clicks.get());
         check(clicks.get() == 2, "both clicks reach the button");
         check(failure.contains("R27 FAIL"), "R27 names a click under the keyboard");
+    }
+
+    /** The next caption reports R15 if the panel moved in any frame. */
+    private static void checkCounter(final ClientGameTestContext context) {
+        final int[] counts = {9, 10, 1000};
+        final int[] left = new int[counts.length];
+        for (int index = 0; index < counts.length; index++) {
+            final int count = counts[index];
+            FilmMeasurements.showCounter(context, "counter", "A counter", "Blocks mined by the player", count, 1000, () -> count);
+            context.waitTicks(CURSOR_TICKS);
+            left[index] = firstColumn(picture(context, "counter-" + count), CAPTION_SUBTITLE);
+        }
+        System.out.println("VIEW counter label from=" + Arrays.toString(left));
+        check(left[0] > 0 && left[0] == left[1] && left[1] == left[2], "a counter's label stays in its place from the first count on");
+    }
+
+    /** The first column of the right half that has this colour, or 0. */
+    private static int firstColumn(final BufferedImage picture, final int colour) {
+        for (int x = picture.getWidth() / 2; x < picture.getWidth(); x++) {
+            for (int y = 0; y < picture.getHeight(); y++) {
+                if ((picture.getRGB(x, y) & 0xFFFFFF) == colour) {
+                    return x;
+                }
+            }
+        }
+        return 0;
     }
 
     /** The keyboard's last corner has no key on it, only its body. */

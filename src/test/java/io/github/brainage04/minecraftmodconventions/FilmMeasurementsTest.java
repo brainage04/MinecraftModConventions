@@ -59,6 +59,10 @@ class FilmMeasurementsTest {
             assertThrows(IllegalArgumentException.class,
                     () -> FilmMeasurements.showValue(context, "hits", "Sword", "10 hits", 6, () -> 6));
             FilmMeasurements.showValue(context, "hits", "Sword", "Hits", 6, () -> 6);
+            for (final int outside : new int[] {-1, 7}) {
+                assertThrows(IllegalArgumentException.class,
+                        () -> FilmMeasurements.showCounter(context, "hits", "Sword", "Hits", outside, 6, () -> outside));
+            }
             assertEquals(2, ClientGameTestRecordingHud.captionTextLines());
         } finally {
             ClientGameTestRecordingHud.clear();

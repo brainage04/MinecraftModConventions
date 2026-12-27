@@ -85,6 +85,15 @@ final class FixedNumbers {
         return widest;
     }
 
+    /** The wrapped lines of a text, with the numbers of {@code text} in the place of their own. */
+    static List<String> withNumbersOf(final String text, final List<String> wrapped) {
+        final Matcher numbers = NUMBER.matcher(text);
+        return wrapped.stream().map(line -> NUMBER.matcher(line).replaceAll(_ -> {
+            numbers.find();
+            return numbers.group();
+        })).toList();
+    }
+
     /** The line with every number masked. Two lines with equal labels differ only in their numbers. */
     static String labels(String text) {
         return NUMBER.matcher(text).replaceAll("#");

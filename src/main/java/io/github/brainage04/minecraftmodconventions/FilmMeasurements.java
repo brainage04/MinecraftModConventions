@@ -9,6 +9,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 public final class FilmMeasurements {
     private static final Pattern NUMBER = Pattern.compile(
@@ -46,13 +47,32 @@ public final class FilmMeasurements {
     /** Also shows {@code detail}, a line without a number, below the value. */
     public static void showValue(ClientGameTestContext context, String id, String title, String label, String detail,
                                  int expected, IntSupplier readActual) {
+        showValue(context, id, title, label, null, detail, expected, readActual);
+    }
+
+    /**
+     * Shows one value of a counter that runs from 0 to {@code largest}, in a stage with a live caption. The caption panel is
+     * as wide as {@code largest} needs from the first value on.
+     */
+    public static void showCounter(final ClientGameTestContext context, final String id, final String title,
+                                   final String label, final int expected, final int largest,
+                                   final IntSupplier readActual) {
+        if (expected < 0 || expected > largest) {
+            throw new IllegalArgumentException(label + ": " + expected + " is not between 0 and the largest value " + largest);
+        }
+        showValue(context, id, title, label, label + ": " + largest, "", expected, readActual);
+    }
+
+    private static void showValue(final ClientGameTestContext context, final String id, final String title,
+                                  final String label, final @Nullable String largestLine, final String detail,
+                                  final int expected, final IntSupplier readActual) {
         requireUnmeasured(ClientGameTestRecordingHud.captionOf(title, label, detail));
         context.runOnClient(_ -> {
             int actual = readActual.getAsInt();
             if (actual != expected) {
                 throw new AssertionError(label + ": " + actual + ", expected " + expected);
             }
-            ClientGameTestRecordingHud.measuredStep(id, title, label + ": " + actual, detail);
+            ClientGameTestRecordingHud.measuredStep(id, title, label + ": " + actual, largestLine, detail);
         });
         ClientGameTestStages.holdStartOfScenario(context);
     }

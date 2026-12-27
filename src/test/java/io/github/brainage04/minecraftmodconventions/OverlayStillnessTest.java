@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.github.brainage04.minecraftmodconventions.ClientGameTestRecordingHud.HudLine;
 import java.util.List;
 import java.util.function.ToIntFunction;
 import org.junit.jupiter.api.AfterEach;
@@ -64,6 +65,41 @@ final class OverlayStillnessTest {
         assertEquals(List.of("Mined 10 of 12 blocks"), widest);
         assertEquals(List.of("Placed 3 blocks"), FixedNumbers.widest(widest, List.of("Placed 3 blocks"), WIDTH));
         assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
+    }
+
+    @Test
+    void aCounterHasRoomForItsLargestValueFromTheFirstFrame() {
+        for (final List<String> layout : List.of(
+                List.of("Blocks mined: 1000"), List.of("Blocks mined:", "1000"), List.of("Blocks", "mined: 1000"))) {
+            final int lineWidth = layout.stream().mapToInt(WIDTH).max().orElseThrow();
+            for (final String count : List.of("9", "10", "1000")) {
+                final List<HudLine> lines = ClientGameTestRecordingHud.wrapped(
+                        List.of(new HudLine("Blocks mined: " + count, 0, "Blocks mined: 1000")), lineWidth, WIDTH);
+                assertEquals(layout, lines.stream().map(HudLine::widest).toList());
+                assertEquals(layout.stream().map(line -> line.replace("1000", count)).toList(),
+                        lines.stream().map(HudLine::text).toList());
+            }
+        }
+    }
+
+    @Test
+    void onlyACounterWithoutALargestValueMayGrow() {
+        showGrowth(null);
+        assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
+        showGrowth("Mined 1000 blocks");
+        assertEquals("R15 FAIL the box of the panel went from [0, 0, 84, 20] to [0, 0, 90, 20] (x, y, width, height)"
+                + " while only its numbers changed", RecordingFaults.take(RecordingFaults.Rule.R15));
+    }
+
+    /** A panel that is only as wide as the count it shows. */
+    private static void showGrowth(final String largest) {
+        for (final String count : List.of("Mined 9 blocks", "Mined 10 blocks")) {
+            final Object anchor = ClientGameTestRecordingHud.mayGrow(List.of(new HudLine(count, 0, largest)), List.of(count));
+            final OverlayStillness.Frame frame =
+                    new OverlayStillness.Frame("panel", anchor, 0, 0, WIDTH.applyAsInt(count), 20);
+            frame.line(FixedNumbers.parts(count, WIDTH), 4, 4);
+            OverlayStillness.drawn(frame);
+        }
     }
 
     @Test
