@@ -72,9 +72,10 @@ WORLD_ALONE = {"below": "crop=160:78:0:12,delogo=x=74:y=26:w=12:h=14", "beside":
 PLAIN_CONTRAST = 10
 # Water and lava change every 2 ticks in a still shot ("frametime": 2 in water_still.png.mcmeta).
 TEXTURE_FRAMES_PER_SECOND = 10
-# Half a second covers ten ticks at the recording rate. In AcceleratedDamage the weakest tick in each such
-# run reached 0.59 mean luma change underwater. The still-camera fire sample in MotionTest reaches 1.90.
+# Ten game ticks at 20 TPS, or 30 pictures at 60 fps.
 MOTION_WINDOW_MILLIS = 500
+# Ignore still-camera animations. The largest minimum jump in half a second was 0.59 mean luma change
+# underwater in AcceleratedDamage and 1.90 in MotionTest's fire sample.
 STILL_CAMERA_DIFF = 2.0
 # One pixel of a 1080p picture at the film's 70 degree field of view. A smaller turn need not change it.
 PIXEL_DEGREES = 70 / 1080
@@ -434,16 +435,14 @@ def camera_moves(events: list[dict], stages: list[dict], fps: Fraction) -> set[i
 def stepped_motion(changes: list[float], fps: Fraction, moves: set[int], start: int, end: int) -> list[str]:
     """Find regular jumps within one uncut shot, including its last half second."""
     size = math.ceil(fps * MOTION_WINDOW_MILLIS / 1000)
-    if end - start < size:
-        return []
-    for offset in range(start, end, size):
-        first = min(offset, end - size)
+    strides = range(2, round(fps) // TEXTURE_FRAMES_PER_SECOND)
+    for first in range(start, end - size + 1):
         # The first picture's change measures the cut, not movement within the shot.
         begin = max(start + 1, first)
         stop = first + size
         threshold = STILL_CAMERA_DIFF if moves.isdisjoint(range(begin, stop)) else REPEAT_DIFF
         window = changes[begin:stop]
-        for stride in range(2, round(fps) // TEXTURE_FRAMES_PER_SECOND):
+        for stride in strides:
             for phase in range(stride):
                 low = min(window[phase::stride])
                 if low < threshold:
