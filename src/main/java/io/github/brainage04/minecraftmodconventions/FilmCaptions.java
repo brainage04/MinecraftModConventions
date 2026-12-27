@@ -3,6 +3,7 @@ package io.github.brainage04.minecraftmodconventions;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.locale.Language;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -22,6 +23,46 @@ public final class FilmCaptions {
         this.resource = resource;
         this.captions = captions;
         this.timing = timing;
+    }
+
+    private static String settingId(final String modId, final String key) {
+        return "config." + modId + "." + key;
+    }
+
+    public static String setting(final String modId, final String key) {
+        final String id = settingId(modId, key);
+        final String name = Language.getInstance().getOrDefault(id, "");
+        if (name.isBlank()) {
+            throw new AssertionError("Missing setting name: " + id);
+        }
+        return name;
+    }
+
+    static String commandFailure(final String command, final String caption) {
+        final String[] words = ClientGameTestCommands.trimmedCommand(command).split("\\s+");
+        if (words.length < 3 || !words[1].equals("config") || words[2].equals("reload")) {
+            return null;
+        }
+        final String modId = FilmVersion.recordedModId();
+        if (!words[0].equals(modId) && !words[0].equals(modId.replace("_", ""))) {
+            return null;
+        }
+        String key = words[2];
+        String matched = null;
+        final Language language = Language.getInstance();
+        for (int index = 2; index < words.length; index++) {
+            if (index > 2) {
+                key += "_" + words[index];
+            }
+            if (language.has(settingId(modId, key))) {
+                matched = key;
+            }
+        }
+        if (matched == null || language.getOrDefault(settingId(modId, matched)).isBlank()) {
+            return "Missing setting name: " + settingId(modId, matched == null ? words[2] : matched);
+        }
+        final String name = setting(modId, matched);
+        return caption.contains(name) ? null : "the caption must include \"" + name + "\"";
     }
 
     public static FilmCaptions load(Class<?> owner, String resource, Timing timing) {

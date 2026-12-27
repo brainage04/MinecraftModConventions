@@ -26,8 +26,7 @@ public final class FilmSettingsCheck {
                     CheckFilmSettingsTask.class,
                     task -> {
                         task.setGroup("verification");
-                        task.setDescription("Fails on a write to a locked film setting in recording, gallery or "
-                                + "client GameTest code that has no reason.");
+                        task.setDescription("Checks locked film settings, typed text and numbers in film captions.");
                         task.getRootDirectory().set(project.getRootDir().getAbsolutePath());
                         task.onlyIf(_ -> strictQuality.get());
                     }

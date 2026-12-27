@@ -204,6 +204,30 @@ multiLoaderModConventions {
 }
 ```
 
+### Unit tests and mutation tests
+
+`junit_version` in `gradle.properties` adds JUnit Jupiter of that version, with parametrized tests, to the tests of `common` and `fabric`. A module that needs another version sets it in its own `gradle.properties`. A mod with [jqwik](https://jqwik.net) 1.10.2 stays on 5.14.4, because that jqwik is built on JUnit Platform 1.14. Without the property, `fabric` keeps the JUnit that `fabric-loader-junit` brings, which has no parametrized tests, and `common` has no JUnit.
+
+`:fabric:pitest` runs [PIT](https://pitest.org) mutation tests on code in `common` and `fabric`. Apply the plugin without a version and name what to mutate:
+
+```gradle
+// fabric/build.gradle
+plugins {
+    id 'info.solidsoft.pitest'
+}
+
+pitest {
+    targetClasses = ['io.github.brainage04.examplemod.ExampleSearch']
+    targetTests = ['io.github.brainage04.examplemod.ExampleSearchTest']
+}
+```
+
+The report is in `fabric/build/reports/pitest`. The task is not part of `check`.
+
+### Icon in the NeoForge mod list
+
+Set `iconFile` in `neoforge.mods.toml` to the mod's square icon, and leave `logoFile` out. NeoForge 26.3 calls `logoFile` deprecated and draws it as the wide banner above the mod's description. A mod that packages a banner names it in `bannerFile`.
+
 ### NeoForge client GameTest
 
 NeoForge has no client GameTest framework. With `neoForgeClientGameTest = true`, `:neoforge:runClientGameTest` starts a real NeoForge client under Xvfb with the `gametest` source set, and `runAllGameTests` includes it. The mod's own subscriber in `neoforge/src/gametest/java` drives the client:
@@ -693,7 +717,9 @@ Each wait fails the test naming what was still missing, so a frame is never film
 
 A scene runs for one second before its first input and for one second after its last. An input is a press, a release, a typed character, a chat line, a turn or a cursor move. A scene may start and end in full motion, with a key held since before the cut. The first `showStep` of a stage holds until its first second has passed, and `endStage(context, …)` and `endScenario` hold the second at the end, so a film adds no waits of its own there. A film without a step in its stage calls `holdStartOfScenario`. More than one and a half seconds without action fails as dead time. Captions and chat lines add no reading time. R18 checks presses, releases, typed characters, movement, camera turns, cursor motion and chat in the cut. A static shot of a changing world may need another visible action.
 
-Keep numbers out of plain captions. For a count, `FilmMeasurements.showValue(context, id, title, label, expected, readActual)` reads the count on the client, checks it and prints it beside the label. It also reads a setting of the running mod, for example "Ore limit: 4". An overload takes a detail line without numbers for below the value. For a numbered name such as `Minecraft 26.3`, pass the exact name and a reason to `FilmMeasurements.showNamedStep(context, id, title, subtitle, detail, exactName, reason)`. The exception covers only that name.
+Keep numbers out of plain captions. `checkFilmSettings` reports numbers in literal caption arguments to `showStep` and `showStepAndHold` before filming. The recorder checks the complete caption at runtime, including text from variables and resources.
+
+For a count, `FilmMeasurements.showValue(context, id, title, label, expected, readActual)` reads the count on the client, checks it and prints it beside the label. It also reads a setting of the running mod, for example "Ore limit: 4". An overload takes a detail line without numbers for below the value. For a numbered name such as `Minecraft 26.3`, pass the exact name and a reason to `FilmMeasurements.showNamedStep(context, id, title, subtitle, detail, exactName, reason)`. The exception covers only that name.
 
 Use `FilmMeasurements.click(context, id, title, button, rate, count)` for a timed series. The interval must be a whole number of game ticks. The recorder writes the count and rate in the caption and checks the presses and the CPS counter.
 
@@ -975,7 +1001,7 @@ A film declares intent and MMC checks it while it runs, in a recording and in a 
 | R1 | Every press of an attack, use, pick, drop, swap-offhand, movement, jump, sneak, sprint or hotbar key that the game sends to the server, whoever makes it (a click helper, `TestInput`), reaches the server on the tick planned for it, and every press of a key declared with `ClientGameTestStages.pressCadence` is the declared number of server ticks after the one before. A use click that sent several requests needs a received packet for each. Every client tick between the first and last such press of an attack, use or declared key starts one server tick after the one before. | in the harness, at the end marker (`StageChecks`) | the wait for the server's tick start fails after `RuntimeChecks.GUARD_TIMEOUT_NANOS` (5 s); an arrival within `StageChecks.ARRIVAL_WINDOW_TICKS` (3) of its plan is named as late or early |
 | R2 | The end marker is not written before the stage's work is done: no checked press is still on its way, the last caption change has been on screen `StageChecks.STAGE_TAIL_TICKS` (4) ticks, the stage ran its declared `StageOptions.atLeast(ticks)`, and it started and ended once with no other stage open. After the recording, the film holds every stage, the last included, through its end marker and `STAGE_TAIL_MS` (200 ms), and the cut that `scripts/trim_stages.py` makes is as long as its stage windows. | in the harness, and in `scripts/flipbook.py` and `scripts/trim_stages.py` | `STAGE_TAIL_TICKS`, `STAGE_TAIL_MS`, `CUT_TOLERANCE_S` (0.1 s) |
 | R3 | No run of identical frames inside a stage is longer than `MAX_FROZEN_FRAMES` unless a `ClientGameTestStages.hold` covers it (`showStepAndHold` declares its hold). A frame in which the menu cursor creeps to another pixel, too little to change the picture's numbers, is not a still one. A film that marks no stage is judged inside each caption's time on screen. | after the recording, in `scripts/flipbook.py` | `MAX_FROZEN_FRAMES` (15 frames, half a second at 30 fps), `HOLD_SLACK_FRAMES` (2) either side of a hold |
-| R4 | A caption changes only as its stage starts, in the first `StageChecks.CAPTION_SETTLE_TICKS` (2) client ticks, unless the stage is `StageOptions.withLiveCaption()` (a running counter). | in the harness, at each caption push | `CAPTION_SETTLE_TICKS` |
+| R4 | A caption changes only as its stage starts, in the first `StageChecks.CAPTION_SETTLE_TICKS` (2) client ticks, unless the stage is `StageOptions.withLiveCaption()` (a running counter). When you type `/<mod> config <key> ...`, include `FilmCaptions.setting(modId, key)` in the caption. It reads the same `config.<modId>.<key>` name as chat. The recorder warns if a wrapped caption leaves one word on the last line. | in the harness, at each caption push and typed command | `CAPTION_SETTLE_TICKS` |
 | R5 | A stage that opens with a caption (a `caption` event with its `stage_id` between its markers) whose text differs from the caption in force at its start marker is cut from the first frame whose entry in the caption record is that caption's id. Any other stage, including one that pushes the text already on screen under a new id, is cut from its start marker's frame, or from the first frame that shows the caption in force at the marker if that comes later, and that frame must show that caption or one pushed since the marker. The last frame of each clip, the last before `TRAIL` after the end marker, must show a caption pushed at or before the end marker of the stage that supplies it; where stages overlap into one clip, that is the stage whose window ends last. A live stage (`StageOptions.withLiveCaption()`) may also end on a counter update, a `caption` event with no stage, pushed within `TRAIL` after its end marker. Each part is cut with `-copyts`, a quarter frame (`CUT_MARGIN_FRAMES`) before its first frame and after its last, so the part's first and last frame time are the times of the source frames it holds. The source frame nearest to each of those times is the part's real endpoint. A part that starts or ends on another source frame than planned fails, even when every frame looks the same, as does one that holds another number of frames, and the real endpoint frames must pass the caption rules above. A failure names the stage, the frames and the captions or frame counts. A missing or malformed event log or record, a log with no `manifest` line or no tick, a stage with no tick at or before its start marker or none at or after its end marker, a record whose frame count is not the video's, and a record id that no `caption` event pushed stop the trim before it cuts, with a message that starts "R5 not evaluated". R5 does not judge frames inside a clip. | after the recording, in `scripts/trim_stages.py`, from the caption record, the event log and the frame times of the cut | `TRAIL` (0.12 s), `CUT_MARGIN_FRAMES` (0.25), `CUT_TOLERANCE_S` (0.1 s, R2's check of the cut's length) |
 | R6 | Every setting of the [film profile](#film-profile) stays at its profile value, unless the film opted out of it by name with a reason (`allowSetting` for a stage, `allowSettingForTake` for the take). A setting that differs is put back at once. | in the harness, every client tick (`RuntimeChecks.startClientTick`), reported at the stage's end marker (`StageChecks`) and, for drift while no stage is open, at `stopRecording` | the settings of `FilmProfile` |
 | R7 | The stopwatch's place, the caption panel, the performance overlay, the table panel, the chat's lines and the keyboard never share a pixel, nor do the action bar's text, a line being typed into the chat, the attack indicator or the offhand slot and the keyboard, nor, in a config editor whose cursor rests, a tooltip and any panel, in any frame the HUD draws (a showcase recording only). | in the harness, every frame the HUD draws, reported at the stage's end marker (`ClientGameTestRecordingHud.firstOverlap`, `takeOverlap`) | none: any shared pixel fails |

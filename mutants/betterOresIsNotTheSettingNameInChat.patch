@@ -1,0 +1,12 @@
+diff --git a/src/main/java/io/github/brainage04/minecraftmodconventions/StageChecks.java b/src/main/java/io/github/brainage04/minecraftmodconventions/StageChecks.java
+--- a/src/main/java/io/github/brainage04/minecraftmodconventions/StageChecks.java
++++ b/src/main/java/io/github/brainage04/minecraftmodconventions/StageChecks.java
+@@ -322,7 +322,7 @@
+ 
+     synchronized void typedCommand(final String command) {
+         final String failure = FilmCaptions.commandFailure(command, this.caption);
+-        if (failure != null && this.captionFailure == null) {
++        if (failure != null && this.captionFailure != null) {
+             this.captionFailure = "R4 FAIL stage " + this.stage + ": " + failure;
+         }
+     }

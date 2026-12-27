@@ -30,6 +30,7 @@ repositories {
 	maven { url = uri("https://maven.fabricmc.net/") }
 }
 
+sourceSets.main.java.srcDir("src/shared/java")
 fabricApi {
 	configureTests {
 		createSourceSet = false

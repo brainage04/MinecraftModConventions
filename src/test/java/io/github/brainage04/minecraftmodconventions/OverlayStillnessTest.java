@@ -74,7 +74,7 @@ final class OverlayStillnessTest {
             final int lineWidth = layout.stream().mapToInt(WIDTH).max().orElseThrow();
             for (final String count : List.of("9", "10", "1000")) {
                 final List<HudLine> lines = ClientGameTestRecordingHud.wrapped(
-                        List.of(new HudLine("Blocks mined: " + count, 0, "Blocks mined: 1000")), lineWidth, WIDTH);
+                        List.of(new HudLine("Blocks mined: " + count, 0, true, "Blocks mined: 1000")), lineWidth, WIDTH);
                 assertEquals(layout, lines.stream().map(HudLine::widest).toList());
                 assertEquals(layout.stream().map(line -> line.replace("1000", count)).toList(),
                         lines.stream().map(HudLine::text).toList());
@@ -98,7 +98,7 @@ final class OverlayStillnessTest {
     private static void showGrowth(final boolean hasLargest, final int lineWidth) {
         for (final String count : List.of("Blocks mined: 9", "Blocks mined: 10")) {
             final List<HudLine> lines = ClientGameTestRecordingHud.wrapped(
-                    List.of(new HudLine(count, 0, hasLargest ? count : null)), lineWidth, WIDTH);
+                    List.of(new HudLine(count, 0, true, hasLargest ? count : null)), lineWidth, WIDTH);
             final List<String> widest = lines.stream().map(HudLine::widest).toList();
             final OverlayStillness.Frame frame = new OverlayStillness.Frame("panel",
                     ClientGameTestRecordingHud.mayGrow(lines, widest), 0, 0,

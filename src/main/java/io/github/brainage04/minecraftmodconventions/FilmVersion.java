@@ -14,12 +14,16 @@ record FilmVersion(
         String mod, String version, List<String> loaderParts, String minecraft, String recorder) {
     private static final String MOD_ID_PROPERTY = "minecraftmodconventions.clientGameTestRecorder.modId";
 
-    static FilmVersion ofRunningGame() {
-        String modId = System.getProperty(MOD_ID_PROPERTY, "");
+    static String recordedModId() {
+        final String modId = System.getProperty(MOD_ID_PROPERTY, "");
         if (modId.isBlank()) {
             throw new IllegalStateException("A recording needs mod_id in gradle.properties, to show the mod's version");
         }
-        ModMetadata mod = metadata(modId);
+        return modId;
+    }
+
+    static FilmVersion ofRunningGame() {
+        ModMetadata mod = metadata(recordedModId());
         return new FilmVersion(mod.getName(), mod.getVersion().getFriendlyString(),
                 List.of(nameAndVersion("fabricloader"), nameAndVersion("fabric-api")),
                 metadata("minecraft").getVersion().getFriendlyString(),
