@@ -23,6 +23,7 @@ import java.util.stream.Collectors;
 /** The keys of a mod's config file, read from its config classes, and the player text that names one of them. */
 public final class ConfigKeys {
     private static final Pattern CONFIG_TYPE = Pattern.compile(".*(?:Config|Settings)");
+    private static final Pattern CONFIG_COMMAND = Pattern.compile("(?m)^/[\\w:-]+ config(?= |$).*?(?= - |\\\\[rn]|$)");
     private static final Pattern RAW_KEY = Pattern.compile(".*(?:[_.]|[a-z0-9][A-Z]).*");
     private static final Pattern LOGGER = Pattern.compile("(?i)(?:.*_)?log(?:ger)?|getLogger");
     private static final Pattern LANG_ENTRY =
@@ -554,7 +555,7 @@ public final class ConfigKeys {
     }
 
     private Optional<String> mentionIn(String text) {
-        Matcher matcher = mention.matcher(text);
+        Matcher matcher = mention.matcher(CONFIG_COMMAND.matcher(text).replaceAll(""));
         return matcher.find() ? Optional.of(matcher.group()) : Optional.empty();
     }
 
