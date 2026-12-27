@@ -226,6 +226,16 @@ public final class RecordingViewTest implements FabricClientGameTest {
             }
         });
         context.takeScreenshot("whole-view");
+
+        try {
+            ClientGameTestWaits.waitForWholeView(context, 2, 1);
+        } catch (AssertionError timeout) {
+            check(timeout.getMessage().contains("chunk meshes"), "unexpected failure: " + timeout);
+            check(context.computeOnClient(client -> START_VIEW.equals(client.player.getRotationVector())),
+                    "the render timeout left the camera turned");
+            return;
+        }
+        throw new AssertionError("two idle ticks cannot fit in one tick");
     }
 
     /** Whether the server saves the world when its autosave is due. */

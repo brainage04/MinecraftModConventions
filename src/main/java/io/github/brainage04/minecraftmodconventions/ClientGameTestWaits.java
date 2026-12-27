@@ -3,10 +3,12 @@ package io.github.brainage04.minecraftmodconventions;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.Util;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.phys.Vec2;
 
 import java.util.Objects;
 import java.util.function.Predicate;
@@ -35,12 +37,34 @@ public final class ClientGameTestWaits {
                 "The client did not load every chunk within " + radius + " chunks of the player");
     }
 
-    /** Waits until every chunk in view has loaded and is drawn. A film calls this once, before its first stage. */
+    /** Draws all four directions outside a stage. During a stage, waits without turning the camera. */
     public static void waitForWholeView(ClientGameTestContext context, int idleTicks, int timeoutTicks) {
         Objects.requireNonNull(context, "context");
+        requirePositive(idleTicks, "idleTicks");
+        requirePositive(timeoutTicks, "timeoutTicks");
         context.waitFor(client -> client.level != null && client.player != null && FilmChunks.isWholeViewLoaded(client),
                 timeoutTicks);
+        if (!RuntimeChecks.isStageOpen()) {
+            final Vec2 original = context.computeOnClient(client -> client.player.getRotationVector());
+            try {
+                for (final Direction direction : Direction.Plane.HORIZONTAL) {
+                    face(context, direction.toYRot(), 0);
+                    waitForRenderSettled(context, idleTicks, timeoutTicks);
+                }
+            } finally {
+                face(context, original.y, original.x);
+            }
+        }
         waitForRenderSettled(context, idleTicks, timeoutTicks);
+    }
+
+    private static void face(final ClientGameTestContext context, final float yaw, final float pitch) {
+        context.runOnClient(client -> {
+            client.player.setYRot(yaw);
+            client.player.setXRot(pitch);
+            client.player.setOldRot();
+        });
+        context.waitTick();
     }
 
     public static void waitForRenderSettled(ClientGameTestContext context, int idleTicks, int timeoutTicks) {

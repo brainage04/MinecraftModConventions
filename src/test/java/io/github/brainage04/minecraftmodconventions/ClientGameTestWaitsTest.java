@@ -138,6 +138,8 @@ class ClientGameTestWaitsTest {
 
         assertThrows(IllegalArgumentException.class, () -> ClientGameTestWaits.waitForChunkWindow(context, 10, 0));
         assertThrows(IllegalArgumentException.class, () -> ClientGameTestWaits.waitForChunkWindow(context, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestWaits.waitForWholeView(context, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> ClientGameTestWaits.waitForWholeView(context, 1, 0));
         assertThrows(IllegalArgumentException.class, () -> ClientGameTestWaits.waitForRenderSettled(context, 0, 10));
         assertThrows(IllegalArgumentException.class, () -> ClientGameTestWaits.waitForRenderSettled(context, 1, 0));
         assertThrows(
