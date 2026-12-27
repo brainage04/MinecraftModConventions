@@ -53,6 +53,10 @@ class MotionTest(unittest.TestCase):
                          motion_failures(stepped, still, shots, FPS))
         self.assertEqual([], motion_failures(stepped, still, shots[:1] + [clip(12, 27, 1000), clip(27, 42, 2000)], FPS))
 
+    def test_tick_motion_between_two_rests_can_start_mid_window(self):
+        changes = [0] * 65 + [4, 0.01, 0.02] * 15 + [0] * 70
+        self.assertIn("every 3 frames", motion_failures(changes, views([0] * 180), [clip(0, 180, 0)], FPS)[0])
+
     def test_a_short_pan_must_not_freeze(self):
         pan, shot = views(range(30)), [clip(0, 30, 0)]
         self.assertEqual([], motion_failures([0] + [1.8] * 29, pan, shot, FPS))
