@@ -47,6 +47,7 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     static final String TRANSLATIONS_FILE = "translations.properties";
     static final String MESSAGES_FILE = "messages.txt";
     static final String CHAT = "chat";
+    static final String PLAYER = "player";
     static final String ACTION_BAR = "action bar";
     static final String TITLE = "title";
     static final String SUBTITLE = "subtitle";
@@ -58,6 +59,7 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     private static final long BURST_NANOS = 500_000_000L;
     /** Repeats a reply, which is checked where it goes to the sender, to the other operators. */
     private static final String ADMIN_ECHO = "chat.type.admin";
+    private static final Set<String> JOIN_MESSAGES = Set.of("multiplayer.player.joined", "multiplayer.player.joined.renamed");
     /** Text without a colour of its own, which chat shows in white. */
     static final char NO_COLOUR = '.';
     /** A name that the game coloured itself, such as an item by its rarity. In grey it does not stand out as a value. */
@@ -245,6 +247,16 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
             command.set(commands.incrementAndGet());
             return;
         }
+        Object message = ((Object[]) receiverAndMessage)[1];
+        if (kind.equals(CHAT)) {
+            Object contents = call(message, "getContents");
+            if (isTranslation(contents) && JOIN_MESSAGES.contains(key(contents))) {
+                Object[] arguments = (Object[]) call(contents, "getArgs");
+                if (arguments.length > 0 && isComponent(arguments[0])) {
+                    write(PLAYER, 0, text(arguments[0]), "");
+                }
+            }
+        }
         List<String> classes = StackWalker.getInstance().walk(frames -> frames.map(frame ->
                 frame.getClassName()).toList());
         if (classes.stream().noneMatch(name -> modClasses.contains(name))) {
@@ -254,7 +266,6 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         if (receiver != null && receiver.getClass().getName().startsWith(PLAYER_COMMAND_SOURCE)) {
             return;
         }
-        Object message = ((Object[]) receiverAndMessage)[1];
         Text read = new Text();
         read(message, NO_COLOUR, read);
         String text = read.characters.toString();
@@ -264,7 +275,11 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         int answer = classes.stream().anyMatch(COMMAND_RUNNERS::contains)
                 ? answers.computeIfAbsent(command.get() + "/" + System.identityHashCode(receiver), _ -> newAnswer.incrementAndGet())
                 : -burst(receiver);
-        String line = Stream.of(kind, Integer.toString(answer), text, read.colours.toString())
+        write(kind, answer, text, read.colours.toString());
+    }
+
+    private void write(String kind, int answer, String text, String colours) {
+        String line = Stream.of(kind, Integer.toString(answer), text, colours)
                 .map(MessageCollector::escape)
                 .reduce((left, right) -> left + '\t' + right)
                 .orElseThrow() + '\n';

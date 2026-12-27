@@ -162,10 +162,15 @@ final class MessageRules {
     List<String> findings(List<Message> messages) {
         Set<String> findings = new LinkedHashSet<>();
         Set<Integer> labelledAnswers = new HashSet<>();
+        Set<String> players = new HashSet<>();
         List<List<Message>> answers = new ArrayList<>();
         Map<Integer, List<Message>> latest = new HashMap<>();
         for (Message message : messages) {
-            broken(message, labelledAnswers).forEach(rule -> report(rule, message, findings));
+            if (message.kind().equals(MessageCollector.PLAYER)) {
+                players.add(message.text());
+                continue;
+            }
+            broken(message, labelledAnswers, players).forEach(rule -> report(rule, message, findings));
             if (message.kind().equals(MessageCollector.CHAT)) {
                 // Messages without a command have no common answer, but unlabelled lines go on with the one before.
                 List<Message> answer = latest.get(message.answer());
@@ -217,7 +222,7 @@ final class MessageRules {
         return id.contains(":") ? parts.allMatch(words::contains) : parts.anyMatch(words::contains);
     }
 
-    private List<Rule> broken(Message message, Set<Integer> labelledAnswers) {
+    private List<Rule> broken(Message message, Set<Integer> labelledAnswers, Set<String> players) {
         List<Rule> broken = new ArrayList<>();
         String text = message.text();
         boolean chat = message.kind().equals(MessageCollector.CHAT);
@@ -229,7 +234,8 @@ final class MessageRules {
         if (RAW_ID.matcher(named).find()) {
             broken.add(Rule.RAW_ID);
         }
-        if (KEY_IN_TEXT.matcher(words).find() || KEY_AT_LINE_START.matcher(words).find()
+        if (KEY_IN_TEXT.matcher(words).results().anyMatch(match -> !players.contains(match.group()))
+                || KEY_AT_LINE_START.matcher(words).find()
                 || words.lines().map(String::strip).anyMatch(settingKeys::contains)) {
             broken.add(Rule.SETTING_KEY);
         }

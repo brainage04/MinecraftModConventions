@@ -161,6 +161,9 @@ class MessageCollectorTest {
                         new net.minecraft.server.level.ServerPlayer().sendSystemMessage(new Component(
                                 new mod.Translation("multiplayer.player.joined", Component.of("spawnFriend")),
                                 java.util.List.of(), "spawnFriend joined the game"), false);
+                        new net.minecraft.server.level.ServerPlayer().sendSystemMessage(new Component(
+                                new mod.Translation("multiplayer.player.joined.renamed", Component.of("new_name"), "old_name"),
+                                java.util.List.of(), "new_name (formerly known as old_name) joined the game"), false);
                         var dispatcher = new com.mojang.brigadier.CommandDispatcher();
                         dispatcher.execute(new com.mojang.brigadier.ParseResults(() -> {}));
                         dispatcher.execute(new com.mojang.brigadier.ParseResults(mod.Mod::run));
@@ -184,6 +187,7 @@ class MessageCollectorTest {
 
         assertEquals(List.of(
                 "player\t0\tspawnFriend\t",
+                "player\t0\tnew_name\t",
                 "chat\t1\tOne\\nline\t........",
                 "action bar\t1\tBar\t...",
                 "chat\t2\tOther\t.....",

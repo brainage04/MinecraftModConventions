@@ -188,7 +188,7 @@ class MessageRulesTest {
         String reply = "chat\t0\t[MapTool] Teleported to spawnFriend's spawn.";
         assertEquals(List.of(), rules(List.of(join, reply)));
         assertEquals(List.of("SETTING_KEY"), rules(List.of(reply)));
-        assertEquals(List.of("SETTING_KEY"), rules(List.of(join, "chat\t0\t[MapTool] Set spawnFriendLimit for spawnFriend.")));
+        assertEquals(List.of("SETTING_KEY"), rules(List.of(join, "chat\t0\t[MapTool] For spawnFriend set spawnFriendLimit.")));
         assertEquals(List.of("SETTING_KEY"), rules(List.of(join, "chat\t0\t[MapTool] spawnFriend: 4")));
     }
 
