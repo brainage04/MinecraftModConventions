@@ -64,6 +64,16 @@ class ServerTickWindowTest {
     }
 
     @Test
+    void theRestoredRateAppliesBeforeTheTickCountAdvances() {
+        final long[] times = new long[100];
+        Arrays.fill(times, 60 * MS);
+        final ServerTickWindow window = new ServerTickWindow();
+        window.sample(500 * MS, 7, times, 12.0);
+
+        assertEquals(20.0, window.sample(510 * MS, 7, times, 20.0).tps(), 1e-9);
+    }
+
+    @Test
     void theShownTickLiesBetweenTheMinimumAndTheMaximum() {
         long[] times = new long[100];
         Arrays.setAll(times, tick -> (tick % 7 + 1) * MS);
