@@ -38,6 +38,7 @@ public final class ClientGameTestSpeed {
     private static final long WORLD_DRAW_INTERVAL_MILLIS = 200L;
 
     private static boolean gameLoopFrame;
+    private static boolean drawingWholeView;
     private static long lastWorldDrawMillis;
 
     private ClientGameTestSpeed() {}
@@ -95,9 +96,13 @@ public final class ClientGameTestSpeed {
         gameLoopFrame = drawing;
     }
 
-    /** The game loop draws the world 5 times a second at most. Fabric draws a screenshot outside the game loop. */
+    static void drawingWholeView(final boolean drawing) {
+        drawingWholeView = drawing;
+    }
+
+    /** A turn needs the draw that updates the occlusion graph, even before it queues meshes (LevelRenderer.java:296-312). */
     public static boolean drawsWorld() {
-        if (!fast || !gameLoopFrame) {
+        if (!fast || !gameLoopFrame || drawingWholeView) {
             return true;
         }
         final long now = Util.getMillis();

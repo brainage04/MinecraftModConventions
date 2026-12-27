@@ -3,6 +3,8 @@ package io.github.brainage04.minecraftmodconventions;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.SharedConstants;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.Util;
@@ -35,12 +37,54 @@ public final class ClientGameTestWaits {
                 "The client did not load every chunk within " + radius + " chunks of the player");
     }
 
-    /** Waits until every chunk in view has loaded and is drawn. A film calls this once, before its first stage. */
+    /** Draws all four directions outside a stage. During a stage, waits without turning the camera. */
     public static void waitForWholeView(ClientGameTestContext context, int idleTicks, int timeoutTicks) {
         Objects.requireNonNull(context, "context");
+        requirePositive(idleTicks, "idleTicks");
+        requirePositive(timeoutTicks, "timeoutTicks");
         context.waitFor(client -> client.level != null && client.player != null && FilmChunks.isWholeViewLoaded(client),
                 timeoutTicks);
-        waitForRenderSettled(context, idleTicks, timeoutTicks);
+        if (RuntimeChecks.isStageOpen()) {
+            waitForRenderSettled(context, idleTicks, timeoutTicks);
+            return;
+        }
+        final Pose original = context.computeOnClient(client -> new Pose(client.player));
+        context.runOnClient(_ -> ClientGameTestSpeed.drawingWholeView(true));
+        try {
+            try {
+                for (final Direction direction : Direction.Plane.HORIZONTAL) {
+                    context.runOnClient(client -> face(client.player, direction.toYRot(), 0));
+                    context.waitTick();
+                    waitForRenderSettled(context, idleTicks, timeoutTicks);
+                }
+            } finally {
+                context.runOnClient(client -> original.restore(client.player));
+            }
+            context.waitTick();
+            waitForRenderSettled(context, idleTicks, timeoutTicks);
+        } finally {
+            context.runOnClient(_ -> ClientGameTestSpeed.drawingWholeView(false));
+        }
+    }
+
+    private static void face(final LocalPlayer player, final float yaw, final float pitch) {
+        player.setYRot(yaw);
+        player.setXRot(pitch);
+        player.setOldRot();
+    }
+
+    private record Pose(LocalPlayer player, float yaw, float pitch, float headYaw, float bodyYaw) {
+        private Pose(final LocalPlayer player) {
+            this(player, player.getYRot(), player.getXRot(), player.yHeadRot, player.yBodyRot);
+        }
+
+        private void restore(final LocalPlayer current) {
+            if (current == this.player) {
+                face(current, this.yaw, this.pitch);
+                current.yHeadRot = current.yHeadRotO = this.headYaw;
+                current.yBodyRot = current.yBodyRotO = this.bodyYaw;
+            }
+        }
     }
 
     public static void waitForRenderSettled(ClientGameTestContext context, int idleTicks, int timeoutTicks) {
