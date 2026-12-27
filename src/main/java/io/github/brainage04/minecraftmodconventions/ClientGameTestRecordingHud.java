@@ -381,7 +381,7 @@ public final class ClientGameTestRecordingHud {
             for (FixedNumbers.Part part : parts) {
                 graphics.text(font, part.text(), textX + part.x(), textY, line.color(), true);
             }
-            shown.line(parts, textX, textY);
+            shown.wrappedLine(parts, textX, textY);
             textY += lineHeight;
         }
         OverlayStillness.drawn(shown);

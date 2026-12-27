@@ -103,7 +103,7 @@ final class OverlayStillnessTest {
             final OverlayStillness.Frame frame = new OverlayStillness.Frame("panel",
                     ClientGameTestRecordingHud.mayGrow(lines, widest), 0, 0,
                     widest.stream().mapToInt(WIDTH).max().orElseThrow(), ClientGameTestRecordingHud.panelHeight(lines.size()));
-            lines.forEach(line -> frame.line(FixedNumbers.parts(line.text(), WIDTH), 4, 4));
+            lines.forEach(line -> frame.wrappedLine(FixedNumbers.parts(line.text(), WIDTH), 4, 4));
             OverlayStillness.drawn(frame);
         }
     }
@@ -124,11 +124,11 @@ final class OverlayStillnessTest {
         show(FixedNumbers.parts("TPS - (paused)", WIDTH), 84);
         show(FixedNumbers.parts("TPS 20.0", WIDTH), 48);
         assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
-        final OverlayStillness.Frame twoLabels = new OverlayStillness.Frame("panel", "", 0, 0, 100, 20);
-        twoLabels.line(FixedNumbers.parts("Blocks", WIDTH), 4, 4);
-        twoLabels.line(FixedNumbers.parts("mined", WIDTH), 50, 4);
-        OverlayStillness.drawn(twoLabels);
-        show(FixedNumbers.parts("Blocks mined", WIDTH), 100);
+        show(FixedNumbers.parts("Stone Bricks", WIDTH), 100);
+        final OverlayStillness.Frame twoRows = new OverlayStillness.Frame("panel", "", 0, 0, 100, 31);
+        twoRows.line(FixedNumbers.parts("Stone", WIDTH), 4, 4);
+        twoRows.line(FixedNumbers.parts("Bricks", WIDTH), 4, 15);
+        OverlayStillness.drawn(twoRows);
         assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
     }
 
