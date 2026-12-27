@@ -6,7 +6,11 @@ import net.minecraft.server.MinecraftServer;
 import org.apache.commons.lang3.function.FailableConsumer;
 import org.apache.commons.lang3.function.FailableFunction;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.function.Predicate;
 import java.util.Set;
@@ -94,6 +98,25 @@ class ClientGameTestWaitsTest {
 
         assertEquals(3, polls[0]);
         assertEquals(2, context.waitedTicks());
+    }
+
+    @Test
+    void theEventLogNamesWhatTheFilmWaitedForAndNothingThatWasAlreadySo(@TempDir Path folder) throws IOException {
+        Path log = folder.resolve("film.events.jsonl");
+        int[] polls = {0};
+        RecordingEvents.open(log, "film");
+        try {
+            ClientGameTestWaits.waitForServer(
+                    new RecordingTestContext(), new FakeServerContext(), _ -> true, 10, "the chest stands");
+            ClientGameTestWaits.waitForServer(
+                    new RecordingTestContext(), new FakeServerContext(), _ -> ++polls[0] >= 3, 10, "the TNT explodes");
+        } finally {
+            RecordingEvents.close();
+        }
+
+        String written = Files.readString(log);
+        assertTrue(written.contains("\"event\":\"outcome\",\"text\":\"the TNT explodes\""), written);
+        assertFalse(written.contains("the chest stands"), written);
     }
 
     @Test

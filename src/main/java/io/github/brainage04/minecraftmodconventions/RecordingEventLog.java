@@ -29,7 +29,10 @@ final class RecordingEventLog {
                     "craft",
                     "view",
                     "cursor",
-                    "server");
+                    "server",
+                    "typed",
+                    "keyboard",
+                    "stopwatch");
 
     static final String EVENT_MANIFEST = "manifest";
     static final String EVENT_TICK = "tick";
@@ -46,6 +49,7 @@ final class RecordingEventLog {
     static final String EVENT_VIEW = "view";
     static final String EVENT_CURSOR = "cursor";
     static final String EVENT_SERVER = "server";
+    static final String EVENT_OUTCOME = "outcome";
     static final String SCOPE_STAGE = "stage";
     static final String SCOPE_TAKE = "take";
     static final String EVENT_HOLD_START = "hold_start";
@@ -84,6 +88,9 @@ final class RecordingEventLog {
     private long worldTicks;
     private long clientTicks;
     private int serverTick = NO_SERVER_TICK;
+    private float x = Float.NaN;
+    private float y = Float.NaN;
+    private float z = Float.NaN;
     private long lastFlushMillis;
     private boolean closed;
 
@@ -128,6 +135,13 @@ final class RecordingEventLog {
         this.serverTick = serverTick;
     }
 
+    /** Where the camera entity is on the next tick line. */
+    synchronized void position(final float x, final float y, final float z) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+    }
+
     synchronized void tick(
             final long worldTicks,
             final long timeMillis,
@@ -150,6 +164,12 @@ final class RecordingEventLog {
         this.number(pitch);
         this.line.append(",\"moved\":");
         this.number(moved);
+        this.line.append(",\"x\":");
+        this.number(this.x);
+        this.line.append(",\"y\":");
+        this.number(this.y);
+        this.line.append(",\"z\":");
+        this.number(this.z);
         this.input();
         if (!caption.isEmpty()) {
             this.line.append(",\"caption\":");
@@ -301,6 +321,15 @@ final class RecordingEventLog {
         this.number(x);
         this.line.append(",\"y\":");
         this.number(y);
+        this.end(timeMillis, false);
+    }
+
+    synchronized void stopwatch(final long timeMillis, final int left, final int top) {
+        if (this.closed) {
+            return;
+        }
+        this.begin("stopwatch", this.clientTicks + 1, timeMillis);
+        this.line.append(",\"left\":").append(left).append(",\"top\":").append(top);
         this.end(timeMillis, false);
     }
 

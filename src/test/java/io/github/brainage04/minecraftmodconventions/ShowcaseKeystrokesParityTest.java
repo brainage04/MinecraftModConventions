@@ -81,12 +81,18 @@ class ShowcaseKeystrokesParityTest {
                 new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip());
         assertEquals(Integer.toString(FilmClock.WIDTH),
                 matchGroup(Files.readString(Path.of("scripts/flipbook.py")), "(?m)^FILM_CLOCK_WIDTH = (\\d+)$"));
-        for (int guiWidth : new int[] {640, 427, 854, 1920}) {
-            int[] clock = FilmClock.rect(guiWidth);
-            int most = FilmClock.mostPanelWidth(guiWidth);
-            assertEquals(ShowcaseStandard.SCREEN_MARGIN, clock[0] - (ShowcaseStandard.SCREEN_MARGIN + most), "left");
-            int rightPanel = guiWidth - ShowcaseStandard.SCREEN_MARGIN - most;
-            assertEquals(ShowcaseStandard.SCREEN_MARGIN + guiWidth % 2, rightPanel - clock[0] - clock[2], "right");
+        for (int[] gui : new int[][] {{640, 360, 3}, {960, 540, 2}, {427, 240, 2}, {854, 480, 1}, {1920, 1080, 1}}) {
+            int guiWidth = gui[0];
+            int most = FilmClock.mostPanelWidth(guiWidth, gui[1], gui[2]);
+            for (int width : new int[] {80, 121, 122, most}) {
+                int[] place = FilmClock.place(width, gui[2]);
+                int gap = place[0] - (ShowcaseStandard.SCREEN_MARGIN + width) * gui[2];
+                assertEquals(ShowcaseStandard.SCREEN_MARGIN * gui[2], gap, 1.0, "left");
+                assertEquals(0, place[0] % 2, "ffmpeg moves an overlay at an odd column");
+                int[] clock = FilmClock.rect(place, gui[1], gui[2]);
+                int rightPanel = guiWidth - ShowcaseStandard.SCREEN_MARGIN - most;
+                assertTrue(rightPanel - clock[0] - clock[2] >= ShowcaseStandard.SCREEN_MARGIN - 1, "right");
+            }
         }
     }
 

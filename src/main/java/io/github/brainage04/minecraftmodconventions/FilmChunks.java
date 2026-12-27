@@ -11,6 +11,7 @@ public final class FilmChunks {
 
     private static ClientLevel filmed;
     private static volatile boolean stageBegan;
+    private static boolean arrivalsAllowed;
 
     private FilmChunks() {
     }
@@ -19,6 +20,11 @@ public final class FilmChunks {
     static void forgetFilm() {
         filmed = null;
         stageBegan = false;
+        arrivalsAllowed = false;
+    }
+
+    static void allowArrivals() {
+        arrivalsAllowed = true;
     }
 
     /**
@@ -38,7 +44,7 @@ public final class FilmChunks {
     }
 
     public static void arrived(Minecraft client, int chunkX, int chunkZ) {
-        if (!RuntimeChecks.isFilmActive() || !isFilmed(client)) {
+        if (!RuntimeChecks.isFilmActive() || arrivalsAllowed || !isFilmed(client)) {
             return;
         }
         ChunkPos player = client.player.chunkPosition();
@@ -54,7 +60,7 @@ public final class FilmChunks {
         }
         Minecraft client = Minecraft.getInstance();
         client.execute(() -> {
-            if (!isFilmed(client) || RecordingFaults.isNoted(RecordingFaults.Rule.R13)) {
+            if (arrivalsAllowed || !isFilmed(client) || RecordingFaults.isNoted(RecordingFaults.Rule.R13)) {
                 return;
             }
             ChunkPos player = client.player.chunkPosition();

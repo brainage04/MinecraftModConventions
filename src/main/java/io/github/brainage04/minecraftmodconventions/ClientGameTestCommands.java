@@ -21,6 +21,8 @@ import java.util.Objects;
 public final class ClientGameTestCommands {
     public static final int DEFAULT_CHAT_TIMEOUT_TICKS = 200;
     static final int CHAT_LINE_VISIBLE_TICKS = 200;
+    /** A finished command stays on screen this long in every film. */
+    static final int FINISHED_COMMAND_TICKS = 8;
 
     private ClientGameTestCommands() {
     }
@@ -57,11 +59,8 @@ public final class ClientGameTestCommands {
         });
     }
 
-    public static void typeCommand(ClientGameTestContext context, String command, int visibleTicks) {
+    public static void typeCommand(ClientGameTestContext context, String command) {
         Objects.requireNonNull(context, "context");
-        if (visibleTicks < 0) {
-            throw new IllegalArgumentException("visibleTicks must not be negative: " + visibleTicks);
-        }
         String line = commandWithoutSlash(command);
         context.runOnClient(client -> {
             if (client.gui.screen() != null) {
@@ -72,8 +71,8 @@ public final class ClientGameTestCommands {
         // The key opens the chat with the slash already typed.
         context.getInput().pressKey(options -> options.keyCommand);
         context.waitForScreen(ChatScreen.class);
-        context.getInput().typeChars(line);
-        context.waitTicks(visibleTicks);
+        ClientGameTestTyping.type(context, line);
+        context.waitTicks(FINISHED_COMMAND_TICKS);
         context.getInput().pressKey(InputConstants.KEY_RETURN);
     }
 

@@ -2,13 +2,16 @@ import contextlib
 import io
 import json
 import math
+import subprocess
 import tempfile
 import unittest
 from fractions import Fraction
 from pathlib import Path
 from unittest import mock
 
+import device_under_test  # noqa: F401  sets the card the tests run on
 import film_checks
+import flipbook
 
 FPS = Fraction(60)
 
@@ -35,48 +38,89 @@ def failures(events, *clips):
     return film_checks.turn_failures(events, list(clips), FPS)
 
 
+def motion_failures(changes, events, stages, fps, plain=()):
+    return film_checks.motion_failures(changes, [frame in plain for frame in range(len(changes))], events, stages, fps)
+
+
 class MotionTest(unittest.TestCase):
+    def test_subpixel_turn_across_the_yaw_seam_allows_a_repeated_picture(self):
+        shot = [clip(0, 2, 0)]
+        for yaw in (-179.99, 180.01):
+            self.assertEqual([], motion_failures([0, 0], views([179.99, yaw]), shot, FPS))
+        self.assertIn("frame 1", motion_failures([0, 0], views([179, -179]), shot, FPS)[0])
+
     def test_per_tick_free_camera_and_an_intentionally_static_picture(self):
-        self.assertIn("every 3 frames", film_checks.stepped_motion([1.94, 0.04, 0.13, 1.90, 0.02, 0.25] * 10, FPS)[0])
-        self.assertEqual([], film_checks.stepped_motion([0.0] * 60, FPS))
+        def stepped(changes, moves=frozenset({30})):
+            return film_checks.stepped_motion(changes, FPS, moves)
+
+        per_tick = [1.94, 0.04, 0.13, 1.90, 0.02, 0.25] * 10
+        self.assertIn("every 3 frames", stepped(per_tick)[0])
+        self.assertEqual([], stepped(per_tick, moves=set()), "fire in front of a still camera")
+        self.assertEqual([], stepped([0.0] * 60))
         water = [0.9, 0.01, 0.0, 0.02, 0.0, 0.01]
-        self.assertEqual([], film_checks.stepped_motion(water * 10, FPS))
-        self.assertEqual([], film_checks.stepped_motion([1.9, 1.7, 1.8] * 20, FPS))
+        self.assertEqual([], stepped(water * 10))
+        self.assertEqual([], stepped([1.9, 1.7, 1.8] * 20))
+
+    def test_the_camera_moves_when_it_turns_or_travels(self):
+        shot = [clip(0, 4, 0)]
+        self.assertEqual(film_checks.camera_moves(views([0, 0, 0, 0]), shot, FPS), set())
+        self.assertEqual(film_checks.camera_moves(views([0, 0, 5, 5]), shot, FPS), {2})
+        self.assertEqual(len(film_checks.camera_moves([dict(v, travel=True) for v in views([0, 0, 0, 0])], shot, FPS)), 3)
+        turned = views([0, 0, 90, 90])
+        teleport = dict(event="tick", time_millis=0, client_tick=turned[2]["client_tick"], moved=15.0)
+        self.assertEqual(film_checks.camera_moves([*turned, teleport], shot, FPS), set())
 
     def test_a_stuttering_camera_and_a_walking_player_fail_but_a_still_shot_and_a_cut_do_not(self):
         changes = [0, 0.01, 0.02, 4, 0.01, 0.02, 4]
         still = views([0] * len(changes))
         shot = [clip(0, len(changes), 0)]
-        self.assertEqual([], film_checks.motion_failures(changes, still, shot, FPS))
+        self.assertEqual([], motion_failures(changes, still, shot, FPS))
         for events in (views([0, 0, 0, 1, 1, 1, 2]), [dict(v, travel=True) for v in still],
                        still + [dict(event="tick", time_millis=0, client_tick=99, moved=0.2)]):
-            self.assertIn("repeated picture", film_checks.motion_failures(changes, events, shot, FPS)[0])
-            self.assertEqual([], film_checks.motion_failures([0] + [4] * 6, events, shot, FPS))
+            self.assertIn("repeated picture", motion_failures(changes, events, shot, FPS)[0])
+            self.assertEqual([], motion_failures([0] + [4] * 6, events, shot, FPS))
         jump = dict(event="tick", time_millis=0, client_tick=still[0]["client_tick"], moved=15.0)
         for travelling, passes in (((3, 6), True), ((3, 5, 6), False)):
             seat = [dict(v, travel=i in travelling) for i, v in enumerate(still)] + [jump]
-            self.assertEqual(passes, not film_checks.motion_failures(changes, seat, shot, FPS))
-        self.assertEqual([], film_checks.motion_failures(changes, views([0, 0, 0, 0.01, 0.03, 0.06, 0.1]), shot, FPS))
+            self.assertEqual(passes, not motion_failures(changes, seat, shot, FPS))
+        self.assertEqual([], motion_failures(changes, views([0, 0, 0, 0.01, 0.03, 0.06, 0.1]), shot, FPS))
         bob = dict(event="tick", time_millis=0, client_tick=99, moved=0.0006)
-        self.assertEqual([], film_checks.motion_failures(changes, still + [bob], shot, FPS))
+        self.assertEqual([], motion_failures(changes, still + [bob], shot, FPS))
         start = [dict(event="tick", time_millis=0, client_tick=100, moved=0.04)]
         for starting, passes in (([0, 0, 0, 0.03, 4, 4, 4], True), ([0, 0, 0, 0.03, 0.03, 4, 4], False)):
             for events in (still, [dict(v, travel=i >= 3) for i, v in enumerate(still)]):
-                self.assertEqual(passes, not film_checks.motion_failures(starting, events + start, shot, FPS))
+                self.assertEqual(passes, not motion_failures(starting, events + start, shot, FPS))
         running = start + [dict(event="tick", time_millis=50, client_tick=101, moved=0.08)]
-        self.assertIn("frame 6", film_checks.motion_failures([0, 0, 0, 0.03, 4, 4, 0.03], still + running, shot, FPS)[0])
+        self.assertIn("frame 6", motion_failures([0, 0, 0, 0.03, 4, 4, 0.03], still + running, shot, FPS)[0])
         turned_before = views([0, 0, 1, 1, 1, 1, 1]) + start
-        self.assertEqual([], film_checks.motion_failures([0, 0, 4, 0.03, 4, 4, 4], turned_before, shot, FPS))
-        self.assertIn("frame 4", film_checks.motion_failures([0, 0, 4, 0.03, 0.03, 4, 4], turned_before, shot, FPS)[0])
+        self.assertEqual([], motion_failures([0, 0, 4, 0.03, 4, 4, 4], turned_before, shot, FPS))
+        self.assertIn("frame 4", motion_failures([0, 0, 4, 0.03, 0.03, 4, 4], turned_before, shot, FPS)[0])
         turned_at_start = views([0, 0, 0, 1, 1, 1, 1]) + start
-        self.assertIn("frame 3", film_checks.motion_failures([0, 0, 0, 0.03, 4, 4, 4], turned_at_start, shot, FPS)[0])
+        self.assertIn("frame 3", motion_failures([0, 0, 0, 0.03, 4, 4, 4], turned_at_start, shot, FPS)[0])
         midway = still + [dict(event="tick", time_millis=0, client_tick=99, moved=0.2),
                           dict(event="tick", time_millis=50, client_tick=100, moved=0.2)]
-        self.assertIn("frame 1", film_checks.motion_failures([0, 0.03, 4, 4, 4], midway, [clip(0, 5, 100 / 3)], FPS)[0])
+        self.assertIn("frame 1", motion_failures([0, 0.03, 4, 4, 4], midway, [clip(0, 5, 100 / 3)], FPS)[0])
         cut = [clip(0, 3, 0), clip(3, 7, 1000)]
-        self.assertEqual([], film_checks.motion_failures([0, 4, 4, 0, 4, 4, 4],
+        self.assertEqual([], motion_failures([0, 4, 4, 0, 4, 4, 4],
                                                          views(range(3)) + views(range(4), 1000), cut, FPS))
-        self.assertIn("full cut", film_checks.motion_failures([], still, shot, FPS)[0])
+        self.assertIn("full cut", motion_failures([], still, shot, FPS)[0])
+
+    def test_a_turn_across_empty_sky_shows_no_movement(self):
+        shot, turning = [clip(0, 7, 0)], views(range(7))
+        changes = [0, 4, 4, 0.01, 0.01, 4, 4]
+        self.assertEqual([], motion_failures(changes, turning, shot, FPS, plain=(2, 3, 4)))
+        for plain in ((), (3,), (2, 3)):
+            self.assertIn("repeated picture", motion_failures(changes, turning, shot, FPS, plain)[0])
+
+    def test_only_a_picture_of_nothing_but_sky_is_plain(self):
+        crosshair, panel = "drawbox=x=946:y=526:w=27:h=27:c=white:t=fill", "drawbox=x=0:y=0:w=566:h=360:c=0x202840:t=fill"
+        for landmark, plain in (("", True), (",drawbox=x=1200:y=700:w=24:h=24:c=0x305020:t=fill", False),
+                                (",drawbox=x=1200:y=340:w=24:h=24:c=0x305020:t=fill", False)):
+            with tempfile.TemporaryDirectory() as folder:
+                video = Path(folder, "sky.mp4")
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c=0x78a7ff:s=1920x1080:r=60,{crosshair},{panel}{landmark}",
+                                "-frames:v", "3", *flipbook.CARD.encode, str(video)], check=True)
+                self.assertEqual([plain] * 3, film_checks.read_pictures(video, (0, 0)).plain)
 
 
 class CameraTest(unittest.TestCase):
@@ -253,6 +297,8 @@ class SceneEvidenceTest(unittest.TestCase):
     def test_ice_skates_must_earn_each_advancement_in_the_cut(self):
         stages = [clip(0, 60, 1000)]
         events = [{"event": "advancements", "text": "ice_skates:root,ice_skates:skate_by_shooting"},
+                  {"event": "advancement_shown", "time_millis": 1300, "text": "ice_skates:root"},
+                  {"event": "advancement_shown", "time_millis": 1500, "text": "ice_skates:skate_by_shooting"},
                   {"event": "earned", "time_millis": 1200, "text": "ice_skates:root"},
                   {"event": "earned", "time_millis": 2000, "text": "ice_skates:skate_by_shooting"}]
         self.assertIn("ice_skates:skate_by_shooting", film_checks.advancement_failures(events, stages, FPS)[0])
@@ -268,11 +314,13 @@ class SceneEvidenceTest(unittest.TestCase):
                   {"event": "award", "time_millis": 1300, "text": "mod:visible"}]
         with contextlib.redirect_stdout(io.StringIO()) as report:
             failures = film_checks.advancement_failures(events, stages, FPS)
-            self.assertEqual(len(failures), 2)
+            self.assertEqual(len(failures), 3)
             self.assertIn("mod:visible", failures[0])
-            self.assertIn("mod:trigger", failures[1])
+            self.assertIn("never rests the cursor on mod:visible", failures[1])
+            self.assertIn("mod:trigger", failures[2])
             events[2]["time_millis"] = 1999
             events.append({"event": "earned", "time_millis": 1400, "text": "mod:visible"})
+            events.append({"event": "advancement_shown", "time_millis": 1500, "text": "mod:visible"})
             self.assertEqual(film_checks.advancement_failures(events, stages, FPS), [])
         self.assertIn("mod:root, mod:trigger", report.getvalue())
 
@@ -298,9 +346,27 @@ class SceneEvidenceTest(unittest.TestCase):
         self.assertIn("only 100 ms without input at the start",
                       film_checks.pacing_failures(skating, [clip(0, 180, 0)], FPS)[0])
 
+    def test_a_typed_character_is_an_input(self):
+        events = [{"event": "typed", "time_millis": tick * 50, "text": "a"} for tick in range(20, 61)]
+        self.assertEqual(film_checks.pacing_failures(events, [clip(0, 240, 0)], FPS), [])
+        self.assertIn("only 500 ms without input at the end",
+                      film_checks.pacing_failures(events, [clip(0, 210, 0)], FPS)[0])
+
     def test_reading_is_not_an_action(self):
         events = [{"event": "chat", "time_millis": 1000}, {"event": "hold_end", "time_millis": 2000}]
         self.assertIn("at the end", film_checks.pacing_failures(events, [clip(0, 180, 0)], FPS)[0])
+
+    def test_a_scene_that_waits_for_something_is_not_dead_until_it_has_happened(self):
+        for outcome in ("the TNT explodes", "the mob stops burning", "the drop lies on the ground"):
+            events = [{"event": "chat", "time_millis": 1000}, {"event": "outcome", "time_millis": 5000, "text": outcome}]
+            with self.subTest(outcome):
+                self.assertEqual(film_checks.pacing_failures(events, [clip(0, 360, 0)], FPS), [])
+                self.assertIn("1600 ms idle at the end",
+                              film_checks.pacing_failures(events, [clip(0, 396, 0)], FPS)[0])
+
+    def test_a_scene_in_which_nothing_happens_after_the_input_is_dead(self):
+        events = [{"event": "chat", "time_millis": 1000}]
+        self.assertIn("5000 ms idle at the end", film_checks.pacing_failures(events, [clip(0, 360, 0)], FPS)[0])
 
     def test_merged_scenes_each_keep_their_own_edges(self):
         events = [{"event": "chat", "time_millis": 1000},
@@ -309,6 +375,52 @@ class SceneEvidenceTest(unittest.TestCase):
         self.assertEqual(film_checks.pacing_failures(events, [clip(0, 240, 0)], FPS), [])
         events[0]["time_millis"], events[2]["time_millis"] = 10, 3990
         self.assertEqual(len(film_checks.pacing_failures(events, [clip(0, 240, 0)], FPS)), 4)
+
+
+class MoveTest(unittest.TestCase):
+    """R24 and R25 read the event log alone."""
+
+    @staticmethod
+    def stage(name, *ticks, allowed=()):
+        return [{"event": "stage_start", "stage_id": name},
+                *({"event": "setting_opt_out", "setting": setting} for setting in allowed),
+                *({"event": "tick", "x": 0.0, "y": 0.0, "z": 0.0, "yaw": 0.0, "pitch": 0.0, "moved": 0.0, "down": [], **tick}
+                  for tick in ticks),
+                {"event": "stage_end", "stage_id": name}]
+
+    def test_a_walk_needs_a_reason(self):
+        walk = [{}, {"moved": 0.2, "press": ["key.keyboard.s"]}, {"moved": 0.2, "down": ["key.keyboard.s"]}]
+        self.assertIn("walks 0.4 blocks", film_checks.move_failures(self.stage("chest", *walk))[0])
+        self.assertEqual(film_checks.move_failures(self.stage("chest", *walk, allowed=["R24 walk"])), [])
+        self.assertEqual(len(film_checks.move_failures(self.stage("chest", *walk, allowed=["R24 turn"]))), 1)
+
+    def test_a_turn_needs_a_reason(self):
+        turn = [{"yaw": 179.0}, {"yaw": -179.0}, {"yaw": -179.0, "pitch": 3.0}]
+        self.assertIn("turns 5.0 degrees", film_checks.move_failures(self.stage("tree", *turn))[0])
+        self.assertEqual(film_checks.move_failures(self.stage("tree", *turn, allowed=["R24 turn"])), [])
+
+    def test_what_the_player_does_not_do_is_no_move(self):
+        for name, ticks in {
+            "a teleport": [{}, {"moved": 5.0, "yaw": 90.0, "down": ["key.keyboard.w"]}],
+            "a push": [{}, {"moved": 0.4}],
+            "a step against a wall": [{}, {"down": ["key.keyboard.w"]}],
+            "a loading screen": [{}, dict.fromkeys(("x", "y", "z", "yaw", "pitch", "moved")), {"moved": None, "yaw": 90.0}],
+        }.items():
+            with self.subTest(name):
+                events = self.stage("scene", *ticks)
+                self.assertEqual(film_checks.move_failures(events) + film_checks.start_failures(events + self.stage("next", {})), [])
+
+    def test_a_move_between_scenes_is_set_up(self):
+        between = [{"event": "tick", "moved": 0.2, "down": ["key.keyboard.w"], "yaw": 50.0, "pitch": 0.0}]
+        self.assertEqual(film_checks.move_failures(self.stage("a", {}) + between + self.stage("b", {})), [])
+
+    def test_a_scene_starts_where_the_one_before_it_started(self):
+        lava = self.stage("lava", {}, {"x": 9.0, "yaw": 40.0})
+        self.assertEqual(film_checks.start_failures(lava + self.stage("anyway", {})), [])
+        for start, message in (({"x": 3.0, "z": 4.0}, "5.0 blocks and 0.0 degrees"), ({"yaw": -30.0}, "0.0 blocks and 30.0 degrees")):
+            with self.subTest(message):
+                self.assertIn(message, film_checks.start_failures(lava + self.stage("anyway", start))[0])
+                self.assertEqual(film_checks.start_failures(lava + self.stage("anyway", start, allowed=["R25 start"])), [])
 
 
 class ServerTest(unittest.TestCase):
@@ -364,12 +476,13 @@ class ServerTest(unittest.TestCase):
             video.with_suffix(".stages.json").write_text(json.dumps(self.STAGES))
             metadata = video.with_suffix(".json")
             metadata.write_text(json.dumps({"gpu": {"active": True}, "videoEncoder": "h264_nvenc", "fps": "60"}))
-            for tick_rate, summary in ((20.0, "R11, R12, R14, R16, R17, R18, R19 and R23 pass."),
-                                       (None, "R11, R12, R14, R17, R18, R19 and R23 pass.")):
+            for tick_rate, summary in ((20.0, "R11, R12, R14, R16, R17, R18, R19 and R23 to R25 pass."),
+                                       (None, "R11, R12, R14, R17, R18, R19 and R23 to R25 pass.")):
                 log = Path(folder) / "film.events.jsonl"
                 log.write_text("\n".join(map(json.dumps, self.readings([tick_rate] * 180, tick_rate=tick_rate))))
                 with mock.patch.object(film_checks, "video_height_and_rate", return_value=(1080, FPS)), \
                         mock.patch.object(film_checks, "read_pictures"), \
+                        mock.patch.object(film_checks, "clock_place"), \
                         mock.patch.object(film_checks, "film_failures", return_value=[]), \
                         contextlib.redirect_stdout(io.StringIO()) as printed:
                     self.assertEqual(film_checks.main([str(video), "--events", str(log), "--metadata", str(metadata)]), 0)

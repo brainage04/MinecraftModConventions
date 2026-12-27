@@ -16,7 +16,7 @@ class FilmSubtitlesTest {
         for (int guiScale = 2; guiScale <= 4; guiScale++) {
             int guiWidth = ShowcaseStandard.SHOWCASE_WIDTH / guiScale;
             int guiHeight = ShowcaseStandard.SHOWCASE_HEIGHT / guiScale;
-            int[] mouse = InputOverlay.guiRect(InputOverlay.videoRects(guiWidth, guiHeight, guiScale, false)[1], guiScale);
+            int[] mouse = InputOverlay.guiRect(InputOverlay.videoRects(InputOverlay.corner(guiWidth, guiHeight, guiScale, false))[1], guiScale);
             float x = guiWidth - LONG_HALF_WIDTH - 2;
             float lowest = guiHeight - FilmSubtitles.VANILLA_BOTTOM - FilmSubtitles.lift(guiHeight, mouse[1]);
             assertNull(ClientGameTestRecordingHud.overlapOf(

@@ -34,7 +34,9 @@ public abstract class CheckFilmSettingsTask extends DefaultTask {
               - in a film, call ClientGameTestStages.allowSetting(context, "<id>", "<reason>") or \
             allowSettingForTake with a string literal reason anywhere in the same file.
             Time of day, weather, fog, shaders and resource packs are not in the film profile, so only the \
-            comment declares them.""";
+            comment declares them.
+            Text has to appear one character at a time, so replace typeChars and an EditBox's setValue with \
+            ClientGameTestTyping.type(context, text).""";
 
     @InputFiles
     @SkipWhenEmpty
@@ -62,7 +64,7 @@ public abstract class CheckFilmSettingsTask extends DefaultTask {
             }
         }
         if (!hits.isEmpty()) {
-            throw new GradleException("Recording or gallery code writes locked film settings without a reason:\n"
+            throw new GradleException("Recording or gallery code writes locked film settings or whole texts without a reason:\n"
                     + String.join("\n", hits) + "\n\n" + GUIDANCE);
         }
     }

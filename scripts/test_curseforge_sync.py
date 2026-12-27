@@ -118,6 +118,13 @@ class FakeCurseForge:
         return {"status": status, "url": "", "contentType": "application/json", "mitigated": "", "text": json.dumps(value)}
 
     def request(self, method: str, path: str) -> dict:
+        if method == "DELETE":
+            self.writes.append((method, path, None))
+            self.page["gallery"] = [
+                item for item in self.page["gallery"]
+                if path != f"/_api/image-attachments/123456/{item['id']}/{item['type']}"
+            ]
+            return self.answer({"success": True})
         assert method == "GET"
         if path.startswith("/_api/projects?"):
             return self.answer(self.projects)
@@ -139,6 +146,8 @@ class FakeCurseForge:
             return self.answer({"categories": [{"value": 421, "name": "API and Library"}, {"value": 435, "name": "Server Utility"}]})
         if path == "/_api/project-license/license-types":
             return self.answer({"licenseTypes": [{"id": 4, "label": "MIT License"}]})
+        if path == "/_api/projects/5/categories":
+            return self.answer({"categories": [{"value": 115, "name": "Admin Tools"}]})
         raise AssertionError(path)
 
     def json_request(self, method: str, path: str, value: dict) -> dict:
@@ -227,7 +236,7 @@ class CurseForgeSyncTest(unittest.TestCase):
         site = FakeCurseForge()
         text = self.run_command(site, str(make_repo(self.tmp / "mod")), "--dry-run")
         self.assertIn("slug: live samplemod -> desired sample-mod [changed]", text)
-        self.assertIn("only on CurseForge, never deleted here: old.png", text)
+        self.assertIn("only on CurseForge, deleted by --delete-old-pictures: old.png", text)
         self.assertIn("Would write: description, gallery, links, slug, source, sub_category_ids, summary, wiki_url", text)
         self.assertEqual(site.writes, [])
 
@@ -324,16 +333,26 @@ class CurseForgeSyncTest(unittest.TestCase):
             self.run_command(site, str(repo), "--only", "icon")
 
     def test_a_project_of_another_class_is_never_selected(self) -> None:
-        projects = recorded_live()["projects"]
-        for project in projects:
-            project["classId"] = 12
-        site = FakeCurseForge(projects=projects)
         repo = str(make_repo(self.tmp / "mod"))
-        with self.assertRaisesRegex(curseforge_sync.SyncError, "No CurseForge project matches"):
-            self.run_command(site, repo)
-        with self.assertRaisesRegex(curseforge_sync.SyncError, "not a Minecraft mod"):
-            self.run_command(site, repo, "--project-id", "123456")
+        for name, class_id in (("a Bukkit plugin", 5), ("a resource pack", 12)):
+            projects = recorded_live()["projects"]
+            for project in projects:
+                project["classId"] = class_id
+            site = FakeCurseForge(projects=projects)
+            with self.subTest(name):
+                with self.assertRaisesRegex(curseforge_sync.SyncError, "No CurseForge project matches"):
+                    self.run_command(site, repo)
+                with self.assertRaisesRegex(curseforge_sync.SyncError, "not a Minecraft mod"):
+                    self.run_command(site, repo, "--project-id", "123456")
         self.assertEqual(json.loads(self.run_command(site, "--export-json"))["projects"], [])
+
+    def test_a_bukkit_plugin_is_listed_with_its_own_address_and_categories(self) -> None:
+        site = FakeCurseForge(projects=recorded_live()["projects"][:1])
+        site.projects[0]["classId"] = 5
+        site.page["project"] |= {"classId": 5, "primaryCategoryId": 115, "subCategoryIds": []}
+        page = json.loads(self.run_command(site, "--export-json"))["projects"][0]
+        self.assertEqual(page["url"], "https://www.curseforge.com/minecraft/bukkit-plugins/samplemod")
+        self.assertEqual(page["categories"], ["Admin Tools"])
 
     def test_gallery_refuses_files_outside_the_repo_and_repeated_names(self) -> None:
         write(self.tmp / "private.png", png_bytes(8, 8, (1, 2, 3, 255)))
@@ -428,6 +447,64 @@ class CurseForgeSyncTest(unittest.TestCase):
         with self.assertRaisesRegex(curseforge_sync.SyncError, "projects 123456 use the slug other-mod"):
             self.run_command(site, str(repo))
         self.assertEqual(site.writes, [])
+
+    def test_old_pictures_are_deleted_only_when_asked_and_after_the_new_ones_are_up(self) -> None:
+        site = FakeCurseForge()
+        repo = str(make_repo(self.tmp / "mod"))
+        self.run_command(site, repo, "--only", "gallery")
+        self.assertEqual([item["title"] for item in site.page["gallery"]], ["old.png", "pic.png"])
+        text = self.run_command(site, repo, "--only", "gallery", "--delete-old-pictures")
+        self.assertEqual([item["title"] for item in site.page["gallery"]], ["pic.png"])
+        self.assertIn("Deleted old pictures: old.png (77)", text)
+        self.assertEqual([write[0] for write in site.writes], ["POST", "DELETE"])
+
+    def test_one_command_uploads_and_then_deletes(self) -> None:
+        site = FakeCurseForge()
+        self.run_command(site, str(make_repo(self.tmp / "mod")), "--only", "gallery", "--delete-old-pictures")
+        self.assertEqual([item["title"] for item in site.page["gallery"]], ["pic.png"])
+        self.assertEqual([write[0] for write in site.writes], ["POST", "DELETE"])
+
+    def test_a_dry_run_never_deletes(self) -> None:
+        site = FakeCurseForge()
+        self.run_command(site, str(make_repo(self.tmp / "mod")), "--dry-run", "--delete-old-pictures")
+        self.assertEqual(site.writes, [])
+
+    def test_nothing_is_deleted_while_the_page_lacks_a_picture_of_the_repo(self) -> None:
+        site = FakeCurseForge()
+        desired = curseforge_sync.desired_project_from_repo(make_repo(self.tmp / "mod"))
+        with mock.patch.object(curseforge_sync, "fetch_public_bytes", lambda url: site.images[url]):
+            with self.assertRaisesRegex(curseforge_sync.SyncError, "Nothing deleted, .*add pic.png"):
+                curseforge_sync.delete_old_pictures(curseforge_sync.CurseForgeClient(site), 123456, desired)
+        self.assertEqual(site.writes, [])
+
+    def test_a_refused_or_ineffective_delete_fails(self) -> None:
+        for success, message in ((False, "refused to delete gallery image old.png"), (True, "lists the pictures .77")):
+            with self.subTest(message):
+                site = FakeCurseForge()
+                original = site.request
+                site.request = lambda method, path: (
+                    site.answer({"success": success}) if method == "DELETE" else original(method, path)
+                )
+                with self.assertRaisesRegex(curseforge_sync.SyncError, message):
+                    self.run_command(
+                        site, str(make_repo(self.tmp / str(success))), "--only", "gallery", "--delete-old-pictures"
+                    )
+
+    def test_deleting_needs_the_gallery_among_the_fields(self) -> None:
+        with mock.patch("sys.stderr", io.StringIO()) as stderr, self.assertRaises(SystemExit):
+            curseforge_sync.parse_args(["mod", "--only", "summary", "--delete-old-pictures"])
+        self.assertIn("needs gallery in --only", stderr.getvalue())
+
+    def test_a_repo_without_pictures_never_empties_the_page(self) -> None:
+        site = FakeCurseForge()
+        config = self.tmp / "config.json"
+        write(config, '{"gallery": []}')
+        with self.assertRaisesRegex(curseforge_sync.SyncError, "would empty the page"):
+            self.run_command(
+                site, str(make_repo(self.tmp / "mod")), "--only", "gallery", "--delete-old-pictures",
+                "--curseforge-config", str(config),
+            )
+        self.assertEqual([item["title"] for item in site.page["gallery"]], ["old.png"])
 
     def test_two_live_copies_of_an_image_are_never_guessed_between(self) -> None:
         site = FakeCurseForge()

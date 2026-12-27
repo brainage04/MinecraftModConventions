@@ -21,9 +21,9 @@ abstract class FilmPaceMinecraftServerMixin {
         FilmPace.serverStarted((MinecraftServer) (Object) this);
     }
 
-    @Inject(method = "runServer", at = @At("RETURN"))
-    private void runServer$stopped(final CallbackInfo callback) {
-        FilmPace.serverStopped();
+    @Inject(method = "stopServer", at = @At("HEAD"))
+    private void stopServer$stopping(final CallbackInfo callback) {
+        FilmPace.serverStopping();
     }
 
     @Inject(method = "processPacketsAndTick", at = @At("HEAD"))

@@ -3,7 +3,8 @@
   "id": "ui_checks_fixture",
   "version": "1.0.0",
   "environment": "client",
+  "mixins": ["ui-checks.mixins.json"],
   "entrypoints": {
-    "fabric-client-gametest": ["io.github.brainage04.fixture.UiChecksTest", "io.github.brainage04.fixture.FastTest"]
+    "fabric-client-gametest": ["io.github.brainage04.fixture.UiChecksTest", "io.github.brainage04.fixture.FastTest", "io.github.brainage04.fixture.PacketsTest"]
   }
 }

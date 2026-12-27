@@ -269,7 +269,7 @@ class MultiLoaderModConventionsTest {
     }
 
     @Test
-    void theDiskWaitIsOffOnlyInGameTestServersAndNeverInAReleasedJar() throws IOException {
+    void theAgentIsOnlyInGameTestRunsAndNeverInAReleasedJar() throws IOException {
         Path stubRepository = projectDir.resolve("stub-repo");
         writeRuntimeHelperStub(stubRepository);
         writeFixture("both", """
@@ -288,7 +288,8 @@ class MultiLoaderModConventionsTest {
                                         .findAll { task -> agent(task).any { it.contains('test-server-agent') } }*.path
                             }.toSet()
                             assert loaded == [
-                                    ':fabric:runGameTest', ':fabric:runProductionServerGameTest',
+                                    ':fabric:runGameTest', ':fabric:runProductionClientGameTest',
+                                    ':fabric:runProductionServerGameTest', ':fabric:runVanillaServerClientGameTest',
                                     ':neoforge:runGameTest', ':neoforge:runProductionServerGameTest'].toSet()
                             assert project(':fabric').tasks.findByName('runServer') != null
                             assert project(':neoforge').tasks.findByName('runServer') != null
@@ -840,15 +841,15 @@ class MultiLoaderModConventionsTest {
         String buildGitMod = ":buildGitModExtramod" + EXTRA_MOD_COMMIT.substring(0, 7);
         assertEquals(TaskOutcome.SUCCESS, result.task(buildGitMod).getOutcome());
         assertEquals(TaskOutcome.SUCCESS, result.task(":verifyIntegrationGameTests").getOutcome());
-        Path checkout = projectDir.resolve(".gradle/minecraftmodconventions/git-mods/extramod/" + EXTRA_MOD_COMMIT);
-        assertEquals("--no-daemon --console=plain collectReleaseArtifacts\n",
-                Files.readString(checkout.resolve("invocation.txt")));
+        assertFalse(Files.exists(projectDir.resolve(".gradle/minecraftmodconventions/git-mods")));
         for (String loader : new String[] {"fabric", "neoforge"}) {
             String suffix = loader.equals("fabric") ? "" : "-neoforge";
             assertTrue(Files.isRegularFile(projectDir.resolve(
                     loader + "/build/libs/fixturemod" + suffix + "-1.2.3-compat-gametest.jar")));
         }
-        assertEquals(TaskOutcome.UP_TO_DATE, runGradle(":fabric:compileCompatJava").task(buildGitMod).getOutcome());
+        BuildResult again = runGradle(":fabric:compileCompatJava");
+        assertEquals(TaskOutcome.SUCCESS, again.task(buildGitMod).getOutcome());
+        assertEquals(TaskOutcome.UP_TO_DATE, again.task(":fabric:compileCompatJava").getOutcome());
     }
 
     /**

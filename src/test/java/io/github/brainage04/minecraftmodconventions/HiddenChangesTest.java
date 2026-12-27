@@ -7,23 +7,30 @@ import org.apache.commons.lang3.mutable.MutableObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HiddenChangesTest {
     private static final String STAGE = "scene";
+    private static final int READS_DURING_SAVES = 5000;
     private static final UUID PLAYER = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final UUID FRIEND = UUID.fromString("00000000-0000-0000-0000-000000000002");
     private static final Path CONFIG = FabricLoader.getInstance().getConfigDir().resolve("hidden-changes-test.json");
@@ -252,5 +259,43 @@ class HiddenChangesTest {
         HiddenChanges.gameRule("minecraft:pvp", true, false);
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
         assertDoesNotThrow(() -> RuntimeChecks.close(STAGE));
+    }
+
+    @Test
+    void aFileThatAModReplacesMeanwhileIsNoFailure(@TempDir Path directory) throws Exception {
+        Path temporary = directory.resolve("config.json.tmp");
+        Path saved = directory.resolve("config.json");
+        AtomicBoolean reading = new AtomicBoolean(true);
+        Thread mod = Thread.startVirtualThread(() -> {
+            while (reading.get()) {
+                try {
+                    Files.writeString(temporary, "{}");
+                    Files.move(temporary, saved, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException exception) {
+                    throw new UncheckedIOException(exception);
+                }
+            }
+        });
+        try {
+            for (int read = 0; read < READS_DURING_SAVES; read++) {
+                HiddenChanges.readFiles(directory, Map.of());
+            }
+        } finally {
+            reading.set(false);
+            mod.join();
+        }
+        assertEquals(Set.of(saved), HiddenChanges.readFiles(directory, Map.of()).keySet());
+    }
+
+    @Test
+    void aLinkedConfigIsReadThroughItsLink(@TempDir Path directory) throws IOException {
+        Path target = Files.writeString(directory.resolve("shared.json"), "{}");
+        Path config = Files.createDirectory(directory.resolve("config"));
+        Path link = Files.createSymbolicLink(config.resolve("mod.json"), target);
+        Files.createSymbolicLink(config.resolve("folder"), directory);
+        var before = HiddenChanges.readFiles(config, Map.of());
+        assertEquals(Set.of(link), before.keySet());
+        Files.writeString(target, "{\"on\": true}");
+        assertNotEquals(before, HiddenChanges.readFiles(config, before));
     }
 }

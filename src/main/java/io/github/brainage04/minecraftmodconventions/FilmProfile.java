@@ -26,7 +26,7 @@ enum FilmProfile {
     CHUNK_SECTION_FADE_IN_TIME("chunkSectionFadeInTime", Kind.DOUBLE, "terrain appears at once, not fading in"),
     ENTITY_DISTANCE_SCALING("entityDistanceScaling", Kind.DOUBLE, "every film draws entities out to the same distance"),
     CLOUD_STATUS("cloudStatus", labels("OFF", "FAST", "FANCY"), "every film has the same sky"),
-    BIOME_BLEND_RADIUS("biomeBlendRadius", Kind.INT, "every film blends biome colours the same way"),
+    BIOME_BLEND_RADIUS("biomeBlendRadius", Kind.INT, "every film blends biome colors the same way"),
     AMBIENT_OCCLUSION("ambientOcclusion", Kind.BOOLEAN, "every film lights block corners the same way"),
     ENTITY_SHADOWS("entityShadows", Kind.BOOLEAN, "every film draws entity shadows the same way"),
     WEATHER_RADIUS("weatherRadius", Kind.INT, "every film draws rain and snow out to the same distance"),

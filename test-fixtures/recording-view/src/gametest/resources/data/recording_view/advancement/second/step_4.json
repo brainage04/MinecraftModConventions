@@ -1,0 +1,15 @@
+{
+  "parent": "recording_view:second/step_3",
+  "display": {
+    "icon": {
+      "id": "minecraft:ice"
+    },
+    "title": "Step 4",
+    "description": "Read me"
+  },
+  "criteria": {
+    "never": {
+      "trigger": "minecraft:impossible"
+    }
+  }
+}

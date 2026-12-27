@@ -24,9 +24,16 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
     public static final String VANILLA_SERVER_CLIENT_GAMETEST_TASK = "runVanillaServerClientGameTest";
     public static final String GAMETEST_SOURCE_SET = "gametest";
     public static final String RECORDING_SOURCE_SET = "recording";
+    /**
+     * Without a name the clock picks one, and with it another skin in each film (Main.java:99 and :206 in 26.3).
+     * Loom gives its own client GameTest run this name (FabricApiTesting in 1.19.3).
+     */
+    public static final String PLAYER_NAME = "Player0";
     private static final String DEVELOPMENT_GAMETEST_TASK = "runGameTest";
+    public static final String DEVELOPMENT_CLIENT_GAMETEST_TASK = "runClientGameTest";
     private static final String RUNTIME_LIBRARIES_CONFIGURATION = "productionGameTestRuntimeLibraries";
     private static final String GALLERY_TERRAIN_PROPERTY = "galleryTerrain";
+    private static final String FIRST_COMPILER_ONLY = "-XX:TieredStopAtLevel=1";
     private static final String CLIENT_GAMETEST_ENABLED_PROPERTY = "minecraftmodconventions.clientGameTest";
     public static final String DEVELOPMENT_CLIENT_GAMETEST_RUN_PROPERTY =
             "minecraftmodconventions.developmentClientGameTestRun";
@@ -66,6 +73,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
             settings.getEula().set(modSide != ModSide.SERVER && developmentClientRun);
         });
         WriteTestServerAgentTask.loadIntoDevelopmentRun(project, DEVELOPMENT_GAMETEST_TASK);
+        WriteTestServerAgentTask.loadIntoDevelopmentRun(project, DEVELOPMENT_CLIENT_GAMETEST_TASK);
     }
 
     private static void configureProductionGameTests(Project project, ProductionGameTestExtension extension) {
@@ -123,15 +131,19 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
             TaskProvider<PrepareProductionGameTestRunsTask> prepareRuns,
             Configuration runtimeLibraries
     ) {
-        return project.getTasks().register(
+        TaskProvider<ClientGameTestProductionRunTask> run = project.getTasks().register(
                 "runProductionClientGameTest",
                 ClientGameTestProductionRunTask.class,
                 task -> {
                     task.setGroup("verification");
                     task.setDescription("Runs Fabric client GameTests in Loom's production client environment.");
+                    task.getJvmArgs().addAll(ClientGameTestOptions.recording(project.getProviders())
+                            .map(recording -> recording ? List.of() : List.of(FIRST_COMPILER_ONLY)));
                     configureClientRun(task, productionExtension, gameTestJar, prepareRuns, runtimeLibraries);
                 }
         );
+        WriteTestServerAgentTask.loadIntoProductionRun(project, run, ClientGameTestProductionRunTask::getJvmArgs);
+        return run;
     }
 
     private static void configureClientRun(
@@ -157,6 +169,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                 "-D" + CLIENT_GAMETEST_ENABLED_PROPERTY + "=true"
         );
         task.getJvmArgs().addAll(productionExtension.getClientJvmArgs());
+        task.getProgramArgs().addAll("--username", PLAYER_NAME);
         task.getProgramArgs().addAll(productionExtension.getClientProgramArgs());
     }
 
@@ -168,7 +181,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
             Configuration runtimeLibraries,
             TaskProvider<? extends Task> clientRun
     ) {
-        project.getTasks().register(
+        TaskProvider<VanillaServerClientGameTestRunTask> run = project.getTasks().register(
                 VANILLA_SERVER_CLIENT_GAMETEST_TASK,
                 VanillaServerClientGameTestRunTask.class,
                 task -> {
@@ -185,6 +198,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     task.getServerDir().convention(project.getLayout().getBuildDirectory().dir("run/vanillaServer"));
                 }
         );
+        WriteTestServerAgentTask.loadIntoProductionRun(project, run, VanillaServerClientGameTestRunTask::getJvmArgs);
     }
 
     private static void registerGallery(Project project, Configuration runtimeLibraries) {
@@ -231,7 +245,7 @@ public final class ProductionGameTestsPlugin implements Plugin<Project> {
                     "-Dminecraftmodconventions.clientGameTestRecorder.inputOverlay=false",
                     "-Dgallery.outputDir=" + build.get().dir("gallery").getAsFile().getAbsolutePath());
         });
-        RequireNewestConventionsTask.requireFor(project, capture);
+        RequireFilmVersionTask.requireFor(project, capture);
     }
 
     private static String requiredProperty(Project project, String name) {

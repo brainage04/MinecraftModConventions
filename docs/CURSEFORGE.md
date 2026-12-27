@@ -88,4 +88,6 @@ CurseForge's servers keep separate copies of a page. After a slug change on 22 D
 - reads the page six times before a save, because a save carries every field and a stale read would undo a recent change. It stops if the reads differ in a field it is not about to replace
 - rereads for up to five minutes after a save and fails unless one read shows every value the save sent
 
-It never deletes an image, uploads a mod file or submits a project for review.
+`--delete-old-pictures` then deletes the gallery pictures that the repo does not have, once the page shows every picture the repo has. Without that option the command deletes nothing.
+
+It never uploads a mod file or submits a project for review.

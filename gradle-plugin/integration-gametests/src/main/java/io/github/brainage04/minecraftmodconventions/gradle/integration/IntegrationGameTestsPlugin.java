@@ -10,10 +10,10 @@ import org.gradle.api.NamedDomainObjectContainer;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
+import org.gradle.api.file.ConfigurableFileTree;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.plugins.quality.Checkstyle;
-import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
@@ -137,7 +137,8 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
         String filter = filter(suite);
         ServerGameTestProductionRunTask ordinary = project.getTasks()
                 .named(FABRIC_PRODUCTION_SERVER_TASK, ServerGameTestProductionRunTask.class).get();
-        project.getTasks().register(suite.getProductionRunTaskName(), ServerGameTestProductionRunTask.class, task -> {
+        TaskProvider<ServerGameTestProductionRunTask> run = project.getTasks().register(
+                suite.getProductionRunTaskName(), ServerGameTestProductionRunTask.class, task -> {
             task.setGroup("verification");
             task.setDescription("Runs the " + suite.getName() + " integration GameTests (" + filter
                     + ") with their extra mods in Loom's production server environment.");
@@ -150,12 +151,12 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
             task.getMods().from(suiteMods(project, suite));
             task.getRuntimeLibraries().from(ordinary.getRuntimeLibraries());
             task.includeRuntimeLibrariesInClasspath();
-            task.dependsOn(WriteTestServerAgentTask.NAME);
-            task.getJvmArgs().addAll(ordinary.getJvmArgs());
+            task.getJvmArgs().addAll(ordinary.getJvmArgs().map(WriteTestServerAgentTask::withoutAgent));
             task.getJvmArgs().add("-D" + FABRIC_FILTER_PROPERTY + "=" + filter);
             task.getProgramArgs().addAll(ordinary.getProgramArgs());
             task.getInstallerVersion().convention(ordinary.getInstallerVersion());
         });
+        WriteTestServerAgentTask.loadIntoProductionRun(project, run, ServerGameTestProductionRunTask::getJvmArgs);
     }
 
     private static void writeEula(Directory runDir) {
@@ -168,36 +169,19 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
         }
     }
 
-    private static Provider<?> gitModJar(Project project, GitMod gitMod) {
-        Project root = project.getRootProject();
-        String taskName = "buildGitMod" + capitalized(gitMod.name()) + gitMod.shortCommit();
-        TaskProvider<BuildGitModTask> build = root.getTasks().getNames().contains(taskName)
-                ? root.getTasks().named(taskName, BuildGitModTask.class)
-                : root.getTasks().register(taskName, BuildGitModTask.class, task -> {
-                    task.setGroup("build");
-                    task.setDescription("Builds the release JARs of " + gitMod.repository() + " at " + gitMod.commit() + ".");
-                    task.getRepository().set(gitMod.repository());
-                    task.getCommit().set(gitMod.commit());
-                    task.getCheckoutDirectory().set(root.getLayout().getProjectDirectory()
-                            .dir(".gradle/minecraftmodconventions/git-mods/" + gitMod.name() + "/" + gitMod.commit()));
-                    task.getReleaseJarsDirectory().set(task.getCheckoutDirectory().dir("build/libs"));
-                });
-        boolean neoForge = isNeoForge(project);
-        return build.flatMap(BuildGitModTask::getReleaseJarsDirectory).map(directory -> directory.getAsFileTree()
-                .matching(pattern -> {
-                    if (neoForge) {
-                        pattern.include("*-neoforge-*.jar");
-                    } else {
-                        pattern.include("*.jar").exclude("*-neoforge-*.jar");
-                    }
-                }));
+    private static FileCollection gitModJar(Project project, GitMod gitMod) {
+        TaskProvider<BuildGitModTask> build = BuildGitModTask.register(project, gitMod);
+        ConfigurableFileTree jars = project.fileTree(build.flatMap(BuildGitModTask::getReleaseJarsDirectory));
+        jars.builtBy(build);
+        if (isNeoForge(project)) {
+            jars.include("*-neoforge-*.jar");
+        } else {
+            jars.include("*.jar").exclude("*-neoforge-*.jar");
+        }
+        return jars;
     }
 
     private static String uncapitalized(String value) {
         return Character.toLowerCase(value.charAt(0)) + value.substring(1);
-    }
-
-    private static String capitalized(String value) {
-        return Character.toUpperCase(value.charAt(0)) + value.substring(1);
     }
 }

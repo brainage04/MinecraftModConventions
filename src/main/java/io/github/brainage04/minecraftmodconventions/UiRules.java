@@ -443,7 +443,7 @@ final class UiRules {
     }
 
     private static Finding faded(String what, int from, int to, Box box) {
-        return new Finding(Rule.MOTION, what, "%s changes colour from %08X to %08X".formatted(what, from, to), List.of(box));
+        return new Finding(Rule.MOTION, what, "%s changes color from %08X to %08X".formatted(what, from, to), List.of(box));
     }
 
     private static String place(Box box) {

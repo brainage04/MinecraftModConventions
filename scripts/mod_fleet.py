@@ -21,6 +21,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Iterable
 
+import film_version
+
 SCRIPT_DIR = Path(__file__).resolve().parent
 # Shared with the Gradle checkVanillaIdentity task, so the fleet report and the build flag the same lines.
 VANILLA_IDENTITY_PATTERNS = (
@@ -819,6 +821,8 @@ def run_recordings(
     entries = {required_text(entry, "name"): entry for entry in manifest["repositories"]}
     audits = {repo["name"]: repo for repo in audit["repositories"]}
     results: list[dict[str, Any]] = []
+    # Asked once, so that a release during the first films does not stop the later ones.
+    newest: str | None = None
 
     for name, entry in entries.items():
         policy = entry.get("recording", {})
@@ -876,6 +880,8 @@ def run_recordings(
                 results.append({"name": name, "status": "dry-run", "log": str(log_path)})
                 continue
 
+            newest = newest or film_version.newest_release()
+            film_version.require_version(root, newest)
             run_streaming(command, root, env, log_path)
             videos = sorted(work_dir.glob("*.mp4"))
             metadata_files = sorted(work_dir.glob("*.json"))

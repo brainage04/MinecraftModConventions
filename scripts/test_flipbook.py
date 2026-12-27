@@ -919,6 +919,13 @@ class LoggedFramesTest(unittest.TestCase):
                                                 release=["key.mouse.left"])])
         self.assertIn(0, flipbook.logged_frames(bars, film_ms)["LMB"])
 
+    def test_a_keyboard_that_steps_aside_explains_what_the_menu_shows_in_its_corner(self):
+        def goes(index, spot):
+            return {"event": "keyboard", "time_millis": self.FRAME_MS[index], "text": spot}
+        away = flipbook.keyboard_away([goes(2, "middle"), goes(4, "other corner"), goes(6, "corner"), goes(9, "middle")])
+        self.assertEqual(away, [(self.FRAME_MS[2], self.FRAME_MS[6]), (self.FRAME_MS[9], math.inf)])
+        self.assertEqual(flipbook.logged_frames({}, self.FRAME_MS, away[:1])["LMB"], {2, 3, 4, 5, 6})
+
     def test_a_press_after_the_film_ends_explains_no_frame(self):
         bars, _ = flipbook.input_timeline([tick(self.FRAME_MS[-1] + 5000, 1, press=["key.mouse.left"],
                                                 release=["key.mouse.left"])])

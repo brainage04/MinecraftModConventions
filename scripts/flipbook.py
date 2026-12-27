@@ -716,7 +716,7 @@ def overlay_geometry(width, height, profile, gui_scale=None, caps=None, caption=
     top = (gui_height - SCREEN_MARGIN) * scale - KEYBOARD_HEIGHT
     found = {name: (left + x, top + y, w, KEY_HEIGHT) for name, (x, y, w) in CAP_CELLS.items()}
     found.update(caps or {})
-    # The panel ends one margin right of the stopwatch in the middle (`FilmClock.mostPanelWidth`).
+    # The panel at its widest leaves room for the stopwatch and a panel as wide at the left (`FilmClock.mostPanelWidth`).
     panel_width = (gui_width - FILM_CLOCK_WIDTH) // 2 - 2 * SCREEN_MARGIN
     panel_height = (CAPTION_LINES_SHOWCASE if showcase else CAPTION_LINES_TEST) * CAPTION_LINE \
         + 2 * CAPTION_PADDING - CAPTION_LINE_GAP
@@ -824,14 +824,26 @@ def frame_index(frame_ms, interval_ms, t_ms, strict=False) -> int:
     return base + (math.ceil(steps) - 1 if strict else math.floor(steps))
 
 
-def logged_frames(bars, frame_ms) -> dict:
+def keyboard_away(events) -> list:
+    """(start, end) of each time in which the keyboard stands beside its corner, where `CAP_CELLS` shows the menu instead."""
+    away, start = [], None
+    for e in events:
+        if e["event"] == "keyboard" and (e["text"] == "corner") == (start is not None):
+            if start is not None:
+                away.append((start, e["time_millis"]))
+            start = e["time_millis"] if start is None else None
+    return away if start is None else [*away, (start, math.inf)]
+
+
+def logged_frames(bars, frame_ms, away=()) -> dict:
     """For each flagged cap, the frames its logged presses can explain. The screen is `SCREEN_LAG_FRAMES` behind the
     log, and a bar explains the frames from `LOG_LEAD_FRAMES` before its cap lights to `LOG_TRAIL_FRAMES` after the
     release is drawn. The overlay draws one queued press or release a frame, and a queued press waits until the cap
     before it has faded to dark (`InputOverlayState.frame`, `OVERLAY_TRANSITION_MS`), so presses logged in one tick
     light the cap one after another and each explains its own frames. A bar outside the film explains only the
-    frames its window reaches."""
-    frames = {cap: set() for cap in FLAGGED_CAPS}
+    frames its window reaches. While the keyboard is `away` every frame counts as explained."""
+    unseen = {index for index, at in enumerate(frame_ms) if any(start <= at <= end for start, end in away)}
+    frames = {cap: set(unseen) for cap in FLAGGED_CAPS}
     if len(frame_ms) < 2:
         return frames
     interval_ms = statistics.median(b - a for a, b in zip(frame_ms, frame_ms[1:]))
@@ -1285,7 +1297,7 @@ def report(take, decisions, numbers):
     video, out_dir, owned, events, width, height, pts, frame_ms, interval_ms, segments, segment_of, \
         sheet_stages, geometry, _, pixel_delta, min_changed = take
     bars, marks = input_timeline(events)
-    flags = raise_flags(numbers, logged_frames(bars, frame_ms))
+    flags = raise_flags(numbers, logged_frames(bars, frame_ms, keyboard_away(events)))
     crops_of = [flag_crops([flag], geometry, width, height, len(pts)) for flag in flags]
     crops = list({crop.name: crop for group in crops_of for crop in group}.values())
     ticks = [(e["time_millis"], e["tick"], e["client_tick"]) for e in events if e["event"] == "tick"]

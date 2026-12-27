@@ -163,7 +163,7 @@ test {
 
 tasks.register('uiChecksFixture', Exec) {
     group = 'verification'
-    description = 'Runs test-fixtures/ui-checks, which shows every UI check a case to report and a case to pass, then runs a client GameTest at 100 ticks per second (needs xvfb-run).'
+    description = 'Runs test-fixtures/ui-checks, which shows every UI check a case to report and a case to pass, checks that a tick waits for late packets, then runs a client GameTest at 100 ticks per second (needs xvfb-run).'
     dependsOn 'jar', ':gradle-plugin:client-gametest-recorder:jar', ':gradle-plugin:production-gametests:jar'
     workingDir = file('test-fixtures/ui-checks')
     inputs.dir('test-fixtures/ui-checks/src')
@@ -184,7 +184,8 @@ tasks.register('uiChecksFixture', Exec) {
         recordingViewFixture: [recording: false, description: 'Runs test-fixtures/recording-view as a plain client (needs xvfb-run).',
                 command: "xvfb-run -a -s '-screen 0 1920x1080x24' ./gradlew --no-daemon --console=plain runClientGameTest"],
         recordingFixture: [recording: true, description: 'Records test-fixtures/recording-view (needs ffmpeg and an NVIDIA card).',
-                command: './gradlew --no-daemon --console=plain recordClientGameTest'],
+                command: './gradlew --no-daemon --console=plain recordClientGameTest'
+                        + ' && RECORDED_SERVER_STOP=true ./gradlew --no-daemon --console=plain recordClientGameTest'],
 ].each { name, fixture ->
     tasks.register(name, Exec) {
         group = 'verification'
@@ -192,6 +193,7 @@ tasks.register('uiChecksFixture', Exec) {
         dependsOn 'jar', ':gradle-plugin:client-gametest-recorder:jar', ':gradle-plugin:production-gametests:jar'
         workingDir = file('test-fixtures/recording-view')
         inputs.dir('test-fixtures/recording-view/src')
+        inputs.property('CLIP_MEASURE', providers.environmentVariable('CLIP_MEASURE')).optional(true)
         inputs.files('test-fixtures/recording-view/build.gradle', 'test-fixtures/recording-view/settings.gradle',
                 'test-fixtures/recording-view/gradle.properties')
         inputs.files(tasks.named('jar'))

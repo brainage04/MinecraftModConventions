@@ -106,7 +106,7 @@ class InputOverlayLayoutTest {
             int[] hotbar = {guiWidth / 2 - 91, guiHeight - 22, 182, 22};
             int vanilla = HotbarSides.vanillaIndicatorX(guiWidth, true);
             for (boolean onLeft : new boolean[] {false, true}) {
-                int[][] video = InputOverlay.videoRects(guiWidth, guiHeight, scale, onLeft);
+                int[][] video = InputOverlay.videoRects(InputOverlay.corner(guiWidth, guiHeight, scale, onLeft));
                 int[] keyboard = InputOverlay.guiRect(video[0], scale);
                 int[] mouse = InputOverlay.guiRect(video[1], scale);
                 String place = "scale " + scale + ", on the left " + onLeft;
@@ -125,7 +125,7 @@ class InputOverlayLayoutTest {
                 }
             }
         }
-        assertTrue(InputOverlay.videoRects(GUI_WIDTH, GUI_HEIGHT, GUI_SCALE, false)[0][0]
+        assertTrue(InputOverlay.corner(GUI_WIDTH, GUI_HEIGHT, GUI_SCALE, false).left()
                 >= (InputOverlay.chatColumnWidth(1.0, 1.0) + 5) * GUI_SCALE);
     }
 

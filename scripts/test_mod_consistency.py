@@ -185,6 +185,37 @@ class RepoTest(unittest.TestCase):
         self.assertEqual(["license.metadata"], problems({FABRIC_PATH: FABRIC.replace("MIT", "GPL-3.0")}))
         self.assertEqual(["license.metadata"], problems({NEOFORGE_PATH: NEOFORGE.replace("MIT", "GPL-3.0")}))
 
+    def test_reserved_default_keys_fail(self) -> None:
+        for key in "12345QFGCRZV":
+            for call in (
+                f'new KeyMapping("key.open",\n InputConstants.Type.KEYBOARD, InputConstants.KEY_{key}, category)',
+                f'new KeyMapping(name, GLFW.GLFW_KEY_{key}, category)',
+                f'KeyMapping open = key("open", InputConstants.KEY_{key})',
+            ):
+                with self.subTest(call):
+                    self.assertEqual([f"keybind.{JAVA_PATH}.{key}"], problems({JAVA_PATH: call}))
+
+    def test_available_default_keys_pass(self) -> None:
+        for key in ("F7", "B", "U", "K", "M", "LBRACKET", "RBRACKET", "BACKSLASH", "MINUS"):
+            with self.subTest(key):
+                self.assertEqual([], problems({JAVA_PATH: f'new KeyMapping(name, InputConstants.KEY_{key}, category)'}))
+
+    def test_only_shipped_mapping_defaults_count(self) -> None:
+        call = 'new KeyMapping(name, InputConstants.KEY_G, category)'
+        self.assertEqual([], problems({
+            "src/gametest/java/Test.java": call,
+            JAVA_PATH: f'// {call}\nString example = "{call}"; /* {call} */\n'
+                       'new KeyMapping(name, InputConstants.KEY_F7, category); handle(InputConstants.KEY_G);',
+        }))
+
+    def test_multiple_mappings_with_formatted_names(self) -> None:
+        source = """
+            val first = KeyMapping(label(mod, name), InputConstants.Type.KEYBOARD, InputConstants.KEY_Z, category)
+            val second = KeyMapping(name, GLFW.GLFW_KEY_Q, category)
+        """
+        path = "src/client/kotlin/Keys.kt"
+        self.assertCountEqual([f"keybind.{path}.Z", f"keybind.{path}.Q"], problems({path: source}))
+
     def test_reflection_in_shipped_code_fails(self) -> None:
         for call in ('Class.forName("a")', 'type.getDeclaredField("a")', "type.getClass().getMethods()", 'var type = object.getClass(); type.getMethod("run");',
                      'var type = Mod.class;\ntype.getField("a");', "val type = mod.javaClass\ntype.getMethods()", "mod.javaClass.getMethods()", "void a(Class<?> type) { type.getMethods(); }",

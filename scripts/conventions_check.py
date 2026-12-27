@@ -20,6 +20,9 @@ Always: every job that calls a reusable workflow of MinecraftModConventions or o
 inputs and secrets that this workflow defines, and all required ones. The shared definitions are the ones beside this script, so run the script from the
 version that the repository pins, as reusable-mod-build.yml does. All calls pin one version.
 
+Always: README.md, en_us.json and the strings that a mod shows use American spelling (us_spelling.py, whose --fix
+writes it).
+
 With --template: the workflow files, the Gradle wrapper, LICENSE, .editorconfig, .gitattributes and
 .java-version are byte-identical to the template's, and the shared Gradle settings are the same. A repository that cannot follow one of them is
 listed with its reason in conventions-exceptions.json (next to this script) under NAME.
@@ -40,6 +43,8 @@ import sys
 import tomllib
 from collections.abc import Iterator
 from pathlib import Path
+
+import us_spelling
 
 KEEP_IDENTICAL = (
     "gradlew",
@@ -350,7 +355,7 @@ def main(argv: list[str]) -> int:
     name = args.name or repo.name
     template = Path(args.template).resolve() if args.template else None
     exceptions = json.loads(EXCEPTIONS_FILE.read_text(encoding="utf-8"))
-    problems = check(repo, name, template, exceptions, args.private)
+    problems = check(repo, name, template, exceptions, args.private) + us_spelling.problems(repo)
     if args.github:
         result = subprocess.run(["gh", "repo", "view", "--json", "description"], cwd=repo, capture_output=True, text=True)
         if result.returncode:

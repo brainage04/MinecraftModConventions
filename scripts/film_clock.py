@@ -7,9 +7,8 @@ import subprocess
 from fractions import Fraction
 from pathlib import Path
 
-# The stopwatch at the top centre, in the recording HUD's look: its margin, padding and pixel size (GUI scale 3 at 1080p).
+# The stopwatch in the top row, in the recording HUD's look: its padding and pixel size (GUI scale 3 at 1080p).
 CLOCK_ROWS = 360
-CLOCK_MARGIN = 5
 CLOCK_PADDING = 4
 # The recording HUD reads the same file (FilmClock.java) and keeps its panels beside this box.
 _BOX = json.loads(Path(__file__).with_name("film_clock.json").read_text())
@@ -44,6 +43,19 @@ def video_height_and_rate(path: Path) -> tuple:
 
 def clock_scale(height: int) -> int:
     return max(1, round(height / CLOCK_ROWS))
+
+
+def clock_place(events: list, first_scene_millis: float) -> tuple:
+    """The left and top edge of the stopwatch in the video, from the recorder's event log."""
+    places = [event for event in events if event["event"] == "stopwatch"]
+    if not places:
+        raise SystemExit("the event log does not say where the stopwatch goes. Record the take again with this version")
+    before = [place for place in places if place["time_millis"] <= first_scene_millis]
+    place = before[-1] if before else places[0]
+    if place is not places[-1]:
+        moved = places[places.index(place) + 1]["time_millis"] - first_scene_millis
+        raise SystemExit(f"the stopwatch would move {moved / 1000:.2f} s after the first scene starts. Set the GUI scale before it")
+    return place["left"], place["top"]
 
 
 def clock_text(seconds: Fraction) -> str:

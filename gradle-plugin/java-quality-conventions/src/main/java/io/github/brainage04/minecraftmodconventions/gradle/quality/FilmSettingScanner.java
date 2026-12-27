@@ -155,7 +155,7 @@ public final class FilmSettingScanner {
 
     private static final class Lexer {
         private static final Pattern DESCRIPTION = Pattern.compile(
-                "\\b(?:allowSetting(?:ForTake)?|\\w*[Cc]aption)\\s*$");
+                "\\b(?:allowSetting(?:ForTake)?|allowInstantText|\\w*[Cc]aption)\\s*$");
         private int descriptionDepth;
         private boolean inBlockComment;
         private String code = "";

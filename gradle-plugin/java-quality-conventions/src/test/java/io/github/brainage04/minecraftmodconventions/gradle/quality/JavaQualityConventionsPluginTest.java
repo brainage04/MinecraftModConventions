@@ -14,7 +14,6 @@ class JavaQualityConventionsPluginTest {
         List<String> arguments = JavaQualityConventionsPlugin.lintArguments(false, false);
 
         assertEquals(List.of("-Xlint:deprecation", "-Xlint:unchecked", "-Xlint:rawtypes"), arguments);
-        assertFalse(arguments.contains("-Werror"), "no group means no failing warning");
     }
 
     @Test
@@ -22,9 +21,6 @@ class JavaQualityConventionsPluginTest {
         List<String> arguments = JavaQualityConventionsPlugin.lintArguments(true, false);
 
         assertEquals(List.of("-Xlint:deprecation", "-Werror"), arguments);
-        // An enabled unchecked lint would fail the build too, because -Werror covers every warning.
-        assertFalse(arguments.contains("-Xlint:unchecked"));
-        assertFalse(arguments.contains("-Xlint:rawtypes"));
     }
 
     @Test
@@ -32,7 +28,6 @@ class JavaQualityConventionsPluginTest {
         List<String> arguments = JavaQualityConventionsPlugin.lintArguments(false, true);
 
         assertEquals(List.of("-Xlint:unchecked", "-Xlint:rawtypes", "-Werror"), arguments);
-        assertFalse(arguments.contains("-Xlint:deprecation"));
     }
 
     @Test
@@ -42,7 +37,6 @@ class JavaQualityConventionsPluginTest {
         assertEquals(
                 List.of("-Xlint:deprecation", "-Xlint:unchecked", "-Xlint:rawtypes", "-Werror"),
                 arguments);
-        assertTrue(arguments.contains("-Werror"));
     }
 
     @Test
@@ -67,12 +61,5 @@ class JavaQualityConventionsPluginTest {
                 List.of("-Xlint:deprecation", "-Xlint:unchecked", "-Xlint:rawtypes"),
                 JavaQualityConventionsPlugin.lintArguments(
                         false, JavaQualityConventionsPlugin.uncheckedDefault(false)));
-    }
-
-    @Test
-    void strictUncheckedFalseKeepsTheFormattingAndDeprecationGroup() {
-        assertEquals(
-                List.of("-Xlint:deprecation", "-Werror"),
-                JavaQualityConventionsPlugin.lintArguments(true, false));
     }
 }
