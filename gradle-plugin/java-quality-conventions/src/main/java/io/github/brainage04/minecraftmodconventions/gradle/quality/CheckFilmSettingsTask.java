@@ -52,20 +52,25 @@ public abstract class CheckFilmSettingsTask extends DefaultTask {
         FilmSettingScanner scanner = FilmSettingScanner.load();
         Path root = Path.of(getRootDirectory().get());
         List<String> hits = new ArrayList<>();
+        final List<File> films = new ArrayList<>();
         for (File file : SourceCheckSupport.sortedJavaFiles(getSources())) {
             String path = root.relativize(file.toPath().toAbsolutePath()).toString();
             List<String> lines = Files.readAllLines(file.toPath(), StandardCharsets.UTF_8);
             if (!FilmSettingScanner.isFilmSource(path, lines)) {
                 continue;
             }
+            films.add(file);
             for (FilmSettingScanner.Finding finding : scanner.scan(lines)) {
                 hits.add("  " + path + ":" + finding.line() + ": " + finding.setting() + ": " + finding.source()
                         + (finding.missingReason() ? "  (the film-setting declaration needs a reason)" : ""));
             }
         }
-        if (!hits.isEmpty()) {
-            throw new GradleException("Recording or gallery code writes locked film settings or whole texts without a reason:\n"
-                    + String.join("\n", hits) + "\n\n" + GUIDANCE);
+        final List<String> captions = FilmCaptionCheck.scan(root, films);
+        if (!hits.isEmpty() || !captions.isEmpty()) {
+            final String settings = hits.isEmpty() ? "" :
+                    "Recording or gallery code writes locked film settings or whole texts without a reason:\n"
+                            + String.join("\n", hits) + "\n\n" + GUIDANCE + "\n";
+            throw new GradleException(settings + String.join("\n", captions));
         }
     }
 }

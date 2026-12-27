@@ -23,6 +23,7 @@ class FilmCaptionCheckTest {
         project.getExtensions().getByType(org.gradle.api.tasks.SourceSetContainer.class).create("recording");
         final Path source = Files.createDirectories(root.resolve("src/recording/java")).resolve("Film.java");
         Files.writeString(source, """
+                import static io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder.showStep;
                 class Film {
                     void film() {
                         ClientGameTestRecorder.showStep(context, "scene1",
@@ -35,6 +36,8 @@ class FilmCaptionCheckTest {
                         ClientGameTestRecorder.showStepAndHold(context, "stage2", title, "Second step", 20);
                         // ClientGameTestRecorder.showStep(context, "id", "10 hits", "");
                         other.showStep(context, "id", "3 eggs", "");
+                        showStep(context, "id", title, flag ? ("Hits: " + 17) : "Hits");
+                        FilmMeasurements.measure(context, "id", "Damage 8", DAMAGE, 8, action);
                     }
                 }
                 """);
@@ -43,7 +46,9 @@ class FilmCaptionCheckTest {
         for (final String caption : new String[] {"Ore limit 4", "Four ores", "Speed II", "5 ores"}) {
             assertTrue(report.contains(caption), report);
         }
-        assertTrue(report.contains("Film.java:4"), report);
+        assertTrue(report.contains("Film.java:5"), report);
+        assertTrue(report.contains("17"), report);
+        assertTrue(report.contains("Damage 8"), report);
         assertTrue(report.contains("FilmMeasurements"), report);
         for (final String other : new String[] {"stage2", "Minecraft 26.3", "10 hits", "3 eggs", "mod::limit"}) {
             assertFalse(report.contains(other), report);

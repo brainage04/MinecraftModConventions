@@ -3,18 +3,15 @@ package io.github.brainage04.minecraftmodconventions;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.Locale;
 import java.util.function.IntSupplier;
-import java.util.regex.Pattern;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
+import static io.github.brainage04.minecraftmodconventions.CaptionNumbers.NUMBER;
+
 public final class FilmMeasurements {
-    private static final Pattern NUMBER = Pattern.compile(
-            "\\p{Nd}|\\b(?:II|III|IV|V|VI|VII|VIII|IX|X|(?i:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
-                    + "|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty"
-                    + "|seventy|eighty|ninety|hundred|twice|thrice))\\b");
     private static Clicks clicks;
 
     private FilmMeasurements() {}
