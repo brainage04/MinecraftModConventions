@@ -225,8 +225,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         AtomicBoolean soundFailed = new AtomicBoolean();
         Map<String, Object> boundaryEvidence = new LinkedHashMap<>();
         boolean audioRouteVerified = false;
-        String glRenderer = "";
-        String sdlVideoDriver = "";
+        final ClientGpuCapture.GraphicsLog graphics = new ClientGpuCapture.GraphicsLog();
         boolean audioDecoded = false;
         boolean audioNonSilent = false;
         String captureFailure = null;
@@ -326,6 +325,7 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             gradleProcess = gradleBuilder.start();
             AtomicReference<String> clientCaptureFailure = new AtomicReference<>();
             Thread logThread = streamToStdout(gradleProcess, "client-gametest-output", line -> {
+                graphics.accept(line);
                 if (line.contains("Sound engine started")) {
                     soundInitialized.set(true);
                 }
@@ -554,9 +554,8 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
             getLogger().lifecycle("Client GameTest run directory saved: {}", keptRunDir.getAbsolutePath());
         }
 
-        String clientLog = readClientLog(resolvedRunDir);
-        glRenderer = ClientGpuCapture.rendererIn(clientLog);
-        sdlVideoDriver = ClientGpuCapture.sdlVideoDriverIn(clientLog);
+        final String glRenderer = graphics.renderer();
+        final String sdlVideoDriver = graphics.videoDriver();
 
         List<String> recordingFailures = recordingFailureMessages(
                 gradleStatus,
@@ -1065,23 +1064,6 @@ public abstract class RecordClientGameTestTask extends DefaultTask {
         } catch (IllegalArgumentException exception) {
             throw new GradleException(exception.getMessage() + " The client reported '" + reported.strip()
                     + "' as x y width height on display " + display + ".");
-        }
-    }
-
-    private static String readClientLog(File runDirectory) {
-        if (runDirectory == null) {
-            return "";
-        }
-        File log = new File(runDirectory, "logs/latest.log");
-        if (!log.isFile()) {
-            return "";
-        }
-        try (var reader = new InputStreamReader(new java.io.FileInputStream(log), StandardCharsets.UTF_8)) {
-            char[] buffer = new char[2 * 1024 * 1024];
-            int read = reader.read(buffer);
-            return read <= 0 ? "" : new String(buffer, 0, read);
-        } catch (IOException exception) {
-            return "";
         }
     }
 

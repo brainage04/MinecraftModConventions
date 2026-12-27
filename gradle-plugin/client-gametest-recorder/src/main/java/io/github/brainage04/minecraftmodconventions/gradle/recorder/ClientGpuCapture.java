@@ -107,6 +107,35 @@ final class ClientGpuCapture {
         return display.endsWith(".0") ? display.substring(0, display.length() - 2) : display;
     }
 
+    static final class GraphicsLog {
+        private final Matcher device = GPU_LINE.matcher("");
+        private final Matcher renderer = RENDERER_LINE.matcher("");
+        private final Matcher driver = SDL_DRIVER_LINE.matcher("");
+        private volatile String rendererLine = "";
+        private volatile String driverLine = "";
+        private boolean deviceNamed;
+
+        void accept(final String line) {
+            if (this.device.reset(line).find()) {
+                this.deviceNamed = true;
+                this.rendererLine = line;
+            } else if (!this.deviceNamed && this.renderer.reset(line).find()) {
+                this.rendererLine = line;
+            }
+            if (this.driver.reset(line).find()) {
+                this.driverLine = line;
+            }
+        }
+
+        String renderer() {
+            return rendererIn(this.rendererLine);
+        }
+
+        String videoDriver() {
+            return sdlVideoDriverIn(this.driverLine);
+        }
+    }
+
     static String rendererIn(String log) {
         String adapter = lastCapture(GPU_LINE, log);
         return adapter.isEmpty() ? lastCapture(RENDERER_LINE, log) : adapter;
