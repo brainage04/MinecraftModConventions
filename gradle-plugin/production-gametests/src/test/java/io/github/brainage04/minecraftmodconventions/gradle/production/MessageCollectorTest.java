@@ -56,6 +56,7 @@ class MessageCollectorTest {
                 package net.minecraft.server.level;
                 import net.minecraft.network.chat.Component;
                 public class ServerPlayer {
+                    public String getPlainTextName() { return "spawnFriend"; }
                     public void sendSystemMessage(Component message, boolean overlay) {
                         if (overlay) { System.out.print(""); }
                     }
@@ -63,6 +64,20 @@ class MessageCollectorTest {
                         public void sendSystemMessage(Component message) { ServerPlayer.this.sendSystemMessage(message, false); }
                     };
                 }
+                """);
+        source("net/minecraft/network/Connection", "package net.minecraft.network; public class Connection {}");
+        source("net/minecraft/server/network/CommonListenerCookie", "package net.minecraft.server.network; public class CommonListenerCookie {}");
+        source("net/minecraft/server/players/PlayerList", """
+                package net.minecraft.server.players;
+                public class PlayerList {
+                    public void placeNewPlayer(net.minecraft.network.Connection connection,
+                            net.minecraft.server.level.ServerPlayer player, net.minecraft.server.network.CommonListenerCookie cookie) {}
+                }
+                """);
+        source("com/mojang/authlib/GameProfile", "package com.mojang.authlib; public record GameProfile(String name) {}");
+        source("net/minecraft/client/multiplayer/PlayerInfo", """
+                package net.minecraft.client.multiplayer;
+                public record PlayerInfo(com.mojang.authlib.GameProfile profile, boolean enforcesSecureChat) {}
                 """);
         source("net/minecraft/network/protocol/game/ClientboundSetTitleTextPacket", """
                 package net.minecraft.network.protocol.game;
@@ -155,15 +170,10 @@ class MessageCollectorTest {
                 """);
         source("test/Test", """
                 package test;
-                import net.minecraft.network.chat.Component;
                 public class Test {
                     public static void main(String[] arguments) {
-                        new net.minecraft.server.level.ServerPlayer().sendSystemMessage(new Component(
-                                new mod.Translation("multiplayer.player.joined", Component.of("spawnFriend")),
-                                java.util.List.of(), "spawnFriend joined the game"), false);
-                        new net.minecraft.server.level.ServerPlayer().sendSystemMessage(new Component(
-                                new mod.Translation("multiplayer.player.joined.renamed", Component.of("new_name"), "old_name"),
-                                java.util.List.of(), "new_name (formerly known as old_name) joined the game"), false);
+                        new net.minecraft.server.players.PlayerList().placeNewPlayer(null, new net.minecraft.server.level.ServerPlayer(), null);
+                        new net.minecraft.client.multiplayer.PlayerInfo(new com.mojang.authlib.GameProfile("new_name"), false);
                         var dispatcher = new com.mojang.brigadier.CommandDispatcher();
                         dispatcher.execute(new com.mojang.brigadier.ParseResults(() -> {}));
                         dispatcher.execute(new com.mojang.brigadier.ParseResults(mod.Mod::run));
