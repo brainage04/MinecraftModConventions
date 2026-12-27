@@ -48,13 +48,20 @@ public final class FilmCaptions {
             return null;
         }
         String key = words[2];
-        for (int index = 3; !Language.getInstance().has(settingId(modId, key)); index++) {
-            if (index >= words.length - 1) {
-                return "Missing setting name: " + settingId(modId, key);
+        String matched = null;
+        final Language language = Language.getInstance();
+        for (int index = 2; index < words.length; index++) {
+            if (index > 2) {
+                key += "_" + words[index];
             }
-            key += "_" + words[index];
+            if (language.has(settingId(modId, key))) {
+                matched = key;
+            }
         }
-        final String name = setting(modId, key);
+        if (matched == null || language.getOrDefault(settingId(modId, matched)).isBlank()) {
+            return "Missing setting name: " + settingId(modId, matched == null ? words[2] : matched);
+        }
+        final String name = setting(modId, matched);
         return caption.contains(name) ? null : "the caption must include \"" + name + "\"";
     }
 

@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
 
 public final class ClientGameTestRecordingHud {
@@ -762,13 +763,13 @@ public final class ClientGameTestRecordingHud {
                 lines.add(new HudLine("Scenario: " + step.id(), LABEL_COLOR));
             }
             if (!step.title().isBlank()) {
-                lines.add(new HudLine(step.title(), TITLE_COLOR));
+                lines.add(new HudLine(step.title(), TITLE_COLOR, true));
             }
             if (!step.subtitle().isBlank()) {
-                lines.add(new HudLine(step.subtitle(), SUBTITLE_COLOR));
+                lines.add(new HudLine(step.subtitle(), SUBTITLE_COLOR, true));
             }
             if (!step.detail().isBlank()) {
-                lines.add(new HudLine(step.detail(), DETAIL_COLOR));
+                lines.add(new HudLine(step.detail(), DETAIL_COLOR, true));
             }
         }
 
@@ -807,23 +808,30 @@ public final class ClientGameTestRecordingHud {
     }
 
     static List<HudLine> wrapped(List<HudLine> lines, int maxWidth, ToIntFunction<String> textWidth) {
-        ArrayList<HudLine> out = new ArrayList<>(lines.size());
-        for (HudLine line : lines) {
-            final List<String> parts = wrap(line.text(), maxWidth, MAX_BLOCK_LINES, textWidth);
-            if (drawnCaptionId != warnedCaptionId && (line.color() == TITLE_COLOR
-                    || line.color() == SUBTITLE_COLOR || line.color() == DETAIL_COLOR) && loneLastWord(parts)) {
-                warnedCaptionId = drawnCaptionId;
-                MinecraftModConventions.LOGGER.warn("Caption leaves one word on its last line: {}", line.text());
-            }
-            for (String part : parts) {
-                out.add(new HudLine(part, line.color()));
-            }
-        }
-        return out;
+        return wrapped(lines, maxWidth, textWidth,
+                text -> MinecraftModConventions.LOGGER.warn("Caption leaves one word on its last line: {}", text));
     }
 
-    static boolean loneLastWord(final List<String> parts) {
-        return parts.size() > 1 && !parts.getLast().contains(" ") && !parts.getLast().endsWith(ELLIPSIS);
+    static List<HudLine> wrapped(final List<HudLine> lines, final int maxWidth,
+                                 final ToIntFunction<String> textWidth, final Consumer<String> warn) {
+        final ArrayList<HudLine> out = new ArrayList<>(lines.size());
+        final int id = drawnCaptionId;
+        boolean warned = false;
+        for (HudLine line : lines) {
+            final List<String> parts = wrap(line.text(), maxWidth, MAX_BLOCK_LINES, textWidth);
+            if (id != warnedCaptionId && line.caption() && parts.size() > 1
+                    && !parts.getLast().contains(" ") && !parts.getLast().endsWith(ELLIPSIS)) {
+                warned = true;
+                warn.accept(line.text());
+            }
+            for (final String part : parts) {
+                out.add(new HudLine(part, line.color(), line.caption()));
+            }
+        }
+        if (warned) {
+            warnedCaptionId = id;
+        }
+        return out;
     }
 
     static List<String> wrap(String text, int maxWidth, int maxLines, ToIntFunction<String> textWidth) {
@@ -903,6 +911,9 @@ public final class ClientGameTestRecordingHud {
     private record Step(String id, String title, String subtitle, String detail, int captionId) {
     }
 
-    record HudLine(String text, int color) {
+    record HudLine(String text, int color, boolean caption) {
+        HudLine(final String text, final int color) {
+            this(text, color, false);
+        }
     }
 }
