@@ -38,8 +38,11 @@ class FilmCaptionsTest {
             Language.inject(ClientLanguage.loadFrom(manager, List.of("en_us"), false));
             RuntimeChecks.beginFilm();
             RuntimeChecks.caption("ores", "Better ores");
-            final AssertionError failure = assertThrows(AssertionError.class, () -> ClientGameTestCommands.typeCommand(
-                    new RecordingTestContext(), "/veinminer config better_ores enable"));
+            HiddenChanges.commandSent("veinminer config better_ores enable");
+            for (int tick = 0; tick < StageChecks.STAGE_TAIL_TICKS; tick++) {
+                RuntimeChecks.startClientTick();
+            }
+            final AssertionError failure = assertThrows(AssertionError.class, RuntimeChecks::endFilm);
             assertTrue(failure.getMessage().contains("Cross-Variant Ore Mining"), failure.getMessage());
         } finally {
             RuntimeChecks.reset();
