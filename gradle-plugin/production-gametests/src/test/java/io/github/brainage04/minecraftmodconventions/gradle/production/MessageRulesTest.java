@@ -183,6 +183,16 @@ class MessageRulesTest {
     }
 
     @Test
+    void aJoinedPlayersNameIsNotASettingKey() {
+        String join = "player\t0\tspawnFriend";
+        String reply = "chat\t0\t[MapTool] Teleported to spawnFriend's spawn.";
+        assertEquals(List.of(), rules(List.of(join, reply)));
+        assertEquals(List.of("SETTING_KEY"), rules(List.of(reply)));
+        assertEquals(List.of("SETTING_KEY"), rules(List.of(join, "chat\t0\t[MapTool] Set spawnFriendLimit for spawnFriend.")));
+        assertEquals(List.of("SETTING_KEY"), rules(List.of(join, "chat\t0\t[MapTool] spawnFriend: 4")));
+    }
+
+    @Test
     void anExceptionNeedsARuleAndAReason() {
         List<String> message = List.of("chat\t0\tviewer: 1 entries");
         assertEquals(List.of("SETTING_KEY", "PLURAL"),

@@ -155,8 +155,12 @@ class MessageCollectorTest {
                 """);
         source("test/Test", """
                 package test;
+                import net.minecraft.network.chat.Component;
                 public class Test {
                     public static void main(String[] arguments) {
+                        new net.minecraft.server.level.ServerPlayer().sendSystemMessage(new Component(
+                                new mod.Translation("multiplayer.player.joined", Component.of("spawnFriend")),
+                                java.util.List.of(), "spawnFriend joined the game"), false);
                         var dispatcher = new com.mojang.brigadier.CommandDispatcher();
                         dispatcher.execute(new com.mojang.brigadier.ParseResults(() -> {}));
                         dispatcher.execute(new com.mojang.brigadier.ParseResults(mod.Mod::run));
@@ -179,6 +183,7 @@ class MessageCollectorTest {
         assertEquals(0, game.waitFor());
 
         assertEquals(List.of(
+                "player\t0\tspawnFriend\t",
                 "chat\t1\tOne\\nline\t........",
                 "action bar\t1\tBar\t...",
                 "chat\t2\tOther\t.....",
