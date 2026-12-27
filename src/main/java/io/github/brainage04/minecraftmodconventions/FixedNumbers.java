@@ -85,7 +85,6 @@ final class FixedNumbers {
         return widest;
     }
 
-    /** The wrapped lines of a text, with the numbers of {@code text} in the place of their own. */
     static List<String> withNumbersOf(final String text, final List<String> wrapped) {
         final Matcher numbers = NUMBER.matcher(text);
         return wrapped.stream().map(line -> NUMBER.matcher(line).replaceAll(_ -> {

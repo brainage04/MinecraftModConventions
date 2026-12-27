@@ -84,17 +84,17 @@ final class OverlayStillnessTest {
 
     @Test
     void onlyACounterWithoutALargestValueMayGrow() {
-        showGrowth(null);
+        showGrowth(false);
         assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
-        showGrowth("Mined 1000 blocks");
+        showGrowth(true);
         assertEquals("R15 FAIL the box of the panel went from [0, 0, 84, 20] to [0, 0, 90, 20] (x, y, width, height)"
                 + " while only its numbers changed", RecordingFaults.take(RecordingFaults.Rule.R15));
     }
 
-    /** A panel that is only as wide as the count it shows. */
-    private static void showGrowth(final String largest) {
+    private static void showGrowth(final boolean hasLargest) {
         for (final String count : List.of("Mined 9 blocks", "Mined 10 blocks")) {
-            final Object anchor = ClientGameTestRecordingHud.mayGrow(List.of(new HudLine(count, 0, largest)), List.of(count));
+            final Object anchor = ClientGameTestRecordingHud.mayGrow(
+                    List.of(new HudLine(count, 0, hasLargest ? count : null)), List.of(count));
             final OverlayStillness.Frame frame =
                     new OverlayStillness.Frame("panel", anchor, 0, 0, WIDTH.applyAsInt(count), 20);
             frame.line(FixedNumbers.parts(count, WIDTH), 4, 4);

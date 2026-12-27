@@ -13,6 +13,7 @@ import io.github.brainage04.minecraftmodconventions.FilmMeasurements;
 import io.github.brainage04.minecraftmodconventions.FilmSubtitles;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import io.github.brainage04.minecraftmodconventions.RecordingView;
+import io.github.brainage04.minecraftmodconventions.StageOptions;
 import io.github.brainage04.minecraftmodconventions.StageViewProbe;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -326,7 +327,6 @@ public final class RecordingViewTest implements FabricClientGameTest {
             ClientGameTestStages.hold(() -> checkSubtitlesAboveTheKeys(context, server));
             ClientGameTestRecorder.showStep(context, "even-space", "Each side has the same space", "No line has a tail");
             ClientGameTestStages.hold(() -> checkSpaceInPanels(context, server));
-            ClientGameTestStages.hold(() -> checkCounter(context));
             checkTypedText(context);
             checkKeyboardMakesRoom(context);
             checkPanelsInAnEditor(context);
@@ -335,6 +335,10 @@ public final class RecordingViewTest implements FabricClientGameTest {
         }
         check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
         checkClickCounter(context);
+        if (recording) {
+            // An explicit stage ends the stages that captions open, so this comes last.
+            ClientGameTestStages.hold(() -> checkCounter(context));
+        }
     }
 
     /** A series longer than a second, so that clicks leave the counter while others arrive. */
@@ -707,8 +711,9 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(failure.contains("R27 FAIL"), "R27 names a click under the keyboard");
     }
 
-    /** The next caption reports R15 if the panel moved in any frame. */
     private static void checkCounter(final ClientGameTestContext context) {
+        final StageOptions live = StageOptions.DEFAULT.withLiveCaption();
+        ClientGameTestStages.markStage("counter", live);
         final int[] counts = {9, 10, 1000};
         final int[] left = new int[counts.length];
         for (int index = 0; index < counts.length; index++) {
@@ -719,9 +724,23 @@ public final class RecordingViewTest implements FabricClientGameTest {
         }
         System.out.println("VIEW counter label from=" + Arrays.toString(left));
         check(left[0] > 0 && left[0] == left[1] && left[1] == left[2], "a counter's label stays in its place from the first count on");
+        ClientGameTestStages.endStage(context, "counter");
+
+        ClientGameTestStages.markStage("growing-counter", live);
+        for (final int count : new int[] {9, 10}) {
+            FilmMeasurements.showCounter(context, "growing-counter", "A counter", "Blocks placed by the player", count, count, () -> count);
+            context.waitTicks(CURSOR_TICKS);
+        }
+        String failure = "";
+        try {
+            ClientGameTestStages.endStage(context, "growing-counter");
+        } catch (AssertionError expected) {
+            failure = expected.getMessage();
+        }
+        System.out.println("VIEW growing counter: " + failure);
+        check(failure.contains("R15 FAIL the box of the caption panel"), "R15 names a counter whose largest value grows");
     }
 
-    /** The first column of the right half that has this colour, or 0. */
     private static int firstColumn(final BufferedImage picture, final int colour) {
         for (int x = picture.getWidth() / 2; x < picture.getWidth(); x++) {
             for (int y = 0; y < picture.getHeight(); y++) {

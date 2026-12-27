@@ -125,7 +125,6 @@ public final class ClientGameTestRecordingHud {
         measuredStep(id, title, subtitle, null, detail);
     }
 
-    /** {@code largestSubtitle} is the subtitle with the largest number that it counts to. */
     static void measuredStep(final String id, final String title, final String subtitle,
                              final @Nullable String largestSubtitle, final String detail) {
         CaptionWording.requireWording(title);
@@ -829,12 +828,12 @@ public final class ClientGameTestRecordingHud {
         return out;
     }
 
-    /** R15's anchor: a line grows with its numbers only while no caption says how far it counts. */
+    /** R15's anchor, in which a change of number excuses a movement only on a line without a largest value. */
     static List<String> mayGrow(final List<HudLine> lines, final List<String> widest) {
         final List<String> anchor = new ArrayList<>(widest);
         for (int index = 0; index < lines.size(); index++) {
             if (lines.get(index).largest() != null) {
-                anchor.set(index, lines.get(index).largest());
+                anchor.set(index, FixedNumbers.labels(lines.get(index).largest()));
             }
         }
         return anchor;
@@ -918,7 +917,6 @@ public final class ClientGameTestRecordingHud {
                         int captionId) {
     }
 
-    /** {@code largest} is the text with the largest number that it counts to, or null when no caption says so. */
     record HudLine(String text, int color, @Nullable String largest) {
         HudLine(final String text, final int color) {
             this(text, color, null);
