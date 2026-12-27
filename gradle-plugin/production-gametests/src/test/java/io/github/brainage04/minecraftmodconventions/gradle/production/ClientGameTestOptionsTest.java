@@ -188,7 +188,8 @@ class ClientGameTestOptionsTest {
 
     @Test
     void theGalleryKeepsTheOverlayStandardWindowScaleAndFrameCap() {
-        Map<String, String> gallery = ClientGameTestOptions.galleryOptions("1920x1080", true, 60);
+        Map<String, String> gallery = ClientGameTestOptions.galleryOptions(
+                ClientGameTestOptions.DEFAULT_RECORDER_SCREEN, true, ClientGameTestOptions.recordingFrameRate(""));
 
         assertEquals("3", gallery.get("guiScale"));
         assertEquals("1920", gallery.get("overrideWidth"));
