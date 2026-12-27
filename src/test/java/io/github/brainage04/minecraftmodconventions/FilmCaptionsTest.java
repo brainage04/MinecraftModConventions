@@ -25,6 +25,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FilmCaptionsTest {
+    @TempDir
+    Path pack;
+
     @Test
     void onlyWrappedCaptionsWithOneWordLeftNeedAWarning() {
         final List<String> warnings = new ArrayList<>();
@@ -46,8 +49,8 @@ class FilmCaptionsTest {
     }
 
     @Test
-    void betterOresIsNotTheSettingNameInChat(@TempDir final Path pack) throws IOException {
-        final Path lang = Files.createDirectories(pack.resolve("assets/vein_miner/lang"));
+    void betterOresIsNotTheSettingNameInChat() throws IOException {
+        final Path lang = Files.createDirectories(this.pack.resolve("assets/vein_miner/lang"));
         Files.writeString(lang.resolve("en_us.json"), """
                 {"config.vein_miner.better_ores":"Cross-Variant Ore Mining", "config.vein_miner.limit_ore":"Ore Limit",
                  "config.vein_miner.limit":"Limits", "config.vein_miner.blank":" "}
@@ -56,7 +59,7 @@ class FilmCaptionsTest {
         final Properties properties = System.getProperties();
         final PackLocationInfo location = new PackLocationInfo("film", Component.empty(), PackSource.DEFAULT, Optional.empty());
         try (final MultiPackResourceManager manager = new MultiPackResourceManager(PackType.CLIENT_RESOURCES,
-                List.of(new PathPackResources(location, pack)))) {
+                List.of(new PathPackResources(location, this.pack)))) {
             System.setProperties((Properties) properties.clone());
             System.setProperty("minecraftmodconventions.clientGameTestRecorder.modId", "vein_miner");
             Language.inject(ClientLanguage.loadFrom(manager, List.of("en_us"), false));
