@@ -1,0 +1,13 @@
+diff --git a/src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestRecordingHud.java b/src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestRecordingHud.java
+index c088ad88..f58cdb37 100644
+--- a/src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestRecordingHud.java
++++ b/src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestRecordingHud.java
+@@ -828,7 +828,7 @@ public final class ClientGameTestRecordingHud {
+         final int id = drawnCaptionId;
+         boolean warned = false;
+         for (HudLine line : lines) {
+-            final List<String> parts = wrap(line.widest(), maxWidth, MAX_BLOCK_LINES, textWidth);
++            final List<String> parts = wrap(line.text(), maxWidth, MAX_BLOCK_LINES, textWidth);
+             if (id != warnedCaptionId && line.caption() && parts.size() > 1
+                     && !parts.getLast().contains(" ") && !parts.getLast().endsWith(ELLIPSIS)) {
+                 warned = true;

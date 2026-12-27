@@ -13,6 +13,8 @@ import net.minecraft.util.ARGB;
 import io.github.brainage04.minecraftmodconventions.RecordingPerformanceStats.OverlayLine;
 import io.github.brainage04.minecraftmodconventions.mixin.ChatScreenAccessor;
 import io.github.brainage04.minecraftmodconventions.mixin.HudAccessor;
+import org.jspecify.annotations.Nullable;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.ToIntFunction;
+import java.util.stream.IntStream;
 
 public final class ClientGameTestRecordingHud {
     static final Identifier HUD_ID = Identifier.fromNamespaceAndPath(MinecraftModConventions.MOD_ID, "gametest_recording_feedback");
@@ -122,6 +125,11 @@ public final class ClientGameTestRecordingHud {
     }
 
     static void measuredStep(String id, String title, String subtitle, String detail) {
+        measuredStep(id, title, subtitle, null, detail);
+    }
+
+    static void measuredStep(final String id, final String title, final String subtitle,
+                             final @Nullable String largestSubtitle, final String detail) {
         CaptionWording.requireWording(title);
         CaptionWording.requireWording(subtitle);
         CaptionWording.requireWording(detail);
@@ -136,7 +144,8 @@ public final class ClientGameTestRecordingHud {
             return;
         }
 
-        Step step = new Step(clean(id), clean(title), clean(subtitle), clean(detail), nextCaptionId());
+        Step step = new Step(clean(id), clean(title), clean(subtitle),
+                largestSubtitle == null ? null : clean(largestSubtitle), clean(detail), nextCaptionId());
         RecordingEvents.caption(step.captionId(), text, RuntimeChecks.stageOpenedByCaption());
         RuntimeChecks.caption(id, text);
         currentStep = step;
@@ -344,7 +353,7 @@ public final class ClientGameTestRecordingHud {
         boolean inEditor = keys[1] != null && KeyboardPlace.inEditor(client);
         int mostWidth = inEditor ? textWidth(FilmKeyboard.WIDTH / guiScale) : mostBesideClock;
         List<HudLine> wrapped = wrapped(lines, mostWidth, font::width);
-        widestCaption = FixedNumbers.widest(widestCaption, wrapped.stream().map(HudLine::text).toList(), font::width);
+        widestCaption = FixedNumbers.widest(widestCaption, wrapped.stream().map(HudLine::widest).toList(), font::width);
         int width = 0;
         for (String line : widestCaption) {
             int lineWidth = font.width(line);
@@ -362,7 +371,8 @@ public final class ClientGameTestRecordingHud {
 
         int textY = panelY + PANEL_PADDING;
         OverlayStillness.Frame shown =
-                new OverlayStillness.Frame("caption panel", List.of(inEditor, panelY, widestCaption),
+                new OverlayStillness.Frame("caption panel",
+                        List.of(inEditor, inEditor ? keys[1][1] : captionTop, mayGrow(wrapped, widestCaption)),
                         panelX, panelY, panelWidth, panelHeight);
         for (int index = 0; index < wrapped.size(); index++) {
             HudLine line = wrapped.get(index);
@@ -371,7 +381,7 @@ public final class ClientGameTestRecordingHud {
             for (FixedNumbers.Part part : parts) {
                 graphics.text(font, part.text(), textX + part.x(), textY, line.color(), true);
             }
-            shown.line(parts, textX, textY);
+            shown.wrappedLine(parts, textX, textY);
             textY += lineHeight;
         }
         OverlayStillness.drawn(shown);
@@ -766,7 +776,7 @@ public final class ClientGameTestRecordingHud {
                 lines.add(new HudLine(step.title(), TITLE_COLOR, true));
             }
             if (!step.subtitle().isBlank()) {
-                lines.add(new HudLine(step.subtitle(), SUBTITLE_COLOR, true));
+                lines.add(new HudLine(step.subtitle(), SUBTITLE_COLOR, true, step.largestSubtitle()));
             }
             if (!step.detail().isBlank()) {
                 lines.add(new HudLine(step.detail(), DETAIL_COLOR, true));
@@ -818,20 +828,33 @@ public final class ClientGameTestRecordingHud {
         final int id = drawnCaptionId;
         boolean warned = false;
         for (HudLine line : lines) {
-            final List<String> parts = wrap(line.text(), maxWidth, MAX_BLOCK_LINES, textWidth);
+            final List<String> parts = wrap(line.widest(), maxWidth, MAX_BLOCK_LINES, textWidth);
             if (id != warnedCaptionId && line.caption() && parts.size() > 1
                     && !parts.getLast().contains(" ") && !parts.getLast().endsWith(ELLIPSIS)) {
                 warned = true;
                 warn.accept(line.text());
             }
-            for (final String part : parts) {
-                out.add(new HudLine(part, line.color(), line.caption()));
+            if (line.largest() == null) {
+                for (final String part : parts) {
+                    out.add(new HudLine(part, line.color(), line.caption()));
+                }
+            } else {
+                final List<String> shown = FixedNumbers.withNumbersOf(line.text(), parts);
+                for (int index = 0; index < parts.size(); index++) {
+                    out.add(new HudLine(shown.get(index), line.color(), line.caption(), parts.get(index)));
+                }
             }
         }
         if (warned) {
             warnedCaptionId = id;
         }
         return out;
+    }
+
+    /** The lines that R15 lets grow with their numbers, because no caption says how far they count. */
+    static List<String> mayGrow(final List<HudLine> lines, final List<String> widest) {
+        return IntStream.range(0, lines.size()).filter(index -> lines.get(index).largest() == null)
+                .mapToObj(widest::get).toList();
     }
 
     static List<String> wrap(String text, int maxWidth, int maxLines, ToIntFunction<String> textWidth) {
@@ -908,12 +931,21 @@ public final class ClientGameTestRecordingHud {
             boolean statusGood) {
     }
 
-    private record Step(String id, String title, String subtitle, String detail, int captionId) {
+    private record Step(String id, String title, String subtitle, @Nullable String largestSubtitle, String detail,
+                        int captionId) {
     }
 
-    record HudLine(String text, int color, boolean caption) {
+    record HudLine(String text, int color, boolean caption, @Nullable String largest) {
         HudLine(final String text, final int color) {
             this(text, color, false);
+        }
+
+        HudLine(final String text, final int color, final boolean caption) {
+            this(text, color, caption, null);
+        }
+
+        String widest() {
+            return this.largest == null ? this.text : this.largest;
         }
     }
 }

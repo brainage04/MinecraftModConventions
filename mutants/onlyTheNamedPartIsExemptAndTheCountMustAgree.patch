@@ -1,0 +1,13 @@
+diff --git a/src/main/java/io/github/brainage04/minecraftmodconventions/FilmMeasurements.java b/src/main/java/io/github/brainage04/minecraftmodconventions/FilmMeasurements.java
+index 809ce092..2a7be800 100644
+--- a/src/main/java/io/github/brainage04/minecraftmodconventions/FilmMeasurements.java
++++ b/src/main/java/io/github/brainage04/minecraftmodconventions/FilmMeasurements.java
+@@ -57,7 +57,7 @@ public final class FilmMeasurements {
+     public static void showCounter(final ClientGameTestContext context, final String id, final String title,
+                                    final String label, final int expected, final int largest,
+                                    final IntSupplier readActual) {
+-        if (expected < 0 || expected > largest) {
++        if (expected < 0) {
+             throw new IllegalArgumentException(label + ": " + expected + " is not between 0 and the largest value " + largest);
+         }
+         showValue(context, id, title, label, label + ": " + largest, "", expected, readActual);

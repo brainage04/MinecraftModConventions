@@ -13,6 +13,7 @@ import io.github.brainage04.minecraftmodconventions.FilmMeasurements;
 import io.github.brainage04.minecraftmodconventions.FilmSubtitles;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import io.github.brainage04.minecraftmodconventions.RecordingView;
+import io.github.brainage04.minecraftmodconventions.StageOptions;
 import io.github.brainage04.minecraftmodconventions.StageViewProbe;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -74,6 +75,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static final int CORNER_BUTTON_SIZE = 20;
     private static final int CURSOR_PIXEL = 300;
     private static final int CAPTION_HEADER = 0x55FFFF;
+    private static final int CAPTION_SUBTITLE = 0x90EE90;
     private static final int EFFECT_ICONS_BOTTOM = 25;
     private static final int KEYBOARD_BODY = 0x141414;
     private static final int KEYBOARD_KEY = 0x444444;
@@ -333,6 +335,11 @@ public final class RecordingViewTest implements FabricClientGameTest {
         }
         check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
         checkClickCounter(context);
+        if (recording) {
+            // An explicit stage drops the checks of a stage that a caption opened, so another caption ends the clicks first.
+            ClientGameTestRecorder.showStep(context, "after-clicks", "The next scene", "");
+            ClientGameTestStages.hold(() -> checkCounter(context));
+        }
     }
 
     /** A series longer than a second, so that clicks leave the counter while others arrive. */
@@ -703,6 +710,56 @@ public final class RecordingViewTest implements FabricClientGameTest {
         System.out.println("VIEW hidden click: " + failure + " clicks=" + clicks.get());
         check(clicks.get() == 2, "both clicks reach the button");
         check(failure.contains("R27 FAIL"), "R27 names a click under the keyboard");
+    }
+
+    private static void checkCounter(final ClientGameTestContext context) {
+        ClientGameTestStages.markStage("counter", StageOptions.DEFAULT.withLiveCaption());
+        final int[] counts = {9, 10, 1000};
+        final int[] left = new int[counts.length];
+        for (int index = 0; index < counts.length; index++) {
+            final int count = counts[index];
+            FilmMeasurements.showCounter(context, "counter", "A counter", "Blocks mined by the player", count, 1000, () -> count);
+            context.waitTicks(CURSOR_TICKS);
+            left[index] = firstColumn(picture(context, "counter-" + count), CAPTION_SUBTITLE);
+        }
+        System.out.println("VIEW counter label from=" + Arrays.toString(left));
+        check(left[0] > 0 && left[0] == left[1] && left[1] == left[2], "a counter's label stays in its place from the first count on");
+        ClientGameTestStages.endStage(context, "counter");
+
+        checkGrowingCounter(context, "growing-counter", "Blocks placed by the player", 10);
+        context.runOnClient(client -> client.gui.setScreen(new EditorScreen()));
+        context.waitTicks(1);
+        // Only the longer number wraps, and the caption stands on the keyboard here.
+        checkGrowingCounter(context, "wrapping-counter", "Blocks placed by the player today", Integer.MAX_VALUE);
+        context.runOnClient(client -> client.gui.setScreen(null));
+    }
+
+    private static void checkGrowingCounter(final ClientGameTestContext context, final String id, final String label,
+                                            final int last) {
+        ClientGameTestStages.markStage(id, StageOptions.DEFAULT.withLiveCaption());
+        for (final int count : new int[] {9, last}) {
+            FilmMeasurements.showCounter(context, id, "A counter", label, count, count, () -> count);
+            context.waitTicks(CURSOR_TICKS);
+        }
+        String failure = "";
+        try {
+            ClientGameTestStages.endStage(context, id);
+        } catch (AssertionError expected) {
+            failure = expected.getMessage();
+        }
+        System.out.println("VIEW " + id + ": " + failure);
+        check(failure.contains("R15 FAIL the box of the caption panel"), "R15 names a counter whose largest value grows");
+    }
+
+    private static int firstColumn(final BufferedImage picture, final int colour) {
+        for (int x = picture.getWidth() / 2; x < picture.getWidth(); x++) {
+            for (int y = 0; y < picture.getHeight(); y++) {
+                if ((picture.getRGB(x, y) & 0xFFFFFF) == colour) {
+                    return x;
+                }
+            }
+        }
+        return 0;
     }
 
     /** The keyboard's last corner has no key on it, only its body. */
