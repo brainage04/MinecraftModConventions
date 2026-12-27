@@ -12,18 +12,13 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-import squash_history
-
 NOTES = "## Added\n\n- A thing, first made in {commit}\n"
 RELEASE = ".github/workflows/release.yml"
-WORKFLOWS = {"1": RELEASE, "2": ".github/workflows/other.yml", "3": ".github/workflows/old.yml", "4": squash_history.BUILD, "9": "dynamic/codeql"}
 SETTLED = {"1": "active", "2": "active", "3": "disabled_manually", "4": "active", "9": "active"}
 WHILE_MOVING = SETTLED | {"1": "disabled_manually", "2": "disabled_manually"}
 
 
-class SquashHistoryTest(unittest.TestCase):
-    """Runs the real git on a local repo in the place of GitHub's. Replaces only the gh command."""
-
+class LocalRepo(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
@@ -34,6 +29,51 @@ class SquashHistoryTest(unittest.TestCase):
         self.git(self.root, "init", "--quiet", "--initial-branch=main", str(self.clone))
         self.git(self.clone, "remote", "add", "origin", str(self.hub))
         self.commit("one.txt", "1")
+        self.push("main")
+
+    def git(self, folder: Path, *arguments: str) -> str:
+        identity = ["-c", "user.name=brainage04", "-c", "user.email=mods@example.com"]
+        return subprocess.run(["git", "-C", str(folder), *identity, *arguments], check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, name: str, text: str) -> str:
+        (self.clone / name).write_text(text)
+        self.git(self.clone, "add", name)
+        self.git(self.clone, "commit", "--quiet", "--message", f"Add {name}")
+        return self.git(self.clone, "rev-parse", "HEAD")
+
+    def push(self, *references: str) -> None:
+        self.git(self.clone, "push", "--quiet", "origin", *references)
+
+
+class ReleaseWorkflowTest(LocalRepo):
+    def test_first_release_checks_the_parent_even_in_a_shallow_checkout(self) -> None:
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/reusable-multiloader-release.yml"
+        steps = workflow.read_text().split("\n      - name: ")
+        commands = [step.split("run: |\n", 1)[1] for step in steps if "if: github.ref_name == 'v1.0.0'\n" in step]
+
+        def guard(folder: str) -> subprocess.CompletedProcess[str]:
+            checkout = self.root / folder
+            self.git(self.root, "clone", "--depth=1", self.hub.as_uri(), str(checkout))
+            return subprocess.run(["bash", "-ec", "\n".join(commands)], cwd=checkout, capture_output=True, text=True)
+
+        allowed = guard("root")
+        self.assertEqual(allowed.returncode, 0, allowed)
+        self.commit("two.txt", "2")
+        self.push("main")
+        refused = guard("child")
+        self.assertEqual(refused.returncode, 1, refused)
+        self.assertIn("::error::v1.0.0", refused.stdout)
+
+
+class SquashHistoryTest(LocalRepo):
+    @classmethod
+    def setUpClass(cls) -> None:
+        import squash_history
+
+        cls.script = squash_history
+
+    def setUp(self) -> None:
+        super().setUp()
         self.commit("two.txt", "2")
         self.push("main")
         self.jar = b"the jar"
@@ -47,7 +87,7 @@ class SquashHistoryTest(unittest.TestCase):
         self.rule = {"name": "protect", "target": "branch", "enforcement": "active", "bypass_actors": [], "conditions": {}, "rules": []}
         self.at_push: list[object] = []
         self.calls: list[tuple[str, ...]] = []
-        real_git = squash_history.git
+        real_git = self.script.git
         real_run = subprocess.run
 
         def watched_git(folder: Path, *arguments: str, **options: object) -> str:
@@ -63,25 +103,12 @@ class SquashHistoryTest(unittest.TestCase):
 
         waits = {name: 0 for name in ("AFTER_BUILD_SECONDS", "WATCH_SECONDS", "POLL_SECONDS")}
         for name, value in {"github": self.github, "address": lambda _: str(self.hub), "git": watched_git, **waits}.items():
-            replaced = patch.object(squash_history, name, value)
+            replaced = patch.object(self.script, name, value)
             replaced.start()
             self.addCleanup(replaced.stop)
-        replaced = patch.object(squash_history.subprocess, "run", run)
+        replaced = patch.object(self.script.subprocess, "run", run)
         replaced.start()
         self.addCleanup(replaced.stop)
-
-    def git(self, folder: Path, *arguments: str) -> str:
-        identity = ["-c", "user.name=brainage04", "-c", "user.email=mods@example.com"]
-        return subprocess.run(["git", "-C", str(folder), *identity, *arguments], check=True, capture_output=True, text=True).stdout.strip()
-
-    def commit(self, name: str, text: str) -> str:
-        (self.clone / name).write_text(text)
-        self.git(self.clone, "add", name)
-        self.git(self.clone, "commit", "--quiet", "--message", f"Add {name}")
-        return self.git(self.clone, "rev-parse", "HEAD")
-
-    def push(self, *references: str) -> None:
-        self.git(self.clone, "push", "--quiet", "origin", *references)
 
     def release(self) -> None:
         notes = self.root / "notes.md"
@@ -89,8 +116,8 @@ class SquashHistoryTest(unittest.TestCase):
         self.git(self.clone, "tag", "--annotate", "--cleanup=verbatim", "v1.0.0", "--file", str(notes))
         self.push("v1.0.0")
         digest = f"sha256:{hashlib.sha256(self.jar).hexdigest()}"
-        asset = dict.fromkeys(squash_history.ASSET_FIELDS, "x") | {"id": 7, "name": "mod.jar", "digest": digest}
-        self.releases.append(dict.fromkeys(squash_history.RELEASE_FIELDS, "x") | {"tag_name": "v1.0.0", "draft": False, "assets": [asset]})
+        asset = dict.fromkeys(self.script.ASSET_FIELDS, "x") | {"id": 7, "name": "mod.jar", "digest": digest}
+        self.releases.append(dict.fromkeys(self.script.RELEASE_FIELDS, "x") | {"tag_name": "v1.0.0", "draft": False, "assets": [asset]})
 
     def github(self, *arguments: str) -> str:
         self.calls.append(arguments)
@@ -99,7 +126,8 @@ class SquashHistoryTest(unittest.TestCase):
         if switch:
             self.workflows[switch[1]] = "active" if switch[2] == "enable" else "disabled_manually"
         elif path.startswith("actions/workflows"):
-            entries = [{"id": int(number), "state": state, "path": WORKFLOWS[number]} for number, state in self.workflows.items()]
+            paths = {"1": RELEASE, "2": ".github/workflows/other.yml", "3": ".github/workflows/old.yml", "4": self.script.BUILD, "9": "dynamic/codeql"}
+            entries = [{"id": int(number), "state": state, "path": paths[number]} for number, state in self.workflows.items()]
             return json.dumps({"workflows": entries})
         elif path.startswith("actions/runs?status"):
             return json.dumps({"total_count": self.busy})
@@ -107,7 +135,7 @@ class SquashHistoryTest(unittest.TestCase):
             commit = path.partition("=")[2]
             self.at_poll.append(dict(self.workflows))
             built = commit == self.on_hub("rev-parse", "main") and len(self.at_poll) > self.builds_appear_after
-            build = [{"id": 1, "path": squash_history.BUILD, "html_url": "build"}] if built else []
+            build = [{"id": 1, "path": self.script.BUILD, "html_url": "build"}] if built else []
             return json.dumps({"workflow_runs": build + [run for run in self.runs if commit == self.on_hub("rev-parse", run["of"])]})
         elif path == "rulesets":
             return json.dumps([{"id": 5, "source_type": "Repository", "enforcement": self.rule["enforcement"]}])
@@ -126,7 +154,7 @@ class SquashHistoryTest(unittest.TestCase):
     def squash(self, *options: str) -> tuple[int, str]:
         output = io.StringIO()
         with redirect_stdout(output), redirect_stderr(output):
-            return squash_history.main(["--save", str(self.saves), *options, "Mod"]), output.getvalue()
+            return self.script.main(["--save", str(self.saves), *options, "Mod"]), output.getvalue()
 
     def on_hub(self, *arguments: str) -> str:
         return self.git(self.hub, *arguments)
@@ -144,24 +172,6 @@ class SquashHistoryTest(unittest.TestCase):
         self.assertEqual(self.on_hub("log", "-1", "--format=%B%cI", "main"), f"Mod\n{self.on_hub('log', '-1', '--format=%cI', old)}")
         self.assertEqual(self.on_hub("tag"), "")
         self.assert_settings_are_back()
-
-    def test_first_release_checks_the_parent_even_in_a_shallow_checkout(self) -> None:
-        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/reusable-multiloader-release.yml"
-        step = workflow.read_text().split("      - name: first release is one commit\n", 1)[1].split("\n      - ", 1)[0]
-        command = step.split("run: |\n", 1)[1]
-
-        def guard(folder: str) -> subprocess.CompletedProcess[str]:
-            checkout = self.root / folder
-            self.git(self.root, "clone", "--depth=1", self.hub.as_uri(), str(checkout))
-            return subprocess.run(["bash", "-ec", command], cwd=checkout, capture_output=True, text=True)
-
-        refused = guard("before")
-        self.assertEqual(refused.returncode, 1, refused)
-        self.assertIn("::error::v1.0.0", refused.stdout)
-        code, output = self.squash()
-        self.assertEqual(code, 0, output)
-        allowed = guard("after")
-        self.assertEqual(allowed.returncode, 0, allowed)
 
     def test_the_release_moves_with_its_text_and_later_work_is_a_second_commit(self) -> None:
         self.release()
@@ -188,7 +198,7 @@ class SquashHistoryTest(unittest.TestCase):
     def test_the_release_stays_off_without_a_build(self) -> None:
         self.release()
         self.builds_appear_after = 1000
-        with patch.object(squash_history, "BUILD_APPEARS_SECONDS", 0):
+        with patch.object(self.script, "BUILD_APPEARS_SECONDS", 0):
             code, output = self.squash()
         self.assertEqual(code, 1)
         self.assertIn("started no build", output)
@@ -207,13 +217,13 @@ class SquashHistoryTest(unittest.TestCase):
     def test_the_author_is_the_owner_whoever_merged_or_runs_it(self) -> None:
         self.git(self.clone, "-c", "user.name=Thomas", "-c", "user.email=other@example.com", "commit", "--quiet", "--allow-empty", "--message", "Merge")
         self.push("main")
-        with patch.dict(squash_history.os.environ, {"GIT_AUTHOR_NAME": "Someone", "GIT_COMMITTER_NAME": "Someone"}):
+        with patch.dict(self.script.os.environ, {"GIT_AUTHOR_NAME": "Someone", "GIT_COMMITTER_NAME": "Someone"}):
             code, output = self.squash()
         self.assertEqual(code, 0, output)
         self.assertEqual(self.on_hub("log", "-1", "--format=%an %ae %cn", "main"), "brainage04 mods@example.com brainage04")
 
     def test_a_history_without_a_commit_by_the_owner_is_refused(self) -> None:
-        with patch.object(squash_history, "OWNER", "someone-else"):
+        with patch.object(self.script, "OWNER", "someone-else"):
             code, output = self.squash("--check")
         self.assertEqual(code, 1)
         self.assertIn("no commit is by someone-else", output)
@@ -226,7 +236,7 @@ class SquashHistoryTest(unittest.TestCase):
         def deaf(*arguments: str) -> str:
             return "" if any(argument.endswith("/2/disable") for argument in arguments) else answer(*arguments)
 
-        with patch.object(squash_history, "github", deaf):
+        with patch.object(self.script, "github", deaf):
             code, output = self.squash()
         self.assertEqual(code, 1)
         self.assertIn("still switched on", output)
@@ -249,7 +259,7 @@ class SquashHistoryTest(unittest.TestCase):
         (hooks / "pre-push").chmod(0o755)
         hooked = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": str(hooks)}
         for options in ((), ("--check",)):
-            with self.subTest(options), patch.dict(squash_history.os.environ, hooked):
+            with self.subTest(options), patch.dict(self.script.os.environ, hooked):
                 code, output = self.squash(*options)
                 self.assertEqual(code, 1)
                 self.assertIn("no such history", output)
@@ -326,7 +336,7 @@ class SquashHistoryTest(unittest.TestCase):
     def test_a_branch_on_the_new_history_may_stay(self) -> None:
         code, output = self.squash("--check")
         new = re.search(r"becomes (\w{40})", output)[1]
-        root = squash_history.same_files(self.hub, self.on_hub("rev-parse", "main"), "Mod")
+        root = self.script.same_files(self.hub, self.on_hub("rev-parse", "main"), "Mod")
         self.assertEqual(root, new)
         self.on_hub("update-ref", "refs/heads/feat/new", self.on_hub("commit-tree", "main^{tree}", "-p", root, "-m", "Work"))
         code, output = self.squash()
