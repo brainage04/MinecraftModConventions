@@ -95,13 +95,14 @@ public final class ClientGameTestSpeed {
         gameLoopFrame = drawing;
     }
 
-    /** The game loop draws the world 5 times a second at most. Fabric draws a screenshot outside the game loop. */
+    /** Throttle only frames without section updates. LevelExtractor.java:173-180 clears dirty flags before the draw. */
     public static boolean drawsWorld() {
         if (!fast || !gameLoopFrame) {
             return true;
         }
         final long now = Util.getMillis();
-        if (now - lastWorldDrawMillis < WORLD_DRAW_INTERVAL_MILLIS) {
+        if (now - lastWorldDrawMillis < WORLD_DRAW_INTERVAL_MILLIS
+                && Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.sectionUpdateRenderStates.isEmpty()) {
             return false;
         }
         lastWorldDrawMillis = now;

@@ -3,12 +3,12 @@ package io.github.brainage04.minecraftmodconventions;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext;
 import net.minecraft.SharedConstants;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.Util;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
-import net.minecraft.world.phys.Vec2;
 
 import java.util.Objects;
 import java.util.function.Predicate;
@@ -45,26 +45,39 @@ public final class ClientGameTestWaits {
         context.waitFor(client -> client.level != null && client.player != null && FilmChunks.isWholeViewLoaded(client),
                 timeoutTicks);
         if (!RuntimeChecks.isStageOpen()) {
-            final Vec2 original = context.computeOnClient(client -> client.player.getRotationVector());
+            final Pose original = context.computeOnClient(client -> new Pose(client.player));
             try {
                 for (final Direction direction : Direction.Plane.HORIZONTAL) {
-                    face(context, direction.toYRot(), 0);
+                    context.runOnClient(client -> face(client.player, direction.toYRot(), 0));
+                    context.waitTick();
                     waitForRenderSettled(context, idleTicks, timeoutTicks);
                 }
             } finally {
-                face(context, original.y, original.x);
+                context.runOnClient(client -> original.restore(client.player));
             }
+            context.waitTick();
         }
         waitForRenderSettled(context, idleTicks, timeoutTicks);
     }
 
-    private static void face(final ClientGameTestContext context, final float yaw, final float pitch) {
-        context.runOnClient(client -> {
-            client.player.setYRot(yaw);
-            client.player.setXRot(pitch);
-            client.player.setOldRot();
-        });
-        context.waitTick();
+    private static void face(final LocalPlayer player, final float yaw, final float pitch) {
+        player.setYRot(yaw);
+        player.setXRot(pitch);
+        player.setOldRot();
+    }
+
+    private record Pose(LocalPlayer player, float yaw, float pitch, float headYaw, float bodyYaw) {
+        private Pose(final LocalPlayer player) {
+            this(player, player.getYRot(), player.getXRot(), player.yHeadRot, player.yBodyRot);
+        }
+
+        private void restore(final LocalPlayer current) {
+            if (current == this.player) {
+                face(current, this.yaw, this.pitch);
+                current.yHeadRot = current.yHeadRotO = this.headYaw;
+                current.yBodyRot = current.yBodyRotO = this.bodyYaw;
+            }
+        }
     }
 
     public static void waitForRenderSettled(ClientGameTestContext context, int idleTicks, int timeoutTicks) {
