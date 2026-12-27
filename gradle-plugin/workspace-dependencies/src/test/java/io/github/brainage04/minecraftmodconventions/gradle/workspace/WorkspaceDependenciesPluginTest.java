@@ -30,6 +30,32 @@ class WorkspaceDependenciesPluginTest {
     }
 
     @Test
+    void centralAndThePluginPortalLeaveLoaderGroupsToTheirOwnRepository() throws IOException {
+        final Path script = Path.of("../../gradle/central-without-loaders.gradle").toRealPath();
+        Files.copy(script, this.projectDirectory.resolve("repositories.gradle"));
+        Files.writeString(this.projectDirectory.resolve("build.gradle"), """
+                apply from: 'repositories.gradle'
+                repositories {
+                    gradlePluginPortal().url = uri('portal')
+                    mavenCentral().url = uri('central')
+                    maven { url = uri('loaders') }
+                    all { metadataSources { artifact() } }
+                }
+                configurations { probe }
+                ['net.fabricmc', 'net.fabricmc.fabric-api', 'dev.architectury', 'dev.architectury.tools', 'example'].each { group ->
+                    ['central', 'portal', 'loaders'].each { repo ->
+                        def jar = file("$repo/${group.replace('.', '/')}/probe/1/probe-1.jar")
+                        jar.parentFile.mkdirs()
+                        jar.text = repo
+                    }
+                    dependencies.add('probe', "$group:probe:1")
+                }
+                assert configurations.probe.collect { it.text }.sort() == ['loaders', 'loaders', 'loaders', 'loaders', 'portal']
+                """);
+        this.runGradle("help", "--offline");
+    }
+
+    @Test
     void resolvesDeclaredModuleFromNamedLocalRepositoryBeforeCentral() throws IOException {
         writeMavenModule("FixtureLibrary", "example.fixture", "fixture-library", "1.0.0");
         writeBuildFile("""
