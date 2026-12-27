@@ -47,6 +47,8 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     static final String TRANSLATIONS_FILE = "translations.properties";
     static final String MESSAGES_FILE = "messages.txt";
     static final String CHAT = "chat";
+    static final String PLAYER = "player";
+    private static final String PROFILE = "profile";
     static final String ACTION_BAR = "action bar";
     static final String TITLE = "title";
     static final String SUBTITLE = "subtitle";
@@ -92,6 +94,13 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
             Set.of("com.mojang.brigadier.CommandDispatcher", "net.minecraft.commands.Commands");
 
     private static final Map<String, List<Hook>> HOOKS = Map.of(
+            "net/minecraft/server/players/PlayerList", List.of(new Hook("placeNewPlayer",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of("net.minecraft.network.Connection"),
+                            ClassDesc.of("net.minecraft.server.level.ServerPlayer"),
+                            ClassDesc.of("net.minecraft.server.network.CommonListenerCookie")), PLAYER)),
+            "net/minecraft/client/multiplayer/PlayerInfo", List.of(new Hook(ConstantDescs.INIT_NAME,
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of("com.mojang.authlib.GameProfile"),
+                            ConstantDescs.CD_boolean), PROFILE)),
             "net/minecraft/server/level/ServerPlayer", List.of(new Hook(SEND_SYSTEM_MESSAGE, WITH_SWITCH, CHAT)),
             PACKETS + "SetTitleTextPacket", List.of(new Hook(ConstantDescs.INIT_NAME, ONE_COMPONENT, TITLE)),
             PACKETS + "SetSubtitleTextPacket", List.of(new Hook(ConstantDescs.INIT_NAME, ONE_COMPONENT, SUBTITLE)),
@@ -195,7 +204,7 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
                         @Override
                         public void atStart(CodeBuilder code) {
                             report(code, builder -> loadKind(builder, hook), builder -> loadReceiver(builder, hook),
-                                    code.parameterSlot(0));
+                                    code.parameterSlot(hook.kind().equals(PLAYER) ? 1 : 0));
                         }
 
                         @Override
@@ -245,6 +254,11 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
             command.set(commands.incrementAndGet());
             return;
         }
+        Object message = ((Object[]) receiverAndMessage)[1];
+        if (kind.equals(PLAYER) || kind.equals(PROFILE)) {
+            write(PLAYER, 0, (String) call(message, kind.equals(PLAYER) ? "getPlainTextName" : "name"), "");
+            return;
+        }
         List<String> classes = StackWalker.getInstance().walk(frames -> frames.map(frame ->
                 frame.getClassName()).toList());
         if (classes.stream().noneMatch(name -> modClasses.contains(name))) {
@@ -254,7 +268,6 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         if (receiver != null && receiver.getClass().getName().startsWith(PLAYER_COMMAND_SOURCE)) {
             return;
         }
-        Object message = ((Object[]) receiverAndMessage)[1];
         Text read = new Text();
         read(message, NO_COLOUR, read);
         String text = read.characters.toString();
@@ -264,7 +277,11 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
         int answer = classes.stream().anyMatch(COMMAND_RUNNERS::contains)
                 ? answers.computeIfAbsent(command.get() + "/" + System.identityHashCode(receiver), _ -> newAnswer.incrementAndGet())
                 : -burst(receiver);
-        String line = Stream.of(kind, Integer.toString(answer), text, read.colours.toString())
+        write(kind, answer, text, read.colours.toString());
+    }
+
+    private void write(String kind, int answer, String text, String colours) {
+        String line = Stream.of(kind, Integer.toString(answer), text, colours)
                 .map(MessageCollector::escape)
                 .reduce((left, right) -> left + '\t' + right)
                 .orElseThrow() + '\n';

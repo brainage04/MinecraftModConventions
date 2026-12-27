@@ -335,16 +335,37 @@ class ConfigKeysTest {
     }
 
     @Test
-    void onlyLogsAndExceptionsMayNameKeys() {
+    void onlyTheConfigCommandInAHelpLineMayNameKeys() {
+        assertEquals(List.of(5, 6, 7, 8, 9, 10), hits(CONFIG, """
+                class Help {
+                    void show() {
+                        help.line("/simpletpa config auto_accept [status|enable]");
+                        help.line("/simpletpa config auto_accept [status] - show whether requests are instant");
+                        help.line("/simpletpa config auto_accept - show auto_accept - more help");
+                        help.line("/simpletpa configure auto_accept");
+                        help.line("/simpletpa config status\\nTurn on auto_accept");
+                        help.line("/simpletpa config status: toggles auto_accept");
+                        help.line("/simpletpa config status is about auto_accept");
+                        FEEDBACK.success(source, "/simpletpa config auto_accept is now on");
+                        help.line("Settings:\\n  /simpletpa config auto_accept enable");
+                        help.line(\"""
+                            /simpletpa config auto_accept [status]
+                            \""");
+                    }
+                }
+                """));
+    }
+
+    @Test
+    void logsAndExceptionsMayNameKeysButCommandRepliesMayNot() {
         assertEquals(List.of(2), hits(CONFIG, """
                 class SimpleTPAConfigCommand {
                     void reply() { FEEDBACK.success(source, "auto_accept is now on"); }
                 }
                 """));
-        assertEquals(List.of(3, 5), hits(CONFIG, """
+        assertEquals(List.of(4), hits(CONFIG, """
                 class ModCommands {
                     void register() {
-                        help.line("/simpletpa config auto_accept [status] - show whether requests are instant");
                         root.then(literal("config").then(literal("auto_accept").executes(context ->
                                 FEEDBACK.success(source, "auto_accept is on"))));
                         SimpleTPA.LOGGER.warn("auto_accept is not a boolean");
@@ -446,5 +467,7 @@ class ConfigKeysTest {
                 """));
         assertEquals(List.of(new ConfigKeys.Mention(1, "auto_accept")), keys.inLanguageFile(
                 "{\"a\":\"Accept\",\"b\":\"Turn on auto_accept first\"}"));
+        assertEquals(List.of(new ConfigKeys.Mention(1, "auto_accept")), keys.inLanguageFile(
+                "{\"reply\":\"/simpletpa config auto_accept is now on\"}"));
     }
 }
