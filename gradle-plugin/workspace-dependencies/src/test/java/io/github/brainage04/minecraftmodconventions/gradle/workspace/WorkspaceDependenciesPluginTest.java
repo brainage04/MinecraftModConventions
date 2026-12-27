@@ -37,13 +37,14 @@ class WorkspaceDependenciesPluginTest {
                 apply from: 'repositories.gradle'
                 repositories {
                     gradlePluginPortal().url = uri('portal')
+                    maven { url = uri('https://plugins.gradle.org/m2/') }.url = uri('explicitPortal')
                     mavenCentral().url = uri('central')
                     maven { url = uri('loaders') }
                     all { metadataSources { artifact() } }
                 }
                 configurations { probe }
                 ['net.fabricmc', 'net.fabricmc.fabric-api', 'dev.architectury', 'dev.architectury.tools', 'example'].each { group ->
-                    ['central', 'portal', 'loaders'].each { repo ->
+                    ['central', 'portal', 'explicitPortal', 'loaders'].each { repo ->
                         def jar = file("$repo/${group.replace('.', '/')}/probe/1/probe-1.jar")
                         jar.parentFile.mkdirs()
                         jar.text = repo
