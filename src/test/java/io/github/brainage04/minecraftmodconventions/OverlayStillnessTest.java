@@ -131,6 +131,11 @@ final class OverlayStillnessTest {
         OverlayStillness.drawn(twoRows);
         show(FixedNumbers.parts("1", WIDTH), 100);
         show(FixedNumbers.parts("#", WIDTH), 100);
+        for (final List<String> labels : List.of(List.of("Blocks", "mined"), List.of("Blocks mined"))) {
+            final OverlayStillness.Frame frame = new OverlayStillness.Frame("panel", "", 0, 0, 100, 20);
+            labels.forEach(label -> frame.wrappedLine(FixedNumbers.parts(label, WIDTH), 4, 4));
+            OverlayStillness.drawn(frame);
+        }
         assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
     }
 
