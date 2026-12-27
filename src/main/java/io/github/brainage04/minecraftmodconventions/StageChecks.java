@@ -320,6 +320,13 @@ final class StageChecks {
         return captionFailure;
     }
 
+    synchronized void typedCommand(final String command) {
+        final String failure = FilmCaptions.commandFailure(command, this.caption);
+        if (failure != null && this.captionFailure == null) {
+            this.captionFailure = "R4 FAIL stage " + this.stage + ": " + failure;
+        }
+    }
+
     synchronized Verdict close(String id, int clientTick) {
         if (!open) {
             return new Verdict(null, "R2 FAIL stage " + id + ": its end marker came with no stage open", null, null, 0);

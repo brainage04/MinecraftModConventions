@@ -79,6 +79,7 @@ public final class ClientGameTestRecordingHud {
     private static volatile PerformanceOverlayPlacement overlayPlacement = PerformanceOverlayPlacement.TOP_LEFT;
     private static final AtomicInteger CAPTION_IDS = new AtomicInteger();
     private static volatile int drawnCaptionId = NO_CAPTION;
+    private static int warnedCaptionId = NO_CAPTION;
     private static final AtomicReference<String> overlap = new AtomicReference<>();
     private static boolean registered;
     private static boolean scenic;
@@ -265,6 +266,7 @@ public final class ClientGameTestRecordingHud {
         inEditorAt = new int[0][];
         CAPTION_IDS.set(0);
         drawnCaptionId = NO_CAPTION;
+        warnedCaptionId = NO_CAPTION;
         overlayPlacement = PerformanceOverlayPlacement.TOP_LEFT;
         synchronized (LOG_LOCK) {
             LOG_LINES.clear();
@@ -807,11 +809,21 @@ public final class ClientGameTestRecordingHud {
     static List<HudLine> wrapped(List<HudLine> lines, int maxWidth, ToIntFunction<String> textWidth) {
         ArrayList<HudLine> out = new ArrayList<>(lines.size());
         for (HudLine line : lines) {
-            for (String part : wrap(line.text(), maxWidth, MAX_BLOCK_LINES, textWidth)) {
+            final List<String> parts = wrap(line.text(), maxWidth, MAX_BLOCK_LINES, textWidth);
+            if (drawnCaptionId != warnedCaptionId && (line.color() == TITLE_COLOR
+                    || line.color() == SUBTITLE_COLOR || line.color() == DETAIL_COLOR) && loneLastWord(parts)) {
+                warnedCaptionId = drawnCaptionId;
+                MinecraftModConventions.LOGGER.warn("Caption leaves one word on its last line: {}", line.text());
+            }
+            for (String part : parts) {
                 out.add(new HudLine(part, line.color()));
             }
         }
         return out;
+    }
+
+    static boolean loneLastWord(final List<String> parts) {
+        return parts.size() > 1 && !parts.getLast().contains(" ") && !parts.getLast().endsWith(ELLIPSIS);
     }
 
     static List<String> wrap(String text, int maxWidth, int maxLines, ToIntFunction<String> textWidth) {

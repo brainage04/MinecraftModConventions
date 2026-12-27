@@ -151,8 +151,13 @@ public final class HiddenChanges {
 
     /** Client thread. */
     public static void commandSent(String command) {
-        if (RuntimeChecks.isStageOpen() && isScripted()) {
+        if (!RuntimeChecks.isStageOpen()) {
+            return;
+        }
+        if (isScripted()) {
             UNTYPED_COMMANDS.add(command);
+        } else {
+            RuntimeChecks.typedCommand(command);
         }
     }
 

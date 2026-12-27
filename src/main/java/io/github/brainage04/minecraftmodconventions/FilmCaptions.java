@@ -3,6 +3,7 @@ package io.github.brainage04.minecraftmodconventions;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.minecraft.locale.Language;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -22,6 +23,39 @@ public final class FilmCaptions {
         this.resource = resource;
         this.captions = captions;
         this.timing = timing;
+    }
+
+    private static String settingId(final String modId, final String key) {
+        return "config." + modId + "." + key;
+    }
+
+    public static String setting(final String modId, final String key) {
+        final String id = settingId(modId, key);
+        final String name = Language.getInstance().getOrDefault(id, "");
+        if (name.isBlank()) {
+            throw new AssertionError("Missing setting name: " + id);
+        }
+        return name;
+    }
+
+    static String commandFailure(final String command, final String caption) {
+        final String[] words = ClientGameTestCommands.trimmedCommand(command).split("\\s+");
+        if (words.length < 3 || !words[1].equals("config") || words[2].equals("reload")) {
+            return null;
+        }
+        final String modId = FilmVersion.recordedModId();
+        if (!words[0].equals(modId) && !words[0].equals(modId.replace("_", ""))) {
+            return null;
+        }
+        String key = words[2];
+        for (int index = 3; !Language.getInstance().has(settingId(modId, key)); index++) {
+            if (index >= words.length - 1) {
+                return "Missing setting name: " + settingId(modId, key);
+            }
+            key += "_" + words[index];
+        }
+        final String name = setting(modId, key);
+        return caption.contains(name) ? null : "the caption must include \"" + name + "\"";
     }
 
     public static FilmCaptions load(Class<?> owner, String resource, Timing timing) {

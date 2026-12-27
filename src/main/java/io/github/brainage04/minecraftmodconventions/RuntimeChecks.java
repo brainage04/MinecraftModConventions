@@ -528,6 +528,10 @@ public final class RuntimeChecks {
         }
     }
 
+    static void typedCommand(final String command) {
+        checks.typedCommand(command);
+    }
+
     static String stageOpenedByCaption() {
         return active && explicitSeen ? checks.stageOpenedByCaption(clientTick) : null;
     }
