@@ -204,6 +204,30 @@ multiLoaderModConventions {
 }
 ```
 
+### Unit tests and mutation tests
+
+`junit_version` in `gradle.properties` adds JUnit Jupiter of that version, with parametrized tests, to the tests of `common` and `fabric`. A module that needs another version sets it in its own `gradle.properties`. A mod with [jqwik](https://jqwik.net) 1.10.2 stays on 5.14.4, because that jqwik is built on JUnit Platform 1.14. Without the property, `fabric` has only the plain API that `fabric-loader-junit` brings, and `common` has no JUnit.
+
+`:fabric:pitest` runs [PIT](https://pitest.org) mutation tests on code in `common` and `fabric`. Apply the plugin without a version and name what to mutate:
+
+```gradle
+// fabric/build.gradle
+plugins {
+    id 'info.solidsoft.pitest'
+}
+
+pitest {
+    targetClasses = ['io.github.brainage04.examplemod.ExampleSearch']
+    targetTests = ['io.github.brainage04.examplemod.ExampleSearchTest']
+}
+```
+
+The report is in `fabric/build/reports/pitest`. The task is not part of `check`.
+
+### Icon in the NeoForge mod list
+
+Set `iconFile` in `neoforge.mods.toml` to the mod's square icon, and leave `logoFile` out. NeoForge 26.3 calls `logoFile` deprecated and draws it as the wide banner above the mod's description. A mod that packages a banner names it in `bannerFile`.
+
 ### NeoForge client GameTest
 
 NeoForge has no client GameTest framework. With `neoForgeClientGameTest = true`, `:neoforge:runClientGameTest` starts a real NeoForge client under Xvfb with the `gametest` source set, and `runAllGameTests` includes it. The mod's own subscriber in `neoforge/src/gametest/java` drives the client:

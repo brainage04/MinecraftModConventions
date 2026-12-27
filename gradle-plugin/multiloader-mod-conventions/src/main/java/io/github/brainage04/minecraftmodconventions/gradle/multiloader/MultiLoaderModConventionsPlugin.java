@@ -20,6 +20,8 @@ import io.github.brainage04.minecraftmodconventions.gradle.recorder.ClientGameTe
 import io.github.brainage04.minecraftmodconventions.gradle.recorder.PrepareClientGameTestRunTask;
 import io.github.brainage04.minecraftmodconventions.gradle.recorder.RecordClientGameTestTask;
 import io.github.brainage04.minecraftmodconventions.gradle.workspace.WorkspaceDependenciesExtension;
+import info.solidsoft.gradle.pitest.PitestPluginExtension;
+import info.solidsoft.gradle.pitest.PitestTask;
 import net.fabricmc.loom.api.LoomGradleExtensionAPI;
 import net.fabricmc.loom.task.AbstractRunTask;
 import org.gradle.api.NamedDomainObjectContainer;
@@ -31,6 +33,7 @@ import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ProjectDependency;
+import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.artifacts.dsl.RepositoryHandler;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.plugins.BasePluginExtension;
@@ -71,6 +74,10 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
     private static final String WORKSPACE_DEPENDENCIES_PLUGIN = "io.github.brainage04.workspace-dependencies";
     private static final String MOD_PUBLISHING_PLUGIN = "io.github.brainage04.mod-publishing";
     private static final String JAVA_QUALITY_PLUGIN = "io.github.brainage04.java-quality-conventions";
+    private static final String PITEST_PLUGIN = "info.solidsoft.pitest";
+    private static final String PITEST_VERSION = "1.30.2";
+    private static final String PITEST_JUNIT5_PLUGIN_VERSION = "1.2.3";
+    private static final int PITEST_TIMEOUT_MILLIS = 5000;
     private static final String DEVAUTH_GROUP = "me.djtheredstoner";
     private static final String DEVAUTH_VERSION = "1.2.2";
     private static final String DEVAUTH_REPOSITORY =
@@ -206,6 +213,40 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             commonMain.getResources().srcDir(generatedResources);
         }
         commonMain.getResources().exclude(".cache/**");
+        configureJUnit(common);
+    }
+
+    private static void configureJUnit(Project project) {
+        String version = property(project, "junit_version", "");
+        if (version.isEmpty()) {
+            return;
+        }
+        DependencyHandler dependencies = project.getDependencies();
+        dependencies.add("testImplementation", dependencies.platform("org.junit:junit-bom:" + version));
+        dependencies.add("testImplementation", "org.junit.jupiter:junit-jupiter");
+        dependencies.add("testRuntimeOnly", "org.junit.platform:junit-platform-launcher");
+        project.getTasks().withType(Test.class).configureEach(Test::useJUnitPlatform);
+    }
+
+    private static void configureMutationTests(Project common, Project fabric) {
+        fabric.getPluginManager().withPlugin(PITEST_PLUGIN, _ -> {
+            PitestPluginExtension pitest = fabric.getExtensions().getByType(PitestPluginExtension.class);
+            pitest.getPitestVersion().set(PITEST_VERSION);
+            pitest.getJunit5PluginVersion().set(PITEST_JUNIT5_PLUGIN_VERSION);
+            pitest.getAdditionalMutableCodePaths().set(sourceSets(common)
+                    .getByName(SourceSet.MAIN_SOURCE_SET_NAME).getOutput().getClassesDirs().getFiles());
+            pitest.getThreads().set(1);
+            pitest.getTimeoutConstInMillis().set(PITEST_TIMEOUT_MILLIS);
+            pitest.getOutputFormats().set(List.of("HTML", "XML"));
+            pitest.getTimestampedReports().set(false);
+            fabric.getTasks().withType(PitestTask.class).configureEach(task -> {
+                task.dependsOn(common.getTasks().named("classes"));
+                // With fabric-loader-junit on the classpath the tests run, but PIT records no coverage.
+                FileCollection classpath = fabric.files(List.copyOf(task.getAdditionalClasspath().getFrom()));
+                task.getAdditionalClasspath().setFrom(
+                        classpath.filter(file -> !file.getName().startsWith("fabric-loader-junit")));
+            });
+        });
     }
 
     private static void configureFabric(
@@ -273,7 +314,9 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
 
         configureMergedOutputs(common, fabric);
         configureDevAuth(root, fabric, "DevAuth-fabric", fleetExtension);
+        configureJUnit(fabric);
         configureFabricTests(root, fabric);
+        configureMutationTests(common, fabric);
         configureFabricGameTests(root, fabric, fleetExtension);
         configureWorkspaceDependency(root, fabric);
         configureFabricPublishing(root, fabric, fleetExtension);

@@ -667,6 +667,79 @@ class MultiLoaderModConventionsTest {
     }
 
     @Test
+    void eachModuleRunsParametrizedTestsOnItsOwnJUnitAndPitMutatesCommonCode() throws IOException {
+        writeFixture("server", """
+                tasks.register('printJUnit') {
+                    doLast {
+                        [':common', ':fabric'].each { path ->
+                            project(path).configurations.testRuntimeClasspath.incoming.resolutionResult.allComponents
+                                    .findAll { it.moduleVersion.group == 'org.junit.jupiter' }
+                                    .each { println "$path ${it.moduleVersion.name} ${it.moduleVersion.version}" }
+                        }
+                    }
+                }
+                """);
+        write("common/gradle.properties", "junit_version=5.14.4\n");
+        write("fabric/gradle.properties", "junit_version=6.0.3\n");
+        write("fabric/build.gradle", """
+                plugins {
+                    id 'info.solidsoft.pitest'
+                }
+
+                pitest {
+                    targetClasses = ['fixture.Doubler']
+                    targetTests = ['fixture.DoublerTest']
+                }
+                """);
+        write("common/src/main/java/fixture/Doubler.java", """
+                package fixture;
+
+                public final class Doubler {
+                    private Doubler() {
+                    }
+
+                    public static int twice(final int value) {
+                        return value * 2;
+                    }
+                }
+                """);
+        for (String module : new String[] {"common", "fabric"}) {
+            write(module + "/src/test/java/fixture/DoublerTest.java", """
+                    package fixture;
+
+                    import static org.junit.jupiter.api.Assertions.assertEquals;
+
+                    import org.junit.jupiter.params.ParameterizedTest;
+                    import org.junit.jupiter.params.provider.CsvSource;
+
+                    class DoublerTest {
+                        @ParameterizedTest
+                        @CsvSource({"1, 2", "3, 6"})
+                        void doubles(final int value, final int expected) {
+                            assertEquals(expected, Doubler.twice(value));
+                        }
+                    }
+                    """);
+        }
+
+        BuildResult result = runGradle(":common:test", ":fabric:test", ":fabric:pitest", "printJUnit");
+        String output = result.getOutput();
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":common:test").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, result.task(":fabric:test").getOutcome());
+        assertTrue(output.contains("Generated 2 mutations Killed 2 (100%)"), output);
+        assertTrue(output.contains(":common junit-jupiter-params 5.14.4"), output);
+        assertTrue(output.contains(":fabric junit-jupiter-params 6.0.3"), output);
+
+        Files.delete(projectDir.resolve("common/gradle.properties"));
+        Files.delete(projectDir.resolve("fabric/gradle.properties"));
+        String unset = runGradle("printJUnit").getOutput();
+        assertFalse(unset.contains(":common junit-jupiter"), unset);
+        assertTrue(unset.contains(":fabric junit-jupiter-engine 5.10.0"), unset);
+        assertFalse(unset.contains(":fabric junit-jupiter-params"), unset);
+    }
+
+    @Test
     void eachLoaderPublishesItsOwnDependencies() throws IOException {
         writeFixture("both", """
                 tasks.register('verifyPublishedDependencies') {
