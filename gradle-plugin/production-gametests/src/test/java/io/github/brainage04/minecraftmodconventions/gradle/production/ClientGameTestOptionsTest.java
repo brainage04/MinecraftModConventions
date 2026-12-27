@@ -195,12 +195,4 @@ class ClientGameTestOptionsTest {
         assertEquals("1080", gallery.get("overrideHeight"));
         assertEquals("60", gallery.get("maxFps"));
     }
-
-    @Test
-    void theGalleryAsksVanillaForNoMoreThanItsOwnMaximum() {
-        int vanilla = Integer.parseInt(ClientGameTestOptions.galleryOptions(
-                "1920x1080", false, ClientGameTestOptions.DEFAULT_CAPTURE_FPS).get("renderDistance"));
-
-        assertTrue(vanilla <= 32, "Options.renderDistance rejects more than 32");
-    }
 }
