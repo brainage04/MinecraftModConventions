@@ -43,6 +43,21 @@ def motion_failures(changes, events, stages, fps, plain=()):
 
 
 class MotionTest(unittest.TestCase):
+    def test_tick_motion_in_a_half_second_shot_with_a_still_camera(self):
+        shots = [clip(0, 12, 0), clip(12, 42, 1000)]
+        still = views([0] * 30, 1000)
+        smooth = [1.8] * 12 + [80] + [1.7] * 29
+        self.assertEqual([], motion_failures(smooth, still, shots, FPS))
+        stepped = smooth[:13] + ([0.01, 0.02, 4] * 10)[:29]
+        self.assertEqual(["R19 FAIL the picture moves every 3 frames at 0.200 s"],
+                         motion_failures(stepped, still, shots, FPS))
+        self.assertEqual([], motion_failures(stepped, still, shots[:1] + [clip(12, 27, 1000), clip(27, 42, 2000)], FPS))
+
+    def test_a_short_pan_must_not_freeze(self):
+        pan, shot = views(range(30)), [clip(0, 30, 0)]
+        self.assertEqual([], motion_failures([0] + [1.8] * 29, pan, shot, FPS))
+        self.assertIn("repeated picture during motion at frame 1", motion_failures([0] * 30, pan, shot, FPS)[0])
+
     def test_motion_just_before_the_cut_checks_the_last_picture(self):
         shot = [clip(0, 2, 0)]
         turning = views([0, 1])
