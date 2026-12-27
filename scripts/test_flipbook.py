@@ -1086,6 +1086,17 @@ class FrozenFilmTest(unittest.TestCase):
         self.assertIn(expected, printed)
         self.assertIn(expected, flags)
 
+    def test_typed_letters_break_up_a_frozen_run_but_do_not_excuse_a_pause(self):
+        letters = [{"event": "typed", "text": letter, "time_millis": self.START_MS + frame * self.FRAME_MS}
+                   for letter, frame in zip("hi", (20, 30))]
+
+        status, printed, _ = self.run_flipbook("typing", letters)
+        self.assertEqual(status, 0, printed)
+
+        status, _, flags = self.run_flipbook("paused", letters[:1])
+        self.assertEqual(status, flipbook.RULE_FAILURE_STATUS)
+        self.assertIn("R3 FAIL stage a: frames 20-39 identical", flags)
+
     def test_the_same_film_passes_when_the_stage_declares_a_hold_over_the_frames(self):
         hold = [{"tick": 0, "client_tick": 1, "time_millis": self.START_MS + self.FROZEN_FIRST * self.FRAME_MS,
                  "event": "hold_start", "ticks": 20},
