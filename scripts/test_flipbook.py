@@ -1222,7 +1222,7 @@ class FrozenRunTest(unittest.TestCase):
         frame_ms = [i * FRAME_MS for i in range(len(rows))]
         segments = flipbook.segments_from(stages or self.STAGES)
         return flipbook.frozen_failures(rows, segments, flipbook.segment_of_frames(frame_ms, segments), frame_ms,
-                                        list(holds), flipbook.unseen_cursor_moves(cursor))
+                                        list(holds), flipbook.unseen_changes(cursor))
 
     @staticmethod
     def cursor(step, first=0, last=60):

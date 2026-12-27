@@ -965,22 +965,27 @@ def drawn_pixel(cursor) -> tuple:
     return math.floor(cursor["x"] + 0.5), math.floor(cursor["y"] + 0.5)
 
 
-def unseen_cursor_moves(events) -> list:
-    """The time of every frame that moves the cursor to another pixel, too near to change the picture's numbers."""
-    cursors = [e for e in events if e["event"] == "cursor"]
-    return [b["time_millis"] for a, b in zip(cursors, cursors[1:])
-            if drawn_pixel(a) != drawn_pixel(b)
-            and math.dist((a["x"], a["y"]), (b["x"], b["y"])) <= UNSEEN_CURSOR_STEP]
+def unseen_changes(events):
+    """Times of typed characters and small cursor moves that the picture comparison can miss."""
+    previous = None
+    for event in events:
+        if event["event"] == "typed":
+            yield event["time_millis"]
+        elif event["event"] == "cursor":
+            if (previous is not None and drawn_pixel(previous) != drawn_pixel(event)
+                    and math.dist((previous["x"], previous["y"]), (event["x"], event["y"])) <= UNSEEN_CURSOR_STEP):
+                yield event["time_millis"]
+            previous = event
 
 
-def frozen_failures(rows, segments, segment_of, frame_ms, holds, cursor_moves=(), limit=MAX_FROZEN_FRAMES,
+def frozen_failures(rows, segments, segment_of, frame_ms, holds, changes=(), limit=MAX_FROZEN_FRAMES,
                     slack=HOLD_SLACK_FRAMES) -> list:
     """R3: for each run of identical frames, the frames that are inside a stage and outside every hold form runs
     of their own, and one longer than `limit` fails. A run of repeats a-b is identical from frame a - 1. A frame at
-    one of the `cursor_moves` is not a repeat."""
+    one of the logged `changes` is not a repeat."""
     interval = (frame_ms[-1] - frame_ms[0]) / (len(frame_ms) - 1) if len(frame_ms) > 1 else 0.0
     covered = [(start - slack * interval, end + slack * interval) for start, end in holds]
-    moved = {bisect.bisect_left(frame_ms, time - interval / 2) for time in cursor_moves}
+    changed = {bisect.bisect_left(frame_ms, time - interval / 2) for time in changes}
     failures = []
     for first, last in flag_runs(repeat_flags(rows)):
         run = range(first - 1, last + 1)
@@ -989,7 +994,7 @@ def frozen_failures(rows, segments, segment_of, frame_ms, holds, cursor_moves=()
         for i in list(run) + [None]:
             excused = i is None or not segments[segment_of[i]].staged \
                 or any(start <= frame_ms[i] <= end for start, end in covered)
-            if excused or i in moved or (position is not None and segment_of[i] != position):
+            if excused or i in changed or (position is not None and segment_of[i] != position):
                 if len(open_run) > limit:
                     failures.append(f"R3 FAIL stage {segments[position].name}: {frames_of(open_run[0], open_run[-1])} "
                                     f"identical ({len(open_run)} frames, limit {limit}), not covered by a declared hold")
@@ -1353,7 +1358,7 @@ def report(take, decisions, numbers):
         save_crops(take, crops)
     repeats = [span for span in flag_runs(repeat_flags(numbers)) if span[1] > span[0]]
     rule_failures = frozen_failures(numbers, segments, segment_of, frame_ms, holds_from(events),
-                                    unseen_cursor_moves(events)) \
+                                    unseen_changes(events)) \
         + unfinished_failures(film_stages_from(events), frame_ms, interval_ms)
     (out_dir / FLAGS_FILE).write_text(
         flags_md(video, len(pts), event_log_lines(segments, segment_of, bars, frame_ms), repeats, flags,
