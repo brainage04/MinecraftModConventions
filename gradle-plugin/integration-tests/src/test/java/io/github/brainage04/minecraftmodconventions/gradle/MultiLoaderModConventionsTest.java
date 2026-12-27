@@ -728,6 +728,9 @@ class MultiLoaderModConventionsTest {
         assertEquals(TaskOutcome.SUCCESS, result.task(":common:test").getOutcome());
         assertEquals(TaskOutcome.SUCCESS, result.task(":fabric:test").getOutcome());
         assertTrue(output.contains("Generated 2 mutations Killed 2 (100%)"), output);
+        String annotatedSource = Files.readString(
+                projectDir.resolve("fabric/build/reports/pitest/fixture/Doubler.java.html"));
+        assertTrue(annotatedSource.contains("value *"), annotatedSource);
         assertTrue(output.contains(":common junit-jupiter-params 5.14.4"), output);
         assertTrue(output.contains(":fabric junit-jupiter-params 6.0.3"), output);
 

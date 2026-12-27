@@ -233,15 +233,17 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             PitestPluginExtension pitest = fabric.getExtensions().getByType(PitestPluginExtension.class);
             pitest.getPitestVersion().set(PITEST_VERSION);
             pitest.getJunit5PluginVersion().set(PITEST_JUNIT5_PLUGIN_VERSION);
-            pitest.getAdditionalMutableCodePaths().set(sourceSets(common)
-                    .getByName(SourceSet.MAIN_SOURCE_SET_NAME).getOutput().getClassesDirs().getFiles());
+            pitest.getMainSourceSets().set(List.of(
+                    sourceSets(fabric).getByName(SourceSet.MAIN_SOURCE_SET_NAME),
+                    sourceSets(common).getByName(SourceSet.MAIN_SOURCE_SET_NAME)));
             pitest.getThreads().set(1);
             pitest.getTimeoutConstInMillis().set(PITEST_TIMEOUT_MILLIS);
             pitest.getOutputFormats().set(List.of("HTML", "XML"));
             pitest.getTimestampedReports().set(false);
             fabric.getTasks().withType(PitestTask.class).configureEach(task -> {
                 task.dependsOn(common.getTasks().named("classes"));
-                // With fabric-loader-junit on the classpath the tests run, but PIT records no coverage.
+                // With fabric-loader-junit on the classpath the tests run, but PIT records no coverage:
+                // 0 of 90 lines in SimpleTwitchChat 7d3798b.
                 FileCollection classpath = fabric.files(List.copyOf(task.getAdditionalClasspath().getFrom()));
                 task.getAdditionalClasspath().setFrom(
                         classpath.filter(file -> !file.getName().startsWith("fabric-loader-junit")));

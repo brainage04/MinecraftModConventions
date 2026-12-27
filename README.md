@@ -206,7 +206,7 @@ multiLoaderModConventions {
 
 ### Unit tests and mutation tests
 
-`junit_version` in `gradle.properties` adds JUnit Jupiter of that version, with parametrized tests, to the tests of `common` and `fabric`. A module that needs another version sets it in its own `gradle.properties`. A mod with [jqwik](https://jqwik.net) 1.10.2 stays on 5.14.4, because that jqwik is built on JUnit Platform 1.14. Without the property, `fabric` has only the plain API that `fabric-loader-junit` brings, and `common` has no JUnit.
+`junit_version` in `gradle.properties` adds JUnit Jupiter of that version, with parametrized tests, to the tests of `common` and `fabric`. A module that needs another version sets it in its own `gradle.properties`. A mod with [jqwik](https://jqwik.net) 1.10.2 stays on 5.14.4, because that jqwik is built on JUnit Platform 1.14. Without the property, `fabric` keeps the JUnit that `fabric-loader-junit` brings, which has no parametrized tests, and `common` has no JUnit.
 
 `:fabric:pitest` runs [PIT](https://pitest.org) mutation tests on code in `common` and `fabric`. Apply the plugin without a version and name what to mutate:
 
