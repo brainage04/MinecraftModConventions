@@ -8,6 +8,8 @@ on:
 env:
   # Waits about 4 minutes in all for a file that Maven Central refuses with 429 Too Many Requests, not 3 seconds.
   GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=9
+  # A tag has no Gradle cache of its own, and setup-gradle would restore the newest one from main, whichever job saved it.
+  GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build
 
 permissions:
   contents: read
