@@ -49,6 +49,9 @@ class MotionTest(unittest.TestCase):
         turning[-1]["time_millis"] = 32
         self.assertEqual([], motion_failures([0, 4], turning, shot, FPS))
         self.assertIn("frame 1", motion_failures([0, 0], turning, shot, FPS)[0])
+        cut = shot + [clip(2, 4, 1000)]
+        self.assertEqual([], motion_failures([0, 4, 0, 4], turning, cut, FPS))
+        self.assertIn("frame 1", motion_failures([0, 0, 4, 4], turning, cut, FPS)[0])
 
     def test_subpixel_turn_across_the_yaw_seam_allows_a_repeated_picture(self):
         shot = [clip(0, 2, 0)]
