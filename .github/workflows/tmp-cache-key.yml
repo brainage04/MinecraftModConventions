@@ -1,0 +1,23 @@
+name: tmp cache key
+on:
+  push:
+    branches: [tmp/mmc-6-cache-key]
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - run: du -sh ~/.gradle/caches/modules-2; ls ~/.gradle/caches/modules-2/files-2.1 | wc -l
+  prepare-as-build:
+    runs-on: ubuntu-24.04
+    env:
+      GRADLE_BUILD_ACTION_CACHE_KEY_JOB: build
+    steps:
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - run: du -sh ~/.gradle/caches/modules-2; ls ~/.gradle/caches/modules-2/files-2.1 | wc -l
