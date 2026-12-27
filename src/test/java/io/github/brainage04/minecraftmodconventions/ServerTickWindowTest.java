@@ -59,8 +59,18 @@ class ServerTickWindowTest {
         window.sample(0, 1, times, 12.0);
         assertEquals(12.0, window.sample(500 * MS, 7, times, 12.0).tps(), 1e-9);
 
+        assertEquals(20.0, window.sample(510 * MS, 8, times, 20.0).tps(), 1e-9);
+        assertTrue(window.sample(570 * MS, 9, times, 20.0).tps() < 20);
+    }
+
+    @Test
+    void theRestoredRateAppliesBeforeTheTickCountAdvances() {
+        final long[] times = new long[100];
+        Arrays.fill(times, 60 * MS);
+        final ServerTickWindow window = new ServerTickWindow();
+        window.sample(500 * MS, 7, times, 12.0);
+
         assertEquals(20.0, window.sample(510 * MS, 7, times, 20.0).tps(), 1e-9);
-        assertTrue(window.sample(570 * MS, 8, times, 20.0).tps() < 20);
     }
 
     @Test
