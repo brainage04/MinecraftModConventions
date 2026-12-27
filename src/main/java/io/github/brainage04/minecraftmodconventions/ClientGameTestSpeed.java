@@ -38,6 +38,7 @@ public final class ClientGameTestSpeed {
     private static final long WORLD_DRAW_INTERVAL_MILLIS = 200L;
 
     private static boolean gameLoopFrame;
+    private static boolean drawingWholeView;
     private static long lastWorldDrawMillis;
 
     private ClientGameTestSpeed() {}
@@ -95,14 +96,17 @@ public final class ClientGameTestSpeed {
         gameLoopFrame = drawing;
     }
 
-    /** Throttle only frames without section updates. LevelExtractor.java:173-180 clears dirty flags before the draw. */
+    static void drawingWholeView(final boolean drawing) {
+        drawingWholeView = drawing;
+    }
+
+    /** A turn needs the draw that updates the occlusion graph, even before it queues meshes (LevelRenderer.java:296-312). */
     public static boolean drawsWorld() {
-        if (!fast || !gameLoopFrame) {
+        if (!fast || !gameLoopFrame || drawingWholeView) {
             return true;
         }
         final long now = Util.getMillis();
-        if (now - lastWorldDrawMillis < WORLD_DRAW_INTERVAL_MILLIS
-                && Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.sectionUpdateRenderStates.isEmpty()) {
+        if (now - lastWorldDrawMillis < WORLD_DRAW_INTERVAL_MILLIS) {
             return false;
         }
         lastWorldDrawMillis = now;

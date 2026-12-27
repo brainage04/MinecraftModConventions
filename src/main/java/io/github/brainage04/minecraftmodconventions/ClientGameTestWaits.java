@@ -44,8 +44,13 @@ public final class ClientGameTestWaits {
         requirePositive(timeoutTicks, "timeoutTicks");
         context.waitFor(client -> client.level != null && client.player != null && FilmChunks.isWholeViewLoaded(client),
                 timeoutTicks);
-        if (!RuntimeChecks.isStageOpen()) {
-            final Pose original = context.computeOnClient(client -> new Pose(client.player));
+        if (RuntimeChecks.isStageOpen()) {
+            waitForRenderSettled(context, idleTicks, timeoutTicks);
+            return;
+        }
+        final Pose original = context.computeOnClient(client -> new Pose(client.player));
+        context.runOnClient(_ -> ClientGameTestSpeed.drawingWholeView(true));
+        try {
             try {
                 for (final Direction direction : Direction.Plane.HORIZONTAL) {
                     context.runOnClient(client -> face(client.player, direction.toYRot(), 0));
@@ -56,8 +61,10 @@ public final class ClientGameTestWaits {
                 context.runOnClient(client -> original.restore(client.player));
             }
             context.waitTick();
+            waitForRenderSettled(context, idleTicks, timeoutTicks);
+        } finally {
+            context.runOnClient(_ -> ClientGameTestSpeed.drawingWholeView(false));
         }
-        waitForRenderSettled(context, idleTicks, timeoutTicks);
     }
 
     private static void face(final LocalPlayer player, final float yaw, final float pitch) {
