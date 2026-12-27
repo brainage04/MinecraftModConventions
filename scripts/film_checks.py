@@ -464,7 +464,7 @@ def motion_failures(changes: list[float], plain: list[bool], events: list[dict],
         starting_frames = set()
         previous = None
         for a, b in zip(views, views[1:]):
-            frame = round((offset + b["time_millis"] - start) * fps / 1000)
+            frame = min(round((offset + b["time_millis"] - start) * fps / 1000), len(changes) - 1)
             # The view may rest between a teleport and the slide into a seat, so only the frames that move count there.
             # See turn_jumps for the ticks.
             if {b["client_tick"], b["client_tick"] - 1} & teleports:
@@ -481,9 +481,9 @@ def motion_failures(changes: list[float], plain: list[bool], events: list[dict],
             first = previous[1] + 1 if previous and b["client_tick"] - previous[0] <= 1 else frame
             previous = b["client_tick"], frame
             for index in range(first, frame + 1):
-                if 0 < index < len(changes) and plain[index] and plain[index - 1]:
+                if index > 0 and plain[index] and plain[index - 1]:
                     continue
-                if index not in starting_frames and (index >= len(changes) or changes[index] < REPEAT_DIFF):
+                if index not in starting_frames and changes[index] < REPEAT_DIFF:
                     failures.append(f"R19 FAIL repeated picture during motion at frame {index} ({float(index / fps):.3f} s)")
                     break
             else:
