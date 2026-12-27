@@ -43,6 +43,12 @@ def motion_failures(changes, events, stages, fps, plain=()):
 
 
 class MotionTest(unittest.TestCase):
+    def test_subpixel_turn_across_the_yaw_seam_allows_a_repeated_picture(self):
+        shot = [clip(0, 2, 0)]
+        for yaw in (-179.99, 180.01):
+            self.assertEqual([], motion_failures([0, 0], views([179.99, yaw]), shot, FPS))
+        self.assertIn("frame 1", motion_failures([0, 0], views([179, -179]), shot, FPS)[0])
+
     def test_per_tick_free_camera_and_an_intentionally_static_picture(self):
         def stepped(changes, moves=frozenset({30})):
             return film_checks.stepped_motion(changes, FPS, moves)
