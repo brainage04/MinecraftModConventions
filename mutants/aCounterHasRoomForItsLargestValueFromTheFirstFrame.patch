@@ -1,0 +1,13 @@
+diff --git a/src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestRecordingHud.java b/src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestRecordingHud.java
+index 7b092190..bf1e6b7a 100644
+--- a/src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestRecordingHud.java
++++ b/src/main/java/io/github/brainage04/minecraftmodconventions/ClientGameTestRecordingHud.java
+@@ -817,7 +817,7 @@ public final class ClientGameTestRecordingHud {
+     static List<HudLine> wrapped(List<HudLine> lines, int maxWidth, ToIntFunction<String> textWidth) {
+         ArrayList<HudLine> out = new ArrayList<>(lines.size());
+         for (HudLine line : lines) {
+-            List<String> parts = wrap(line.widest(), maxWidth, MAX_BLOCK_LINES, textWidth);
++            List<String> parts = wrap(line.text(), maxWidth, MAX_BLOCK_LINES, textWidth);
+             if (line.largest() == null) {
+                 parts.forEach(part -> out.add(new HudLine(part, line.color())));
+             } else {
