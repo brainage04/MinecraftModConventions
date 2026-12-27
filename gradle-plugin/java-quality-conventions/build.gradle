@@ -13,6 +13,7 @@ ext {
 
 apply from: rootProject.file("gradle/plugin-component.gradle")
 
+sourceSets.main.java.srcDir(rootProject.file("src/shared/java"))
 dependencies {
 	implementation "com.diffplug.spotless:spotless-plugin-gradle:8.12.0"
 	implementation "com.google.code.gson:gson:2.13.2"
