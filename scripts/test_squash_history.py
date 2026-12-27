@@ -145,6 +145,24 @@ class SquashHistoryTest(unittest.TestCase):
         self.assertEqual(self.on_hub("tag"), "")
         self.assert_settings_are_back()
 
+    def test_first_release_checks_the_parent_even_in_a_shallow_checkout(self) -> None:
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/reusable-multiloader-release.yml"
+        step = workflow.read_text().split("      - name: first release is one commit\n", 1)[1].split("\n      - ", 1)[0]
+        command = step.split("run: |\n", 1)[1]
+
+        def guard(folder: str) -> subprocess.CompletedProcess[str]:
+            checkout = self.root / folder
+            self.git(self.root, "clone", "--depth=1", self.hub.as_uri(), str(checkout))
+            return subprocess.run(["bash", "-ec", command], cwd=checkout, capture_output=True, text=True)
+
+        refused = guard("before")
+        self.assertEqual(refused.returncode, 1, refused)
+        self.assertIn("::error::v1.0.0", refused.stdout)
+        code, output = self.squash()
+        self.assertEqual(code, 0, output)
+        allowed = guard("after")
+        self.assertEqual(allowed.returncode, 0, allowed)
+
     def test_the_release_moves_with_its_text_and_later_work_is_a_second_commit(self) -> None:
         self.release()
         released, text = self.on_hub("rev-parse", "v1.0.0^{commit}"), self.on_hub("cat-file", "tag", "v1.0.0")

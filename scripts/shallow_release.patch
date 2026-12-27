@@ -1,0 +1,15 @@
+Mutation for SquashHistoryTest.test_first_release_checks_the_parent_even_in_a_shallow_checkout.
+Git log hides the parent at a shallow boundary. Applying this patch must make the test fail.
+
+diff --git a/.github/workflows/reusable-multiloader-release.yml b/.github/workflows/reusable-multiloader-release.yml
+--- a/.github/workflows/reusable-multiloader-release.yml
++++ b/.github/workflows/reusable-multiloader-release.yml
+@@ -101,7 +101,7 @@ jobs:
+         if: github.ref_name == 'v1.0.0'
+         run: |
+           # The checkout is shallow, so git log ends here anyway. The commit itself still names its parent.
+-          if git cat-file commit HEAD | sed '/^$/q' | grep -q '^parent '; then
++          if [ -n "$(git log -1 --format=%P)" ]; then
+             echo "::error::v1.0.0 is the first release, so its history has to be one commit. Nothing was released. Delete the tag, run scripts/squash_history.py --save DIR ${GITHUB_REPOSITORY#*/} from MinecraftModConventions, and tag again."
+             exit 1
+           fi
