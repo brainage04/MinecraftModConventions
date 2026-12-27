@@ -469,7 +469,7 @@ def motion_failures(changes: list[float], plain: list[bool], events: list[dict],
             # See turn_jumps for the ticks.
             if {b["client_tick"], b["client_tick"] - 1} & teleports:
                 previous = None
-            turned = math.dist((a["yaw"], a["pitch"]), (b["yaw"], b["pitch"]))
+            turned = turned_degrees(a, b)
             tick = b["client_tick"]
             if turned < PIXEL_DEGREES:
                 # In the films checked so far, a movement showed only from the second frame after its first tick.

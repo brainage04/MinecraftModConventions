@@ -8,7 +8,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
-/** Measures loading a nether scene with {@code CLIP_MEASURE=clip} or {@code noclip}; does nothing otherwise. */
+/** Measures loading a nether scene with {@code CLIP_MEASURE=clip} or {@code noclip}. */
 public final class ClipMeasureTest implements FabricClientGameTest {
     private static final int CLIP_Y = 64;
     private static final int VIEW_DISTANCE = 10;
@@ -20,14 +20,19 @@ public final class ClipMeasureTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
-        String mode = System.getenv("CLIP_MEASURE");
+        final String mode = System.getenv("CLIP_MEASURE");
         if (mode == null) {
             return;
         }
+        final boolean clip = switch (mode) {
+            case "clip" -> true;
+            case "noclip" -> false;
+            default -> throw new IllegalArgumentException("CLIP_MEASURE must be clip or noclip, got: " + mode);
+        };
         Properties properties = ClientGameTestServers.flatServerProperties();
         properties.setProperty("view-distance", Integer.toString(VIEW_DISTANCE));
         ClientGameTestServers.withDedicatedServer(context, properties, "Measure", server -> {
-            if (mode.equals("clip")) {
+            if (clip) {
                 RecordingView.clipBelow(CLIP_Y);
                 context.waitTicks(2);
             }
