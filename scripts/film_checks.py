@@ -458,13 +458,15 @@ def motion_failures(changes: list[float], plain: list[bool], events: list[dict],
     failures = stepped_motion(changes, fps, camera_moves(events, stages, fps))
     teleports = teleport_ticks(events)
     moving_in_take = moved_ticks(e for e in events if e["event"] == "tick")
-    for start, end, offset in kept_footage(stages, fps):
+    pieces = kept_footage(stages, fps)
+    for i, (start, end, offset) in enumerate(pieces):
+        end_frame = round(pieces[i + 1][2] * fps / 1000) if i + 1 < len(pieces) else len(changes)
         views = in_footage(events, "view", start, end)
         moving_ticks = moved_ticks(in_footage(events, "tick", start, end))
         starting_frames = set()
         previous = None
         for a, b in zip(views, views[1:]):
-            frame = min(round((offset + b["time_millis"] - start) * fps / 1000), len(changes) - 1)
+            frame = min(round((offset + b["time_millis"] - start) * fps / 1000), end_frame - 1)
             # The view may rest between a teleport and the slide into a seat, so only the frames that move count there.
             # See turn_jumps for the ticks.
             if {b["client_tick"], b["client_tick"] - 1} & teleports:
