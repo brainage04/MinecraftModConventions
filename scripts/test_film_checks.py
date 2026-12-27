@@ -43,6 +43,25 @@ def motion_failures(changes, events, stages, fps, plain=()):
 
 
 class MotionTest(unittest.TestCase):
+    def test_tick_motion_in_a_half_second_shot_with_a_still_camera(self):
+        shots = [clip(0, 12, 0), clip(12, 42, 1000)]
+        still = views([0] * 30, 1000)
+        smooth = [1.8] * 12 + [80] + [1.7] * 29
+        self.assertEqual([], motion_failures(smooth, still, shots, FPS))
+        stepped = smooth[:12] + [0, 0.01, 0.02] + [4, 0.01, 0.02] * 9
+        self.assertEqual(["R19 FAIL the picture moves every 3 frames at 0.200 s"],
+                         motion_failures(stepped, still, shots, FPS))
+        self.assertEqual([], motion_failures(stepped, still, shots[:1] + [clip(12, 27, 1000), clip(27, 42, 2000)], FPS))
+
+    def test_tick_motion_between_two_rests_can_start_mid_window(self):
+        changes = [0] * 65 + [4, 0.01, 0.02] * 15 + [0] * 70
+        self.assertIn("every 3 frames", motion_failures(changes, views([0] * 180), [clip(0, 180, 0)], FPS)[0])
+
+    def test_a_short_pan_must_not_freeze(self):
+        pan, shot = views(range(30)), [clip(0, 30, 0)]
+        self.assertEqual([], motion_failures([0] + [1.8] * 29, pan, shot, FPS))
+        self.assertIn("repeated picture during motion at frame 1", motion_failures([0] * 30, pan, shot, FPS)[0])
+
     def test_motion_just_before_the_cut_checks_the_last_picture(self):
         shot = [clip(0, 2, 0)]
         turning = views([0, 1])
@@ -60,13 +79,15 @@ class MotionTest(unittest.TestCase):
         self.assertIn("frame 1", motion_failures([0, 0], views([179, -179]), shot, FPS)[0])
 
     def test_per_tick_free_camera_and_an_intentionally_static_picture(self):
-        def stepped(changes, moves=frozenset({30})):
-            return film_checks.stepped_motion(changes, FPS, moves)
+        def stepped(changes, moving=True):
+            events = views([0] * len(changes))
+            events[30]["travel"] = moving
+            return motion_failures(changes, events, [clip(0, len(changes), 0)], FPS)
 
         per_tick = [1.94, 0.04, 0.13, 1.90, 0.02, 0.25] * 10
         self.assertIn("every 3 frames", stepped(per_tick)[0])
-        self.assertEqual([], stepped(per_tick, moves=set()), "fire in front of a still camera")
-        self.assertEqual([], stepped([0.0] * 60))
+        self.assertEqual([], stepped(per_tick, moving=False), "fire in front of a still camera")
+        self.assertEqual([], stepped([0.0] * 60, moving=False))
         water = [0.9, 0.01, 0.0, 0.02, 0.0, 0.01]
         self.assertEqual([], stepped(water * 10))
         self.assertEqual([], stepped([1.9, 1.7, 1.8] * 20))

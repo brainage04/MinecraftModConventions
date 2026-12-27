@@ -72,6 +72,11 @@ WORLD_ALONE = {"below": "crop=160:78:0:12,delogo=x=74:y=26:w=12:h=14", "beside":
 PLAIN_CONTRAST = 10
 # Water and lava change every 2 ticks in a still shot ("frametime": 2 in water_still.png.mcmeta).
 TEXTURE_FRAMES_PER_SECOND = 10
+# Ten game ticks at 20 TPS, or 30 pictures at 60 fps.
+MOTION_WINDOW_MILLIS = 500
+# Ignore still-camera animations. The largest minimum jump in half a second was 0.59 mean luma change
+# underwater in AcceleratedDamage and 1.90 in MotionTest's fire sample.
+STILL_CAMERA_DIFF = 2.0
 # One pixel of a 1080p picture at the film's 70 degree field of view. A smaller turn need not change it.
 PIXEL_DEGREES = 70 / 1080
 # Blocks a tick, as the recorder's VISIBLE_STEP for each of its three frames.
@@ -427,18 +432,20 @@ def camera_moves(events: list[dict], stages: list[dict], fps: Fraction) -> set[i
     return frames
 
 
-def stepped_motion(changes: list[float], fps: Fraction, moves: set[int]) -> list[str]:
-    """Detect a camera that moves only on game ticks. Fire also changes only then, so a still camera is left out."""
-    second = round(fps)
-    last = len(changes) - second
-    for first in [*range(0, last, second), last] if last >= 0 else []:
-        if moves.isdisjoint(range(first, first + second)):
-            continue
-        window = changes[first:first + second]
-        for stride in range(2, second // TEXTURE_FRAMES_PER_SECOND):
+def stepped_motion(changes: list[float], fps: Fraction, moves: set[int], start: int, end: int) -> list[str]:
+    """Find regular jumps within one uncut shot, including its last half second."""
+    size = math.ceil(fps * MOTION_WINDOW_MILLIS / 1000)
+    strides = range(2, round(fps) // TEXTURE_FRAMES_PER_SECOND)
+    for first in range(start, end - size + 1):
+        # The first picture's change measures the cut, not movement within the shot.
+        begin = max(start + 1, first)
+        stop = first + size
+        threshold = STILL_CAMERA_DIFF if moves.isdisjoint(range(begin, stop)) else REPEAT_DIFF
+        window = changes[begin:stop]
+        for stride in strides:
             for phase in range(stride):
                 low = min(window[phase::stride])
-                if low < REPEAT_DIFF:
+                if low < threshold:
                     continue
                 high = max(value for i, value in enumerate(window) if i % stride != phase)
                 if low > 2 * high:
@@ -455,12 +462,14 @@ def moved_ticks(ticks: Iterable[dict]) -> set[int]:
 def motion_failures(changes: list[float], plain: list[bool], events: list[dict], stages: list[dict], fps: Fraction) -> list[str]:
     if not stages or len(changes) != stages[-1]["endFrameExclusive"]:
         return [f"R19 FAIL measured {len(changes)} pictures, expected the full cut"]
-    failures = stepped_motion(changes, fps, camera_moves(events, stages, fps))
+    failures = []
+    moves = camera_moves(events, stages, fps)
     teleports = teleport_ticks(events)
     moving_in_take = moved_ticks(e for e in events if e["event"] == "tick")
     pieces = kept_footage(stages, fps)
     for i, (start, end, offset) in enumerate(pieces):
         end_frame = round(pieces[i + 1][2] * fps / 1000) if i + 1 < len(pieces) else len(changes)
+        failures += stepped_motion(changes, fps, moves, round(offset * fps / 1000), end_frame)
         views = in_footage(events, "view", start, end)
         moving_ticks = moved_ticks(in_footage(events, "tick", start, end))
         starting_frames = set()
