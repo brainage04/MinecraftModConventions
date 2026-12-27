@@ -74,6 +74,9 @@ final class OverlayStillness {
             return String.format(Locale.ROOT, "the box of the %s went from %s to %s (x, y, width, height) while only its"
                     + " numbers changed", after.overlay, Arrays.toString(before.box), Arrays.toString(after.box));
         }
+        if (!before.labels.equals(after.labels)) {
+            return null;
+        }
         for (int label = 0; label < after.labels.size(); label++) {
             int by = after.places.get(2 * label) - before.places.get(2 * label);
             if (by != 0 || !after.places.get(2 * label + 1).equals(before.places.get(2 * label + 1))) {

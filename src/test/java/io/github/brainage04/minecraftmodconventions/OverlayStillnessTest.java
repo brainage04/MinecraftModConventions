@@ -129,6 +129,8 @@ final class OverlayStillnessTest {
         twoRows.line(FixedNumbers.parts("Stone", WIDTH), 4, 4);
         twoRows.line(FixedNumbers.parts("Bricks", WIDTH), 4, 15);
         OverlayStillness.drawn(twoRows);
+        show(FixedNumbers.parts("1", WIDTH), 100);
+        show(FixedNumbers.parts("#", WIDTH), 100);
         assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
     }
 
