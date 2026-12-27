@@ -368,7 +368,8 @@ public final class ClientGameTestRecordingHud {
 
         int textY = panelY + PANEL_PADDING;
         OverlayStillness.Frame shown =
-                new OverlayStillness.Frame("caption panel", List.of(inEditor, panelY, mayGrow(wrapped, widestCaption)),
+                new OverlayStillness.Frame("caption panel",
+                        List.of(inEditor, inEditor ? keys[1][1] : captionTop, mayGrow(wrapped, widestCaption)),
                         panelX, panelY, panelWidth, panelHeight);
         for (int index = 0; index < wrapped.size(); index++) {
             HudLine line = wrapped.get(index);

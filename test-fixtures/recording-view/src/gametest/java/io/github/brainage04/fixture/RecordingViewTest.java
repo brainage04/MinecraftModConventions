@@ -713,8 +713,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
     }
 
     private static void checkCounter(final ClientGameTestContext context) {
-        final StageOptions live = StageOptions.DEFAULT.withLiveCaption();
-        ClientGameTestStages.markStage("counter", live);
+        ClientGameTestStages.markStage("counter", StageOptions.DEFAULT.withLiveCaption());
         final int[] counts = {9, 10, 1000};
         final int[] left = new int[counts.length];
         for (int index = 0; index < counts.length; index++) {
@@ -727,18 +726,28 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(left[0] > 0 && left[0] == left[1] && left[1] == left[2], "a counter's label stays in its place from the first count on");
         ClientGameTestStages.endStage(context, "counter");
 
-        ClientGameTestStages.markStage("growing-counter", live);
-        for (final int count : new int[] {9, 10}) {
-            FilmMeasurements.showCounter(context, "growing-counter", "A counter", "Blocks placed by the player", count, count, () -> count);
+        checkGrowingCounter(context, "growing-counter", "Blocks placed by the player", 10);
+        context.runOnClient(client -> client.gui.setScreen(new EditorScreen()));
+        context.waitTicks(1);
+        // Only the longer number wraps, and the caption stands on the keyboard here.
+        checkGrowingCounter(context, "wrapping-counter", "Blocks placed by the player today", Integer.MAX_VALUE);
+        context.runOnClient(client -> client.gui.setScreen(null));
+    }
+
+    private static void checkGrowingCounter(final ClientGameTestContext context, final String id, final String label,
+                                            final int last) {
+        ClientGameTestStages.markStage(id, StageOptions.DEFAULT.withLiveCaption());
+        for (final int count : new int[] {9, last}) {
+            FilmMeasurements.showCounter(context, id, "A counter", label, count, count, () -> count);
             context.waitTicks(CURSOR_TICKS);
         }
         String failure = "";
         try {
-            ClientGameTestStages.endStage(context, "growing-counter");
+            ClientGameTestStages.endStage(context, id);
         } catch (AssertionError expected) {
             failure = expected.getMessage();
         }
-        System.out.println("VIEW growing counter: " + failure);
+        System.out.println("VIEW " + id + ": " + failure);
         check(failure.contains("R15 FAIL the box of the caption panel"), "R15 names a counter whose largest value grows");
     }
 

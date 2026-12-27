@@ -124,6 +124,12 @@ final class OverlayStillnessTest {
         show(FixedNumbers.parts("TPS - (paused)", WIDTH), 84);
         show(FixedNumbers.parts("TPS 20.0", WIDTH), 48);
         assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
+        final OverlayStillness.Frame twoLabels = new OverlayStillness.Frame("panel", "", 0, 0, 100, 20);
+        twoLabels.line(FixedNumbers.parts("Blocks", WIDTH), 4, 4);
+        twoLabels.line(FixedNumbers.parts("mined", WIDTH), 50, 4);
+        OverlayStillness.drawn(twoLabels);
+        show(FixedNumbers.parts("Blocks mined", WIDTH), 100);
+        assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
     }
 
     @Test
