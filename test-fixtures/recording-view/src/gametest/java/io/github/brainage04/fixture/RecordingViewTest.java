@@ -8,6 +8,7 @@ import io.github.brainage04.minecraftmodconventions.ClientGameTestMouse;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestStages;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestWaits;
 import io.github.brainage04.minecraftmodconventions.FilmMeasurements;
 import io.github.brainage04.minecraftmodconventions.FilmSubtitles;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
@@ -39,6 +40,7 @@ import net.minecraft.client.renderer.fog.FogData;
 import net.minecraft.client.renderer.fog.FogRenderer;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec2;
@@ -52,6 +54,10 @@ import org.jspecify.annotations.Nullable;
 public final class RecordingViewTest implements FabricClientGameTest {
     private static final int CLIP_Y = 64;
     private static final int SETTLE_TICKS = 200;
+    private static final int IDLE_TICKS = 5;
+    private static final int LOAD_TICKS = 600;
+    private static final int PROBE_DISTANCE = 3 * SectionPos.SECTION_SIZE;
+    private static final Vec2 START_VIEW = new Vec2(12, 17);
     private static final int VIEW_DISTANCE = 10;
     private static final int RENDER_DISTANCE = 12;
     private static final int SPAWN_Y = 75;
@@ -189,11 +195,37 @@ public final class RecordingViewTest implements FabricClientGameTest {
         ClientGameTestRecorder.startRecording(context);
         try (TestDedicatedServerContext server = context.worldBuilder().createServer(properties)) {
             ClientGameTestServers.connectToDedicatedServer(context, server, "View");
+            if (!recording) {
+                checkWholeView(context);
+            }
             checkView(context, server, recording);
             ClientGameTestServers.disconnectFromDedicatedServer(context);
             ClientGameTestRecorder.stopRecording(context);
             check(autosaves(context, server), "the server autosaves again after the recording");
         }
+    }
+
+    private static void checkWholeView(final ClientGameTestContext context) {
+        context.runOnClient(client -> {
+            client.player.setXRot(START_VIEW.x);
+            client.player.setYRot(START_VIEW.y);
+            client.levelExtractor.allChanged();
+        });
+        context.waitFor(client -> client.player.onGround(), LOAD_TICKS);
+        final BlockPos ground = context.computeOnClient(client -> client.player.getOnPos());
+        ClientGameTestWaits.waitForRenderSettled(context, IDLE_TICKS, LOAD_TICKS);
+        check(!context.computeOnClient(client -> client.levelRenderer.isSectionCompiledAndVisible(
+                ground.north(PROBE_DISTANCE), 0)), "the rear section was already drawn before the wait");
+
+        ClientGameTestWaits.waitForWholeView(context, IDLE_TICKS, LOAD_TICKS);
+        context.runOnClient(client -> {
+            check(START_VIEW.equals(client.player.getRotationVector()), "the wait changed the starting view");
+            for (final Direction direction : Direction.Plane.HORIZONTAL) {
+                check(client.levelRenderer.isSectionCompiledAndVisible(ground.relative(direction, PROBE_DISTANCE), 0),
+                        "the first scene would have to build the section to the " + direction);
+            }
+        });
+        context.takeScreenshot("whole-view");
     }
 
     /** Whether the server saves the world when its autosave is due. */
