@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.ToIntFunction;
+import java.util.stream.IntStream;
 
 public final class ClientGameTestRecordingHud {
     static final Identifier HUD_ID = Identifier.fromNamespaceAndPath(MinecraftModConventions.MOD_ID, "gametest_recording_feedback");
@@ -828,15 +829,10 @@ public final class ClientGameTestRecordingHud {
         return out;
     }
 
-    /** R15's anchor, in which a change of number excuses a movement only on a line without a largest value. */
+    /** The lines that R15 lets grow with their numbers, because no caption says how far they count. */
     static List<String> mayGrow(final List<HudLine> lines, final List<String> widest) {
-        final List<String> anchor = new ArrayList<>(widest);
-        for (int index = 0; index < lines.size(); index++) {
-            if (lines.get(index).largest() != null) {
-                anchor.set(index, FixedNumbers.labels(lines.get(index).largest()));
-            }
-        }
-        return anchor;
+        return IntStream.range(0, lines.size()).filter(index -> lines.get(index).largest() == null)
+                .mapToObj(widest::get).toList();
     }
 
     static List<String> wrap(String text, int maxWidth, int maxLines, ToIntFunction<String> textWidth) {

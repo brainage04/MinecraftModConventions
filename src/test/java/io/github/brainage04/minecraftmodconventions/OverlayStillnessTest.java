@@ -84,20 +84,26 @@ final class OverlayStillnessTest {
 
     @Test
     void onlyACounterWithoutALargestValueMayGrow() {
-        showGrowth(false);
-        assertNull(RecordingFaults.take(RecordingFaults.Rule.R15));
-        showGrowth(true);
-        assertEquals("R15 FAIL the box of the panel went from [0, 0, 84, 20] to [0, 0, 90, 20] (x, y, width, height)"
-                + " while only its numbers changed", RecordingFaults.take(RecordingFaults.Rule.R15));
+        for (final String lineAtMost : List.of("Blocks mined: 10", "Blocks mined: 9")) {
+            final int lineWidth = WIDTH.applyAsInt(lineAtMost);
+            showGrowth(false, lineWidth);
+            assertNull(RecordingFaults.take(RecordingFaults.Rule.R15), lineAtMost);
+            showGrowth(true, lineWidth);
+            final String fault = RecordingFaults.take(RecordingFaults.Rule.R15);
+            assertNotNull(fault, lineAtMost);
+            assertTrue(fault.contains("the box of the panel"), fault);
+        }
     }
 
-    private static void showGrowth(final boolean hasLargest) {
-        for (final String count : List.of("Mined 9 blocks", "Mined 10 blocks")) {
-            final Object anchor = ClientGameTestRecordingHud.mayGrow(
-                    List.of(new HudLine(count, 0, hasLargest ? count : null)), List.of(count));
-            final OverlayStillness.Frame frame =
-                    new OverlayStillness.Frame("panel", anchor, 0, 0, WIDTH.applyAsInt(count), 20);
-            frame.line(FixedNumbers.parts(count, WIDTH), 4, 4);
+    private static void showGrowth(final boolean hasLargest, final int lineWidth) {
+        for (final String count : List.of("Blocks mined: 9", "Blocks mined: 10")) {
+            final List<HudLine> lines = ClientGameTestRecordingHud.wrapped(
+                    List.of(new HudLine(count, 0, hasLargest ? count : null)), lineWidth, WIDTH);
+            final List<String> widest = lines.stream().map(HudLine::widest).toList();
+            final OverlayStillness.Frame frame = new OverlayStillness.Frame("panel",
+                    ClientGameTestRecordingHud.mayGrow(lines, widest), 0, 0,
+                    widest.stream().mapToInt(WIDTH).max().orElseThrow(), ClientGameTestRecordingHud.panelHeight(lines.size()));
+            lines.forEach(line -> frame.line(FixedNumbers.parts(line.text(), WIDTH), 4, 4));
             OverlayStillness.drawn(frame);
         }
     }

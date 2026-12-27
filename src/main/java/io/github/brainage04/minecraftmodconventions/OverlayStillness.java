@@ -36,8 +36,9 @@ final class OverlayStillness {
             places.add(y);
         }
 
+        /** A space joins the lines as it joined them before they were wrapped, so a number that wraps is a movement. */
         void line(List<FixedNumbers.Part> parts, int x, int y) {
-            shown.append('\n');
+            shown.append(' ');
             for (FixedNumbers.Part part : parts) {
                 shown.append(part.number() ? "#" : part.text());
                 if (!part.number()) {
@@ -64,6 +65,9 @@ final class OverlayStillness {
         if (!Arrays.equals(before.box, after.box)) {
             return String.format(Locale.ROOT, "the box of the %s went from %s to %s (x, y, width, height) while only its"
                     + " numbers changed", after.overlay, Arrays.toString(before.box), Arrays.toString(after.box));
+        }
+        if (!before.labels.equals(after.labels)) {
+            return null;
         }
         for (int label = 0; label < after.labels.size(); label++) {
             int by = after.places.get(2 * label) - before.places.get(2 * label);

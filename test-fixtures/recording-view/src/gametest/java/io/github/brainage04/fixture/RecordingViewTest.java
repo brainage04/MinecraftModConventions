@@ -336,7 +336,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
         check(autosaves(context, server) == !recording, "the server autosaves exactly outside a recording");
         checkClickCounter(context);
         if (recording) {
-            // An explicit stage ends the stages that captions open, so this comes last.
+            // An explicit stage drops the checks of a stage that a caption opened, so another caption ends the clicks first.
+            ClientGameTestRecorder.showStep(context, "after-clicks", "The next scene", "");
             ClientGameTestStages.hold(() -> checkCounter(context));
         }
     }
