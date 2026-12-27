@@ -5,6 +5,11 @@
   "environment": "client",
   "mixins": ["ui-checks.mixins.json"],
   "entrypoints": {
-    "fabric-client-gametest": ["io.github.brainage04.fixture.UiChecksTest", "io.github.brainage04.fixture.FastTest", "io.github.brainage04.fixture.PacketsTest"]
+    "fabric-client-gametest": [
+      "io.github.brainage04.fixture.UiChecksTest",
+      "io.github.brainage04.fixture.FastTest",
+      "io.github.brainage04.fixture.PacketsTest",
+      "io.github.brainage04.fixture.StructuresTest"
+    ]
   }
 }
