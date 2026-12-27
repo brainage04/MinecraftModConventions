@@ -2,6 +2,7 @@ package io.github.brainage04.minecraftmodconventions;
 
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
+import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldBuilder;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
@@ -26,6 +27,7 @@ public final class ClientGameTestServers {
     private ClientGameTestServers() {
     }
 
+    /** Set {@code generate-structures} to {@code true} before calling {@code withDedicatedServer} to keep structures. */
     public static Properties flatServerProperties() {
         Properties serverProperties = new Properties();
         serverProperties.setProperty("server-port", Integer.toString(findAvailablePort()));
@@ -87,7 +89,12 @@ public final class ClientGameTestServers {
 
         ClientGameTestRecorder.startRecording(context);
         runThenStop(() -> {
-            try (TestDedicatedServerContext server = context.worldBuilder().createServer(serverProperties)) {
+            final TestWorldBuilder world = context.worldBuilder();
+            // Fabric saves the world before applying server.properties (TestWorldBuilderImpl.java:102-108).
+            if (Boolean.parseBoolean(serverProperties.getProperty("generate-structures"))) {
+                world.adjustSettings(settings -> settings.setGenerateStructures(true));
+            }
+            try (TestDedicatedServerContext server = world.createServer(serverProperties)) {
                 server.runOnServer(RecordingPerformance::trackServer);
                 beforeJoin.accept(server);
                 try {
