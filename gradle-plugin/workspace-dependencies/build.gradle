@@ -12,3 +12,7 @@ ext {
 }
 
 apply from: rootProject.file("gradle/plugin-component.gradle")
+
+tasks.named("test") {
+	inputs.file(rootProject.file("gradle/central-without-loaders.gradle"))
+}
