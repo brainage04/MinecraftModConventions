@@ -23,6 +23,9 @@ import java.util.stream.Collectors;
 /** The keys of a mod's config file, read from its config classes, and the player text that names one of them. */
 public final class ConfigKeys {
     private static final Pattern CONFIG_TYPE = Pattern.compile(".*(?:Config|Settings)");
+    private static final Pattern CONFIG_COMMAND = Pattern.compile(
+            "(?m)(?:^|(?<=\\\\[rn]))\\h*/[\\w:-]+\\h+config"
+                    + "(?:\\h+(?!-\\h|(?:is|to|for|when|while|if|and|or)\\b)[\\w<>|\\[\\]*-]+(?:\\.\\w+)*)++");
     private static final Pattern RAW_KEY = Pattern.compile(".*(?:[_.]|[a-z0-9][A-Z]).*");
     private static final Pattern LOGGER = Pattern.compile("(?i)(?:.*_)?log(?:ger)?|getLogger");
     private static final Pattern LANG_ENTRY =
@@ -344,7 +347,7 @@ public final class ConfigKeys {
     private record Block(Method method, Set<String> owners, int callDepth) {
     }
 
-    private record Visit(int index, Method method, Names names, boolean shown) {
+    private record Visit(int index, Method method, Names names, boolean shown, boolean helpLine) {
     }
 
     private record Names(String scope, Map<String, String> staticImports) {
@@ -403,7 +406,8 @@ public final class ConfigKeys {
                         && !block.method().name.isEmpty()) {
                     block.method().locals.put(token.text(), index);
                 }
-                visitor.accept(new Visit(index, block.method(), names, isShown(calls, block.callDepth(), owners)));
+                visitor.accept(new Visit(index, block.method(), names, isShown(calls, block.callDepth(), owners),
+                        !calls.isEmpty() && calls.peek().method.equals(HELP_LINE)));
             }
         }
     }
@@ -499,7 +503,8 @@ public final class ConfigKeys {
                 return;
             }
             if (token.kind() == Kind.STRING) {
-                mentionIn(token.text()).ifPresent(key -> mentions.add(new Mention(token.line(), key)));
+                String text = visit.helpLine() ? CONFIG_COMMAND.matcher(token.text()).replaceAll("") : token.text();
+                mentionIn(text).ifPresent(key -> mentions.add(new Mention(token.line(), key)));
             } else if (visit.index() >= 2 && !isLocal(tokens, visit.index(), visit.method())) {
                 String type = tokens.get(visit.index() - 1).is(".") ? tokens.get(visit.index() - 2).text()
                         : visit.names().staticImports().get(token.text());
