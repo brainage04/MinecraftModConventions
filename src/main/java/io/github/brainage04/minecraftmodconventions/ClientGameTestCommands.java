@@ -172,7 +172,7 @@ public final class ClientGameTestCommands {
         });
         if (wrongScreen != null) {
             throw new AssertionError("clickChatCommand clicks a chat link, which needs the chat screen open: "
-                    + wrongScreen + ". Open it first with context.setScreen(() -> new ChatScreen(\"\", false)).");
+                    + wrongScreen + ". Open it first with context.getInput().pressKey(options -> options.keyChat).");
         }
         double[] point = chatCommandScreenPoint(context, command);
         ClientGameTestMouse.glideTo(context, context.computeOnClient(client -> new Vec2(

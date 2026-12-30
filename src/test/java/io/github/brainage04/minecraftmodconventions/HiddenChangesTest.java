@@ -2,6 +2,15 @@ package io.github.brainage04.minecraftmodconventions;
 
 import net.fabricmc.fabric.impl.client.gametest.threading.ThreadingImpl;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.protocol.game.ServerboundChatCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundPickItemFromBlockPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.function.FailableRunnable;
 import org.apache.commons.lang3.mutable.MutableObject;
 import org.junit.jupiter.api.AfterEach;
@@ -129,7 +138,7 @@ class HiddenChangesTest {
     @Test
     void aCommandThatTheScriptSendsForThePlayerIsHiddenAndATypedOneIsNot() throws ReflectiveOperationException {
         HiddenChanges.visibleInput();
-        HiddenChanges.commandSent("time set noon");
+        RuntimeChecks.typedCommand("time set noon");
         HiddenChanges.commandStarted(PLAYER, "time set noon");
         HiddenChanges.commandReplied(PLAYER, "Set the time to 6000");
         HiddenChanges.commandEnded();
@@ -137,20 +146,85 @@ class HiddenChangesTest {
 
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
         HiddenChanges.visibleInput();
+        RuntimeChecks.allowHiddenChange("command reply", "the command has no reply", false);
         asScriptTask(() -> HiddenChanges.commandSent("time set noon"));
-        HiddenChanges.commandStarted(PLAYER, "time set noon");
-        HiddenChanges.commandReplied(PLAYER, "Set the time to 6000");
-        HiddenChanges.commandEnded();
-        failsNaming("Set the time to 6000");
+        failsNaming("/time set noon without visible input");
 
         RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
         HiddenChanges.visibleInput();
         asScriptTask(() -> {
             HiddenChanges.commandStarted(PLAYER, "time set noon");
-            HiddenChanges.commandReplied(PLAYER, "Set the time to 6000");
             HiddenChanges.commandEnded();
         });
-        failsNaming("Set the time to 6000");
+        failsNaming("/time set noon without visible input");
+    }
+
+    @Test
+    void aConsoleExceptionIsNotPermissionForAnInvisiblePlayerCommand() throws ReflectiveOperationException {
+        RuntimeChecks.allowHiddenChange("console /time set noon", "lighting probe", false);
+        asScriptTask(() -> {
+            HiddenChanges.commandStarted((UUID) null, "time set noon");
+            HiddenChanges.commandEnded();
+            HiddenChanges.commandStarted((UUID) null, "time set midnight");
+            HiddenChanges.commandEnded();
+        });
+        failsNaming("console ran /time set midnight");
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        RuntimeChecks.allowHiddenChange("console /time set noon", "lighting probe", false);
+        asScriptTask(() -> HiddenChanges.commandSent("time set noon"));
+        failsNaming("/time set noon without visible input");
+    }
+
+    @Test
+    void outsideAStageDirectCommandsAreSetup() throws ReflectiveOperationException {
+        RuntimeChecks.close(STAGE);
+        asScriptTask(() -> HiddenChanges.commandSent("time set noon"));
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        asScriptTask(() -> HiddenChanges.commandSent("time set midnight"));
+        failsNaming("/time set midnight");
+    }
+
+    @Test
+    void directCommandPacketsFailEvenRightAfterAKey() {
+        HiddenChanges.visibleInput();
+        HiddenChanges.sending(new ServerboundChatCommandPacket("help"));
+        failsNaming("/help without visible input");
+    }
+
+    @Test
+    void aUseNeedsTheLiveCrosshairOnTheSameBlockAndFace() {
+        BlockPos chest = new BlockPos(1, 65, 3);
+        BlockHitResult target = new BlockHitResult(Vec3.atCenterOf(chest), Direction.NORTH, chest, false);
+        var use = new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, target, 1);
+        HiddenChanges.checkBlock(use, target.withPosition(chest));
+        HiddenChanges.checkBlock(new ServerboundPlayerActionPacket(
+                ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK, chest.above(), Direction.UP), target);
+        RuntimeChecks.close(STAGE);
+
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        HiddenChanges.checkBlock(use, target.withPosition(chest.east()));
+        failsNaming("not on the test's target " + chest);
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        HiddenChanges.checkBlock(use, BlockHitResult.miss(target.getLocation(), Direction.NORTH, chest));
+        failsNaming("MISS");
+        RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+        HiddenChanges.checkBlock(use, target.withDirection(Direction.UP));
+        failsNaming("not the requested north face");
+    }
+
+    @Test
+    void miningAndPickingAlsoRequireABlockHit() {
+        BlockPos pos = new BlockPos(1, 65, 3);
+        HiddenChanges.checkBlock(new ServerboundPickItemFromBlockPacket(pos, false), null);
+        failsNaming("no hit result");
+        for (var action : List.of(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+                ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK,
+                ServerboundPlayerActionPacket.Action.CHANGE_DESTROY_DIRECTION)) {
+            RuntimeChecks.open(STAGE, StageOptions.DEFAULT);
+            HiddenChanges.checkBlock(new ServerboundPlayerActionPacket(action, pos, Direction.NORTH),
+                    new BlockHitResult(Vec3.atCenterOf(pos.east()), Direction.NORTH, pos.east(), false));
+            failsNaming("not on the test's target " + pos);
+        }
     }
 
     private static void show(UUID recipient, String line) {

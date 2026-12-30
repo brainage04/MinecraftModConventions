@@ -175,9 +175,10 @@ final class StageChecks {
         return failure;
     }
 
-    synchronized void pairTick(int clientTick, int serverTick) {
+    synchronized void pairTick(int clientTick, int serverTick, boolean paused) {
         if (open && serverTick != NO_SERVER_TICK && pairedServerTick != NO_SERVER_TICK
-                && pairedClientTick == clientTick - 1 && serverTick - pairedServerTick != 1) {
+                && pairedClientTick == clientTick - 1 && serverTick - pairedServerTick != 1
+                && !(paused && serverTick == pairedServerTick)) {
             totalSlips++;
             if (slips < MAX_SLIPS) {
                 slipClientTicks[slips] = clientTick;

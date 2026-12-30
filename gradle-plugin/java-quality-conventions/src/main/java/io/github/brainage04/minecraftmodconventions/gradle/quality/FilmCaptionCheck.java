@@ -54,7 +54,9 @@ final class FilmCaptionCheck extends TreeScanner<Void, Void> {
                     files.getJavaFileObjectsFromFiles(films));
             final SourcePositions positions = Trees.instance(parser).getSourcePositions();
             for (final CompilationUnitTree unit : parser.parse()) {
-                new FilmCaptionCheck(unit, positions, root, hits).scan(unit, null);
+                FilmCaptionCheck captions = new FilmCaptionCheck(unit, positions, root, hits);
+                captions.scan(unit, null);
+                new FilmActionCheck(unit, positions, captions.path, hits).scan(unit, false);
             }
         }
         return hits;

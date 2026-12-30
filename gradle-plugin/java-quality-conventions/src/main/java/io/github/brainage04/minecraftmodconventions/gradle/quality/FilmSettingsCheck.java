@@ -26,7 +26,7 @@ public final class FilmSettingsCheck {
                     CheckFilmSettingsTask.class,
                     task -> {
                         task.setGroup("verification");
-                        task.setDescription("Checks locked film settings, typed text and numbers in film captions.");
+                        task.setDescription("Checks locked film settings, visible actions, typed text and numbers in film captions.");
                         task.getRootDirectory().set(project.getRootDir().getAbsolutePath());
                         task.onlyIf(_ -> strictQuality.get());
                     }

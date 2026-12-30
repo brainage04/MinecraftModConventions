@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions.mixin;
 
+import io.github.brainage04.minecraftmodconventions.HiddenChanges;
 import io.github.brainage04.minecraftmodconventions.TextEntry;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -22,6 +23,7 @@ abstract class TextEntryEditBoxMixin {
     @Inject(method = "extractWidgetRenderState", at = @At("HEAD"))
     private void extractWidgetRenderState$noteFirstText(
             GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo callback) {
+        HiddenChanges.fieldDrawn((EditBox) (Object) this, value);
         if (minecraftmodconventions$shown == null) {
             minecraftmodconventions$shown = value;
             TextEntry.firstDrawn(value);

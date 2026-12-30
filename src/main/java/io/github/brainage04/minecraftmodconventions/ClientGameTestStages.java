@@ -66,7 +66,8 @@ public final class ClientGameTestStages {
 
     /**
      * Lets one change happen in the open stage without a visible input. R20 names it: {@code "gamerule <id>"},
-     * {@code "config <file>"}, {@code "option <caption>"} or {@code "command reply"}.
+     * {@code "config <file>"}, {@code "option <caption>"}, {@code "command reply"}, {@code "screen <class name>"}
+     * or {@code "console /<exact command>"}. Not a waiver for a hidden player command, Key Binds or a wrong target.
      */
     public static void allowHiddenChange(
             final ClientGameTestContext context, final String name, final String reason) {

@@ -179,7 +179,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
-        if (System.getenv("CLIP_MEASURE") != null || System.getenv(RecordedServerStopTest.ENVIRONMENT) != null) {
+        if (System.getenv("CLIP_MEASURE") != null || System.getenv(RecordedServerStopTest.ENVIRONMENT) != null
+                || System.getenv(VisibleActionsTest.ENVIRONMENT) != null) {
             return;
         }
         String expected = System.getenv("EXPECTED_RECORDING_VIEW");
@@ -350,6 +351,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
     /** A menu darkens the world and the HUD behind it, and the caption explains that menu. */
     private static void checkCaptionInAMenu(ClientGameTestContext context) {
         int open = headerRows(context, "caption-in-the-world")[1];
+        ClientGameTestStages.allowHiddenChange(context, "screen " + InventoryScreen.class.getName(),
+                "The spectator has no inventory key; this probe compares the same caption with and without a dim background");
         context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
         context.waitTicks(CURSOR_TICKS);
         int inMenu = headerRows(context, "caption-in-a-menu")[1];
@@ -359,13 +362,13 @@ public final class RecordingViewTest implements FabricClientGameTest {
     }
 
     private static void checkCaptionBelowEffectIcons(ClientGameTestContext context, TestDedicatedServerContext server) {
-        server.runCommand("effect clear @a");
+        probeCommand(context, server, "effect clear @a");
         context.waitTicks(CURSOR_TICKS);
         int without = headerRows(context, "caption-without-effects")[0];
-        server.runCommand("effect give @a minecraft:speed 60");
+        probeCommand(context, server, "effect give @a minecraft:speed 60");
         context.waitTicks(CURSOR_TICKS);
         int with = headerRows(context, "caption-with-effects")[0];
-        server.runCommand("effect clear @a");
+        probeCommand(context, server, "effect clear @a");
         context.waitTicks(CURSOR_TICKS);
         int after = headerRows(context, "caption-after-effects")[0];
         int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
@@ -377,7 +380,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
     /** The white background tells the keyboard's two greys from the world. The same pixels must keep them on the others. */
     private static void checkKeyboardOnAnyBackground(ClientGameTestContext context, TestDedicatedServerContext server) {
         context.waitTicks(SUBTITLE_TICKS);
-        server.runCommand("effect give @a minecraft:night_vision 60 0 true");
+        probeCommand(context, server, "effect give @a minecraft:night_vision 60 0 true");
         BufferedImage white = keyboardOn(context, server, "white_concrete");
         BufferedImage black = keyboardOn(context, server, "black_concrete");
         BufferedImage grass = keyboardOn(context, server, "grass_block");
@@ -397,16 +400,16 @@ public final class RecordingViewTest implements FabricClientGameTest {
         }
         System.out.println("VIEW keyboard pixels body=" + body + " keys=" + keys);
         check(body > 0 && keys > KEYBOARD_PIXELS / 2, "the keyboard shows its body and its keys");
-        server.runCommand("effect clear @a");
-        buildRoom(server, "air");
+        probeCommand(context, server, "effect clear @a");
+        buildRoom(context, server, "air");
         context.waitTicks(SETTLE_TICKS);
     }
 
     private static void checkSubtitlesAboveTheKeys(ClientGameTestContext context, TestDedicatedServerContext server) {
-        server.runCommand("effect give @a minecraft:night_vision 60 0 true");
+        probeCommand(context, server, "effect give @a minecraft:night_vision 60 0 true");
         BufferedImage silent = keyboardOn(context, server, "white_concrete");
         for (String sound : new String[] {"block.anvil.land", "block.bell.use", "entity.experience_orb.pickup"}) {
-            server.runCommand("execute as @a at @s run playsound minecraft:" + sound + " master @s");
+            probeCommand(context, server, "execute as @a at @s run playsound minecraft:" + sound + " master @s");
         }
         context.waitTicks(CURSOR_TICKS);
         BufferedImage named = picture(context, "subtitles");
@@ -428,14 +431,14 @@ public final class RecordingViewTest implements FabricClientGameTest {
         System.out.println("VIEW subtitles darkened=" + darkened + " lowest=" + lowest + " keys from=" + keysTop);
         check(darkened > SUBTITLE_PIXELS, "a film shows the names of its sounds");
         check(lowest < keysTop, "the subtitles end above the mouse and the keyboard");
-        server.runCommand("effect clear @a");
-        buildRoom(server, "air");
+        probeCommand(context, server, "effect clear @a");
+        buildRoom(context, server, "air");
         context.waitTicks(SETTLE_TICKS);
     }
 
     /** Measures the space between the letters and the edges of the panels in the pixels of two pictures. */
     private static void checkSpaceInPanels(ClientGameTestContext context, TestDedicatedServerContext server) {
-        server.runCommand("effect give @a minecraft:night_vision 60 0 true");
+        probeCommand(context, server, "effect give @a minecraft:night_vision 60 0 true");
         BufferedImage white = keyboardOn(context, server, "white_concrete");
         BufferedImage black = keyboardOn(context, server, "black_concrete");
         int third = white.getWidth() / 3;
@@ -449,8 +452,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
                 check(space == PANEL_SPACE, "a panel has the same space on every side of its letters");
             }
         }
-        server.runCommand("effect clear @a");
-        buildRoom(server, "air");
+        probeCommand(context, server, "effect clear @a");
+        buildRoom(context, server, "air");
         context.waitTicks(SETTLE_TICKS);
     }
 
@@ -492,12 +495,18 @@ public final class RecordingViewTest implements FabricClientGameTest {
         return picture.getRGB(x, y) >> 8 & 0xFF;
     }
 
-    private static void buildRoom(TestDedicatedServerContext server, String block) {
-        server.runCommand("execute in minecraft:the_nether run fill -8 71 -8 8 81 8 minecraft:" + block + " hollow");
+    private static void probeCommand(ClientGameTestContext context, TestDedicatedServerContext server, String command) {
+        ClientGameTestStages.allowHiddenChange(context, "console /" + command,
+                "This pixel probe must change the background, effect icons or subtitles under the same overlay");
+        server.runCommand(command);
+    }
+
+    private static void buildRoom(ClientGameTestContext context, TestDedicatedServerContext server, String block) {
+        probeCommand(context, server, "execute in minecraft:the_nether run fill -8 71 -8 8 81 8 minecraft:" + block + " hollow");
     }
 
     private static BufferedImage keyboardOn(ClientGameTestContext context, TestDedicatedServerContext server, String block) {
-        buildRoom(server, block);
+        buildRoom(context, server, block);
         context.waitTicks(SETTLE_TICKS);
         return picture(context, "keyboard-on-" + block);
     }
@@ -684,6 +693,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
     private static void checkKeyboardMakesRoom(ClientGameTestContext context) {
         AtomicInteger clicks = new AtomicInteger();
         ClientGameTestRecorder.showStep(context, "keyboard-aside", "A button in the corner", "The keyboard makes room for it");
+        ClientGameTestStages.allowHiddenChange(context, "screen " + CornerButtonScreen.class.getName(),
+                "Only the fixture has this corner button");
         context.runOnClient(client -> client.gui.setScreen(new CornerButtonScreen(clicks)));
         Vec2 button = context.computeOnClient(client -> new Vec2(client.getWindow().getGuiScaledWidth() - CORNER_BUTTON_SIZE,
                 client.getWindow().getGuiScaledHeight() - CORNER_BUTTON_SIZE));
@@ -695,6 +706,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
         context.waitTicks(CURSOR_TICKS);
         check(hasKeyboardInCorner(context), "the keyboard is back in its corner when the menu closes");
         ClientGameTestRecorder.showStep(context, "click-under-the-keyboard", "The same button", "The keyboard hides it");
+        ClientGameTestStages.allowHiddenChange(context, "screen " + CornerButtonScreen.class.getName(),
+                "Only the fixture has this corner button");
         context.runOnClient(client -> client.gui.setScreen(new CornerButtonScreen(clicks)));
         int scale = context.computeOnClient(client -> client.getWindow().getGuiScale());
         context.getInput().setCursorPos(button.x * scale, button.y * scale);
@@ -773,6 +786,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
         ClientGameTestCommands.clearChat(context);
         ClientGameTestRecorder.showStep(context, "editor", "An editor", "The panels stand between its names and its buttons");
         int[] corner = headerRows(context, "editor-closed");
+        ClientGameTestStages.allowHiddenChange(context, "screen " + EditorScreen.class.getName(),
+                "The fixture editor is not in the game menus");
         context.runOnClient(client -> client.gui.setScreen(new EditorScreen()));
         context.waitTicks(1);
         check(!hasKeyboardInCorner(context), "the keyboard is in the middle when an editor opens");

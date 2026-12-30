@@ -10,11 +10,66 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FilmCaptionCheckTest {
+    @Test
+    void onlyShortcutsInsideTheSceneFail(@TempDir final Path root) throws IOException {
+        final Project project = ProjectBuilder.builder().withProjectDir(root.toFile()).build();
+        project.getPluginManager().apply("java");
+        FilmSettingsCheck.register(project);
+        project.getExtensions().getByType(org.gradle.api.tasks.SourceSetContainer.class).create("gametest");
+        final Path source = Files.createDirectories(root.resolve("src/gametest/java")).resolve("Actions.java");
+        Files.writeString(source, """
+                import static io.github.brainage04.minecraftmodconventions.ClientGameTestStages.*;
+                import static io.github.brainage04.minecraftmodconventions.ClientGameTestCommands.runCommand;
+                class Actions {
+                    void ordinaryTest(ClientGameTestContext context) {
+                        context.setScreen(() -> new KeyBindsScreen(parent, options));
+                        runCommand(context, "help");
+                    }
+                    void film(ClientGameTestContext context) {
+                        runCommand(context, "help");
+                        markStage("settings");
+                        context.runOnClient(client -> {
+                            client.gui.setScreen(
+                                new KeyBindsScreen(null, client.options));
+                            client.getConnection().sendCommand("help");
+                            client.gameMode.useItemOn(player, hand, hit);
+                            client.hitResult = hit;
+                        });
+                        runCommand(context, "help");
+                        endScenario(context, "settings");
+                        client.gameMode.useItemOn(player, hand, hit);
+                    }
+                    void captionOnly(ClientGameTestContext context) {
+                        ClientGameTestRecorder.showStep(context, "chat", "Help", "");
+                        context.setScreen(() -> new ChatScreen("", false));
+                        context.clickScreenButton("menu.options");
+                        ClientGameTestCommands.typeCommand(context, "help");
+                        ClientGameTestPlayerActions.useOnBlock(context, pos);
+                        client.gui.setScreen(null);
+                        // client.getConnection().sendCommand("help");
+                        String example = "gameMode.useItemOn(player, hand, hit)";
+                        mc.displayGuiScreen(new GuiControls(parent, settings));
+                        mc.thePlayer.sendChatMessage("/help");
+                        mc.thePlayer.sendChatMessage("hello");
+                        mc.playerController.onPlayerRightClick(player, world, held, pos, side, hit);
+                    }
+                }
+                """);
+        final CheckFilmSettingsTask check = (CheckFilmSettingsTask) project.getTasks().getByName("checkFilmSettings");
+        final String report = assertThrows(GradleException.class, check::check).getMessage();
+        for (int line : new int[] {12, 14, 15, 16, 18, 24, 25, 31, 32, 34}) {
+            assertTrue(report.contains("Actions.java:" + line + ": R20:"), report);
+        }
+        assertTrue(report.contains("KeyBindsScreen") && report.contains("typeCommand") && report.contains("lookAtBlock"), report);
+        assertEquals(10, report.lines().count(), report);
+    }
+
     @Test
     void reportsEveryUnmeasuredCaptionBeforeRecording(@TempDir final Path root) throws IOException {
         final Project project = ProjectBuilder.builder().withProjectDir(root.toFile()).build();

@@ -34,7 +34,7 @@ class StageChecksTest {
     private void tick() {
         client++;
         server++;
-        checks.pairTick(client, server);
+        checks.pairTick(client, server, false);
     }
 
     private void ticks(int count) {
@@ -112,7 +112,7 @@ class StageChecksTest {
         open(StageOptions.DEFAULT);
         attack(0);
         client++;
-        checks.pairTick(client, server);
+        checks.pairTick(client, server, false);
         ticks(2);
         attack(0);
 
@@ -120,6 +120,22 @@ class StageChecksTest {
 
         assertNotNull(verdict.r1());
         assertTrue(verdict.r1().contains("0 server ticks after"), verdict.r1());
+    }
+
+    @Test
+    void r1MenuTicksInPausedSingleplayerDoNotHideLateInputOnResume() {
+        open(StageOptions.DEFAULT);
+        attack(0);
+        checks.pairTick(++client, server, true);
+        checks.pairTick(++client, server, true);
+        attack(0);
+        assertTrue(checks.close(STAGE, client).ok());
+
+        open(StageOptions.DEFAULT);
+        attack(0);
+        checks.pairTick(++client, server, true);
+        attack(1);
+        assertTrue(checks.close(STAGE, client).r1().contains("planned for server tick " + server));
     }
 
     @Test
@@ -246,13 +262,13 @@ class StageChecksTest {
     @Test
     void r1AStageWithNoServerRunningIsNotJudgedOnTicks() {
         client++;
-        checks.pairTick(client, StageChecks.NO_SERVER_TICK);
+        checks.pairTick(client, StageChecks.NO_SERVER_TICK, false);
         open(StageOptions.DEFAULT);
         client++;
-        checks.pairTick(client, StageChecks.NO_SERVER_TICK);
+        checks.pairTick(client, StageChecks.NO_SERVER_TICK, false);
         checks.press(StageChecks.Kind.ATTACK, LMB, true);
         client++;
-        checks.pairTick(client, StageChecks.NO_SERVER_TICK);
+        checks.pairTick(client, StageChecks.NO_SERVER_TICK, false);
 
         assertTrue(checks.close(STAGE, client).ok());
     }
@@ -1137,7 +1153,7 @@ class StageChecksTest {
 
     private static int drive(StageChecks target, int tick, int index) {
         tick++;
-        target.pairTick(tick, tick);
+        target.pairTick(tick, tick, false);
         if (index % PRESS_EVERY == 1) {
             target.useRequests(2);
         }

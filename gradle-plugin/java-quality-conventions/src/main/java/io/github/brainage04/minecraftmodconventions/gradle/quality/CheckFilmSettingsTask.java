@@ -65,12 +65,12 @@ public abstract class CheckFilmSettingsTask extends DefaultTask {
                         + (finding.missingReason() ? "  (the film-setting declaration needs a reason)" : ""));
             }
         }
-        final List<String> captions = FilmCaptionCheck.scan(root, films);
-        if (!hits.isEmpty() || !captions.isEmpty()) {
+        final List<String> scenes = FilmCaptionCheck.scan(root, films);
+        if (!hits.isEmpty() || !scenes.isEmpty()) {
             final String settings = hits.isEmpty() ? "" :
                     "Recording or gallery code writes locked film settings or whole texts without a reason:\n"
                             + String.join("\n", hits) + "\n\n" + GUIDANCE + "\n";
-            throw new GradleException(settings + String.join("\n", captions));
+            throw new GradleException(settings + String.join("\n", scenes));
         }
     }
 }

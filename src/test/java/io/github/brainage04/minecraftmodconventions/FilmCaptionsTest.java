@@ -77,7 +77,7 @@ class FilmCaptionsTest {
             assertNull(FilmCaptions.commandFailure("other config enabled enable", "Other"));
             RuntimeChecks.beginFilm();
             RuntimeChecks.caption("ores", "Better ores");
-            HiddenChanges.commandSent("veinminer config better_ores enable");
+            RuntimeChecks.typedCommand("veinminer config better_ores enable");
             for (int tick = 0; tick < StageChecks.STAGE_TAIL_TICKS; tick++) {
                 RuntimeChecks.startClientTick();
             }

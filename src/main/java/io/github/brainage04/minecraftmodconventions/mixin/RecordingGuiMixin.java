@@ -1,5 +1,6 @@
 package io.github.brainage04.minecraftmodconventions.mixin;
 
+import io.github.brainage04.minecraftmodconventions.HiddenChanges;
 import io.github.brainage04.minecraftmodconventions.InputOverlay;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Gui;
@@ -13,7 +14,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class RecordingGuiMixin {
     @Inject(method = "setScreen", at = @At("HEAD"))
     private void recordingScreenChanging(Screen screen, CallbackInfo callback) {
-        InputOverlay.onScreenChanging(Minecraft.getInstance());
+        Minecraft client = Minecraft.getInstance();
+        HiddenChanges.openingScreen(((Gui) (Object) this).screen(), screen);
+        InputOverlay.onScreenChanging(client);
     }
 
     @Inject(method = "setScreen", at = @At("RETURN"))

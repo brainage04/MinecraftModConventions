@@ -241,17 +241,25 @@ public final class ClientGameTestPlayerActions {
         if (rangeViolation != null) {
             return rangeViolation;
         }
-        HitResult hit = client.hitResult;
-        if (!(hit instanceof BlockHitResult blockHit)) {
-            return "The crosshair is not on a block, so the test may not break or use " + pos + ": " + describe(hit);
-        }
-        if (!blockHit.getBlockPos().equals(pos)) {
-            return "The crosshair is on block " + blockHit.getBlockPos() + ", not on the test's target " + pos;
+        String targetViolation = blockTargetViolation(client.hitResult, pos);
+        if (targetViolation != null) {
+            return targetViolation;
         }
         double distance = blockDistance(player, pos);
         if (!PlayerActionGeometry.withinReach(distance, player.blockInteractionRange())) {
             return "The block " + pos + " is " + format(distance) + " blocks away, outside vanilla block reach "
                     + format(player.blockInteractionRange());
+        }
+        return null;
+    }
+
+    static String blockTargetViolation(HitResult hit, BlockPos pos) {
+        // Even a missed ray has a BlockHitResult with a position.
+        if (!(hit instanceof BlockHitResult blockHit) || hit.getType() != HitResult.Type.BLOCK) {
+            return "The crosshair is not on a block, so the test may not break or use " + pos + ": " + describe(hit);
+        }
+        if (!blockHit.getBlockPos().equals(pos)) {
+            return "The crosshair is on block " + blockHit.getBlockPos() + ", not on the test's target " + pos;
         }
         return null;
     }

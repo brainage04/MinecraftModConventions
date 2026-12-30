@@ -1,12 +1,26 @@
 package io.github.brainage04.minecraftmodconventions;
 
+import io.github.brainage04.minecraftmodconventions.mixin.ChatScreenAccessor;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.OptionInstance;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.options.controls.ControlsScreen;
+import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ServerboundChatCommandPacket;
+import net.minecraft.network.protocol.game.ServerboundChatCommandSignedPacket;
+import net.minecraft.network.protocol.game.ServerboundPickItemFromBlockPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
@@ -52,8 +66,8 @@ public final class HiddenChanges {
     private static final Set<String> ALLOWED_IN_TAKE = ConcurrentHashMap.newKeySet();
     private static volatile int lastInput = NEVER;
     private static Map<Path, SavedFile> files = Map.of();
-    /** The commands that the script sent for the player without typing them. */
-    private static final Queue<String> UNTYPED_COMMANDS = new ConcurrentLinkedQueue<>();
+    private static @Nullable ChatScreen drawnChat;
+    private static String drawnText = "";
     /** The chat lines that no command sent the filming player in this stage, until the picture shows them. */
     private static final Queue<String> SENT_LINES = new ConcurrentLinkedQueue<>();
     private static final Queue<String> SHOWN_LINES = new ConcurrentLinkedQueue<>();
@@ -81,7 +95,8 @@ public final class HiddenChanges {
 
     private static synchronized void beginStage(Map<Path, SavedFile> before) {
         FOUND.clear();
-        UNTYPED_COMMANDS.clear();
+        drawnChat = null;
+        drawnText = "";
         SENT_LINES.clear();
         SHOWN_LINES.clear();
         lastInput = NEVER;
@@ -98,11 +113,17 @@ public final class HiddenChanges {
         lastInput = RuntimeChecks.clientTicks();
     }
 
-    /** Whether a task of the script runs here, other than one that sends the game a key or a click. */
-    private static boolean isScripted() {
+    private enum Source { INPUT, SCRIPT, GAME }
+
+    /** Fabric delivers keys and mouse clicks inside script tasks. The innermost handler wins. */
+    private static Source source() {
         return STACK.walk(frames -> frames
                 .filter(frame -> isInput(frame.getDeclaringClass()) || isScriptTask(frame))
-                .findFirst().filter(HiddenChanges::isScriptTask).isPresent());
+                .findFirst().map(frame -> isScriptTask(frame) ? Source.SCRIPT : Source.INPUT).orElse(Source.GAME));
+    }
+
+    private static boolean isScripted() {
+        return source() == Source.SCRIPT;
     }
 
     private static boolean isInput(Class<?> type) {
@@ -149,15 +170,94 @@ public final class HiddenChanges {
                 isScripted());
     }
 
-    /** Client thread. */
+    /** A server opening a container, a screen closing and the chat resetting itself are not menu shortcuts. */
+    public static void openingScreen(@Nullable Screen before, @Nullable Screen next) {
+        if (!RuntimeChecks.isStageOpen() || before == next) {
+            return;
+        }
+        drawnChat = null;
+        if (next == null) {
+            return;
+        }
+        if (next instanceof KeyBindsScreen) {
+            if (!(before instanceof ControlsScreen) || source() != Source.INPUT) {
+                FOUND.add("KeyBindsScreen opened without input on Controls. Use Escape, Options, Controls, Key Binds");
+            }
+        } else if (isScripted()) {
+            found("screen " + next.getClass().getName(), "the script opened " + next.getClass().getSimpleName()
+                    + " directly instead of navigating to it");
+        }
+    }
+
+    /** Remember what was drawn, not the field's possibly newer value at Enter. */
+    public static void fieldDrawn(EditBox field, String value) {
+        if (RuntimeChecks.isStageOpen() && Minecraft.getInstance().gui.screen() instanceof ChatScreen chat
+                && ((ChatScreenAccessor) chat).minecraftmodconventions$input() == field) {
+            drawnChat = chat;
+            drawnText = value;
+        }
+    }
+
+    /** Check at dispatch as well as on the wire: a client command may consume the call without sending anything. */
     public static void commandSent(String command) {
         if (!RuntimeChecks.isStageOpen()) {
             return;
         }
-        if (isScripted()) {
-            UNTYPED_COMMANDS.add(command);
-        } else {
+        if (source() != Source.INPUT) {
+            unseenCommand(command);
+            return;
+        }
+        if (Minecraft.getInstance().gui.screen() instanceof ChatScreen chat) {
+            if (chat != drawnChat || !chat.normalizeChatMessage(drawnText).equals("/" + command)) {
+                unseenCommand(command);
+                return;
+            }
             RuntimeChecks.typedCommand(command);
+        }
+    }
+
+    private static void unseenCommand(String command) {
+        FOUND.add("the player sent /" + command + " without visible input. Use ClientGameTestCommands.typeCommand"
+                + " or do setup outside the stage");
+    }
+
+    /** Observe the actual send, including mod actions and raw packets that bypass the GameTest helpers. */
+    public static void sending(Packet<?> packet) {
+        if (!RuntimeChecks.isStageOpen()) {
+            return;
+        }
+        if (packet instanceof ServerboundUseItemOnPacket || packet instanceof ServerboundPickItemFromBlockPacket
+                || packet instanceof ServerboundPlayerActionPacket) {
+            checkBlock(packet, Minecraft.getInstance().hitResult);
+        } else if (packet instanceof ServerboundChatCommandPacket command && source() != Source.INPUT) {
+            unseenCommand(command.command());
+        } else if (packet instanceof ServerboundChatCommandSignedPacket signed && source() != Source.INPUT) {
+            unseenCommand(signed.command());
+        }
+    }
+
+    static void checkBlock(Packet<?> packet, @Nullable HitResult crosshair) {
+        String failure;
+        if (packet instanceof ServerboundUseItemOnPacket use) {
+            BlockHitResult target = use.hitResult();
+            failure = ClientGameTestPlayerActions.blockTargetViolation(crosshair, target.getBlockPos());
+            if (failure == null && crosshair instanceof BlockHitResult hit && hit.getDirection() != target.getDirection()) {
+                failure = "The crosshair is on the " + hit.getDirection() + " face of " + hit.getBlockPos()
+                        + ", not the requested " + target.getDirection() + " face";
+            }
+        } else if (packet instanceof ServerboundPickItemFromBlockPacket pick) {
+            failure = ClientGameTestPlayerActions.blockTargetViolation(crosshair, pick.pos());
+        } else if (packet instanceof ServerboundPlayerActionPacket action
+                && (action.getAction() == ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK
+                || action.getAction() == ServerboundPlayerActionPacket.Action.CHANGE_DESTROY_DIRECTION
+                || action.getAction() == ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK)) {
+            failure = ClientGameTestPlayerActions.blockTargetViolation(crosshair, action.getPos());
+        } else {
+            // ABORT_DESTROY_BLOCK normally names the block the player just looked away from.
+            return;
+        }
+        if (failure != null) {
+            FOUND.add(packet.getClass().getSimpleName() + ": " + failure + ". Aim first, then use the game input");
         }
     }
 
@@ -229,7 +329,15 @@ public final class HiddenChanges {
 
     static void commandStarted(@Nullable UUID sender, String command) {
         commandSender = sender;
-        commandHidden = isScripted() || sender == null || RuntimeChecks.isFilmingPlayer(sender) && UNTYPED_COMMANDS.remove(command);
+        boolean scripted = RuntimeChecks.isStageOpen() && isScripted();
+        commandHidden = scripted || sender == null;
+        if (scripted) {
+            if (sender == null) {
+                found("console /" + command, "the console ran /" + command + " by the script itself");
+            } else {
+                unseenCommand(command);
+            }
+        }
     }
 
     /** Server thread. */

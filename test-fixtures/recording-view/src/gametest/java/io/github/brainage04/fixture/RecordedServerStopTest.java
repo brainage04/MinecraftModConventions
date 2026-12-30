@@ -2,6 +2,7 @@ package io.github.brainage04.fixture;
 
 import io.github.brainage04.minecraftmodconventions.ClientGameTestRecorder;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestServers;
+import io.github.brainage04.minecraftmodconventions.ClientGameTestStages;
 import io.github.brainage04.minecraftmodconventions.ClientGameTestWaits;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -25,7 +26,10 @@ public final class RecordedServerStopTest implements FabricClientGameTest {
             ClientGameTestWaits.waitForWholeView(context, IDLE_TICKS, LOAD_TICKS);
             ClientGameTestRecorder.showStep(context, "stop", "A server that stops", "");
             context.waitTicks(FILM_TICKS);
-            server.runCommand("execute in minecraft:the_nether run forceload add 2000 2000 2255 2255");
+            String command = "execute in minecraft:the_nether run forceload add 2000 2000 2255 2255";
+            ClientGameTestStages.allowHiddenChange(context, "console /" + command,
+                    "This shutdown probe must stop immediately after starting chunk generation");
+            server.runCommand(command);
         });
     }
 }

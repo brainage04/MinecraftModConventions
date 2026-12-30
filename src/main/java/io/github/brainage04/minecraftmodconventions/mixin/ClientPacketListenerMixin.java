@@ -54,7 +54,8 @@ abstract class ClientPacketListenerMixin {
         RecordingEvents.advancements(packet);
     }
 
-    @Inject(method = "sendCommand", at = @At("HEAD"))
+    // Run before Fabric can handle and cancel a client-only command.
+    @Inject(method = "sendCommand", at = @At("HEAD"), order = 1)
     private void sendCommand$record(String command, CallbackInfo callback) {
         HiddenChanges.commandSent(command);
     }

@@ -251,7 +251,9 @@ public final class RuntimeChecks {
             putBack(client, observeSettings(observedSettings));
         }
         StageChecks current = checks;
-        if (current.isOpen() && serverTick != StageChecks.NO_SERVER_TICK) {
+        // Escape and the options menus pause an unpublished integrated server, not the client's menu input.
+        boolean paused = client != null && client.isPaused();
+        if (current.isOpen() && !paused && serverTick != StageChecks.NO_SERVER_TICK) {
             long deadline = System.nanoTime() + guardTimeoutNanos;
             while (serverTick == clientSeenServerTick) {
                 if (System.nanoTime() > deadline) {
@@ -273,7 +275,7 @@ public final class RuntimeChecks {
         HiddenChanges.collect();
         int server = serverTick;
         clientSeenServerTick = server;
-        current.pairTick(tick, server);
+        current.pairTick(tick, server, paused);
     }
 
     static void holdProfile(Minecraft client) {
