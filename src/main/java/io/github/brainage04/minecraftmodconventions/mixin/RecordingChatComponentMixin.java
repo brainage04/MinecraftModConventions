@@ -20,7 +20,7 @@ import java.util.List;
 abstract class RecordingChatComponentMixin {
     @Shadow private int chatScrollbarPos;
 
-    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V", at = @At("RETURN"))
+    @Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;ILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V", at = @At("RETURN"))
     private void extractRenderState$recordAnnouncements(CallbackInfo callback) {
         ChatComponent chat = (ChatComponent) (Object) this;
         List<GuiMessage.Line> lines = ((ChatComponentAccessor) chat).minecraftmodconventions$trimmedMessages();
