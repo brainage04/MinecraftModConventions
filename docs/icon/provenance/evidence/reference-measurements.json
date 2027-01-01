@@ -15,7 +15,7 @@
   },
   "references": {
     "legacy": {
-      "source": "/home/thomas/01_TM/Coding/Websites/brainage04.github.io/.local-icon-variants/round3/blender-q/legacy-hub-down-left-1.blend",
+      "source": "<local-icon-variants>/round3/blender-q/legacy-hub-down-left-1.blend",
       "measured": {
         "camera_matrix": [
           [
@@ -118,7 +118,7 @@
       }
     },
     "modern": {
-      "source": "/home/thomas/01_TM/Coding/Websites/brainage04.github.io/.local-icon-variants/round3/blender-q/modern-hub-down-left-1.blend",
+      "source": "<local-icon-variants>/round3/blender-q/modern-hub-down-left-1.blend",
       "measured": {
         "camera_matrix": [
           [

@@ -4,7 +4,7 @@ import json
 import zipfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent
-JAR = Path('/home/thomas/.gradle/caches/fabric-loom/26.2/minecraft-merged.jar')
+JAR = Path('<gradle-home>/caches/fabric-loom/26.2/minecraft-merged.jar')
 ASSETS = ROOT/'source/assets/modern'
 CHOICES = {
     'observer': 'facing=east,powered=false',
