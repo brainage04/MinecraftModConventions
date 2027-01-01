@@ -31,7 +31,7 @@ slots empty).
 
 Imagery provenance – **real Minecraft 26.2 client-jar block models and textures**, extracted
 byte-for-byte from the Fabric Loom merged client jar
-`/home/thomas/.gradle/caches/fabric-loom/26.2/minecraft-merged.jar` into
+`<gradle-home>/caches/fabric-loom/26.2/minecraft-merged.jar` into
 `provenance/source/assets/modern/…`. `provenance/asset-provenance.json` lists every
 extracted member with its jar path, sha256 and `byte_identical_to_jar: true`; re-extract any
 of them with `unzip -p <jar> <member> > <path>`. The seven block faces actually used are the
