@@ -17,6 +17,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ClientDebugInfo;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.ChatVisiblity;
@@ -45,7 +46,7 @@ public final class GalleryBot implements AutoCloseable {
     }
 
     public static GalleryBot join(MinecraftServer server, GameProfile profile) {
-        CommonListenerCookie cookie = new CommonListenerCookie(profile, 0, everySkinLayer(), false);
+        CommonListenerCookie cookie = new CommonListenerCookie(profile, 0, everySkinLayer(), false, new ClientDebugInfo());
         ServerPlayer player = new ServerPlayer(server, server.overworld(), profile, cookie.clientInformation());
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         EmbeddedChannel channel = new EmbeddedChannel(new KeepAliveReply(server, player), connection);

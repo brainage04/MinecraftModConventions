@@ -4,8 +4,9 @@ import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.platform.Window;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 
@@ -30,17 +31,18 @@ public final class RecordingCursor {
 
     static void render(GuiGraphicsExtractor graphics, Minecraft client) {
         if (!registered) {
-            client.getTextureManager().register(TEXTURE, new DynamicTexture(() -> "recording cursor", image()));
+            client.getTextureManager().registerProvider(TEXTURE,
+                    new ExternalTextureProvider(TextureResources.from2dImage(() -> "recording cursor", image())));
             registered = true;
         }
-        double x = client.mouseHandler.xpos();
-        double y = client.mouseHandler.ypos();
+        double x = MouseCursor.rawX(client);
+        double y = MouseCursor.rawY(client);
         RecordingEvents.cursor((float) x, (float) y);
         float guiPerPixel = guiPerPixel(client);
         graphics.pose().pushMatrix();
         graphics.pose().translate(Math.round(x) * guiPerPixel, Math.round(y) * guiPerPixel);
         graphics.pose().scale(guiPerPixel, guiPerPixel);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, TEXTURE, -MARGIN, -MARGIN, 0.0F, 0.0F, SIZE, SIZE, SIZE, SIZE);
+        graphics.blit(GuiPipeline.TEXTURED, TEXTURE, -MARGIN, -MARGIN, 0.0F, 0.0F, SIZE, SIZE, SIZE, SIZE);
         graphics.pose().popMatrix();
     }
 
@@ -50,8 +52,8 @@ public final class RecordingCursor {
         float guiPerPixel = guiPerPixel(client);
         graphics.pose().pushMatrix();
         graphics.pose().translate(
-                Math.round(client.mouseHandler.xpos()) * guiPerPixel - mouseX,
-                Math.round(client.mouseHandler.ypos()) * guiPerPixel - mouseY);
+                Math.round(MouseCursor.rawX(client)) * guiPerPixel - mouseX,
+                Math.round(MouseCursor.rawY(client)) * guiPerPixel - mouseY);
     }
 
     private static float guiPerPixel(Minecraft client) {

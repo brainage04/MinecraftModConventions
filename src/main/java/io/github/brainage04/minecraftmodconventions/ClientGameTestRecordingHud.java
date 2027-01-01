@@ -299,7 +299,7 @@ public final class ClientGameTestRecordingHud {
         return caption;
     }
 
-    private static void render(GuiGraphicsExtractor graphics, net.minecraft.client.DeltaTracker deltaTracker) {
+    private static void render(GuiGraphicsExtractor graphics) {
         // A recording draws the panels last of all, or a menu's background would darken them.
         if (!ClientGameTestRecordingSession.isEnabled()) {
             renderPanels(graphics);

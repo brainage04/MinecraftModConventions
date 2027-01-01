@@ -130,15 +130,15 @@ final class GalleryAim {
         for (int step = 0; step <= RAY_STEPS; step++) {
             Vec3 along = eye.add(ray.scale((double) step / RAY_STEPS));
             Vec3 nearest = new Vec3(
-                    Mth.clamp(along.x, target.minX, target.maxX),
-                    Mth.clamp(along.y, target.minY, target.maxY),
-                    Mth.clamp(along.z, target.minZ, target.maxZ));
+                    Math.clamp(along.x, target.minX, target.maxX),
+                    Math.clamp(along.y, target.minY, target.maxY),
+                    Math.clamp(along.z, target.minZ, target.maxZ));
             least = Math.min(least, degreesBetween(look, nearest.subtract(eye)));
         }
         return least;
     }
 
     static double degreesBetween(Vec3 first, Vec3 second) {
-        return Math.toDegrees(Math.acos(Mth.clamp(first.normalize().dot(second.normalize()), -1.0D, 1.0D)));
+        return Math.toDegrees(Math.acos(Math.clamp(first.normalize().dot(second.normalize()), -1.0D, 1.0D)));
     }
 }

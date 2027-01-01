@@ -328,8 +328,8 @@ public final class InputOverlay {
 
     public static void onScreenChanging(Minecraft client) {
         screenBefore = client.gui.screen();
-        cursorBeforeX = client.mouseHandler.xpos();
-        cursorBeforeY = client.mouseHandler.ypos();
+        cursorBeforeX = MouseCursor.rawX(client);
+        cursorBeforeY = MouseCursor.rawY(client);
         STATE.cursorScreenChanging(cursorBeforeX, cursorBeforeY);
     }
 
@@ -344,7 +344,7 @@ public final class InputOverlay {
             putCursor(client, cursorBeforeX, cursorBeforeY);
         }
         screenBefore = null;
-        STATE.cursorScreenChanged(screen, client.mouseHandler.xpos(), client.mouseHandler.ypos());
+        STATE.cursorScreenChanged(screen, MouseCursor.rawX(client), MouseCursor.rawY(client));
         // The chat is for typing, and gets its cursor when a glide starts.
         if (filmed && !chat) {
             STATE.showCursor();
@@ -364,7 +364,7 @@ public final class InputOverlay {
     }
 
     private static boolean cursorPointing(Minecraft client) {
-        return STATE.cursorPointing(client.gui.screen(), client.mouseHandler.xpos(), client.mouseHandler.ypos());
+        return STATE.cursorPointing(client.gui.screen(), MouseCursor.rawX(client), MouseCursor.rawY(client));
     }
 
     private static boolean hasFreeCursor(Minecraft client) {

@@ -34,7 +34,6 @@ import java.util.function.Predicate;
 /** The bounds of what a screen or a HUD element draws, in GUI units, read from the frame the game would render. */
 record UiLayout(int width, int height, boolean blursHud, List<Group> groups, List<Text> texts, List<Shape> shapes) {
     private static final int NO_MOUSE = -1;
-    private static final float WHOLE_TICK = 1.0F;
     private static final int OPAQUE = 255;
     private static final String VANILLA_PACKAGE = "net.minecraft.";
 
@@ -116,7 +115,7 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
     static UiLayout of(Minecraft client, Screen screen, Predicate<AbstractWidget> added) {
         GuiRenderState state = new GuiRenderState();
         UiTrace.Frame frame = UiTrace.read(() -> screen.extractRenderStateWithTooltipAndSubtitles(
-                new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE), NO_MOUSE, NO_MOUSE, WHOLE_TICK));
+                new GuiGraphicsExtractor(client, state, NO_MOUSE, NO_MOUSE)));
         List<Group> groups = new ArrayList<>();
         Group root = new Group(new Box(0, 0, screen.width, screen.height), false, false, new ArrayList<>());
         groups.add(root);
@@ -167,7 +166,7 @@ record UiLayout(int width, int height, boolean blursHud, List<Group> groups, Lis
     private static void collect(ContainerEventHandler parent, Group group, List<Group> groups, Predicate<AbstractWidget> added,
                                 Map<AbstractWidget, Widget> known) {
         for (GuiEventListener child : parent.children()) {
-            if (child instanceof AbstractWidget hidden && !hidden.visible) {
+            if (child instanceof AbstractWidget hidden && !hidden.isVisible()) {
                 continue;
             }
             if (parent instanceof AbstractSelectionList<?>) {

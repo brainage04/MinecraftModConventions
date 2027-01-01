@@ -100,8 +100,8 @@ public final class ClientGameTestAdvancements {
                     client.getWindow().getGuiScaledWidth() / 2.0F, client.getWindow().getGuiScaledHeight() / 2.0F));
             ClientGameTestMouse.glideTo(context, middle);
             ClientGameTestMouse.drag(context, List.of(middle, new Vec2(
-                    middle.x - Mth.clamp(away.x, -LONGEST_DRAG, LONGEST_DRAG),
-                    middle.y - Mth.clamp(away.y, -LONGEST_DRAG / 2, LONGEST_DRAG / 2))), InputConstants.MOUSE_BUTTON_LEFT);
+                    middle.x - Math.clamp(away.x, -LONGEST_DRAG, LONGEST_DRAG),
+                    middle.y - Math.clamp(away.y, -LONGEST_DRAG / 2, LONGEST_DRAG / 2))), InputConstants.MOUSE_BUTTON_LEFT);
         }
     }
 
@@ -112,8 +112,8 @@ public final class ClientGameTestAdvancements {
         float x = at.x - screen.minecraftmodconventions$leftPos() - INSIDE_X;
         float y = at.y - screen.minecraftmodconventions$topPos() - INSIDE_Y;
         return new Vec2(
-                x - Mth.clamp(x, WIDGET_MIDDLE, AdvancementsScreen.WINDOW_INSIDE_WIDTH - WIDGET_MIDDLE),
-                y - Mth.clamp(y, WIDGET_MIDDLE, AdvancementsScreen.WINDOW_INSIDE_HEIGHT - WIDGET_MIDDLE));
+                x - Math.clamp(x, WIDGET_MIDDLE, AdvancementsScreen.WINDOW_INSIDE_WIDTH - WIDGET_MIDDLE),
+                y - Math.clamp(y, WIDGET_MIDDLE, AdvancementsScreen.WINDOW_INSIDE_HEIGHT - WIDGET_MIDDLE));
     }
 
     private static Vec2 widgetMiddle(Minecraft client, Entry entry) {
