@@ -70,6 +70,13 @@ processResources {
 	}
 }
 
+subprojects {
+	tasks.withType(Test).configureEach {
+		// TestKit defaults to a new home under each module's build/tmp, which CI's Gradle cache leaves out.
+		systemProperty 'org.gradle.testkit.dir', new File(gradle.gradleUserHomeDir, 'caches/minecraftmodconventions/test-kit')
+	}
+}
+
 tasks.withType(JavaCompile).configureEach {
 	it.options.release = project.java_version.toInteger()
 }
