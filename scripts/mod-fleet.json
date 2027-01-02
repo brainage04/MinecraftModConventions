@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "owner": "brainage04",
   "baseline": {
-    "minecraftVersion": "26.3",
+    "minecraftVersion": "26.4.1",
     "loaderVersion": "0.20.1",
-    "fabricApiVersion": "0.170.0+26.3",
-    "neoForgeVersion": "26.3.0.119",
+    "fabricApiVersion": "0.170.1+26.4.1",
+    "neoForgeVersion": "26.4.1.11-beta",
     "javaVersion": "25",
-    "conventionsVersion": "3.11.0"
+    "conventionsVersion": "3.17.0"
   },
   "ignoredRepositories": {
     "ToggleSprint": "Forge-only 1.8.9 mod",

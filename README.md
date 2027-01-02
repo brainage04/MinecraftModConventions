@@ -1,8 +1,12 @@
 # MinecraftModConventions
 
-Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minecraft mods. 3.1.x and later target Minecraft 26.3; 3.0.x is the Minecraft 26.2 line.
+Shared Gradle plugins, GitHub workflows and client GameTest helpers for my Minecraft mods. 3.17.x and later target Minecraft 26.4.1; 3.1.x to 3.16.x target Minecraft 26.3, and 3.0.x is the Minecraft 26.2 line.
 
 ## Release notes
+
+**3.17.0 moves the conventions to Minecraft 26.4.1.** Mods build on Fabric Loader 0.20.1, Fabric API 0.170.1+26.4.1 and NeoForge 26.4.1.11-beta, and players need Fabric Loader 0.20.0 or NeoForge 26.4.1.0-beta at least. Fabric API for 26.4 requires Fabric Loader 0.20.0. The multiloader plugin uses Architectury Loom 1.17.495, whose library-version parser accepts Minecraft's `-mojang`-suffixed LWJGL versions, and the single-loader Fabric plugin uses Loom 1.20.2. Mod Menu is 22.0.0. The client GameTest helpers use the 26.4 APIs: `GuiPipeline` replaces `RenderPipelines` in `GuiGraphicsExtractor` calls, `TextureProvider`/`TextureResources` replace `DynamicTexture`, `Math.clamp` replaces `Mth.clamp`, `AbstractWidget#isVisible` replaces the protected `visible` field, `SuggestionContext` replaces `SharedSuggestionProvider`, `Commands#parseBox`/`suggestionBox` replace `Commands#getDispatcher`, and `Screen#extractRenderStateWithTooltipAndSubtitles` takes only the graphics extractor. `scripts/mod-fleet.json` carries the new baseline.
+
+Quilt Loader 0.30.2 and 0.31.0-beta.9 still load Minecraft 26.4 and 26.4.1 but report Fabric Loader 0.19.5, while Fabric API 0.169.0+26.4 through 0.170.1+26.4.1 require 0.20.0; Quilted Fabric API and QSL were retired from 26.1, so Quilt is not a supported target for 26.4. LexForge 26.4 builds with ForgeGradle 7, but Cloth Config has no Forge build for 26.4 and the fleet has no Forge module support yet.
 
 **3.16.0 keeps the tooltips of a menu readable.** A film draws a menu's tooltip in front of its own panels, as the game draws it in front of everything. In a config editor the caption and the performance overlay now stand directly above the keyboard, and the overlay leaves out the versions there, so the search field, its first results and their tooltips have the space above to themselves. R7 fails a film whose tooltip still meets a panel in an editor. A film has to change nothing for it.
 

@@ -325,16 +325,10 @@ public final class GameCapture {
         this.issued[index] = this.frameCount;
         RenderSystem.getDevice()
                 .createCommandEncoder()
-                .copyTextureToBuffer(
-                        texture,
-                        this.buffers[index],
-                        0L,
-                        () -> {
-                            synchronized (this) {
-                                this.states[index] = COPIED;
-                            }
-                        },
-                        0);
+                .copyTextureToBuffer(texture, this.buffers[index], 0L, 0);
+        synchronized (this) {
+            this.states[index] = COPIED;
+        }
     }
 
     /** The writer reads the mapped buffer itself, so the buffer stays mapped until the picture is written. */

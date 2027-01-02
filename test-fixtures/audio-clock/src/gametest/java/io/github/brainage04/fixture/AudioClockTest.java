@@ -27,7 +27,7 @@ public final class AudioClockTest implements FabricClientGameTest {
                         AudioStall.requested = true;
                     }
                     client.gui.hud.setTitle(Component.literal("Pulse " + number));
-                    client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
+                    client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F, 0.25F));
                     System.out.println("AUDIO_CLOCK_PULSE " + number + " " + System.currentTimeMillis());
                 });
                 ClientGameTestWaits.holdFor(context,

@@ -284,7 +284,7 @@ final class KeyboardPlace {
             int[] box = area;
             if (child instanceof AbstractWidget widget) {
                 box = new int[] {widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight()};
-                if (!widget.visible || !overlap(box, area)) {
+                if (!widget.isVisible() || !overlap(box, area)) {
                     continue;
                 }
             }

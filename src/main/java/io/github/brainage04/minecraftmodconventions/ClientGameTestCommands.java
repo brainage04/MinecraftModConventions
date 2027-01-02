@@ -38,7 +38,9 @@ public final class ClientGameTestCommands {
             if (client.getConnection() == null) {
                 throw new AssertionError("Expected a connected client.");
             }
-            var root = client.getConnection().getCommands().getRoot();
+            var root = client.getConnection().commandSuggestions()
+                    .parse("", client.getConnection().getSuggestionsProvider())
+                    .parseResults().getContext().getRootNode();
             for (String command : expected) {
                 if (root.getChild(commandName(command)) == null) {
                     throw new AssertionError("Expected /" + command + " in the client command tree.");

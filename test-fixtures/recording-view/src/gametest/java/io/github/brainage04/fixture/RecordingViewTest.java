@@ -35,6 +35,7 @@ import net.minecraft.client.gui.components.events.AbstractContainerEventHandler;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.narration.NarrationTrigger;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
@@ -108,7 +109,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
             try {
                 return renderer.setupFog(
                         client.gameRenderer.mainCamera(),
-                        RENDER_DISTANCE, client.getDeltaTracker(), 0f, client.level);
+                        RENDER_DISTANCE, client.getDeltaTracker(), 0f, client.level, false);
             } finally {
                 renderer.close();
             }
@@ -603,8 +604,9 @@ public final class RecordingViewTest implements FabricClientGameTest {
             check(recording == drawsCursor(context), "a menu shows the cursor with the key caps off exactly in a recording");
             context.runOnClient(client -> client.gui.setScreen(new InventoryScreen(client.player)));
             check(recording == drawsCursor(context), "a menu that opens from a menu shows the resting cursor");
-            check(!recording || context.computeOnClient(client -> client.mouseHandler.xpos() == CURSOR_PIXEL
-                    && client.mouseHandler.ypos() == CURSOR_PIXEL), "a menu that opens from a menu leaves the cursor where it is");
+            check(!recording || context.computeOnClient(
+                    client -> CursorCount.cursorAt(client, CURSOR_PIXEL, CURSOR_PIXEL)),
+                    "a menu that opens from a menu leaves the cursor where it is");
             context.runOnClient(client -> client.gui.setScreen(null));
             context.waitTick();
             context.runOnClient(client -> client.gui.setScreen(new ChatScreen("", false)));
@@ -841,8 +843,8 @@ public final class RecordingViewTest implements FabricClientGameTest {
 
         /** The game moves a tooltip away from the cursor by {@code MOUSE_OFFSET} (DefaultTooltipPositioner.java:14 in 26.3). */
         @Override
-        public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-            super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        public void extractRenderState(GuiGraphicsExtractor graphics) {
+            super.extractRenderState(graphics);
             if (this.tooltipAt != null) {
                 graphics.setComponentTooltipForNextFrame(this.font, TOOLTIP, (int) this.tooltipAt.x - TooltipRenderUtil.MOUSE_OFFSET,
                         (int) this.tooltipAt.y + TooltipRenderUtil.MOUSE_OFFSET);
@@ -875,7 +877,7 @@ public final class RecordingViewTest implements FabricClientGameTest {
         }
 
         @Override
-        public NarrationPriority narrationPriority() {
+        public NarrationPriority narrationPriority(NarrationTrigger trigger) {
             return NarrationPriority.NONE;
         }
 

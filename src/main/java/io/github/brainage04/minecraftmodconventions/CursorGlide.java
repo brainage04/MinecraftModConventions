@@ -53,6 +53,6 @@ public final class CursorGlide {
         double x = (double) to.x * window.getScreenWidth() / window.getGuiScaledWidth();
         double y = (double) to.y * window.getScreenHeight() / window.getGuiScaledHeight();
         client.mouseHandler.onMove(
-                window.handle(), x, y, x - client.mouseHandler.xpos(), y - client.mouseHandler.ypos());
+                window.handle(), x, y, x - MouseCursor.rawX(client, window), y - MouseCursor.rawY(client, window));
     }
 }
