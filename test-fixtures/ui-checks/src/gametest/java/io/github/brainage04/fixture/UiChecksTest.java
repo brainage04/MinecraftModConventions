@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -21,7 +22,6 @@ import net.minecraft.client.gui.screens.options.SkinCustomizationScreen;
 import net.minecraft.client.gui.screens.options.SoundOptionsScreen;
 import net.minecraft.client.gui.screens.options.controls.ControlsScreen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
@@ -202,7 +202,7 @@ public final class UiChecksTest implements FabricClientGameTest {
     private static void customLabel(FixtureScreen screen, int height, int left, int top, String... lines) {
         screen.add(new AbstractWidget(LEFT, 40, 100, height, Component.empty()) {
             @Override
-            protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float tick) {
+            protected void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
                 int y = getY() + top;
                 for (String line : lines) {
                     screen.text(graphics, line, getX() + left, y);
@@ -295,7 +295,7 @@ public final class UiChecksTest implements FabricClientGameTest {
         fails("Motion, slides in", MOTION + ": \"Slide\" goes from", _ -> { }, slide(() -> true));
         fails("Motion, only in the small window", MOTION + ": \"Slide\" goes from", _ -> { }, slide(UiChecksTest::isSmallWindow));
         fails("Motion, a sprite that cycles", MOTION + ": the sprite at", _ -> { }, (_, graphics) -> graphics.blitSprite(
-                RenderPipelines.GUI_TEXTURED, Identifier.withDefaultNamespace("icon/ping_" + (1 + Util.getMillis() / 100 % 5)), LEFT, 40, 10, 8));
+                GuiPipeline.TEXTURED, Identifier.withDefaultNamespace("icon/ping_" + (1 + Util.getMillis() / 100 % 5)), LEFT, 40, 10, 8));
         passes("Motion, three sprites that change once each", _ -> { }, spritesChangingOnce());
         passes("Motion, still", screen -> screen.button("Still", LEFT, 40, 60), NOTHING);
     }
@@ -321,7 +321,7 @@ public final class UiChecksTest implements FabricClientGameTest {
             long open = Util.getMillis() - opened.computeIfAbsent(screen, _ -> Util.getMillis());
             for (int icon = 0; icon < 3; icon++) {
                 String sprite = open > 200 * (icon + 1) ? "icon/ping_5" : "icon/ping_1";
-                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, Identifier.withDefaultNamespace(sprite), LEFT + 20 * icon, 40, 10, 8);
+                graphics.blitSprite(GuiPipeline.TEXTURED, Identifier.withDefaultNamespace(sprite), LEFT + 20 * icon, 40, 10, 8);
             }
         };
     }

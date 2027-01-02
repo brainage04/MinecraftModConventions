@@ -21,8 +21,7 @@ abstract class TextEntryEditBoxMixin {
     private String minecraftmodconventions$shown;
 
     @Inject(method = "extractWidgetRenderState", at = @At("HEAD"))
-    private void extractWidgetRenderState$noteFirstText(
-            GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, CallbackInfo callback) {
+    private void extractWidgetRenderState$noteFirstText(GuiGraphicsExtractor graphics, CallbackInfo callback) {
         HiddenChanges.fieldDrawn((EditBox) (Object) this, value);
         if (minecraftmodconventions$shown == null) {
             minecraftmodconventions$shown = value;

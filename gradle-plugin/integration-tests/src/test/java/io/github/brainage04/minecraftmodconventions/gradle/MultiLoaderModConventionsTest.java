@@ -55,7 +55,7 @@ class MultiLoaderModConventionsTest {
         Files.writeString(settings, Files.readString(settings)
                 .replace("include 'common', 'fabric', 'neoforge'", "include 'common', 'fabric'"));
         Path properties = projectDir.resolve("gradle.properties");
-        Files.writeString(properties, Files.readString(properties).replace("neoforge_version=26.3.0.99\n", ""));
+        Files.writeString(properties, Files.readString(properties).replace("neoforge_version=26.4.1.11-beta\n", ""));
         assertEquals(TaskOutcome.SUCCESS, runGradle("verifyFabricOnly").task(":verifyFabricOnly").getOutcome());
         assertEquals(
                 List.of(":fabric:runGameTest", ":fabric:runCompatGameTest",
@@ -103,7 +103,7 @@ class MultiLoaderModConventionsTest {
                         assert vanilla.class.name.startsWith(
                                 'io.github.brainage04.minecraftmodconventions.gradle.production.VanillaServerClientGameTestRunTask')
                         assert client.useXVFB.get() : 'the production client runs on its own X server'
-                        assert vanilla.minecraftVersion.get() == '26.3'
+                        assert vanilla.minecraftVersion.get() == '26.4.1'
                         assert vanilla.versionManifestUrl.get() == 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json'
                         assert vanilla.serverDir.get().asFile == fabric.layout.buildDirectory.dir('run/vanillaServer').get().asFile
                         assert vanilla.serverJarCache.get().asFile ==
@@ -1135,10 +1135,10 @@ class MultiLoaderModConventionsTest {
                 mod_version=1.2.3
                 maven_group=io.github.brainage04.fixture
                 archives_base_name=fixturemod
-                minecraft_version=26.3
-                loader_version=0.19.5
-                fabric_api_version=0.165.0+26.3
-                neoforge_version=26.3.0.99
+                minecraft_version=26.4.1
+                loader_version=0.20.1
+                fabric_api_version=0.170.1+26.4.1
+                neoforge_version=26.4.1.11-beta
                 minecraftmodconventions_version=%s
                 java_version=25
                 """.formatted(modSide, VERSION));

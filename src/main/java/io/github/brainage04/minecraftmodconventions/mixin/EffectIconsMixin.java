@@ -12,7 +12,7 @@ abstract class EffectIconsMixin {
     @ModifyArg(
             method = "extractEffects",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite("
-                    + "Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"),
+                    + "Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIII)V"),
             index = 3)
     private int noteEffectIcon(int y) {
         EffectIcons.drawnAt(y);
