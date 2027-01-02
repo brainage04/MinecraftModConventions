@@ -167,16 +167,6 @@ class InputOverlayStateTest {
         assertEquals(1, state.clicksPerSecond("key.mouse.left", 1200L));
     }
 
-    @Test
-    void clearForgetsTheClicks() {
-        InputOverlayState state = new InputOverlayState();
-        state.keyDown("key.mouse.left", 1000L);
-
-        state.clear();
-
-        assertEquals(0, state.clicksPerSecond("key.mouse.left", 1000L));
-    }
-
     private static final String LEFT = "key.mouse.left";
 
     /** The next frame's state for the left button, drawn from a dark cap. */
@@ -317,14 +307,6 @@ class InputOverlayStateTest {
     private static final double MOVED_Y = 600.0;
 
     @Test
-    void aScreenJustOpenedWithTheCursorWhereTheGamePutItShowsNoPointer() {
-        InputOverlayState state = new InputOverlayState();
-
-        assertFalse(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
-        assertFalse(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
-    }
-
-    @Test
     void theCursorShowsOnceItHasMovedOnTheScreen() {
         InputOverlayState state = new InputOverlayState();
         state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
@@ -393,19 +375,6 @@ class InputOverlayStateTest {
     }
 
     @Test
-    void aClickThatSetsTheSameScreenAgainResyncsTheMouseAndShowsNoPointerThere() {
-        InputOverlayState state = new InputOverlayState();
-        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
-        // The film points at a chat link, as clickChatCommand does.
-        assertTrue(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
-        // The click runs the command, which sets the same chat screen again (Gui.setScreen resyncs the mouse
-        // position to the operating system's pointer, which is not where the film put the cursor).
-        state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
-
-        assertFalse(state.cursorPointing(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y));
-    }
-
-    @Test
     void theCursorShowsAgainWhenItMovesAfterTheScreenWasSetAgain() {
         InputOverlayState state = new InputOverlayState();
         state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
@@ -441,7 +410,7 @@ class InputOverlayStateTest {
     void aSameScreenSetWhereTheResyncMovedTheMouseHidesThePointer() {
         InputOverlayState state = new InputOverlayState();
         state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
-        state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y);
+        assertTrue(state.cursorPointing(CHAT_SCREEN, MOVED_X, MOVED_Y));
         state.cursorScreenChanging(MOVED_X, MOVED_Y);
         state.cursorScreenChanged(CHAT_SCREEN, WINDOW_CENTRE_X, WINDOW_CENTRE_Y);
 

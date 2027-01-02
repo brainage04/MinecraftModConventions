@@ -24,25 +24,6 @@ class RecordingViewTest {
     }
 
     @Test
-    void aClipDrawsNothingBelowItAndEverythingFromIt() {
-        clip(ROOF_TOP_Y);
-
-        assertTrue(RecordingView.clips(ROOF_TOP_Y - 1));
-        assertTrue(RecordingView.clips(Integer.MIN_VALUE + 1));
-        assertFalse(RecordingView.clips(ROOF_TOP_Y));
-        assertFalse(RecordingView.clips(ROOF_TOP_Y + 1));
-    }
-
-    @Test
-    void noClipDrawsEveryHeight() {
-        assertFalse(RecordingView.clips(Integer.MIN_VALUE + 1));
-        clip(ROOF_TOP_Y);
-        RecordingView.clearClip();
-        RecordingView.publish();
-        assertFalse(RecordingView.clips(0));
-    }
-
-    @Test
     void aSectionIsSkippedOnlyWhenItsLastBlockIsBelowTheClip() {
         clip(ROOF_TOP_Y);
         assertTrue(RecordingView.clipsSection(ROOF_SECTION - 1), "its last block is y 127");

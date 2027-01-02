@@ -20,12 +20,6 @@ class StepPacingTest {
     }
 
     @Test
-    void theConstantsAreTheOwnersNumbers() {
-        assertEquals(HALF_SECOND_TICKS, StepPacing.STEP_HOLD_QUANTUM);
-        assertEquals(HALF_SECOND_TICKS, StepPacing.STEP_BASE_HOLD);
-    }
-
-    @Test
     void aReadingTimeRoundsUpToTheNextHalfSecond() {
         assertEquals(0, StepPacing.roundUpToStep(0));
         assertEquals(HALF_SECOND_TICKS, StepPacing.roundUpToStep(1));

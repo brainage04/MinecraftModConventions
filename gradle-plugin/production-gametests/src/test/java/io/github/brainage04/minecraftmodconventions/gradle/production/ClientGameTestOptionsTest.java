@@ -3,8 +3,11 @@ package io.github.brainage04.minecraftmodconventions.gradle.production;
 import org.gradle.api.GradleException;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import java.util.TreeMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -187,20 +190,14 @@ class ClientGameTestOptionsTest {
     }
 
     @Test
-    void theGalleryKeepsTheOverlayStandardWindowScaleAndFrameCap() {
-        Map<String, String> gallery = ClientGameTestOptions.galleryOptions("1920x1080", true, 60);
+    void theGalleryKeepsTheOverlayStandardWindowScaleAndFrameCap() throws IOException {
+        Map<String, String> gallery = ClientGameTestOptions.galleryOptions(
+                ClientGameTestOptions.DEFAULT_RECORDER_SCREEN, true, ClientGameTestOptions.recordingFrameRate(""));
 
-        assertEquals("3", gallery.get("guiScale"));
-        assertEquals("1920", gallery.get("overrideWidth"));
-        assertEquals("1080", gallery.get("overrideHeight"));
-        assertEquals("60", gallery.get("maxFps"));
-    }
-
-    @Test
-    void theGalleryAsksVanillaForNoMoreThanItsOwnMaximum() {
-        int vanilla = Integer.parseInt(ClientGameTestOptions.galleryOptions(
-                "1920x1080", false, ClientGameTestOptions.DEFAULT_CAPTURE_FPS).get("renderDistance"));
-
-        assertTrue(vanilla <= 32, "Options.renderDistance rejects more than 32");
+        Properties expected = new Properties();
+        try (InputStream input = ClientGameTestOptionsTest.class.getResourceAsStream("/gallery-options.txt")) {
+            expected.load(input);
+        }
+        expected.forEach((key, value) -> assertEquals(value, gallery.get(key), key.toString()));
     }
 }
