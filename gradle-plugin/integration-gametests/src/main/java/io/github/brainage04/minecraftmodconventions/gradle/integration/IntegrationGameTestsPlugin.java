@@ -55,6 +55,10 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
         return "neoforge".equalsIgnoreCase(String.valueOf(project.findProperty("loom.platform")).strip());
     }
 
+    public static boolean isForge(Project project) {
+        return "forge".equalsIgnoreCase(String.valueOf(project.findProperty("loom.platform")).strip());
+    }
+
     public static FileCollection suiteMods(Project project, IntegrationGameTestSuite suite) {
         return project.files(
                 project.getTasks().named(suite.getJarTaskName(), Jar.class).flatMap(Jar::getArchiveFile),
@@ -115,10 +119,11 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
         String runDir = "build/run/" + suite.getRunName();
         loom.getRuns().create(suite.getRunName(), run -> {
             run.inherit(gameTestRun);
-            run.name((isNeoForge(project) ? "NeoForge " : "Fabric ") + name + " integration Game Tests");
+            String label = isNeoForge(project) ? "NeoForge " : isForge(project) ? "Forge " : "Fabric ";
+            run.name(label + name + " integration Game Tests");
             run.source(sources);
             run.runDir(runDir);
-            if (isNeoForge(project)) {
+            if (isNeoForge(project) || isForge(project)) {
                 run.programArgs("--tests", filter);
             } else {
                 run.property(FABRIC_FILTER_PROPERTY, filter);
@@ -175,8 +180,10 @@ public final class IntegrationGameTestsPlugin implements Plugin<Project> {
         jars.builtBy(build);
         if (isNeoForge(project)) {
             jars.include("*-neoforge-*.jar");
+        } else if (isForge(project)) {
+            jars.include("*-forge-*.jar");
         } else {
-            jars.include("*.jar").exclude("*-neoforge-*.jar");
+            jars.include("*.jar").exclude("*-neoforge-*.jar", "*-forge-*.jar");
         }
         return jars;
     }

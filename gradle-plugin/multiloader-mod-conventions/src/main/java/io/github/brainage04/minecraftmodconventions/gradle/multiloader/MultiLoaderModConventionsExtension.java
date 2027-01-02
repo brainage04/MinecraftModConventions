@@ -11,6 +11,7 @@ public abstract class MultiLoaderModConventionsExtension {
     private final Property<Boolean> fabricClientGameTests;
     private final Property<Boolean> fabricServerGameTests;
     private final Property<Boolean> neoForgeGameTests;
+    private final Property<Boolean> forgeGameTests;
     private final Property<Boolean> neoForgeClientGameTest;
     private final Property<Boolean> publishing;
     private final Property<Boolean> devAuth;
@@ -21,6 +22,7 @@ public abstract class MultiLoaderModConventionsExtension {
         fabricClientGameTests = objects.property(Boolean.class).convention(true);
         fabricServerGameTests = objects.property(Boolean.class).convention(true);
         neoForgeGameTests = objects.property(Boolean.class).convention(true);
+        forgeGameTests = objects.property(Boolean.class).convention(true);
         neoForgeClientGameTest = objects.property(Boolean.class).convention(false);
         publishing = objects.property(Boolean.class).convention(true);
         devAuth = objects.property(Boolean.class);
@@ -37,6 +39,10 @@ public abstract class MultiLoaderModConventionsExtension {
 
     public Property<Boolean> getNeoForgeGameTests() {
         return neoForgeGameTests;
+    }
+
+    public Property<Boolean> getForgeGameTests() {
+        return forgeGameTests;
     }
 
     public Property<Boolean> getNeoForgeClientGameTest() {

@@ -26,6 +26,8 @@ public abstract class MultiLoaderIntegrationGameTestSuite implements Named {
 
     public abstract ListProperty<String> getNeoForgeMods();
 
+    public abstract ListProperty<String> getForgeMods();
+
     public abstract ListProperty<GitMod> getGitMods();
 
     public void gitMod(String repository, String commit) {

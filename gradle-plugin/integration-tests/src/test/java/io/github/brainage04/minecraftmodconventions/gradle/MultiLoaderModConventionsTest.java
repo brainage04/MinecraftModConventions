@@ -33,6 +33,82 @@ class MultiLoaderModConventionsTest {
     Path projectDir;
 
     @Test
+    void forgeModuleBuildsCollectsJarGeneratesSharedGameTestsAndWiresPublishing() throws IOException {
+        writeFixture("server", """
+                multiLoaderModConventions {
+                    fabricClientGameTests = false
+                }
+                tasks.register('verifyForge') {
+                    doLast {
+                        def forge = project(':forge')
+                        assert forge != null
+                        assert forge.base.archivesName.get() == 'fixturemod-forge'
+                        assert forge.tasks.findByName('runGameTest') != null
+                        assert forge.tasks.findByName('checkMessagesOfGameTest') != null
+                        assert forge.tasks.findByName('generateForgePackMcmeta') != null
+                        assert forge.modPublishing.modLoaders.get() == ['forge']
+                        assert forge.modPublishing.version.get() == '1.2.3-forge'
+                        assert forge.modPublishing.displayName.get() == 'Fixture Mod 1.2.3 (Forge)'
+                        assert tasks.collectReleaseArtifacts.taskDependencies.getDependencies(null)*.path.toSet() ==
+                                [':fabric:jar', ':neoforge:jar', ':forge:jar'].toSet()
+                        assert tasks.findByName('runAllGameTests').taskDependencies.getDependencies(null)*.path.toSet()
+                                .contains(':forge:runGameTest')
+                    }
+                }
+                """);
+        Path settings = projectDir.resolve("settings.gradle");
+        Files.writeString(settings, Files.readString(settings)
+                .replace("include 'common', 'fabric', 'neoforge'", "include 'common', 'fabric', 'neoforge', 'forge'")
+                .replace("maven { url = 'https://maven.neoforged.net/releases/' }",
+                        "maven { url = 'https://maven.neoforged.net/releases/' }\n        maven { url = 'https://maven.minecraftforge.net/' }"));
+        Path properties = projectDir.resolve("gradle.properties");
+        Files.writeString(properties, Files.readString(properties) + "forge_version=26.4.1-68.0.4\n");
+        write("forge/gradle.properties", "loom.platform=forge\n");
+        write("forge/src/main/resources/META-INF/mods.toml", """
+                modLoader="javafml"
+                loaderVersion="[68,)"
+                license="MIT"
+                [[mods]]
+                modId="${mod_id}"
+                version="${version}"
+                displayName="${mod_name}"
+                description="Fixture"
+                """);
+        write("common/src/gametest/java/io/github/brainage04/fixture/SmokeGameTests.java", """
+                package io.github.brainage04.fixture;
+                import io.github.brainage04.fixture.gametest.ServerGameTest;
+                import net.minecraft.gametest.framework.GameTestHelper;
+                public final class SmokeGameTests {
+                    @ServerGameTest
+                    public static void passes(final GameTestHelper helper) {
+                        helper.succeed();
+                    }
+                }
+                """);
+
+        BuildResult result = runGradle("verifyForge", ":forge:generateSharedGameTests", ":forge:processResources");
+
+        assertEquals(TaskOutcome.SUCCESS, result.task(":verifyForge").getOutcome());
+        Path generatedJava = projectDir.resolve(
+                "forge/build/generated/minecraftmodconventions/shared-gametests/java/"
+                        + "io/github/brainage04/fixture/gametest/ForgeServerGameTests.java");
+        assertTrue(Files.isRegularFile(generatedJava), generatedJava + " is missing");
+        String source = Files.readString(generatedJava);
+        assertTrue(source.contains("@Mod.EventBusSubscriber(modid = \"fixturemod\", bus = Mod.EventBusSubscriber.Bus.MOD)"), source);
+        assertTrue(source.contains("SmokeGameTests::passes"), source);
+        Path generatedInstance = projectDir.resolve(
+                "forge/build/generated/minecraftmodconventions/shared-gametests/resources/"
+                        + "data/fixturemod/test_instance/passes.json");
+        assertTrue(Files.isRegularFile(generatedInstance), generatedInstance + " is missing");
+        String expandedModsToml = Files.readString(
+                projectDir.resolve("forge/build/resources/main/META-INF/mods.toml"));
+        assertTrue(expandedModsToml.contains("modId=\"fixturemod\""), expandedModsToml);
+        assertTrue(expandedModsToml.contains("version=\"1.2.3\""), expandedModsToml);
+        Path generatedPackMcmeta = projectDir.resolve("forge/build/resources/main/pack.mcmeta");
+        assertTrue(Files.isRegularFile(generatedPackMcmeta), generatedPackMcmeta + " is missing");
+    }
+
+    @Test
     void commonAndFabricBuildNeedsNoNeoForgeModuleOrVersionAndRetainsProductionIntegration() throws IOException {
         writeFixture("server", """
                 multiLoaderModConventions {
@@ -1089,7 +1165,7 @@ class MultiLoaderModConventionsTest {
     private List<String> plannedGameTestRuns() {
         return runGradle("runAllGameTests", "--dry-run", "--parallel").getOutput().lines()
                 .map(line -> line.split(" ")[0])
-                .filter(path -> path.matches(":(fabric|neoforge):run\\w*GameTest"))
+                .filter(path -> path.matches(":(fabric|neoforge|forge):run\\w*GameTest"))
                 .toList();
     }
 

@@ -47,13 +47,14 @@ class GeneratedSourcesStyleTest {
     @Test
     void theGeneratedServerGameTestsPassTheStyleChecks() throws IOException {
         writeFixture("""
-                ['fabric': false, 'neoforge': true].each { loader, isNeoForge ->
+                ['fabric': [false, false], 'neoforge': [true, false], 'forge': [false, true]].each { loader, flags ->
                     def wiring = tasks.register("generate${loader}Tests",
                             io.github.brainage04.minecraftmodconventions.gradle.multiloader.GenerateSharedGameTestsTask) {
                         sources.from('SharedTests.java')
                         modId = 'fixture'
                         modPackage = "fixture.$loader"
-                        neoForge = isNeoForge
+                        neoForge = flags[0]
+                        forge = flags[1]
                         javaDirectory = layout.buildDirectory.dir("generated/$loader/java")
                         resourcesDirectory = layout.buildDirectory.dir("generated/$loader/resources")
                     }
@@ -73,6 +74,8 @@ class GeneratedSourcesStyleTest {
         assertEquals(TaskOutcome.SUCCESS, result.task(":checkstyleGametest").getOutcome(), result.getOutput());
         assertTrue(Files.exists(projectDir.resolve(
                 "build/generated/neoforge/java/fixture/neoforge/gametest/NeoForgeServerGameTests.java")));
+        assertTrue(Files.exists(projectDir.resolve(
+                "build/generated/forge/java/fixture/forge/gametest/ForgeServerGameTests.java")));
     }
 
     @Test
