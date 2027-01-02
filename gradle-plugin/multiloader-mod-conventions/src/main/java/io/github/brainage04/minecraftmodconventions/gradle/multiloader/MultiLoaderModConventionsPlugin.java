@@ -706,7 +706,9 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 }
         );
         forge.getTasks().named(forgeCommon.getClassesTaskName()).configure(task -> task.dependsOn(normalizedCommonClasses));
-        forgeCommon.getResources().srcDir(common.file("src/main/resources"));
+        forgeCommon.getResources().setSrcDirs(commonMain.getResources().getSrcDirs());
+        root.getGradle().projectsEvaluated(_ ->
+                forgeCommon.getResources().setSrcDirs(commonMain.getResources().getSrcDirs()));
         forge.getTasks().named(forgeCommon.getProcessResourcesTaskName(), ProcessResources.class).configure(task -> {
             for (String config : mixinConfigs) {
                 task.exclude(config);
@@ -738,7 +740,8 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 task.setClasspath(task.getClasspath().filter(file ->
                         (isClient || !file.getName().startsWith("lwjgl-tinyfd"))
                                 && !excludedCommonOutputs.contains(file)
-                                && !file.getName().startsWith(commonJarPrefix)));
+                                && !file.getName().startsWith(commonJarPrefix)
+                                && !file.getName().startsWith("mixinextras-common-")));
             });
         });
         forge.getTasks().matching(task -> task.getName().equals(DEVELOPMENT_GAMETEST_TASK))
