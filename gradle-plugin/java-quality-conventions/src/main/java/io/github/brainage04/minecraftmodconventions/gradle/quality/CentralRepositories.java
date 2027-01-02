@@ -10,7 +10,8 @@ import java.util.List;
 public final class CentralRepositories {
     private static final URI CENTRAL = URI.create(RepositoryHandler.MAVEN_CENTRAL_URL);
     // Each of these has its own Maven host with every version.
-    private static final List<String> LOADER_GROUPS = List.of("net.fabricmc", "net.neoforged", "dev.architectury");
+    private static final List<String> LOADER_GROUPS = List.of(
+            "net.fabricmc", "net.neoforged", "net.minecraftforge", "dev.architectury");
 
     private CentralRepositories() {
     }

@@ -11,7 +11,8 @@ public final class SideImportScanner {
             "net.minecraft.client.",
             "com.mojang.blaze3d.",
             "net.fabricmc.fabric.api.client.",
-            "net.neoforged.neoforge.client.");
+            "net.neoforged.neoforge.client.",
+            "net.minecraftforge.client.");
 
     private static final String CLIENT_SEGMENT = "client";
     private static final String DOT = "\\s*\\.\\s*";

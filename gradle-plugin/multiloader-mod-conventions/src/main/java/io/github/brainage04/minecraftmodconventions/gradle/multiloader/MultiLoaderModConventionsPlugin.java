@@ -56,9 +56,11 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -90,6 +92,12 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
     private static final String PRODUCTION_SERVER_GAMETEST_TASK = "runProductionServerGameTest";
     private static final String PRODUCTION_GAMETEST_JAR_TASK = "productionGameTestJar";
 
+    private enum Loader {
+        FABRIC,
+        NEOFORGE,
+        FORGE
+    }
+
     @Override
     public void apply(Project root) {
         if (root != root.getRootProject()) {
@@ -99,6 +107,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         Project common = requiredSubproject(root, "common");
         Project fabric = requiredSubproject(root, "fabric");
         Project neoForge = root.findProject(":neoforge");
+        Project forge = root.findProject(":forge");
         MultiLoaderModConventionsExtension extension = root.getExtensions().create(
                 "multiLoaderModConventions",
                 MultiLoaderModConventionsExtension.class,
@@ -110,6 +119,9 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         configureIdentity(root, common, fabric);
         if (neoForge != null) {
             configureIdentity(root, neoForge);
+        }
+        if (forge != null) {
+            configureIdentity(root, forge);
         }
         root.getPluginManager().apply(JAVA_QUALITY_PLUGIN);
         configureCommon(root, common);
@@ -142,7 +154,18 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             SideImportsCheck.register(neoForge, clientOnlyMod);
             FilmSettingsCheck.register(neoForge);
         }
-        configureRootTasks(root, fabric, neoForge, extension);
+        if (forge != null) {
+            configureForge(root, common, fabric, forge, extension);
+            VanillaIdentityCheck.register(forge);
+            VanillaTagIdentitiesCheck.register(forge,
+                forge.getExtensions().getByType(LoomGradleExtensionAPI.class).getNamedMinecraftJars());
+            WorldHeightCheck.register(forge);
+            CodeConventionsCheck.register(forge);
+            DeprecatedGameTestApiCheck.register(forge);
+            SideImportsCheck.register(forge, clientOnlyMod);
+            FilmSettingsCheck.register(forge);
+        }
+        configureRootTasks(root, fabric, neoForge, forge, extension);
     }
 
     private static void configureIdentity(Project root, Project... subprojects) {
@@ -171,6 +194,15 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             repository.setName("NeoForged");
             repository.setUrl("https://maven.neoforged.net/releases/");
             repository.content(content -> content.includeGroupAndSubgroups("net.neoforged"));
+        });
+        repositories.maven(repository -> {
+            repository.setName("MinecraftForge");
+            repository.setUrl("https://maven.minecraftforge.net/");
+            repository.content(content -> {
+                content.includeGroupAndSubgroups("net.minecraftforge");
+                content.includeGroupAndSubgroups("de.oceanlabs.mcp");
+                content.includeGroupAndSubgroups("cpw.mods");
+            });
         });
         repositories.maven(repository -> {
             repository.setName("Architectury");
@@ -269,7 +301,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         fabric.getExtensions().getExtraProperties()
                 .set(ProductionGameTestsPlugin.AGGREGATE_TASK_PROPERTY, false);
         fabric.getPluginManager().apply(PRODUCTION_GAMETESTS_PLUGIN);
-        configureIntegrationGameTests(common, fabric, fleetExtension, false);
+        configureIntegrationGameTests(common, fabric, fleetExtension, Loader.FABRIC);
         fabric.getPluginManager().apply(WORKSPACE_DEPENDENCIES_PLUGIN);
         fabric.getPluginManager().apply(MOD_PUBLISHING_PLUGIN);
         fabric.getExtensions().getByType(BasePluginExtension.class).getArchivesName()
@@ -292,7 +324,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         configureAccessWidener(root, loom);
         SourceSet fabricGameTest = sourceSets(fabric).findByName("gametest");
         if (fabricGameTest != null) {
-            addSharedGameTests(root, fabric, common, fabricGameTest, false);
+            addSharedGameTests(root, fabric, common, fabricGameTest, Loader.FABRIC);
         }
 
         Configuration commonConfiguration = resolvableConfiguration(fabric, "common");
@@ -330,7 +362,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             Project loader,
             Project common,
             SourceSet gameTest,
-            boolean neoForge
+            Loader loaderType
     ) {
         File sharedJava = common.file("src/gametest/java");
         if (sharedJava.isDirectory()) {
@@ -357,7 +389,8 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                     }
                     task.getModId().set(requiredProperty(root, "mod_id"));
                     task.getModPackage().set(requiredProperty(root, "maven_group"));
-                    task.getNeoForge().set(neoForge);
+                    task.getNeoForge().set(loaderType == Loader.NEOFORGE);
+                    task.getForge().set(loaderType == Loader.FORGE);
                     task.getJavaDirectory().convention(loader.getLayout().getBuildDirectory()
                             .dir("generated/minecraftmodconventions/shared-gametests/java"));
                     task.getResourcesDirectory().convention(loader.getLayout().getBuildDirectory()
@@ -372,13 +405,17 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             Project common,
             Project loader,
             MultiLoaderModConventionsExtension fleetExtension,
-            boolean neoForge
+            Loader loaderType
     ) {
         loader.getPluginManager().apply(IntegrationGameTestsPlugin.PLUGIN_ID);
         NamedDomainObjectContainer<IntegrationGameTestSuite> suites = integrationGameTestSuites(loader);
         fleetExtension.getIntegrationGameTests().all(shared -> suites.create(shared.getName(), suite -> {
             suite.getFilter().set(shared.getFilter());
-            suite.getMods().set(neoForge ? shared.getNeoForgeMods() : shared.getFabricMods());
+            suite.getMods().set(switch (loaderType) {
+                case NEOFORGE -> shared.getNeoForgeMods();
+                case FORGE -> shared.getForgeMods();
+                case FABRIC -> shared.getFabricMods();
+            });
             suite.getGitMods().set(shared.getGitMods());
             suite.getSourceRoots().from(common.file("src/" + shared.getName()));
         }));
@@ -517,7 +554,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         neoForge.getPluginManager().apply(ARCHITECTURY_LOOM_NO_REMAP);
         neoForge.getPluginManager().apply(ARCHITECTURY_LOOM);
         neoForge.getPluginManager().apply(WORKSPACE_DEPENDENCIES_PLUGIN);
-        configureIntegrationGameTests(common, neoForge, fleetExtension, true);
+        configureIntegrationGameTests(common, neoForge, fleetExtension, Loader.NEOFORGE);
         neoForge.getPluginManager().apply(MOD_PUBLISHING_PLUGIN);
         neoForge.getExtensions().getByType(BasePluginExtension.class).getArchivesName()
                 .set(requiredProperty(root, "archives_base_name") + "-neoforge");
@@ -532,7 +569,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 .plus(gameTest.getOutput())
                 .plus(gameTest.getCompileClasspath())
                 .plus(neoForge.getConfigurations().getByName("runtimeClasspath")));
-        addSharedGameTests(root, neoForge, common, gameTest, true);
+        addSharedGameTests(root, neoForge, common, gameTest, Loader.NEOFORGE);
 
         LoomGradleExtensionAPI loom = neoForge.getExtensions().getByType(LoomGradleExtensionAPI.class);
         File accessTransformer = neoForge.file("src/main/resources/META-INF/accesstransformer.cfg");
@@ -582,6 +619,172 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                 configureNeoForgeClientGameTest(root, fabric, neoForge, gameTest);
             }
         });
+    }
+
+    private static void configureForge(
+            Project root,
+            Project common,
+            Project fabric,
+            Project forge,
+            MultiLoaderModConventionsExtension fleetExtension
+    ) {
+        forge.getPluginManager().apply(ARCHITECTURY_LOOM_NO_REMAP);
+        forge.getPluginManager().apply(ARCHITECTURY_LOOM);
+        forge.getPluginManager().apply(WORKSPACE_DEPENDENCIES_PLUGIN);
+        configureIntegrationGameTests(common, forge, fleetExtension, Loader.FORGE);
+        forge.getPluginManager().apply(MOD_PUBLISHING_PLUGIN);
+        forge.getExtensions().getByType(BasePluginExtension.class).getArchivesName()
+                .set(requiredProperty(root, "archives_base_name") + "-forge");
+
+        String modId = requiredProperty(root, "mod_id");
+        SourceSetContainer forgeSourceSets = sourceSets(forge);
+        SourceSet main = forgeSourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME);
+        if (!common.file("src/main/resources/pack.mcmeta").isFile()
+                && !forge.file("src/main/resources/pack.mcmeta").isFile()) {
+            TaskProvider<GenerateForgePackMcmetaTask> packMcmeta = forge.getTasks().register(
+                    "generateForgePackMcmeta",
+                    GenerateForgePackMcmetaTask.class,
+                    task -> {
+                        task.getModName().set(requiredProperty(root, "mod_name"));
+                        task.getOutputDirectory().convention(forge.getLayout().getBuildDirectory()
+                                .dir("generated/minecraftmodconventions/forge-pack-mcmeta"));
+                    }
+            );
+            main.getResources().srcDir(packMcmeta.flatMap(GenerateForgePackMcmetaTask::getOutputDirectory));
+        }
+
+        SourceSet gameTest = forgeSourceSets.maybeCreate("gametest");
+        gameTest.setCompileClasspath(gameTest.getCompileClasspath()
+                .plus(main.getOutput())
+                .plus(forge.getConfigurations().getByName("compileClasspath")));
+        gameTest.setRuntimeClasspath(gameTest.getRuntimeClasspath()
+                .plus(gameTest.getOutput())
+                .plus(gameTest.getCompileClasspath())
+                .plus(forge.getConfigurations().getByName("runtimeClasspath")));
+        addSharedGameTests(root, forge, common, gameTest, Loader.FORGE);
+
+        LoomGradleExtensionAPI loom = forge.getExtensions().getByType(LoomGradleExtensionAPI.class);
+        File accessTransformer = forge.file("src/main/resources/META-INF/accesstransformer.cfg");
+        List<String> mixinConfigs = new ArrayList<>();
+        for (String candidate : List.of(modId + ".mixins.json", modId + ".client.mixins.json", modId + ".forge.mixins.json")) {
+            File commonMixinFile = common.file("src/main/resources/" + candidate);
+            File forgeMixinFile = forge.file("src/main/resources/" + candidate);
+            if (commonMixinFile.isFile() || forgeMixinFile.isFile()) {
+                mixinConfigs.add(candidate);
+                if (commonMixinFile.isFile() && !forgeMixinFile.isFile()) {
+                    // Forge's bundled SpongePowered Mixin rejects JAVA_25; override common's mixin config with JAVA_21.
+                    forge.getTasks().named("processResources", ProcessResources.class).configure(task -> task.from(
+                            commonMixinFile,
+                            spec -> spec.filter(line -> line.replace("\"JAVA_25\"", "\"JAVA_21\""))
+                    ));
+                }
+            }
+        }
+        loom.forge(extension -> {
+            if (accessTransformer.isFile()) {
+                extension.accessTransformer(accessTransformer);
+            }
+            for (String config : mixinConfigs) {
+                extension.mixinConfig(config);
+            }
+        });
+        if (!mixinConfigs.isEmpty()) {
+            forge.getTasks().named("jar", Jar.class).configure(task ->
+                    task.getManifest().getAttributes().put("MixinConfigs", String.join(",", mixinConfigs)));
+        }
+
+        SourceSet commonMain = sourceSets(common).getByName(SourceSet.MAIN_SOURCE_SET_NAME);
+        SourceSet forgeCommon = forgeSourceSets.create("forgeCommon");
+        forge.getTasks().named(forgeCommon.getCompileJavaTaskName()).configure(task -> task.setEnabled(false));
+        TaskProvider<NormalizeForgeMixinClassesTask> normalizedCommonClasses = forge.getTasks().register(
+                "normalizeForgeCommonClasses",
+                NormalizeForgeMixinClassesTask.class,
+                task -> {
+                    task.dependsOn(common.getTasks().named("compileJava"));
+                    task.getCommonClassesDirs().from(commonMain.getOutput().getClassesDirs());
+                    task.getOutputDirectory().set(forgeCommon.getJava().getDestinationDirectory());
+                }
+        );
+        forge.getTasks().named(forgeCommon.getClassesTaskName()).configure(task -> task.dependsOn(normalizedCommonClasses));
+        forgeCommon.getResources().setSrcDirs(commonMain.getResources().getSrcDirs());
+        root.getGradle().projectsEvaluated(_ ->
+                forgeCommon.getResources().setSrcDirs(commonMain.getResources().getSrcDirs()));
+        forge.getTasks().named(forgeCommon.getProcessResourcesTaskName(), ProcessResources.class).configure(task -> {
+            for (String config : mixinConfigs) {
+                task.exclude(config);
+            }
+        });
+        loom.getMods().maybeCreate("main").sourceSet(main);
+        loom.getMods().getByName("main").sourceSet(forgeCommon);
+        loom.getMods().getByName("main").sourceSet(gameTest);
+        loom.getRuns().maybeCreate("gameTest").server();
+        loom.getRuns().named("gameTest").configure(run -> {
+            run.forgeTemplate("gameTestServer");
+            run.setEnvironment("gametestserver");
+            run.name("Forge Game Tests");
+            run.source(gameTest);
+            run.runDir("run/gametest");
+            run.programArgs("--tests", modId + ":*");
+        });
+        configureDefaultRunDirectories(loom);
+        selectVideoDriverForRuns(forge);
+        String commonJarPrefix = requiredProperty(root, "archives_base_name") + "-common-";
+        root.getGradle().projectsEvaluated(_ -> {
+            Set<File> excludedCommonOutputs = new HashSet<>(commonMain.getOutput().getClassesDirs().getFiles());
+            File commonResDir = commonMain.getOutput().getResourcesDir();
+            if (commonResDir != null) {
+                excludedCommonOutputs.add(commonResDir);
+            }
+            forge.getTasks().withType(AbstractRunTask.class).configureEach(task -> {
+                boolean isClient = task.getName().equals("runClient") || task.getName().contains("Client");
+                task.setClasspath(task.getClasspath().filter(file ->
+                        (isClient || !file.getName().startsWith("lwjgl-tinyfd"))
+                                && !excludedCommonOutputs.contains(file)
+                                && !file.getName().startsWith(commonJarPrefix)
+                                && !file.getName().startsWith("mixinextras-common-")));
+            });
+        });
+        forge.getTasks().matching(task -> task.getName().equals(DEVELOPMENT_GAMETEST_TASK))
+                .configureEach(task -> {
+                    task.onlyIf(spec -> fleetExtension.getForgeGameTests().get());
+                    task.doFirst("resetGameTestWorld", _ ->
+                            forge.delete(forge.file(loom.getRuns().getByName("gameTest").getRunDir())
+                                    .toPath().resolve("world")));
+                });
+
+        Configuration commonConfiguration = resolvableConfiguration(forge, "common");
+        extendIfPresent(forge, "compileClasspath", commonConfiguration);
+        forge.getDependencies().add("minecraft", minecraftDependency(root));
+        forge.getDependencies().add("forge", "net.minecraftforge:forge:" + requiredProperty(root, "forge_version"));
+        forge.getDependencies().add("common", projectDependency(forge, common));
+
+        forge.getTasks().named("jar", Jar.class).configure(task -> {
+            task.dependsOn(normalizedCommonClasses, forge.getTasks().named(forgeCommon.getProcessResourcesTaskName()));
+            task.from(normalizedCommonClasses.flatMap(NormalizeForgeMixinClassesTask::getOutputDirectory));
+            task.from(forgeCommon.getOutput().getResourcesDir());
+            task.setDuplicatesStrategy(DuplicatesStrategy.EXCLUDE);
+        });
+        forge.getTasks().named("sourcesJar", Jar.class).configure(task -> {
+            task.from(commonMain.getAllSource());
+            task.setDuplicatesStrategy(DuplicatesStrategy.EXCLUDE);
+        });
+        forge.getTasks().matching(task -> task.getName().startsWith("run"))
+                .configureEach(task -> task.dependsOn(
+                        common.getTasks().named("jar"),
+                        normalizedCommonClasses,
+                        forge.getTasks().named(forgeCommon.getProcessResourcesTaskName())));
+        configureDevAuth(root, forge, "DevAuth-forge-latest", fleetExtension);
+        configureForgePublishing(root, fabric, forge, fleetExtension);
+        configureResourceExpansion(
+                root,
+                forge,
+                "src/main/resources/META-INF/mods.toml",
+                "META-INF/mods.toml"
+        );
+        WriteTestServerAgentTask.loadIntoDevelopmentRun(forge, DEVELOPMENT_GAMETEST_TASK);
+        forge.afterEvaluate(_ -> integrationGameTestSuites(forge).forEach(suite -> forge.getTasks()
+                .named(suite.getRunTaskName())
+                .configure(task -> task.onlyIf(spec -> fleetExtension.getForgeGameTests().get()))));
     }
 
     private static void configureNeoForgeClientGameTest(
@@ -789,6 +992,37 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         ));
     }
 
+    private static void configureForgePublishing(
+            Project root,
+            Project fabric,
+            Project forge,
+            MultiLoaderModConventionsExtension fleetExtension
+    ) {
+        String version = requiredProperty(root, "mod_version");
+        ModPublishingExtension publishing = forge.getExtensions().getByType(ModPublishingExtension.class);
+        configureSharedPublishing(root, publishing);
+        File forgeDependencies = root.file(".modrinth/forge-dependencies.json");
+        if (forgeDependencies.isFile()) {
+            publishing.getSourceFabricModJson().set(
+                    root.getLayout().getProjectDirectory().file(".modrinth/forge-dependencies.json")
+            );
+        }
+        publishing.getVersion().set(version + "-forge");
+        publishing.getReleaseTag().set("v" + version);
+        publishing.getDisplayName().set(requiredProperty(root, "mod_name") + " " + version + " (Forge)");
+        publishing.getModLoaders().set(List.of("forge"));
+        publishing.getFabricModJson().set(fabric.getLayout().getBuildDirectory().file("resources/main/fabric.mod.json"));
+        forge.getTasks().named("validateModPublication")
+                .configure(task -> task.dependsOn(fabric.getTasks().named("processResources")));
+        forge.getTasks().matching(task -> task.getName().startsWith("publish"))
+                .configureEach(task -> task.onlyIf(spec -> fleetExtension.getPublishing().get()));
+
+        forge.getTasks().named("jar", Jar.class).configure(task -> task.from(
+                root.file("LICENSE"),
+                copy -> copy.rename(fileName -> fileName + "_" + requiredProperty(root, "archives_base_name") + "-forge")
+        ));
+    }
+
     private static void configureSharedPublishing(Project root, ModPublishingExtension publishing) {
         publishing.getGithub().getRepository().convention("brainage04/" + root.getName());
         String modId = requiredProperty(root, "mod_id");
@@ -852,6 +1086,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
             Project root,
             Project fabric,
             Project neoForge,
+            Project forge,
             MultiLoaderModConventionsExtension fleetExtension
     ) {
         TaskProvider<Task> runAllGameTests = root.getTasks().register("runAllGameTests", task -> {
@@ -860,19 +1095,20 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
                     + " including integration suites and the optional Fabric production client suite.");
         });
         root.getGradle().projectsEvaluated(_ -> {
-            List<TaskProvider<? extends Task>> runs = gameTestRuns(fabric, neoForge, fleetExtension);
+            List<TaskProvider<? extends Task>> runs = gameTestRuns(fabric, neoForge, forge, fleetExtension);
             runAllGameTests.configure(task -> task.dependsOn(runs));
             for (int index = 1; index < runs.size(); index++) {
                 List<TaskProvider<? extends Task>> earlier = runs.subList(0, index);
                 runs.get(index).configure(task -> task.mustRunAfter(earlier));
             }
         });
-        configureReleaseArtifacts(root, fabric, neoForge);
+        configureReleaseArtifacts(root, fabric, neoForge, forge);
     }
 
     private static List<TaskProvider<? extends Task>> gameTestRuns(
             Project fabric,
             Project neoForge,
+            Project forge,
             MultiLoaderModConventionsExtension fleetExtension
     ) {
         boolean fabricServer = fleetExtension.getFabricServerGameTests().get()
@@ -880,6 +1116,8 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         List<IntegrationGameTestSuite> fabricSuites = fabricServer ? List.copyOf(integrationGameTestSuites(fabric)) : List.of();
         List<IntegrationGameTestSuite> neoForgeSuites =
                 neoForge == null ? List.of() : List.copyOf(integrationGameTestSuites(neoForge));
+        List<IntegrationGameTestSuite> forgeSuites =
+                forge == null ? List.of() : List.copyOf(integrationGameTestSuites(forge));
         List<String> fabricRuns = new ArrayList<>();
         List<TaskProvider<? extends Task>> runs = new ArrayList<>();
         if (fabricServer) {
@@ -888,8 +1126,12 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         if (neoForge != null) {
             runs.add(neoForge.getTasks().named(DEVELOPMENT_GAMETEST_TASK));
         }
+        if (forge != null) {
+            runs.add(forge.getTasks().named(DEVELOPMENT_GAMETEST_TASK));
+        }
         fabricSuites.forEach(suite -> runs.add(fabric.getTasks().named(suite.getRunTaskName())));
         neoForgeSuites.forEach(suite -> runs.add(neoForge.getTasks().named(suite.getRunTaskName())));
+        forgeSuites.forEach(suite -> runs.add(forge.getTasks().named(suite.getRunTaskName())));
         if (fabric.getTasks().getNames().contains(PRODUCTION_SERVER_GAMETEST_TASK)) {
             runs.add(fabric.getTasks().named(PRODUCTION_SERVER_GAMETEST_TASK));
             fabricSuites.forEach(suite -> fabricRuns.add(suite.getProductionRunTaskName()));
@@ -908,15 +1150,19 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         return runs;
     }
 
-    private static void configureReleaseArtifacts(Project root, Project fabric, Project neoForge) {
+    private static void configureReleaseArtifacts(Project root, Project fabric, Project neoForge, Project forge) {
         TaskProvider<Jar> fabricJar = fabric.getTasks().named("jar", Jar.class);
         TaskProvider<Jar> neoForgeJar = neoForge == null ? null : neoForge.getTasks().named("jar", Jar.class);
+        TaskProvider<Jar> forgeJar = forge == null ? null : forge.getTasks().named("jar", Jar.class);
         TaskProvider<Sync> collect = root.getTasks().register("collectReleaseArtifacts", Sync.class, task -> {
             task.setGroup("build");
             task.dependsOn(fabricJar);
             task.from(fabricJar.flatMap(Jar::getArchiveFile));
             if (neoForgeJar != null) {
                 task.from(neoForgeJar.flatMap(Jar::getArchiveFile));
+            }
+            if (forgeJar != null) {
+                task.from(forgeJar.flatMap(Jar::getArchiveFile));
             }
             task.into(root.getLayout().getBuildDirectory().dir("libs"));
         });

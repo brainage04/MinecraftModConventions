@@ -8,7 +8,7 @@ ext {
 	componentPluginId = "io.github.brainage04.multiloader-mod-conventions"
 	componentImplementationClass = "io.github.brainage04.minecraftmodconventions.gradle.multiloader.MultiLoaderModConventionsPlugin"
 	componentDisplayName = "Multi-loader mod conventions Gradle plugin"
-	componentDescription = "Configures the common, Fabric, and NeoForge modules used by the Minecraft mod fleet."
+	componentDescription = "Configures the common, Fabric, NeoForge, and Forge modules used by the Minecraft mod fleet."
 }
 
 apply from: rootProject.file("gradle/plugin-component.gradle")
@@ -17,6 +17,7 @@ repositories {
 	maven { url = uri("https://maven.architectury.dev/") }
 	maven { url = uri("https://maven.fabricmc.net/") }
 	maven { url = uri("https://maven.neoforged.net/releases/") }
+	maven { url = uri("https://maven.minecraftforge.net/") }
 }
 
 dependencies {

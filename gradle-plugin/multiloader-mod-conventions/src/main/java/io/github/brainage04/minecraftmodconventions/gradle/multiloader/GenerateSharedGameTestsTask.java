@@ -32,9 +32,11 @@ import javax.lang.model.SourceVersion;
 public abstract class GenerateSharedGameTestsTask extends DefaultTask {
     static final String FABRIC_CLASS = "FabricServerGameTests";
     static final String NEOFORGE_CLASS = "NeoForgeServerGameTests";
+    static final String FORGE_CLASS = "ForgeServerGameTests";
 
     public GenerateSharedGameTestsTask() {
         setDescription("Generates this loader's server GameTests from the methods marked with @ServerGameTest.");
+        getForge().convention(false);
     }
 
     @InputFiles
@@ -49,6 +51,9 @@ public abstract class GenerateSharedGameTestsTask extends DefaultTask {
 
     @Input
     public abstract Property<Boolean> getNeoForge();
+
+    @Input
+    public abstract Property<Boolean> getForge();
 
     @OutputDirectory
     public abstract DirectoryProperty getJavaDirectory();
@@ -82,11 +87,15 @@ public abstract class GenerateSharedGameTestsTask extends DefaultTask {
                     + getModPackage().get());
         }
         writeJava(SharedGameTest.ANNOTATION, annotation());
-        if (!getNeoForge().get()) {
+        if (!getNeoForge().get() && !getForge().get()) {
             writeJava(FABRIC_CLASS, fabric(tests.values()));
             return;
         }
-        writeJava(NEOFORGE_CLASS, neoForge(tests.values()));
+        if (getForge().get()) {
+            writeJava(FORGE_CLASS, forge(tests.values()));
+        } else {
+            writeJava(NEOFORGE_CLASS, neoForge(tests.values()));
+        }
         for (SharedGameTest test : tests.values()) {
             write(getResourcesDirectory(), "data/" + getModId().get() + "/test_instance/" + test.id() + ".json",
                     testInstance(test));
@@ -156,6 +165,37 @@ public abstract class GenerateSharedGameTestsTask extends DefaultTask {
                 @EventBusSubscriber(modid = "%1$s")
                 public final class NeoForgeServerGameTests {
                     private NeoForgeServerGameTests() {
+                    }
+
+                    @SubscribeEvent
+                    public static void register(final RegisterEvent event) {
+                %2$s    }
+
+                    private static void register(
+                            final RegisterEvent event, final String id, final Consumer<GameTestHelper> test) {
+                        event.register(Registries.TEST_FUNCTION, Identifier.fromNamespaceAndPath("%1$s", id), () -> test);
+                    }
+                }
+                """.formatted(getModId().get(), calls);
+    }
+
+    private String forge(Iterable<SharedGameTest> tests) {
+        StringBuilder calls = new StringBuilder();
+        for (SharedGameTest test : tests) {
+            calls.append("        register(event, \"%s\", %s::%s);\n".formatted(test.id(), test.type(), test.method()));
+        }
+        return """
+                import java.util.function.Consumer;
+                import net.minecraft.core.registries.Registries;
+                import net.minecraft.gametest.framework.GameTestHelper;
+                import net.minecraft.resources.Identifier;
+                import net.minecraftforge.eventbus.api.listener.SubscribeEvent;
+                import net.minecraftforge.fml.common.Mod;
+                import net.minecraftforge.registries.RegisterEvent;
+
+                @Mod.EventBusSubscriber(modid = "%1$s", bus = Mod.EventBusSubscriber.Bus.MOD)
+                public final class ForgeServerGameTests {
+                    private ForgeServerGameTests() {
                     }
 
                     @SubscribeEvent
