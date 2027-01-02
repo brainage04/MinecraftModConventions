@@ -84,7 +84,9 @@ class MultiLoaderModConventionsTest {
                 }
                 """);
 
-        BuildResult result = runGradle("verifyForge", ":forge:generateSharedGameTests", ":forge:processResources");
+        // This nested build downloads Forge's patching tools on a cold TestKit cache.
+        BuildResult result = runGradle("verifyForge", ":forge:generateSharedGameTests", ":forge:processResources",
+                "-Dorg.gradle.internal.http.socketTimeout=90000");
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":verifyForge").getOutcome());
         Path generatedJava = projectDir.resolve(

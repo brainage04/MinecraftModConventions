@@ -9,6 +9,9 @@ import org.gradle.api.artifacts.transform.TransformOutputs;
 import org.gradle.api.artifacts.transform.TransformParameters;
 import org.gradle.api.file.FileSystemLocation;
 import org.gradle.api.provider.Provider;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
+import org.gradle.work.DisableCachingByDefault;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -19,6 +22,7 @@ import java.nio.file.Path;
 import static org.gradle.api.artifacts.type.ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE;
 
 /** Let Loom resolve Forge tools as Maven coordinates, not one-shot URLs in a temporary directory. */
+@DisableCachingByDefault(because = "The zip filesystem timestamps the rewritten config entry at write time")
 public abstract class ForgeMcpTools implements TransformAction<TransformParameters.None> {
     private static final String TYPE = "forge-mcp-gradle-tools";
 
@@ -32,6 +36,7 @@ public abstract class ForgeMcpTools implements TransformAction<TransformParamete
     }
 
     @InputArtifact
+    @PathSensitive(PathSensitivity.NAME_ONLY)
     public abstract Provider<FileSystemLocation> getInputArtifact();
 
     @Override
