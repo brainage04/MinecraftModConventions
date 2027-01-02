@@ -664,8 +664,16 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         LoomGradleExtensionAPI loom = forge.getExtensions().getByType(LoomGradleExtensionAPI.class);
         File accessTransformer = forge.file("src/main/resources/META-INF/accesstransformer.cfg");
         String mixinConfig = modId + ".mixins.json";
-        boolean hasMixins = common.file("src/main/resources/" + mixinConfig).isFile()
-                || forge.file("src/main/resources/" + mixinConfig).isFile();
+        File commonMixinFile = common.file("src/main/resources/" + mixinConfig);
+        File forgeMixinFile = forge.file("src/main/resources/" + mixinConfig);
+        boolean hasMixins = commonMixinFile.isFile() || forgeMixinFile.isFile();
+        if (commonMixinFile.isFile() && !forgeMixinFile.isFile()) {
+            // Forge's bundled SpongePowered Mixin rejects JAVA_25; override common's mixin config with JAVA_21.
+            forge.getTasks().named("processResources", ProcessResources.class).configure(task -> task.from(
+                    commonMixinFile,
+                    spec -> spec.filter(line -> line.replace("\"JAVA_25\"", "\"JAVA_21\""))
+            ));
+        }
         loom.forge(extension -> {
             if (accessTransformer.isFile()) {
                 extension.accessTransformer(accessTransformer);
@@ -692,12 +700,10 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         });
         configureDefaultRunDirectories(loom);
         selectVideoDriverForRuns(forge);
-        forge.getTasks().withType(AbstractRunTask.class)
+        root.getGradle().projectsEvaluated(_ -> forge.getTasks().withType(AbstractRunTask.class)
                 .matching(task -> !task.getName().equals("runClient") && !task.getName().contains("Client"))
-                .configureEach(task -> task.doFirst("filterLwjglTinyfd", running -> {
-                    AbstractRunTask run = (AbstractRunTask) running;
-                    run.setClasspath(run.getClasspath().filter(file -> !file.getName().startsWith("lwjgl-tinyfd")));
-                }));
+                .configureEach(task ->
+                        task.setClasspath(task.getClasspath().filter(file -> !file.getName().startsWith("lwjgl-tinyfd")))));
         forge.getTasks().matching(task -> task.getName().equals(DEVELOPMENT_GAMETEST_TASK))
                 .configureEach(task -> {
                     task.onlyIf(spec -> fleetExtension.getForgeGameTests().get());

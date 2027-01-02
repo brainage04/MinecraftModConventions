@@ -315,6 +315,7 @@ def description_problems(repo: Path, description: str) -> list[str]:
         "src/main/resources/META-INF/neoforge.mods.toml",
         "fabric/src/main/resources/fabric.mod.json",
         "neoforge/src/main/resources/META-INF/neoforge.mods.toml",
+        "forge/src/main/resources/META-INF/mods.toml",
         "src/fabric/resources/fabric.mod.json",
         "src/neoforge/resources/META-INF/neoforge.mods.toml",
     ):
