@@ -15,7 +15,7 @@ import java.util.stream.Stream;
 
 import javax.tools.ToolProvider;
 
-/** Runs the agent on stand-ins that have the names and signatures of the 26.3 classes. */
+/** Runs the agent on stand-ins that have the names and signatures of the 26.4.1 classes. */
 class MessageCollectorTest {
     @TempDir
     Path directory;
@@ -219,6 +219,112 @@ class MessageCollectorTest {
                 "chat\t-4\tTwo\t...",
                 "chat\t-4\tlines\t.....",
                 "chat\t-5\tConsole\t......."), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
+    }
+
+    @Test
+    void separatesAnswersAcrossPerformCommandAndContextChain() throws Exception {
+        source("net/minecraft/network/chat/Component", """
+                package net.minecraft.network.chat;
+                public record Component(Object getContents, java.util.List<Component> getSiblings, String getString, Style getStyle) {
+                    public record Style(TextColor getColor) {}
+                    public record TextColor(int getValue) {}
+                    public static Component of(String text) {
+                        return new Component("literal{" + text + "}", java.util.List.of(), text, new Style(null));
+                    }
+                }
+                """);
+        source("net/minecraft/commands/CommandSource", """
+                package net.minecraft.commands;
+                public interface CommandSource { void sendSystemMessage(net.minecraft.network.chat.Component message); }
+                """);
+        source("net/minecraft/commands/CommandSourceStack", """
+                package net.minecraft.commands;
+                public class CommandSourceStack {}
+                """);
+        source("net/minecraft/commands/ParseBox", """
+                package net.minecraft.commands;
+                public class ParseBox {
+                    public record Result(Runnable command) {}
+                }
+                """);
+        source("net/minecraft/commands/Commands", """
+                package net.minecraft.commands;
+                public class Commands {
+                    public static void performCommand(CommandSourceStack source, ParseBox.Result result, String input) {
+                        result.command().run();
+                    }
+                }
+                """);
+        source("com/mojang/brigadier/ResultConsumer", """
+                package com.mojang.brigadier;
+                public interface ResultConsumer {}
+                """);
+        source("com/mojang/brigadier/context/ContextChain", """
+                package com.mojang.brigadier.context;
+                public class ContextChain {
+                    private final Runnable command;
+                    public ContextChain(Runnable command) { this.command = command; }
+                    public int executeAll(Object source, com.mojang.brigadier.ResultConsumer consumer) {
+                        command.run();
+                        return 1;
+                    }
+                }
+                """);
+        source("net/minecraft/server/level/ServerPlayer", """
+                package net.minecraft.server.level;
+                import net.minecraft.network.chat.Component;
+                public class ServerPlayer {
+                    public void sendSystemMessage(Component message, boolean overlay) {}
+                }
+                """);
+        source("mod/Mod", """
+                package mod;
+                import net.minecraft.network.chat.Component;
+                import net.minecraft.server.level.ServerPlayer;
+                public class Mod {
+                    public static void reply(ServerPlayer player, String text) {
+                        player.sendSystemMessage(Component.of(text), false);
+                    }
+                }
+                """);
+        Path language = directory.resolve("assets/minecraft/lang/en_us.json");
+        Files.createDirectories(language.getParent());
+        Files.writeString(language, "{}");
+        source("test/PerformCommandTest", """
+                package test;
+                import com.mojang.brigadier.context.ContextChain;
+                import net.minecraft.commands.CommandSourceStack;
+                import net.minecraft.commands.Commands;
+                import net.minecraft.commands.ParseBox;
+                import net.minecraft.server.level.ServerPlayer;
+                public class PerformCommandTest {
+                    public static void main(String[] arguments) {
+                        var player = new ServerPlayer();
+                        var source = new CommandSourceStack();
+                        Commands.performCommand(source, new ParseBox.Result(() -> mod.Mod.reply(player, "[Mod] First")), "mod");
+                        Commands.performCommand(source, new ParseBox.Result(() -> mod.Mod.reply(player, "[Mod] Second")), "mod help");
+                        new ContextChain(() -> mod.Mod.reply(player, "[Mod] Third")).executeAll(source, new com.mojang.brigadier.ResultConsumer() {});
+                        new ContextChain(() -> mod.Mod.reply(player, "[Mod] Fourth")).executeAll(source, new com.mojang.brigadier.ResultConsumer() {});
+                    }
+                }
+                """);
+        try (Stream<Path> files = Files.walk(directory)) {
+            List<String> sources = files.map(Path::toString).filter(file -> file.endsWith(".java")).toList();
+            assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, sources.toArray(String[]::new)));
+        }
+        Files.writeString(directory.resolve(MessageCollector.CLASSES_FILE), "mod.Mod\n");
+        Files.writeString(directory.resolve(MessageCollector.TRANSLATIONS_FILE), "");
+
+        Process game = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-javaagent:" + agentJar() + "=" + directory, "-cp", directory.toString(), "test.PerformCommandTest")
+                .inheritIO().start();
+        assertEquals(0, game.waitFor());
+
+        assertEquals(List.of(
+                "chat\t1\t[Mod] First\t...........",
+                "chat\t2\t[Mod] Second\t............",
+                "chat\t3\t[Mod] Third\t...........",
+                "chat\t4\t[Mod] Fourth\t............"), Files.readAllLines(directory.resolve(MessageCollector.MESSAGES_FILE)));
     }
 
     private File agentJar() throws IOException {

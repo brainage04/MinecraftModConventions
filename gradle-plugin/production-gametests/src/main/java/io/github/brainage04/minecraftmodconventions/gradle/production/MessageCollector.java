@@ -79,6 +79,9 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
 
     private static final ClassDesc COMPONENT = ClassDesc.of("net.minecraft.network.chat.Component");
     private static final ClassDesc PARSE_RESULTS = ClassDesc.of("com.mojang.brigadier.ParseResults");
+    private static final ClassDesc COMMAND_SOURCE_STACK_TYPE = ClassDesc.of("net.minecraft.commands.CommandSourceStack");
+    private static final ClassDesc PARSE_BOX_RESULT = ClassDesc.of("net.minecraft.commands.ParseBox$Result");
+    private static final ClassDesc RESULT_CONSUMER = ClassDesc.of("com.mojang.brigadier.ResultConsumer");
     private static final ClassDesc CONSUMER = ClassDesc.of(BiConsumer.class.getName());
     private static final ClassDesc PROPERTIES = ClassDesc.of(Properties.class.getName());
     private static final MethodTypeDesc ONE_COMPONENT = MethodTypeDesc.of(ConstantDescs.CD_void, COMPONENT);
@@ -91,31 +94,35 @@ public final class MessageCollector implements ClassFileTransformer, BiConsumer<
     private static final String SEND_SYSTEM_MESSAGE = "sendSystemMessage";
     private static final String PACKETS = "net/minecraft/network/protocol/game/Clientbound";
     private static final Set<String> COMMAND_RUNNERS =
-            Set.of("com.mojang.brigadier.CommandDispatcher", "net.minecraft.commands.Commands");
+            Set.of("com.mojang.brigadier.CommandDispatcher", "com.mojang.brigadier.context.ContextChain",
+                    "net.minecraft.commands.Commands");
 
-    private static final Map<String, List<Hook>> HOOKS = Map.of(
-            "net/minecraft/server/players/PlayerList", List.of(new Hook("placeNewPlayer",
+    private static final Map<String, List<Hook>> HOOKS = Map.ofEntries(
+            Map.entry("net/minecraft/server/players/PlayerList", List.of(new Hook("placeNewPlayer",
                     MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of("net.minecraft.network.Connection"),
                             ClassDesc.of("net.minecraft.server.level.ServerPlayer"),
-                            ClassDesc.of("net.minecraft.server.network.CommonListenerCookie")), PLAYER)),
-            "net/minecraft/client/multiplayer/PlayerInfo", List.of(new Hook(ConstantDescs.INIT_NAME,
+                            ClassDesc.of("net.minecraft.server.network.CommonListenerCookie")), PLAYER))),
+            Map.entry("net/minecraft/client/multiplayer/PlayerInfo", List.of(new Hook(ConstantDescs.INIT_NAME,
                     MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of("com.mojang.authlib.GameProfile"),
-                            ConstantDescs.CD_boolean), PROFILE)),
-            "net/minecraft/server/level/ServerPlayer", List.of(new Hook(SEND_SYSTEM_MESSAGE, WITH_SWITCH, CHAT)),
-            PACKETS + "SetTitleTextPacket", List.of(new Hook(ConstantDescs.INIT_NAME, ONE_COMPONENT, TITLE)),
-            PACKETS + "SetSubtitleTextPacket", List.of(new Hook(ConstantDescs.INIT_NAME, ONE_COMPONENT, SUBTITLE)),
-            PACKETS + "SetActionBarTextPacket", List.of(new Hook(ConstantDescs.INIT_NAME, ONE_COMPONENT, ACTION_BAR)),
-            "net/minecraft/client/gui/components/ChatComponent", List.of(
+                            ConstantDescs.CD_boolean), PROFILE))),
+            Map.entry("net/minecraft/server/level/ServerPlayer", List.of(new Hook(SEND_SYSTEM_MESSAGE, WITH_SWITCH, CHAT))),
+            Map.entry(PACKETS + "SetTitleTextPacket", List.of(new Hook(ConstantDescs.INIT_NAME, ONE_COMPONENT, TITLE))),
+            Map.entry(PACKETS + "SetSubtitleTextPacket", List.of(new Hook(ConstantDescs.INIT_NAME, ONE_COMPONENT, SUBTITLE))),
+            Map.entry(PACKETS + "SetActionBarTextPacket", List.of(new Hook(ConstantDescs.INIT_NAME, ONE_COMPONENT, ACTION_BAR))),
+            Map.entry("net/minecraft/client/gui/components/ChatComponent", List.of(
                     new Hook("addClientSystemMessage", ONE_COMPONENT, CHAT),
-                    new Hook("addServerSystemMessage", ONE_COMPONENT, CHAT)),
-            "net/minecraft/client/gui/Hud", List.of(
+                    new Hook("addServerSystemMessage", ONE_COMPONENT, CHAT))),
+            Map.entry("net/minecraft/client/gui/Hud", List.of(
                     new Hook("setOverlayMessage", WITH_SWITCH, ACTION_BAR),
                     new Hook("setTitle", ONE_COMPONENT, TITLE),
-                    new Hook("setSubtitle", ONE_COMPONENT, SUBTITLE)),
-            "net/minecraft/commands/Commands", List.of(new Hook("performCommand",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, PARSE_RESULTS, ConstantDescs.CD_String), COMMAND)),
-            "com/mojang/brigadier/CommandDispatcher", List.of(new Hook("execute",
-                    MethodTypeDesc.of(ConstantDescs.CD_int, PARSE_RESULTS), COMMAND)));
+                    new Hook("setSubtitle", ONE_COMPONENT, SUBTITLE))),
+            Map.entry("net/minecraft/commands/Commands", List.of(new Hook("performCommand",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, COMMAND_SOURCE_STACK_TYPE, PARSE_BOX_RESULT,
+                            ConstantDescs.CD_String), COMMAND))),
+            Map.entry("com/mojang/brigadier/CommandDispatcher", List.of(new Hook("execute",
+                    MethodTypeDesc.of(ConstantDescs.CD_int, PARSE_RESULTS), COMMAND))),
+            Map.entry("com/mojang/brigadier/context/ContextChain", List.of(new Hook("executeAll",
+                    MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object, RESULT_CONSUMER), COMMAND))));
 
     private final Set<String> modClasses;
     private final Path messages;
