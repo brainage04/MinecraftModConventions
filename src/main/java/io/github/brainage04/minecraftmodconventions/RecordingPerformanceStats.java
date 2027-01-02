@@ -22,7 +22,7 @@ final class RecordingPerformanceStats {
     static final OverlayLine WIDEST_READING = reading("Maximum MSPT", MOST_MSPT_SHOWN, MOST_MSPT_SHOWN);
     private static final Pattern SOFTWARE_RENDERER =
             Pattern.compile(
-                    "(?i)llvmpipe|mesa offscreen|softpipe|swrast|software rasterizer|microsoft basic render");
+                    "(?i)llvmpipe|lavapipe|mesa offscreen|softpipe|swrast|swiftshader|software rasterizer|microsoft basic render");
 
     private final long[] frameTimeBuckets = new long[FRAME_TIME_BUCKETS + 1];
     private long frames;
