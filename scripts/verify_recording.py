@@ -53,7 +53,7 @@ OVERLAY_STANDARD_VERSION = "2"
 
 PROGRESS_FRAME_RE = re.compile(r"^frame=\s*(\d+)\s*$", re.MULTILINE)
 SOFTWARE_RENDERER_RE = re.compile(
-    r"llvmpipe|mesa offscreen|softpipe|swrast|software rasterizer|microsoft basic render",
+    r"llvmpipe|lavapipe|mesa offscreen|softpipe|swrast|swiftshader|software rasterizer|microsoft basic render",
     re.IGNORECASE,
 )
 

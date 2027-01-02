@@ -30,7 +30,7 @@ final class ClientGpuCapture {
     private static final Pattern DIMENSIONS = Pattern.compile("(?m)^\\s*dimensions:\\s*([0-9]+x[0-9]+) pixels");
     private static final Pattern ROOT_DEPTH = Pattern.compile("(?m)^\\s*depth of root window:\\s*([0-9]+)");
     private static final Pattern SOFTWARE_RENDERER = Pattern.compile(
-            "(?i)llvmpipe|mesa offscreen|softpipe|swrast|software rasterizer|microsoft basic render");
+            "(?i)llvmpipe|lavapipe|mesa offscreen|softpipe|swrast|swiftshader|software rasterizer|microsoft basic render");
 
     private ClientGpuCapture() {
     }

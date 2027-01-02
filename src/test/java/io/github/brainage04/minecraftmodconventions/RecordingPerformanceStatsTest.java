@@ -86,7 +86,7 @@ class RecordingPerformanceStatsTest {
 
     @Test
     void softwareRasterizersAreRecognisedByTheirNames() {
-        for (String name : List.of("llvmpipe (LLVM 21.1.8, 256 bits)", "Mesa Offscreen", "softpipe", "Microsoft Basic Render Driver")) {
+        for (String name : List.of("llvmpipe (LLVM 21.1.8, 256 bits)", "lavapipe (LLVM 21.1.8, 256 bits)", "Mesa Offscreen", "softpipe", "SwiftShader Device", "Microsoft Basic Render Driver")) {
             assertTrue(RecordingPerformanceStats.isSoftwareRenderer(name), name);
         }
         assertFalse(RecordingPerformanceStats.isSoftwareRenderer("NVIDIA GeForce RTX 3080"));

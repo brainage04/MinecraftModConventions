@@ -142,6 +142,8 @@ class VerifyRecordingTest(unittest.TestCase):
         cases = [
             # Exercise SOFTWARE_RENDERER_RE directly rather than short-circuiting on perfSoftwareRenderer.
             ("Mesa Offscreen", "false"),
+            ("lavapipe (LLVM 21.1.8, 256 bits)", "false"),
+            ("SwiftShader Device", "false"),
             ("NVIDIA GeForce RTX 3080", "true"),
         ]
         for renderer_name, sw_flag in cases:

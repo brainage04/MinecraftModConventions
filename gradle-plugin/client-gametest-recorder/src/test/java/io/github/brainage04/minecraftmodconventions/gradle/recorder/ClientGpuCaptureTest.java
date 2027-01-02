@@ -108,6 +108,8 @@ class ClientGpuCaptureTest {
         assertTrue(ClientGpuCapture.isSoftwareRenderer("llvmpipe (LLVM 21.1.8, 256 bits)"));
         assertTrue(ClientGpuCapture.isSoftwareRenderer("Mesa Offscreen"));
         assertTrue(ClientGpuCapture.isSoftwareRenderer("softpipe (LLVM 21.1.8, 256 bits)"));
+        assertTrue(ClientGpuCapture.isSoftwareRenderer("lavapipe (LLVM 21.1.8, 256 bits)"));
+        assertTrue(ClientGpuCapture.isSoftwareRenderer("SwiftShader Device"));
         assertTrue(ClientGpuCapture.isSoftwareRenderer("Microsoft Basic Render Driver"));
         assertFalse(ClientGpuCapture.isSoftwareRenderer("AMD Radeon RX 6600 (RADV NAVI23)"));
         assertFalse(ClientGpuCapture.isSoftwareRenderer(""));
