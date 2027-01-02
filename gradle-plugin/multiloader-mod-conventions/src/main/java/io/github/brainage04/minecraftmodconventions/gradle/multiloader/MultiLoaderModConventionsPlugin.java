@@ -666,7 +666,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         LoomGradleExtensionAPI loom = forge.getExtensions().getByType(LoomGradleExtensionAPI.class);
         File accessTransformer = forge.file("src/main/resources/META-INF/accesstransformer.cfg");
         List<String> mixinConfigs = new ArrayList<>();
-        for (String candidate : List.of(modId + ".mixins.json", modId + ".client.mixins.json")) {
+        for (String candidate : List.of(modId + ".mixins.json", modId + ".client.mixins.json", modId + ".forge.mixins.json")) {
             File commonMixinFile = common.file("src/main/resources/" + candidate);
             File forgeMixinFile = forge.file("src/main/resources/" + candidate);
             if (commonMixinFile.isFile() || forgeMixinFile.isFile()) {
