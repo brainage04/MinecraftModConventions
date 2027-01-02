@@ -56,9 +56,11 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -663,31 +665,55 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
 
         LoomGradleExtensionAPI loom = forge.getExtensions().getByType(LoomGradleExtensionAPI.class);
         File accessTransformer = forge.file("src/main/resources/META-INF/accesstransformer.cfg");
-        String mixinConfig = modId + ".mixins.json";
-        File commonMixinFile = common.file("src/main/resources/" + mixinConfig);
-        File forgeMixinFile = forge.file("src/main/resources/" + mixinConfig);
-        boolean hasMixins = commonMixinFile.isFile() || forgeMixinFile.isFile();
-        if (commonMixinFile.isFile() && !forgeMixinFile.isFile()) {
-            // Forge's bundled SpongePowered Mixin rejects JAVA_25; override common's mixin config with JAVA_21.
-            forge.getTasks().named("processResources", ProcessResources.class).configure(task -> task.from(
-                    commonMixinFile,
-                    spec -> spec.filter(line -> line.replace("\"JAVA_25\"", "\"JAVA_21\""))
-            ));
+        List<String> mixinConfigs = new ArrayList<>();
+        for (String candidate : List.of(modId + ".mixins.json", modId + ".client.mixins.json")) {
+            File commonMixinFile = common.file("src/main/resources/" + candidate);
+            File forgeMixinFile = forge.file("src/main/resources/" + candidate);
+            if (commonMixinFile.isFile() || forgeMixinFile.isFile()) {
+                mixinConfigs.add(candidate);
+                if (commonMixinFile.isFile() && !forgeMixinFile.isFile()) {
+                    // Forge's bundled SpongePowered Mixin rejects JAVA_25; override common's mixin config with JAVA_21.
+                    forge.getTasks().named("processResources", ProcessResources.class).configure(task -> task.from(
+                            commonMixinFile,
+                            spec -> spec.filter(line -> line.replace("\"JAVA_25\"", "\"JAVA_21\""))
+                    ));
+                }
+            }
         }
         loom.forge(extension -> {
             if (accessTransformer.isFile()) {
                 extension.accessTransformer(accessTransformer);
             }
-            if (hasMixins) {
-                extension.mixinConfig(mixinConfig);
+            for (String config : mixinConfigs) {
+                extension.mixinConfig(config);
             }
         });
-        if (hasMixins) {
+        if (!mixinConfigs.isEmpty()) {
             forge.getTasks().named("jar", Jar.class).configure(task ->
-                    task.getManifest().getAttributes().put("MixinConfigs", mixinConfig));
+                    task.getManifest().getAttributes().put("MixinConfigs", String.join(",", mixinConfigs)));
         }
+
+        SourceSet commonMain = sourceSets(common).getByName(SourceSet.MAIN_SOURCE_SET_NAME);
+        SourceSet forgeCommon = forgeSourceSets.create("forgeCommon");
+        forge.getTasks().named(forgeCommon.getCompileJavaTaskName()).configure(task -> task.setEnabled(false));
+        TaskProvider<NormalizeForgeMixinClassesTask> normalizedCommonClasses = forge.getTasks().register(
+                "normalizeForgeCommonClasses",
+                NormalizeForgeMixinClassesTask.class,
+                task -> {
+                    task.dependsOn(common.getTasks().named("compileJava"));
+                    task.getCommonClassesDirs().from(commonMain.getOutput().getClassesDirs());
+                    task.getOutputDirectory().set(forgeCommon.getJava().getDestinationDirectory());
+                }
+        );
+        forge.getTasks().named(forgeCommon.getClassesTaskName()).configure(task -> task.dependsOn(normalizedCommonClasses));
+        forgeCommon.getResources().srcDir(common.file("src/main/resources"));
+        forge.getTasks().named(forgeCommon.getProcessResourcesTaskName(), ProcessResources.class).configure(task -> {
+            for (String config : mixinConfigs) {
+                task.exclude(config);
+            }
+        });
         loom.getMods().maybeCreate("main").sourceSet(main);
-        loom.getMods().getByName("main").sourceSet(sourceSets(common).getByName(SourceSet.MAIN_SOURCE_SET_NAME));
+        loom.getMods().getByName("main").sourceSet(forgeCommon);
         loom.getMods().getByName("main").sourceSet(gameTest);
         loom.getRuns().maybeCreate("gameTest").server();
         loom.getRuns().named("gameTest").configure(run -> {
@@ -700,10 +726,21 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         });
         configureDefaultRunDirectories(loom);
         selectVideoDriverForRuns(forge);
-        root.getGradle().projectsEvaluated(_ -> forge.getTasks().withType(AbstractRunTask.class)
-                .matching(task -> !task.getName().equals("runClient") && !task.getName().contains("Client"))
-                .configureEach(task ->
-                        task.setClasspath(task.getClasspath().filter(file -> !file.getName().startsWith("lwjgl-tinyfd")))));
+        String commonJarPrefix = requiredProperty(root, "archives_base_name") + "-common-";
+        root.getGradle().projectsEvaluated(_ -> {
+            Set<File> excludedCommonOutputs = new HashSet<>(commonMain.getOutput().getClassesDirs().getFiles());
+            File commonResDir = commonMain.getOutput().getResourcesDir();
+            if (commonResDir != null) {
+                excludedCommonOutputs.add(commonResDir);
+            }
+            forge.getTasks().withType(AbstractRunTask.class).configureEach(task -> {
+                boolean isClient = task.getName().equals("runClient") || task.getName().contains("Client");
+                task.setClasspath(task.getClasspath().filter(file ->
+                        (isClient || !file.getName().startsWith("lwjgl-tinyfd"))
+                                && !excludedCommonOutputs.contains(file)
+                                && !file.getName().startsWith(commonJarPrefix)));
+            });
+        });
         forge.getTasks().matching(task -> task.getName().equals(DEVELOPMENT_GAMETEST_TASK))
                 .configureEach(task -> {
                     task.onlyIf(spec -> fleetExtension.getForgeGameTests().get());
@@ -718,7 +755,21 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         forge.getDependencies().add("forge", "net.minecraftforge:forge:" + requiredProperty(root, "forge_version"));
         forge.getDependencies().add("common", projectDependency(forge, common));
 
-        configureMergedOutputs(common, forge);
+        forge.getTasks().named("jar", Jar.class).configure(task -> {
+            task.dependsOn(normalizedCommonClasses, forge.getTasks().named(forgeCommon.getProcessResourcesTaskName()));
+            task.from(normalizedCommonClasses.flatMap(NormalizeForgeMixinClassesTask::getOutputDirectory));
+            task.from(forgeCommon.getOutput().getResourcesDir());
+            task.setDuplicatesStrategy(DuplicatesStrategy.EXCLUDE);
+        });
+        forge.getTasks().named("sourcesJar", Jar.class).configure(task -> {
+            task.from(commonMain.getAllSource());
+            task.setDuplicatesStrategy(DuplicatesStrategy.EXCLUDE);
+        });
+        forge.getTasks().matching(task -> task.getName().startsWith("run"))
+                .configureEach(task -> task.dependsOn(
+                        common.getTasks().named("jar"),
+                        normalizedCommonClasses,
+                        forge.getTasks().named(forgeCommon.getProcessResourcesTaskName())));
         configureDevAuth(root, forge, "DevAuth-forge-latest", fleetExtension);
         configureForgePublishing(root, fabric, forge, fleetExtension);
         configureResourceExpansion(
