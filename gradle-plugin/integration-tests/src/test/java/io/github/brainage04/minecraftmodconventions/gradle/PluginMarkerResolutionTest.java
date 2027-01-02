@@ -112,8 +112,15 @@ class PluginMarkerResolutionTest {
                         }
                         maven { url = 'https://maven.fabricmc.net/' }
                         maven { url = 'https://maven.architectury.dev/' }
-                        maven { url = 'https://maven.minecraftforge.net/' }
                         maven { url = 'https://maven.neoforged.net/releases/' }
+                        maven {
+                            url = 'https://maven.minecraftforge.net/releases/'
+                            content {
+                                includeGroupAndSubgroups 'net.minecraftforge'
+                                includeGroupAndSubgroups 'de.oceanlabs.mcp'
+                                includeGroupAndSubgroups 'cpw.mods'
+                            }
+                        }
                         mavenCentral()
                         gradlePluginPortal()
                     }

@@ -197,7 +197,14 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
         });
         repositories.maven(repository -> {
             repository.setName("MinecraftForge");
-            repository.setUrl("https://maven.minecraftforge.net/");
+            // Loom adds the aggregate Forge proxy separately. Prefer the origin for Forge releases.
+            repository.setUrl("https://maven.minecraftforge.net/releases/");
+            repository.artifactUrls("https://maven.minecraftforge.net/");
+            repository.metadataSources(sources -> {
+                sources.mavenPom();
+                // MCP requests standalone tool classifiers even when the proxy has no POM.
+                sources.artifact();
+            });
             repository.content(content -> {
                 content.includeGroupAndSubgroups("net.minecraftforge");
                 content.includeGroupAndSubgroups("de.oceanlabs.mcp");
@@ -630,6 +637,7 @@ public final class MultiLoaderModConventionsPlugin implements Plugin<Project> {
     ) {
         forge.getPluginManager().apply(ARCHITECTURY_LOOM_NO_REMAP);
         forge.getPluginManager().apply(ARCHITECTURY_LOOM);
+        ForgeMcpTools.configure(forge);
         forge.getPluginManager().apply(WORKSPACE_DEPENDENCIES_PLUGIN);
         configureIntegrationGameTests(common, forge, fleetExtension, Loader.FORGE);
         forge.getPluginManager().apply(MOD_PUBLISHING_PLUGIN);

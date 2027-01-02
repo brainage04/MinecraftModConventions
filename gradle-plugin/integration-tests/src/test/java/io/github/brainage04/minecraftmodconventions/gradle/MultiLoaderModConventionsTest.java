@@ -58,9 +58,7 @@ class MultiLoaderModConventionsTest {
                 """);
         Path settings = projectDir.resolve("settings.gradle");
         Files.writeString(settings, Files.readString(settings)
-                .replace("include 'common', 'fabric', 'neoforge'", "include 'common', 'fabric', 'neoforge', 'forge'")
-                .replace("maven { url = 'https://maven.neoforged.net/releases/' }",
-                        "maven { url = 'https://maven.neoforged.net/releases/' }\n        maven { url = 'https://maven.minecraftforge.net/' }"));
+                .replace("include 'common', 'fabric', 'neoforge'", "include 'common', 'fabric', 'neoforge', 'forge'"));
         Path properties = projectDir.resolve("gradle.properties");
         Files.writeString(properties, Files.readString(properties) + "forge_version=26.4.1-68.0.4\n");
         write("forge/gradle.properties", "loom.platform=forge\n");
@@ -1197,6 +1195,14 @@ class MultiLoaderModConventionsTest {
                         maven { url = 'https://maven.fabricmc.net/' }
                         maven { url = 'https://maven.architectury.dev/' }
                         maven { url = 'https://maven.neoforged.net/releases/' }
+                        maven {
+                            url = 'https://maven.minecraftforge.net/releases/'
+                            content {
+                                includeGroupAndSubgroups 'net.minecraftforge'
+                                includeGroupAndSubgroups 'de.oceanlabs.mcp'
+                                includeGroupAndSubgroups 'cpw.mods'
+                            }
+                        }
                         mavenCentral()
                         gradlePluginPortal()
                     }
