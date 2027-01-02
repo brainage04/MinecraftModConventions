@@ -1,0 +1,8 @@
+view-distance:32
+simulation-distance:8
+guiScale:3
+fov:70
+chatWidth:1.0
+biomeBlendRadius:2
+mipmapLevels:4
+entityDistanceScaling:1.0
