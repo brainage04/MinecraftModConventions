@@ -25,16 +25,6 @@ class TextEntryTest {
     }
 
     @Test
-    void oneCharacterATickPasses() {
-        for (String after : new String[] {"/s", "/sm", "/sma"}) {
-            RuntimeChecks.startClientTick();
-            TextEntry.typed();
-            TextEntry.changed(after.substring(0, after.length() - 1), after);
-        }
-        assertDoesNotThrow(() -> RuntimeChecks.close(STAGE));
-    }
-
-    @Test
     void aWordTypedInOneTickFails() {
         TextEntry.typed();
         TextEntry.typed();

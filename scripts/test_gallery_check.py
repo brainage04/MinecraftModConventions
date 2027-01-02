@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 import gallery_check
+import verify_recording
 
 CONFORMING_JAVA = """
 class DemoGallery {
@@ -67,6 +68,23 @@ class GalleryCheckTest(unittest.TestCase):
     def gradle_with(self, old: str, new: str) -> None:
         self.assertIn(old, CONFORMING_GRADLE)
         self.gradle.write_text(CONFORMING_GRADLE.replace(old, new), encoding="utf-8")
+
+    def test_gallery_and_recording_checks_accept_the_runtime_and_plugin_settings(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        runtime = verify_recording.parse_options_file(root / "src/test/resources/gallery-runtime.txt")
+        options = verify_recording.parse_options_file(
+            root / "gradle-plugin/production-gametests/src/test/resources/gallery-options.txt")
+        video = verify_recording.build_parser().parse_args(["take.mp4"])
+        self.assertEqual((video.width, video.height, video.fps, video.gui_scale),
+                         tuple(int(options[key]) for key in ("overrideWidth", "overrideHeight", "maxFps", "guiScale")))
+        self.assertEqual(video.fov, int(runtime["fov"]))
+        self.assertEqual(runtime["view-distance"], options["renderDistance"])
+        self.assertEqual(runtime["simulation-distance"], options["simulationDistance"])
+        for key in ("guiScale", "chatWidth", "biomeBlendRadius", "mipmapLevels", "entityDistanceScaling"):
+            self.assertEqual(runtime[key], options[key], key)
+        for key, value in (runtime | options).items():
+            if key not in ("overrideWidth", "overrideHeight", "maxFps"):
+                self.assertIsNone(gallery_check.difference(key, value), key)
 
     def test_a_mod_on_the_preset_passes_and_a_build_task_outside_the_gallery_is_ignored(self) -> None:
         self.assertEqual([], self.problems())

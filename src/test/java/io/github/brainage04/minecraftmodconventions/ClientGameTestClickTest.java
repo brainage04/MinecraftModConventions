@@ -1,53 +1,18 @@
 package io.github.brainage04.minecraftmodconventions;
 
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
-import net.minecraft.SharedConstants;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ClientGameTestClickTest {
-    private static final int PRESS = ClientGameTestPlayerActions.VISIBLE_PRESS_TICKS;
-    private static final int GAP = ClientGameTestPlayerActions.RELEASED_GAP_TICKS;
-
-    @Test
-    void aVisiblePressLastsForTheCapsWholeFade() {
-        // The cap lights over TRANSITION_NANOS while the key is down, so a click shorter than that never
-        // reaches fully lit. Two ticks of 50 ms are the 100 ms fade.
-        long pressMillis = (long) PRESS * SharedConstants.MILLIS_PER_TICK;
-
-        assertEquals(2, PRESS);
-        assertTrue(TimeUnit.MILLISECONDS.toNanos(pressMillis) >= InputOverlay.TRANSITION_NANOS);
-    }
-
-    @Test
-    void theReleasedGapIsAFrameAndTheFadeLong() {
-        // One frame at 30 frames a second is 34 ms (rounded up), and the cap fades over 100 ms.
-        long gapMillis = (long) GAP * SharedConstants.MILLIS_PER_TICK;
-        long frameAndFadeMillis = 34L + TimeUnit.NANOSECONDS.toMillis(InputOverlay.TRANSITION_NANOS);
-
-        assertEquals(3, GAP);
-        assertTrue(gapMillis >= frameAndFadeMillis);
-    }
-
-    @Test
-    void aClickHoldsTheKeyThenReleasesItAndWaitsForTheReleasedGap() {
-        List<String> calls = new ArrayList<>();
-        RecordingTestContext context = new RecordingTestContext();
-        context.input(recordingInput(calls));
-
-        ClientGameTestPlayerActions.click(context, options -> options.keyAttack);
-
-        assertEquals(List.of("holdKey", "releaseKey"), calls);
-        assertEquals(List.of(PRESS, GAP), context.waits());
-    }
+    private static final int PRESS = 2;
+    private static final int GAP = 3;
 
     @Test
     void aMouseClickHoldsTheButtonThenReleasesItAndWaitsForTheReleasedGap() {

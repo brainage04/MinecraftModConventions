@@ -1,0 +1,12 @@
+overrideWidth:1920
+overrideHeight:1080
+maxFps:60
+guiScale:3
+renderDistance:32
+simulationDistance:8
+chatWidth:1.0
+biomeBlendRadius:2
+mipmapLevels:4
+entityDistanceScaling:1.0
+renderClouds:"true"
+preferredGraphicsBackend:"opengl"
